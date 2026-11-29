@@ -35,8 +35,8 @@
             <Setter Property="Height" Value="38" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
-            <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
@@ -44,7 +44,11 @@
             <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="Button.DiscoverScrollButton:pointerover">
-            <Setter Property="Background" Value="{DynamicResource VelaBorderSubtleBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientInteractiveHoverBrush}" />
+        </Style>
+        <Style Selector="Border.DiscoverRankCardSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
         <Style Selector="Border#WindowHost.custom-bg Button.DiscoverScrollButton">
             <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
@@ -346,8 +350,6 @@
                                                 CommandParameter="{Binding .}">
                                             <Border Classes="DiscoverRankCardSurface"
                                                     CornerRadius="{StaticResource KaRadiusCard}"
-                                                    Background="{DynamicResource VelaSurfaceBrush}"
-                                                    BorderBrush="{DynamicResource VelaBorderBrush}"
                                                     BorderThickness="1"
                                                     Width="396"
                                                     Height="176"

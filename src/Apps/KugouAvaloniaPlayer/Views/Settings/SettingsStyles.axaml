@@ -4,12 +4,21 @@
     <Style Selector=":is(ComboBox)"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="MinHeight" Value="{StaticResource VelaControlHeightSm}" /><Setter Property="MinWidth" Value="150" /><Setter Property="MaxWidth" Value="280" /></Style>
     <Style Selector="local|SettingsRow"><Setter Property="Margin" Value="16,11" /><Setter Property="RowSpacing" Value="10" /><Setter Property="ColumnSpacing" Value="16" /><Setter Property="MinHeight" Value="38" /></Style>
 
-    <!-- Grouped cards: aligned with VelaSettingsGroup neutral surface & 16px radius. -->
+    <!-- Grouped cards: translucent surface over ambient shader & 16px radius. -->
     <Style Selector="local|SettingsCard">
-        <Setter Property="CardBackground" Value="{DynamicResource VelaSurfaceBrush}" />
-        <Setter Property="CardBorderBrush" Value="{DynamicResource VelaBorderBrush}" />
-        <Setter Property="DividerBrush" Value="{DynamicResource VelaBorderSubtleBrush}" />
+        <Setter Property="CardBackground" Value="{DynamicResource KugouAmbientCardSurfaceBrush}" />
+        <Setter Property="CardBorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="DividerBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
         <Setter Property="Margin" Value="0,0,0,22" />
+    </Style>
+    <Style Selector="vela|VelaDockBar#CategoryDock:solid /template/ Border#PART_TabsShell">
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+    </Style>
+    <Style Selector="vela|VelaDockBar#CategoryDock:solid /template/ Border#PART_TabsSurface">
+        <Setter Property="Background" Value="{DynamicResource KugouAmbientCardSurfaceBrush}" />
+    </Style>
+    <Style Selector="vela|VelaDockBar#CategoryDock:solid /template/ Border#PART_Indicator">
+        <Setter Property="Background" Value="{DynamicResource KugouAmbientNavSelectedPillBrush}" />
     </Style>
     <Style Selector="TextBlock.GroupHeader">
         <Setter Property="FontSize" Value="{StaticResource KaTextBodySm}" />

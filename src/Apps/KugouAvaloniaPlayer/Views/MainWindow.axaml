@@ -102,6 +102,27 @@
             <Setter Property="InheritsTransform" Value="True" />
         </Style>
 
+        <!-- 默认氛围 Shader 模式：浮岛侧栏轻量化半透明透色（零额外模糊开销，保留锐利文字与光晕层次） -->
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaNavigationView#AppNav:floating /template/ Border#PART_Pane">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientSidebarSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaNavigationView#AppNav /template/ Border#PART_ActiveIndicator">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientNavSelectedPillBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaNavigationView#AppNav /template/ Border#PART_FooterSection">
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaNavigationView#AppNav vela|VelaNavItem:not(:selected) /template/ Border#PART_RowBorder:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientNavHoverPillBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:pointerover /template/ Border#PART_Row">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientNavHoverPillBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientNavSelectedPillBrush}" />
+        </Style>
+
         <!-- 自定义背景模式：浮岛侧栏升级为 Vela Frosted GPU 毛玻璃浮岛（保持圆角与锐利文字） -->
         <Style Selector="Border#WindowHost.custom-bg vela|VelaNavigationView#AppNav:frosted /template/ Border#PART_Pane">
             <Setter Property="Margin" Value="10,10,0,10" />
@@ -155,16 +176,16 @@
             <Setter Property="Width" Value="248" />
             <Setter Property="Padding" Value="12,0,8,0" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
-            <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderSubtleBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button#TopBarSearchButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource VelaSurfaceRaisedBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientInteractiveHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
         <Style Selector="Button#TopBarSearchButton TextBlock.SearchPlaceholder">
             <Setter Property="Foreground" Value="{DynamicResource VelaTextMutedBrush}" />
@@ -266,12 +287,19 @@
                     </vela:VelaNavigationView.PageTemplate>
 
                     <vela:VelaNavigationView.BackgroundContent>
-                        <vela:VelaBackgroundLayer ImageSource="{Binding CustomBackgroundImage}"
-                                                  ContentOpacity="{Binding CustomBackgroundOpacity}"
-                                                  BlurRadius="{Binding CustomBackgroundBlurRadius}"
-                                                  OverlayBrush="{DynamicResource VelaBackgroundBrush}"
-                                                  OverlayOpacity="0.08"
-                                                  IsVisible="{Binding HasCustomBackgroundImage}" />
+                        <Panel>
+                            <vela:VelaShaderBackground Preset="Gradient"
+                                                       IsAnimated="False"
+                                                       Intensity="0.76"
+                                                       TransitionDuration="0.55"
+                                                       IsVisible="{Binding !HasCustomBackgroundImage}" />
+                            <vela:VelaBackgroundLayer ImageSource="{Binding CustomBackgroundImage}"
+                                                      ContentOpacity="{Binding CustomBackgroundOpacity}"
+                                                      BlurRadius="{Binding CustomBackgroundBlurRadius}"
+                                                      OverlayBrush="{DynamicResource VelaBackgroundBrush}"
+                                                      OverlayOpacity="0.08"
+                                                      IsVisible="{Binding HasCustomBackgroundImage}" />
+                        </Panel>
                     </vela:VelaNavigationView.BackgroundContent>
 
                     <!-- Expanded Sidebar Profile Header -->
