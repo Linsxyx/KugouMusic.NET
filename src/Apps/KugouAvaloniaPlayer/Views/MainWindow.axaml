@@ -33,7 +33,7 @@
             <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
         </Style>
         <Style Selector="vela|VelaAccordion.SidebarAccordion vela|VelaAccordionItem /template/ Button#PART_Trigger:pointerover">
-            <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientNavHoverPillBrush}" />
         </Style>
         <Style Selector="vela|VelaAccordion.SidebarAccordion vela|VelaAccordionItem /template/ Button#PART_Trigger:pressed">
             <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
@@ -447,8 +447,8 @@
                                                 CornerRadius="5"
                                                 BorderThickness="1"
                                                 VerticalAlignment="Center"
-                                                Background="{DynamicResource VelaSurfaceBrush}"
-                                                BorderBrush="{DynamicResource VelaBorderSubtleBrush}">
+                                                Background="{DynamicResource KugouAmbientControlSurfaceBrush}"
+                                                BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}">
                                             <TextBlock Text="{Binding SearchShortcutHint}"
                                                        FontSize="10"
                                                        FontWeight="Medium"

@@ -127,8 +127,8 @@
         <Setter Property="Padding" Value="12,5" />
         <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
-        <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>

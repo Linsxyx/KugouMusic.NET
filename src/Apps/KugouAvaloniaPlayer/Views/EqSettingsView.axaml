@@ -17,7 +17,7 @@
                         <Button Classes="Basic" Content="撤销上次修改" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" Margin="0,0,8,8" />
                         <Button Classes="Basic" Content="全部归零" Command="{Binding ResetCommand}" Margin="0,0,0,8" />
                     </WrapPanel>
-                    <Border CornerRadius="{StaticResource VelaRadiusItem}" Background="{DynamicResource VelaSurfaceMutedBrush}" Padding="8" BorderThickness="1" BorderBrush="{DynamicResource VelaBorderBrush}">
+                    <Border CornerRadius="{StaticResource VelaRadiusItem}" Background="{DynamicResource KugouAmbientCardSurfaceBrush}" Padding="8" BorderThickness="1" BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}">
                         <local:EqualizerCurveControl Height="250" Accent="{DynamicResource VelaAccentBrush}" GridBrush="{DynamicResource VelaBorderBrush}" TextBrush="{DynamicResource VelaForegroundBrush}" />
                     </Border>
                     <TextBlock Text="32 Hz — 16 kHz · ±15 dB · 曲线连接实际生效的十段增益" FontSize="{StaticResource VelaTextXs}" Foreground="{DynamicResource VelaTextSecondaryBrush}" TextWrapping="Wrap" />
