@@ -26,18 +26,21 @@
                     <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#180B0B0B" />
                     <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#FFF4F4F4" />
 
-                    <!-- Ambient shader background translucent surface palette (SukiUI-matched airy light glass, zero blur) -->
-                    <SolidColorBrush x:Key="KugouAmbientSidebarSurfaceBrush" Color="#C2FFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientPanelSurfaceBrush" Color="#BDFFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientCardSurfaceBrush" Color="#C8FFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientPillSurfaceBrush" Color="#99FFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientInteractiveHoverBrush" Color="#CCFFFFFF" />
+                    <!-- Ambient shader background translucent surface palette (exact SukiUI #FDFEFEFE * 0.48 GlassOpacity, zero blur) -->
+                    <SolidColorBrush x:Key="KugouAmbientSidebarSurfaceBrush" Color="#7AFEFEFE" />
+                    <SolidColorBrush x:Key="KugouAmbientPanelSurfaceBrush" Color="#7AFEFEFE" />
+                    <SolidColorBrush x:Key="KugouAmbientCardSurfaceBrush" Color="#B3FFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientBorderBrush" Color="#7AE3E3E7" />
+                    <SolidColorBrush x:Key="KugouAmbientCardBorderBrush" Color="#14000000" />
+                    <SolidColorBrush x:Key="KugouAmbientDividerBrush" Color="#0F000000" />
+                    <SolidColorBrush x:Key="KugouAmbientPillSurfaceBrush" Color="#7AFEFEFE" />
+                    <SolidColorBrush x:Key="KugouAmbientInteractiveHoverBrush" Color="#B3FFFFFF" />
                     <SolidColorBrush x:Key="KugouAmbientNavHoverPillBrush" Color="#0E0B0B0B" />
                     <SolidColorBrush x:Key="KugouAmbientNavSelectedPillBrush" Color="#180562EF" />
-                    <SolidColorBrush x:Key="KugouAmbientControlSurfaceBrush" Color="#A8FFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientControlHoverBrush" Color="#DBFFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientControlSurfaceBrush" Color="#9EFFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientControlHoverBrush" Color="#D6FFFFFF" />
                     <SolidColorBrush x:Key="KugouAmbientControlSelectedBrush" Color="#EBFFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientControlBorderHoverBrush" Color="#360F172A" />
+                    <SolidColorBrush x:Key="KugouAmbientControlBorderHoverBrush" Color="#280F172A" />
                     <SolidColorBrush x:Key="KugouAmbientTrackBrush" Color="#220F172A" />
                     <SolidColorBrush x:Key="KugouAmbientTrackHoverBrush" Color="#300F172A" />
 
@@ -66,6 +69,9 @@
                     <SolidColorBrush x:Key="KugouAmbientSidebarSurfaceBrush" Color="#10E8E8F2" />
                     <SolidColorBrush x:Key="KugouAmbientPanelSurfaceBrush" Color="#0DE8E8F2" />
                     <SolidColorBrush x:Key="KugouAmbientCardSurfaceBrush" Color="#10FFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientBorderBrush" Color="#16FFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientCardBorderBrush" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientDividerBrush" Color="#14FFFFFF" />
                     <SolidColorBrush x:Key="KugouAmbientPillSurfaceBrush" Color="#14FFFFFF" />
                     <SolidColorBrush x:Key="KugouAmbientInteractiveHoverBrush" Color="#1FFFFFFF" />
                     <SolidColorBrush x:Key="KugouAmbientNavHoverPillBrush" Color="#12FFFFFF" />
@@ -303,7 +309,7 @@
     <Style Selector="Border#WindowHost:not(.custom-bg) localControls|KugouGlassCard.SurfacePanel">
         <Setter Property="BlurBackground" Value="False" />
         <Setter Property="Background" Value="{DynamicResource KugouAmbientPanelSurfaceBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
     </Style>
 
     <!-- Translucent input & interactive controls so selects, inputs, switches, sliders, and segmented controls blend naturally over the ambient/custom glass surface -->

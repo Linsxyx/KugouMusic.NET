@@ -7,12 +7,12 @@
     <!-- Grouped cards: translucent surface over ambient shader & 16px radius. -->
     <Style Selector="local|SettingsCard">
         <Setter Property="CardBackground" Value="{DynamicResource KugouAmbientCardSurfaceBrush}" />
-        <Setter Property="CardBorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
-        <Setter Property="DividerBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
+        <Setter Property="CardBorderBrush" Value="{DynamicResource KugouAmbientCardBorderBrush}" />
+        <Setter Property="DividerBrush" Value="{DynamicResource KugouAmbientDividerBrush}" />
         <Setter Property="Margin" Value="0,0,0,22" />
     </Style>
     <Style Selector="vela|VelaDockBar#CategoryDock:solid /template/ Border#PART_TabsShell">
-        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientCardBorderBrush}" />
     </Style>
     <Style Selector="vela|VelaDockBar#CategoryDock:solid /template/ Border#PART_TabsSurface">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientCardSurfaceBrush}" />

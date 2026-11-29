@@ -48,7 +48,7 @@
         </Style>
         <Style Selector="Border.DiscoverRankCardSurface">
             <Setter Property="Background" Value="{DynamicResource KugouAmbientPanelSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
         </Style>
         <Style Selector="Border#WindowHost.custom-bg Button.DiscoverScrollButton">
             <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />

@@ -38,7 +38,8 @@
         <Style Selector="vela|VelaAccordion.SidebarAccordion vela|VelaAccordionItem /template/ Button#PART_Trigger:pressed">
             <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
         </Style>
-        <Style Selector="vela|VelaNavigationView#AppNav /template/ ScrollViewer#PART_ItemsScroller">
+        <!-- [IsVisible=True] 提升为 StyleTrigger 优先级，覆盖模板中 PART_ItemsScroller 的 LocalValue VerticalScrollBarVisibility="Auto" -->
+        <Style Selector="vela|VelaNavigationView#AppNav /template/ ScrollViewer#PART_ItemsScroller[IsVisible=True]">
             <Setter Property="VerticalScrollBarVisibility" Value="Hidden" />
         </Style>
         <Style Selector="vela|VelaListBox.SidebarPlaylistList">
@@ -105,7 +106,8 @@
         <!-- 默认氛围 Shader 模式：浮岛侧栏轻量化半透明透色（零额外模糊开销，保留锐利文字与光晕层次） -->
         <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaNavigationView#AppNav:floating /template/ Border#PART_Pane">
             <Setter Property="Background" Value="{DynamicResource KugouAmbientSidebarSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
+            <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
         </Style>
         <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaNavigationView#AppNav /template/ Border#PART_ActiveIndicator">
             <Setter Property="Background" Value="{DynamicResource KugouAmbientNavSelectedPillBrush}" />
@@ -177,7 +179,7 @@
             <Setter Property="Padding" Value="12,0,8,0" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Background" Value="{DynamicResource KugouAmbientPillSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -185,7 +187,7 @@
         </Style>
         <Style Selector="Button#TopBarSearchButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource KugouAmbientInteractiveHoverBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
         </Style>
         <Style Selector="Button#TopBarSearchButton TextBlock.SearchPlaceholder">
             <Setter Property="Foreground" Value="{DynamicResource VelaTextMutedBrush}" />
