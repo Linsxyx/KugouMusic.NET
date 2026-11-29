@@ -84,11 +84,14 @@ public partial class SettingViewModel : PageViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CustomBackgroundImageOpacityDisplay))]
-    public partial double CustomBackgroundImageOpacity { get; set; } = 0.35;
+    public partial double CustomBackgroundImageOpacity { get; set; } = 0.55;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CustomBackgroundImageBlurRadiusDisplay))]
     public partial double CustomBackgroundImageBlurRadius { get; set; } = 0;
+
+    [ObservableProperty]
+    public partial int CustomBackgroundSurfaceStyleIndex { get; set; } = (int)CustomBackgroundSurfaceStyle.Clear;
 
     [ObservableProperty] public partial string DesktopLyricColorHexInput { get; set; } = "#FFFFFFFF";
     [ObservableProperty] public partial string DesktopSelectedLyricColorMode { get; set; } = LyricColorModeDefault;
@@ -243,7 +246,10 @@ public partial class SettingViewModel : PageViewModelBase
             UseCustomBackgroundImage = SettingsManager.Settings.UseCustomBackgroundImage;
             CustomBackgroundImagePath = SettingsManager.Settings.CustomBackgroundImagePath;
             CustomBackgroundImageOpacity = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageOpacity, 0.1, 1.0);
-            CustomBackgroundImageBlurRadius = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageBlurRadius, 0.0, 40.0);
+            CustomBackgroundImageBlurRadius = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageBlurRadius, 0.0, 30.0);
+            CustomBackgroundSurfaceStyleIndex = Enum.IsDefined(SettingsManager.Settings.CustomBackgroundSurfaceStyle)
+                ? (int)SettingsManager.Settings.CustomBackgroundSurfaceStyle
+                : (int)CustomBackgroundSurfaceStyle.Clear;
             EnableGlobalShortcuts = SettingsManager.Settings.GlobalShortcuts.EnableGlobalShortcuts;
 
             var preset = SettingsManager.Settings.EQPreset;
@@ -702,7 +708,7 @@ public partial class SettingViewModel : PageViewModelBase
         OnPropertyChanged(nameof(CustomBackgroundImageBlurRadiusDisplay));
         if (_isApplyingSettingsSnapshot) return;
 
-        var clamped = Math.Clamp(Math.Round(value), 0.0, 40.0);
+        var clamped = Math.Clamp(Math.Round(value), 0.0, 30.0);
         if (Math.Abs(clamped - value) > double.Epsilon)
         {
             CustomBackgroundImageBlurRadius = clamped;
@@ -710,6 +716,21 @@ public partial class SettingViewModel : PageViewModelBase
         }
 
         SettingsManager.Settings.CustomBackgroundImageBlurRadius = clamped;
+        SaveAndNotifyBackgroundSettings();
+    }
+
+    partial void OnCustomBackgroundSurfaceStyleIndexChanged(int value)
+    {
+        if (_isApplyingSettingsSnapshot) return;
+
+        var clamped = Math.Clamp(value, 0, 2);
+        if (clamped != value)
+        {
+            CustomBackgroundSurfaceStyleIndex = clamped;
+            return;
+        }
+
+        SettingsManager.Settings.CustomBackgroundSurfaceStyle = (CustomBackgroundSurfaceStyle)clamped;
         SaveAndNotifyBackgroundSettings();
     }
 
@@ -1224,7 +1245,10 @@ public partial class SettingViewModel : PageViewModelBase
             UseCustomBackgroundImage = SettingsManager.Settings.UseCustomBackgroundImage;
             CustomBackgroundImagePath = SettingsManager.Settings.CustomBackgroundImagePath;
             CustomBackgroundImageOpacity = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageOpacity, 0.1, 1.0);
-            CustomBackgroundImageBlurRadius = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageBlurRadius, 0.0, 40.0);
+            CustomBackgroundImageBlurRadius = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageBlurRadius, 0.0, 30.0);
+            CustomBackgroundSurfaceStyleIndex = Enum.IsDefined(SettingsManager.Settings.CustomBackgroundSurfaceStyle)
+                ? (int)SettingsManager.Settings.CustomBackgroundSurfaceStyle
+                : (int)CustomBackgroundSurfaceStyle.Clear;
             EnableGlobalShortcuts = SettingsManager.Settings.GlobalShortcuts.EnableGlobalShortcuts;
             SelectedEQPreset = Array.Exists(EQPresetOptions, x => x == SettingsManager.Settings.EQPreset)
                 ? SettingsManager.Settings.EQPreset

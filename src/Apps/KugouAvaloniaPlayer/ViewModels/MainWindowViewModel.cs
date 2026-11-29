@@ -73,22 +73,61 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasCustomBackgroundImage))]
+    [NotifyPropertyChangedFor(nameof(IsCustomBackgroundClear))]
+    [NotifyPropertyChangedFor(nameof(IsCustomBackgroundMist))]
+    [NotifyPropertyChangedFor(nameof(IsCustomBackgroundFrosted))]
     [NotifyPropertyChangedFor(nameof(NavigationPaneVariant))]
+    [NotifyPropertyChangedFor(nameof(NavigationPaneFrostedBlurRadius))]
+    [NotifyPropertyChangedFor(nameof(CustomBackgroundOverlayOpacity))]
     public partial bool IsMiniPlayerOpaque { get; set; } = true;
 
     [ObservableProperty]
     public partial IImage? CustomBackgroundImage { get; set; }
 
     [ObservableProperty]
-    public partial double CustomBackgroundOpacity { get; set; } = 0.35;
+    public partial double CustomBackgroundOpacity { get; set; } = 0.55;
 
     [ObservableProperty]
     public partial double CustomBackgroundBlurRadius { get; set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCustomBackgroundClear))]
+    [NotifyPropertyChangedFor(nameof(IsCustomBackgroundMist))]
+    [NotifyPropertyChangedFor(nameof(IsCustomBackgroundFrosted))]
+    [NotifyPropertyChangedFor(nameof(NavigationPaneVariant))]
+    [NotifyPropertyChangedFor(nameof(NavigationPaneFrostedBlurRadius))]
+    [NotifyPropertyChangedFor(nameof(CustomBackgroundOverlayOpacity))]
+    public partial CustomBackgroundSurfaceStyle CustomBackgroundSurfaceStyle { get; set; } = CustomBackgroundSurfaceStyle.Clear;
+
     public bool HasCustomBackgroundImage => !IsMiniPlayerOpaque;
 
+    public bool IsCustomBackgroundClear =>
+        HasCustomBackgroundImage && CustomBackgroundSurfaceStyle == CustomBackgroundSurfaceStyle.Clear;
+
+    public bool IsCustomBackgroundMist =>
+        HasCustomBackgroundImage && CustomBackgroundSurfaceStyle == CustomBackgroundSurfaceStyle.Mist;
+
+    public bool IsCustomBackgroundFrosted =>
+        HasCustomBackgroundImage && CustomBackgroundSurfaceStyle == CustomBackgroundSurfaceStyle.Frosted;
+
     public VelaNavigationPaneVariant NavigationPaneVariant =>
-        HasCustomBackgroundImage ? VelaNavigationPaneVariant.Frosted : VelaNavigationPaneVariant.Floating;
+        HasCustomBackgroundImage && CustomBackgroundSurfaceStyle != CustomBackgroundSurfaceStyle.Clear
+            ? VelaNavigationPaneVariant.Frosted
+            : VelaNavigationPaneVariant.Floating;
+
+    public double NavigationPaneFrostedBlurRadius => CustomBackgroundSurfaceStyle switch
+    {
+        CustomBackgroundSurfaceStyle.Mist => 8.0,
+        CustomBackgroundSurfaceStyle.Frosted => 16.0,
+        _ => 0.0
+    };
+
+    public double CustomBackgroundOverlayOpacity => CustomBackgroundSurfaceStyle switch
+    {
+        CustomBackgroundSurfaceStyle.Clear => 0.14,
+        CustomBackgroundSurfaceStyle.Mist => 0.10,
+        _ => 0.06
+    };
 
     private bool _isUpdatingActivePageFromNavigation;
     private bool _isUpdatingSelectedMenuPageFromNavigation;
@@ -232,15 +271,18 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         bool useCustomImage,
         string? customImagePath,
         double customImageOpacity,
-        double customImageBlurRadius)
+        double customImageBlurRadius,
+        CustomBackgroundSurfaceStyle surfaceStyle)
     {
         var clampedOpacity = Math.Clamp(customImageOpacity, 0.1, 1.0);
-        var clampedBlur = Math.Clamp(customImageBlurRadius, 0.0, 40.0);
+        var clampedBlur = Math.Clamp(customImageBlurRadius, 0.0, 30.0);
+        var normalizedStyle = Enum.IsDefined(surfaceStyle) ? surfaceStyle : CustomBackgroundSurfaceStyle.Clear;
         var bitmap = ResolveCustomBackgroundBitmap(useCustomImage, customImagePath, out var hasCustomImage);
 
         CustomBackgroundImage = bitmap;
         CustomBackgroundOpacity = clampedOpacity;
         CustomBackgroundBlurRadius = clampedBlur;
+        CustomBackgroundSurfaceStyle = normalizedStyle;
         IsMiniPlayerOpaque = !hasCustomImage;
 
         var brush = hasCustomImage && bitmap is not null
@@ -790,7 +832,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             preferences.UseCustomImage,
             preferences.CustomImagePath,
             preferences.CustomImageOpacity,
-            preferences.CustomImageBlurRadius);
+            preferences.CustomImageBlurRadius,
+            preferences.SurfaceStyle);
     }
 
     public void Dispose()

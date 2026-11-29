@@ -125,15 +125,36 @@
             <Setter Property="Background" Value="{DynamicResource KugouAmbientNavSelectedPillBrush}" />
         </Style>
 
-        <!-- 自定义背景模式：浮岛侧栏升级为 Vela Frosted GPU 毛玻璃浮岛（保持圆角与锐利文字） -->
-        <Style Selector="Border#WindowHost.custom-bg vela|VelaNavigationView#AppNav:frosted /template/ Border#PART_Pane">
+        <!-- 自定义背景模式：三级通透度侧栏样式（通透 Floating / 轻雾 Frosted 8px / 磨砂 Frosted 16px） -->
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-clear vela|VelaNavigationView#AppNav:floating /template/ Border#PART_Pane">
             <Setter Property="Margin" Value="10,10,0,10" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
-            <Setter Property="Background" Value="{DynamicResource KugouGlassSidebarSurfaceBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouGlassClearSidebarSurfaceBrush}" />
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-mist vela|VelaNavigationView#AppNav:frosted /template/ Border#PART_Pane">
+            <Setter Property="Margin" Value="10,10,0,10" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouGlassMistSidebarSurfaceBrush}" />
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowResting}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-frosted vela|VelaNavigationView#AppNav:frosted /template/ Border#PART_Pane">
+            <Setter Property="Margin" Value="10,10,0,10" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouGlassFrostedSidebarSurfaceBrush}" />
             <Setter Property="Opacity" Value="1" />
             <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowRaised}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaNavigationView#AppNav vela|VelaNavItem:not(:selected) /template/ Border#PART_RowBorder:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassNavHoverPillBrush}" />
         </Style>
         <Style Selector="Border#WindowHost.custom-bg vela|VelaNavigationView#AppNav /template/ Border#PART_ActiveIndicator">
             <Setter Property="Background" Value="{DynamicResource KugouGlassNavSelectedPillBrush}" />
@@ -211,6 +232,9 @@
     <Panel>
     <Border Name="WindowHost"
             Classes.custom-bg="{Binding HasCustomBackgroundImage}"
+            Classes.custom-bg-clear="{Binding IsCustomBackgroundClear}"
+            Classes.custom-bg-mist="{Binding IsCustomBackgroundMist}"
+            Classes.custom-bg-frosted="{Binding IsCustomBackgroundFrosted}"
             CornerRadius="{StaticResource VelaRadiusItem}"
             ClipToBounds="True"
             Background="{DynamicResource VelaBackgroundBrush}">
@@ -272,6 +296,7 @@
                 <vela:VelaNavigationView x:Name="AppNav"
                                          DisplayMode="Left"
                                          PaneVariant="{Binding NavigationPaneVariant}"
+                                         FrostedBlurRadius="{Binding NavigationPaneFrostedBlurRadius}"
                                          OpenPaneLength="244"
                                          CompactPaneLength="60"
                                          IsPaneToggleVisible="True"
@@ -295,13 +320,12 @@
                                                        SecondaryColor="#F7A80A"
                                                        IsAnimated="False"
                                                        TransitionDuration="0.55"
-                                                       Margin="-150"
-                                                       IsVisible="{Binding !HasCustomBackgroundImage}" />
+                                                       Margin="-150" />
                             <vela:VelaBackgroundLayer ImageSource="{Binding CustomBackgroundImage}"
                                                       ContentOpacity="{Binding CustomBackgroundOpacity}"
                                                       BlurRadius="{Binding CustomBackgroundBlurRadius}"
-                                                      OverlayBrush="{DynamicResource VelaBackgroundBrush}"
-                                                      OverlayOpacity="0.08"
+                                                      OverlayBrush="{DynamicResource KugouCustomBackgroundOverlayBrush}"
+                                                      OverlayOpacity="{Binding CustomBackgroundOverlayOpacity}"
                                                       IsVisible="{Binding HasCustomBackgroundImage}" />
                         </Panel>
                     </vela:VelaNavigationView.BackgroundContent>

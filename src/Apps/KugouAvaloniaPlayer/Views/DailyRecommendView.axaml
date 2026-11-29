@@ -50,14 +50,17 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         </Style>
-        <Style Selector="vela|VelaGlassCard.DailyHeroGlass">
+        <Style Selector="kc|KugouGlassCard.DailyHeroGlass">
             <Setter Property="IsVisible" Value="False" />
             <Setter Property="BlurBackground" Value="False" />
         </Style>
-        <Style Selector="Border#WindowHost.custom-bg vela|VelaGlassCard.DailyHeroGlass">
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-frosted kc|KugouGlassCard.DailyHeroGlass">
             <Setter Property="IsVisible" Value="True" />
             <Setter Property="BlurBackground" Value="True" />
-            <Setter Property="BlurRadius" Value="24" />
+            <Setter Property="BlurRadius" Value="14" />
+            <Setter Property="Background" Value="{DynamicResource KugouGlassFrostedHeroSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="CardShadow" Value="{DynamicResource VelaShadowResting}" />
         </Style>
         <Style Selector="Border.daily-badge">
             <Setter Property="Background" Value="#26FFFFFF" />
@@ -235,12 +238,11 @@
                     </Grid>
                 </Border>
 
-                <!-- 自定义背景模式：四角圆角 Vela GPU 毛玻璃横幅 -->
-                <vela:VelaGlassCard Classes="DailyHeroGlass"
-                                    CornerRadius="{StaticResource VelaRadiusPanel}"
-                                    Padding="0"
-                                    TintLevel="Standard"
-                                    IsHitTestVisible="False" />
+                <!-- 自定义背景（磨砂档）横幅玻璃背板；通透/轻雾档保持开放展示壁纸主体 -->
+                <kc:KugouGlassCard Classes="DailyHeroGlass"
+                                   CornerRadius="{StaticResource VelaRadiusPanel}"
+                                   Padding="0"
+                                   IsHitTestVisible="False" />
 
                 <Grid ColumnDefinitions="*,392"
                       ColumnSpacing="24"

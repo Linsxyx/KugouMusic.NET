@@ -85,6 +85,13 @@ public enum NowPlayingBackgroundSource
     CustomImage
 }
 
+public enum CustomBackgroundSurfaceStyle
+{
+    Clear,
+    Mist,
+    Frosted
+}
+
 public enum FoliaVisualizerBackgroundMode
 {
     LatentMaterial,
@@ -212,8 +219,9 @@ public class AppSettings
     public bool PreferOpenGlRendering { get; set; } = true;
     public bool UseCustomBackgroundImage { get; set; }
     public string? CustomBackgroundImagePath { get; set; }
-    public double CustomBackgroundImageOpacity { get; set; } = 0.35;
+    public double CustomBackgroundImageOpacity { get; set; } = 0.55;
     public double CustomBackgroundImageBlurRadius { get; set; } = 0;
+    public CustomBackgroundSurfaceStyle CustomBackgroundSurfaceStyle { get; set; } = CustomBackgroundSurfaceStyle.Clear;
 
     public string EQPreset { get; set; } = "原声";
 

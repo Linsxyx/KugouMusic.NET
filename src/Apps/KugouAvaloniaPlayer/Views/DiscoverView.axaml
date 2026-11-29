@@ -57,8 +57,16 @@
         <Style Selector="Border#WindowHost.custom-bg Button.DiscoverScrollButton:pointerover">
             <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
         </Style>
-        <Style Selector="Border#WindowHost.custom-bg Border.DiscoverRankCardSurface">
-            <Setter Property="Background" Value="{DynamicResource KugouGlassPanelSurfaceBrush}" />
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-clear Border.DiscoverRankCardSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassClearPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-mist Border.DiscoverRankCardSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassMistPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-frosted Border.DiscoverRankCardSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassFrostedPanelSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
 

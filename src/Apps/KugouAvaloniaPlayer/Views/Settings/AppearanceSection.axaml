@@ -59,8 +59,21 @@
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto" IsEnabled="{Binding UseCustomBackgroundImage}">
                 <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="面板风格" />
+                    <TextBlock Classes="RowHint" Text="通透突出完整壁纸，轻雾柔和过渡，磨砂提升花哨背景下的文字清晰度。" />
+                </StackPanel>
+                <vela:VelaSegmentedControl Grid.Column="1"
+                                           VerticalAlignment="Center"
+                                           SelectedIndex="{Binding CustomBackgroundSurfaceStyleIndex, Mode=TwoWay}">
+                    <vela:VelaSegmentedItem Content="通透" />
+                    <vela:VelaSegmentedItem Content="轻雾" />
+                    <vela:VelaSegmentedItem Content="磨砂" />
+                </vela:VelaSegmentedControl>
+            </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsEnabled="{Binding UseCustomBackgroundImage}">
+                <StackPanel>
                     <TextBlock Classes="RowTitle" Text="图片透明度" />
-                    <TextBlock Classes="RowHint" Text="开启自定义背景后可调节。" />
+                    <TextBlock Classes="RowHint" Text="调节底层壁纸的显现强度。" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Classes="RowSlider">
                     <vela:VelaElasticSlider Classes="InlinePercent" Minimum="0.1" Maximum="1" Step="0.05" Value="{Binding CustomBackgroundImageOpacity, Mode=TwoWay}" />
@@ -70,10 +83,10 @@
             <localControls:SettingsRow ColumnDefinitions="*,Auto" IsEnabled="{Binding UseCustomBackgroundImage}">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="背景模糊" />
-                    <TextBlock Classes="RowHint" Text="柔化主界面壁纸，0 为保持清晰仅靠前景玻璃模糊。" />
+                    <TextBlock Classes="RowHint" Text="柔化底层壁纸，0 为保持原图清晰。" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Classes="RowSlider">
-                    <vela:VelaElasticSlider Classes="Inline" Minimum="0" Maximum="40" Step="2" ValueSuffix=" px" Value="{Binding CustomBackgroundImageBlurRadius, Mode=TwoWay}" />
+                    <vela:VelaElasticSlider Classes="Inline" Minimum="0" Maximum="30" Step="2" ValueSuffix=" px" Value="{Binding CustomBackgroundImageBlurRadius, Mode=TwoWay}" />
                     <TextBlock Classes="RowValue" Text="{Binding CustomBackgroundImageBlurRadiusDisplay}" />
                 </StackPanel>
             </localControls:SettingsRow>

@@ -44,15 +44,26 @@
                     <SolidColorBrush x:Key="KugouAmbientTrackBrush" Color="#220F172A" />
                     <SolidColorBrush x:Key="KugouAmbientTrackHoverBrush" Color="#300F172A" />
 
-                    <!-- Custom-background frosted glass surface palette (Vela neutral luminous tint) -->
-                    <SolidColorBrush x:Key="KugouGlassSidebarSurfaceBrush" Color="#A3FFFFFF" />
-                    <SolidColorBrush x:Key="KugouGlassPanelSurfaceBrush" Color="#A8FFFFFF" />
-                    <SolidColorBrush x:Key="KugouGlassHeroSurfaceBrush" Color="#88FFFFFF" />
-                    <SolidColorBrush x:Key="KugouGlassPillSurfaceBrush" Color="#9EFFFFFF" />
-                    <SolidColorBrush x:Key="KugouGlassSubtleSurfaceBrush" Color="#66FFFFFF" />
-                    <SolidColorBrush x:Key="KugouGlassInteractiveHoverBrush" Color="#85FFFFFF" />
-                    <SolidColorBrush x:Key="KugouGlassNavHoverPillBrush" Color="#52FFFFFF" />
-                    <SolidColorBrush x:Key="KugouGlassNavSelectedPillBrush" Color="#78FFFFFF" />
+                    <!-- Custom-background surface palette (3-tier: Clear / Mist / Frosted) -->
+                    <SolidColorBrush x:Key="KugouCustomBackgroundOverlayBrush" Color="#FFF5F7FC" />
+                    <SolidColorBrush x:Key="KugouGlassClearSidebarSurfaceBrush" Color="#61FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassClearPanelSurfaceBrush" Color="#61FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassClearSubtleSurfaceBrush" Color="#52FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassMistSidebarSurfaceBrush" Color="#73FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassMistPanelSurfaceBrush" Color="#70FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassMistSubtleSurfaceBrush" Color="#5CFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassFrostedSidebarSurfaceBrush" Color="#8FFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassFrostedPanelSurfaceBrush" Color="#8AFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassFrostedHeroSurfaceBrush" Color="#7AFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassFrostedSubtleSurfaceBrush" Color="#6BFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassSidebarSurfaceBrush" Color="#61FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassPanelSurfaceBrush" Color="#61FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassHeroSurfaceBrush" Color="#7AFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassPillSurfaceBrush" Color="#85FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassSubtleSurfaceBrush" Color="#5CFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassInteractiveHoverBrush" Color="#A3FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassNavHoverPillBrush" Color="#40FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassNavSelectedPillBrush" Color="#6BFFFFFF" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
@@ -83,15 +94,26 @@
                     <SolidColorBrush x:Key="KugouAmbientTrackBrush" Color="#26FFFFFF" />
                     <SolidColorBrush x:Key="KugouAmbientTrackHoverBrush" Color="#34FFFFFF" />
 
-                    <!-- Custom-background frosted glass surface palette (Vela neutral smoky tint) -->
-                    <SolidColorBrush x:Key="KugouGlassSidebarSurfaceBrush" Color="#9618181A" />
-                    <SolidColorBrush x:Key="KugouGlassPanelSurfaceBrush" Color="#A318181A" />
-                    <SolidColorBrush x:Key="KugouGlassHeroSurfaceBrush" Color="#8218181A" />
-                    <SolidColorBrush x:Key="KugouGlassPillSurfaceBrush" Color="#8F18181A" />
-                    <SolidColorBrush x:Key="KugouGlassSubtleSurfaceBrush" Color="#5218181A" />
-                    <SolidColorBrush x:Key="KugouGlassInteractiveHoverBrush" Color="#7A242428" />
-                    <SolidColorBrush x:Key="KugouGlassNavHoverPillBrush" Color="#1CFFFFFF" />
-                    <SolidColorBrush x:Key="KugouGlassNavSelectedPillBrush" Color="#28FFFFFF" />
+                    <!-- Custom-background surface palette (3-tier: Clear / Mist / Frosted, twilight violet tint matching SukiAmbientBubble) -->
+                    <SolidColorBrush x:Key="KugouCustomBackgroundOverlayBrush" Color="#FF1C1428" />
+                    <SolidColorBrush x:Key="KugouGlassClearSidebarSurfaceBrush" Color="#2B1D162C" />
+                    <SolidColorBrush x:Key="KugouGlassClearPanelSurfaceBrush" Color="#291D162C" />
+                    <SolidColorBrush x:Key="KugouGlassClearSubtleSurfaceBrush" Color="#30211932" />
+                    <SolidColorBrush x:Key="KugouGlassMistSidebarSurfaceBrush" Color="#401F172F" />
+                    <SolidColorBrush x:Key="KugouGlassMistPanelSurfaceBrush" Color="#3A1F172F" />
+                    <SolidColorBrush x:Key="KugouGlassMistSubtleSurfaceBrush" Color="#3D231A35" />
+                    <SolidColorBrush x:Key="KugouGlassFrostedSidebarSurfaceBrush" Color="#66201830" />
+                    <SolidColorBrush x:Key="KugouGlassFrostedPanelSurfaceBrush" Color="#61201830" />
+                    <SolidColorBrush x:Key="KugouGlassFrostedHeroSurfaceBrush" Color="#52221933" />
+                    <SolidColorBrush x:Key="KugouGlassFrostedSubtleSurfaceBrush" Color="#4A241B36" />
+                    <SolidColorBrush x:Key="KugouGlassSidebarSurfaceBrush" Color="#2B1D162C" />
+                    <SolidColorBrush x:Key="KugouGlassPanelSurfaceBrush" Color="#291D162C" />
+                    <SolidColorBrush x:Key="KugouGlassHeroSurfaceBrush" Color="#52221933" />
+                    <SolidColorBrush x:Key="KugouGlassPillSurfaceBrush" Color="#66201830" />
+                    <SolidColorBrush x:Key="KugouGlassSubtleSurfaceBrush" Color="#3A211932" />
+                    <SolidColorBrush x:Key="KugouGlassInteractiveHoverBrush" Color="#822D2342" />
+                    <SolidColorBrush x:Key="KugouGlassNavHoverPillBrush" Color="#1EE8DCFF" />
+                    <SolidColorBrush x:Key="KugouGlassNavSelectedPillBrush" Color="#2CE8DCFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -120,7 +142,7 @@
                                 <vela:VelaGlassRimBorder x:Name="PART_RimBorder"
                                                          IsVisible="{TemplateBinding BlurBackground}"
                                                          CornerRadius="{TemplateBinding CornerRadius}"
-                                                         Background="{DynamicResource VelaGlassCardSheenBrush}"
+                                                         Background="Transparent"
                                                          BorderThickness="{TemplateBinding RimThickness}"
                                                          RimStartColor="{DynamicResource VelaGlassRimStartColor}"
                                                          RimMidColor="{DynamicResource VelaGlassRimMidColor}"
@@ -393,17 +415,41 @@
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
     </Style>
 
-    <!-- Custom-background mode: upgrade page-level surfaces & settings cards to Vela frosted glass -->
-    <Style Selector="Border#WindowHost.custom-bg localControls|KugouGlassCard.SurfacePanel">
+    <!-- Custom-background mode: 3-tier surface clarity (Clear / Mist / Frosted) -->
+    <Style Selector="Border#WindowHost.custom-bg.custom-bg-clear localControls|KugouGlassCard.SurfacePanel">
+        <Setter Property="BlurBackground" Value="False" />
+        <Setter Property="BlurRadius" Value="0" />
+        <Setter Property="Background" Value="{DynamicResource KugouGlassClearPanelSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="CardShadow" Value="0 0 0 0 Transparent" />
+    </Style>
+    <Style Selector="Border#WindowHost.custom-bg.custom-bg-mist localControls|KugouGlassCard.SurfacePanel">
         <Setter Property="BlurBackground" Value="True" />
-        <Setter Property="BlurRadius" Value="24" />
-        <Setter Property="Background" Value="{DynamicResource KugouGlassPanelSurfaceBrush}" />
+        <Setter Property="BlurRadius" Value="6" />
+        <Setter Property="Background" Value="{DynamicResource KugouGlassMistPanelSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="CardShadow" Value="{DynamicResource VelaShadowResting}" />
+    </Style>
+    <Style Selector="Border#WindowHost.custom-bg.custom-bg-frosted localControls|KugouGlassCard.SurfacePanel">
+        <Setter Property="BlurBackground" Value="True" />
+        <Setter Property="BlurRadius" Value="14" />
+        <Setter Property="Background" Value="{DynamicResource KugouGlassFrostedPanelSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         <Setter Property="CardShadow" Value="{DynamicResource VelaShadowResting}" />
     </Style>
 
-    <Style Selector="Border#WindowHost.custom-bg localControls|SettingsCard">
-        <Setter Property="CardBackground" Value="{DynamicResource KugouGlassSubtleSurfaceBrush}" />
+    <Style Selector="Border#WindowHost.custom-bg.custom-bg-clear localControls|SettingsCard">
+        <Setter Property="CardBackground" Value="{DynamicResource KugouGlassClearSubtleSurfaceBrush}" />
+        <Setter Property="CardBorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="DividerBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
+    </Style>
+    <Style Selector="Border#WindowHost.custom-bg.custom-bg-mist localControls|SettingsCard">
+        <Setter Property="CardBackground" Value="{DynamicResource KugouGlassMistSubtleSurfaceBrush}" />
+        <Setter Property="CardBorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="DividerBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
+    </Style>
+    <Style Selector="Border#WindowHost.custom-bg.custom-bg-frosted localControls|SettingsCard">
+        <Setter Property="CardBackground" Value="{DynamicResource KugouGlassFrostedSubtleSurfaceBrush}" />
         <Setter Property="CardBorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         <Setter Property="DividerBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
     </Style>

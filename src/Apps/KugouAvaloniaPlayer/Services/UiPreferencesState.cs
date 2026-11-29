@@ -19,7 +19,8 @@ public sealed record AppBackgroundPreferences(
     bool UseCustomImage,
     string? CustomImagePath,
     double CustomImageOpacity,
-    double CustomImageBlurRadius);
+    double CustomImageBlurRadius,
+    CustomBackgroundSurfaceStyle SurfaceStyle);
 
 public sealed record UiPreferencesSnapshot(
     string GlobalFontFamily,
@@ -66,7 +67,10 @@ public sealed class UiPreferencesState : IUiPreferencesState
                 settings.UseCustomBackgroundImage,
                 settings.CustomBackgroundImagePath,
                 settings.CustomBackgroundImageOpacity,
-                Math.Clamp(settings.CustomBackgroundImageBlurRadius, 0.0, 40.0)),
+                Math.Clamp(settings.CustomBackgroundImageBlurRadius, 0.0, 30.0),
+                Enum.IsDefined(settings.CustomBackgroundSurfaceStyle)
+                    ? settings.CustomBackgroundSurfaceStyle
+                    : CustomBackgroundSurfaceStyle.Clear),
             new LyricStylePreferences(
                 settings.DesktopLyricUseCustomMainColor,
                 settings.DesktopLyricCustomMainColor,
