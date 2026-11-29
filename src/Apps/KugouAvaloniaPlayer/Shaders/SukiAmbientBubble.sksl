@@ -1,0 +1,111 @@
+// SukiUI Bubble ambient background shader adapted to VelaShaderEffect uniforms.
+// Uniforms auto-injected by VelaShaderEffect:
+//   iResolution (float2), iTime (float), iIsDark (float), iAlpha (float),
+//   iBase (float3), iColor1 (float3 = Primary), iColor2 (float3 = Accent).
+
+float hash12(float2 p) {
+    float3 p3 = fract(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float3 blendOverlay(float3 base, float3 blend) {
+    return float3(
+        base.r < 0.5 ? (2.0 * base.r * blend.r) : (1.0 - 2.0 * (1.0 - base.r) * (1.0 - blend.r)),
+        base.g < 0.5 ? (2.0 * base.g * blend.g) : (1.0 - 2.0 * (1.0 - base.g) * (1.0 - blend.g)),
+        base.b < 0.5 ? (2.0 * base.b * blend.b) : (1.0 - 2.0 * (1.0 - base.b) * (1.0 - blend.b))
+    );
+}
+
+float3 blendOverlayDark(float3 base, float3 blend) {
+    float3 result;
+    result.r = (base.r < 0.5) ? (5.0 * base.r * blend.r) : (4.0 - 2.0 * (3.0 - base.r) * (4.0 - blend.r));
+    result.g = (base.g < 0.5) ? (5.0 * base.g * blend.g) : (4.0 - 2.0 * (3.0 - base.g) * (4.0 - blend.g));
+    result.b = (base.b < 0.5) ? (5.0 * base.b * blend.b) : (4.0 - 2.0 * (3.0 - base.b) * (4.0 - blend.b));
+    return mix(base, clamp(result, 0.0, 1.0), 0.5);
+}
+
+mat2 rot2d(float a) {
+    float s = sin(a);
+    float c = cos(a);
+    return mat2(c, -s, s, c);
+}
+
+float2 hash22(float2 p) {
+    p = float2(dot(p, float2(2127.1, 81.17)), dot(p, float2(1269.5, 283.37)));
+    return fract(sin(p) * 43758.5453);
+}
+
+float gradNoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+
+    float n = mix(
+        mix(dot(-1.0 + 2.0 * hash22(i + float2(0.0, 0.0)), f - float2(0.0, 0.0)),
+            dot(-1.0 + 2.0 * hash22(i + float2(1.0, 0.0)), f - float2(1.0, 0.0)), u.x),
+        mix(dot(-1.0 + 2.0 * hash22(i + float2(0.0, 1.0)), f - float2(0.0, 1.0)),
+            dot(-1.0 + 2.0 * hash22(i + float2(1.0, 1.0)), f - float2(1.0, 1.0)), u.x),
+        u.y);
+    return 0.42 + 0.42 * n;
+}
+
+float3 computeBubble(float2 tuv, float3 primary, float3 accent, float isDark) {
+    float opacityLayer1 = 0.95;
+    float opacityLayer2 = 0.85 - (isDark * 0.5);
+
+    float primaryOpacity = mix(1.1, 0.52, isDark);
+    float3 primaryWithOpacity = primary * primaryOpacity;
+
+    float accentOpacity = mix(1.0, 0.9, isDark);
+    float3 accentWithOpacity = accent * accentOpacity;
+
+    float2 rtuv = tuv * rot2d(radians(-5.0));
+
+    float3 layer1Color = mix(float3(0.0), primaryWithOpacity, opacityLayer1);
+    float3 layer1 = mix(layer1Color, accentWithOpacity * 0.85, smoothstep(-0.3, 0.4, rtuv.x));
+
+    float3 layer2Color = mix(float3(0.0), accentWithOpacity, opacityLayer2);
+    float3 layer2 = mix(layer2Color, primaryWithOpacity * 0.65, smoothstep(-0.2, 0.3, rtuv.x));
+
+    return mix(layer1, layer2, smoothstep(0.8, -0.5, tuv.y));
+}
+
+half4 main(float2 fragCoord) {
+    float2 res = max(iResolution, float2(1.0));
+    float2 uv = fragCoord / res;
+    float ratio = res.x / res.y;
+
+    float2 tuv = uv - 0.5;
+    float t = iTime * 0.1;
+
+    float degree = gradNoise(float2(t * 0.15, tuv.x * tuv.y));
+
+    tuv.y *= 0.7 / ratio;
+    tuv *= rot2d(radians((degree - 0.5) * 720.0 + 180.0));
+    tuv.y *= ratio;
+
+    float frequency = 1.0;
+    float amplitude = 155.0;
+    float speed = t * 0.1;
+    tuv.x += sin(tuv.y * frequency + speed) / amplitude;
+    tuv.y += sin(tuv.x * frequency * 1.5 + speed) / (amplitude * 0.5);
+
+    // Smoothly track Light <-> Dark transition via VelaShaderBackground's lerped iBase luminance
+    float darkFactor = clamp((0.95 - iBase.r) / (0.95 - 0.08), 0.0, 1.0);
+
+    float3 lightBase = float3(0.95, 0.95, 0.95);
+    float3 darkBase = float3(47.0 / 255.0, 27.0 / 255.0, 47.0 / 255.0);
+
+    float3 colLight = blendOverlay(lightBase, computeBubble(tuv, iColor1, iColor2, 0.0));
+    // Matches SukiMainHost's 10% white softening veil in Light mode
+    colLight = mix(colLight, float3(1.0), 0.1);
+
+    float3 colDark = blendOverlayDark(darkBase, computeBubble(tuv, iColor1, iColor2, 1.0));
+
+    float3 col = mix(colLight, colDark, darkFactor);
+    col += (hash12(fragCoord) - 0.5) / 255.0;
+
+    float a = clamp(iAlpha, 0.0, 1.0);
+    return half4(clamp(col, 0.0, 1.0) * a, a);
+}

@@ -26,14 +26,14 @@
                     <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#180B0B0B" />
                     <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#FFF4F4F4" />
 
-                    <!-- Ambient shader background translucent surface palette (lightweight alpha blend, zero blur) -->
-                    <SolidColorBrush x:Key="KugouAmbientSidebarSurfaceBrush" Color="#B5FFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientPanelSurfaceBrush" Color="#B0FFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientCardSurfaceBrush" Color="#8CFFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientPillSurfaceBrush" Color="#A6FFFFFF" />
+                    <!-- Ambient shader background translucent surface palette (SukiUI-matched airy light glass, zero blur) -->
+                    <SolidColorBrush x:Key="KugouAmbientSidebarSurfaceBrush" Color="#C2FFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientPanelSurfaceBrush" Color="#BDFFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientCardSurfaceBrush" Color="#C8FFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientPillSurfaceBrush" Color="#99FFFFFF" />
                     <SolidColorBrush x:Key="KugouAmbientInteractiveHoverBrush" Color="#CCFFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientNavHoverPillBrush" Color="#100B0B0B" />
-                    <SolidColorBrush x:Key="KugouAmbientNavSelectedPillBrush" Color="#1A0B0B0B" />
+                    <SolidColorBrush x:Key="KugouAmbientNavHoverPillBrush" Color="#0E0B0B0B" />
+                    <SolidColorBrush x:Key="KugouAmbientNavSelectedPillBrush" Color="#180562EF" />
 
                     <!-- Custom-background frosted glass surface palette (Vela neutral luminous tint) -->
                     <SolidColorBrush x:Key="KugouGlassSidebarSurfaceBrush" Color="#A3FFFFFF" />
@@ -56,14 +56,14 @@
                     <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#24F2F2F2" />
                     <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#FF242424" />
 
-                    <!-- Ambient shader background translucent surface palette (lightweight alpha blend, zero blur) -->
-                    <SolidColorBrush x:Key="KugouAmbientSidebarSurfaceBrush" Color="#8214141A" />
-                    <SolidColorBrush x:Key="KugouAmbientPanelSurfaceBrush" Color="#7A16161E" />
-                    <SolidColorBrush x:Key="KugouAmbientCardSurfaceBrush" Color="#6620202A" />
-                    <SolidColorBrush x:Key="KugouAmbientPillSurfaceBrush" Color="#751A1A22" />
-                    <SolidColorBrush x:Key="KugouAmbientInteractiveHoverBrush" Color="#99262630" />
-                    <SolidColorBrush x:Key="KugouAmbientNavHoverPillBrush" Color="#14FFFFFF" />
-                    <SolidColorBrush x:Key="KugouAmbientNavSelectedPillBrush" Color="#22FFFFFF" />
+                    <!-- Ambient shader background translucent surface palette (SukiUI-matched luminous dark mist, zero blur) -->
+                    <SolidColorBrush x:Key="KugouAmbientSidebarSurfaceBrush" Color="#10E8E8F2" />
+                    <SolidColorBrush x:Key="KugouAmbientPanelSurfaceBrush" Color="#0DE8E8F2" />
+                    <SolidColorBrush x:Key="KugouAmbientCardSurfaceBrush" Color="#10FFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientPillSurfaceBrush" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientInteractiveHoverBrush" Color="#1FFFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientNavHoverPillBrush" Color="#12FFFFFF" />
+                    <SolidColorBrush x:Key="KugouAmbientNavSelectedPillBrush" Color="#1EFFFFFF" />
 
                     <!-- Custom-background frosted glass surface palette (Vela neutral smoky tint) -->
                     <SolidColorBrush x:Key="KugouGlassSidebarSurfaceBrush" Color="#9618181A" />

@@ -287,11 +287,13 @@
                     </vela:VelaNavigationView.PageTemplate>
 
                     <vela:VelaNavigationView.BackgroundContent>
-                        <Panel>
-                            <vela:VelaShaderBackground Preset="Gradient"
+                        <Panel ClipToBounds="True">
+                            <vela:VelaShaderBackground ShaderFile="SukiAmbientBubble.sksl"
+                                                       PrimaryColor="#0A59F7"
+                                                       SecondaryColor="#F7A80A"
                                                        IsAnimated="False"
-                                                       Intensity="0.76"
                                                        TransitionDuration="0.55"
+                                                       Margin="-150"
                                                        IsVisible="{Binding !HasCustomBackgroundImage}" />
                             <vela:VelaBackgroundLayer ImageSource="{Binding CustomBackgroundImage}"
                                                       ContentOpacity="{Binding CustomBackgroundOpacity}"

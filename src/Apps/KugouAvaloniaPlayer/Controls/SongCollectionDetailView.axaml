@@ -16,9 +16,9 @@
                     <Color x:Key="CollectionHeroOverlayTop">#14000000</Color>
                     <Color x:Key="CollectionHeroOverlayMid">#22000000</Color>
                     <Color x:Key="CollectionHeroOverlayBottom">#40000000</Color>
-                    <Color x:Key="CollectionHeroFadeStart">#00000000</Color>
-                    <Color x:Key="CollectionHeroFadeMid">#18000000</Color>
-                    <Color x:Key="CollectionHeroFadeEnd">#3C000000</Color>
+                    <Color x:Key="CollectionHeroFadeStart">#00FFFFFF</Color>
+                    <Color x:Key="CollectionHeroFadeMid">#30FFFFFF</Color>
+                    <Color x:Key="CollectionHeroFadeEnd">#ECF5F7FC</Color>
                     <SolidColorBrush x:Key="CollectionCoverBorderBrush" Color="#70FFFFFF" />
                     <SolidColorBrush x:Key="CollectionCoverBackgroundBrush" Color="#28FFFFFF" />
                     <SolidColorBrush x:Key="CollectionHeroIconButtonBrush" Color="#2AFFFFFF" />
@@ -33,9 +33,9 @@
                     <Color x:Key="CollectionHeroOverlayTop">#28000000</Color>
                     <Color x:Key="CollectionHeroOverlayMid">#40000000</Color>
                     <Color x:Key="CollectionHeroOverlayBottom">#70000000</Color>
-                    <Color x:Key="CollectionHeroFadeStart">#00000000</Color>
-                    <Color x:Key="CollectionHeroFadeMid">#30000000</Color>
-                    <Color x:Key="CollectionHeroFadeEnd">#66000000</Color>
+                    <Color x:Key="CollectionHeroFadeStart">#001B1728</Color>
+                    <Color x:Key="CollectionHeroFadeMid">#581B1728</Color>
+                    <Color x:Key="CollectionHeroFadeEnd">#BA1B1728</Color>
                     <SolidColorBrush x:Key="CollectionCoverBorderBrush" Color="#66FFFFFF" />
                     <SolidColorBrush x:Key="CollectionCoverBackgroundBrush" Color="#24191919" />
                     <SolidColorBrush x:Key="CollectionHeroIconButtonBrush" Color="#30000000" />
@@ -152,7 +152,7 @@
         <Grid Grid.Row="0"
               Height="188"
               ClipToBounds="False">
-            <Border CornerRadius="20"
+            <Border CornerRadius="24,24,0,0"
                     ClipToBounds="True"
                     IsVisible="{DynamicResource KugouHeroBackgroundImageVisible}"
                     Background="{DynamicResource VelaSurfaceMutedBrush}">
