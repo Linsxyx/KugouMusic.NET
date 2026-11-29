@@ -16,7 +16,7 @@ public class ViewLocator : IDataTemplate
         new()
         {
             [typeof(LoginViewModel)] = static () => new LoginView(),
-            [typeof(SearchViewModel)] = static () => new SearchView(),
+            [typeof(OnlineCollectionDetailViewModel)] = static () => new OnlineCollectionDetailView(),
             [typeof(UserCloudViewModel)] = static () => new UserCloudView(),
             [typeof(SingerViewModel)] = static () => new SingerView(),
             [typeof(EqSettingsViewModel)] = static () => new EqSettingsView(),

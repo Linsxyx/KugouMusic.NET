@@ -1,11 +1,8 @@
 using System;
-using ZLinq;
 using System.Threading.Tasks;
 using Avalonia.Collections;
-using Avalonia.Controls.Notifications;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using CommunityToolkit.Mvvm.Messaging;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KugouAvaloniaPlayer.Models;
@@ -16,31 +13,28 @@ namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class SearchViewModel(
     SearchClient searchClient,
-    PlaylistClient playlistClient,
-    AlbumClient albumClient,
+    IOnlineCollectionDetailViewModelFactory collectionDetailFactory,
     INavigationService navigationService,
     PlayerViewModel player,
     ISongInteractionService songInteractions,
-    IMessenger messenger,
-    IKugouToastManager toastManager,
-    ILogger<SearchViewModel> logger) : PageViewModelBase
+    ILogger<SearchViewModel> logger) : ObservableObject
 {
     private const string DefaultSongCover = "avares://KugouAvaloniaPlayer/Assets/default_song.webp";
-    private const string DefaultCardCover = "avares://KugouAvaloniaPlayer/Assets/default_listcard.webp";
     private const string DefaultSingerCover = "avares://KugouAvaloniaPlayer/Assets/default_singer.webp";
-    private const int PlaylistSongPageSize = 200;
-    private string _currentDetailId = "";
-    private long _currentAlbumAuthorId;
-    private long _currentAlbumId;
 
-    private int _currentDetailPage = 1;
-    private DetailType _currentDetailType = DetailType.None;
+    private int _searchVersion;
 
-    // 用于收藏歌单的信息
-    private string _currentPlaylistGlobalId = "";
-    private string _currentPlaylistName = "";
+    [ObservableProperty]
+    public partial bool IsOpen { get; set; }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SelectedSearchTypeIndex))]
+    [NotifyPropertyChangedFor(nameof(IsSongType))]
+    [NotifyPropertyChangedFor(nameof(IsPlaylistType))]
+    [NotifyPropertyChangedFor(nameof(IsAlbumType))]
+    [NotifyPropertyChangedFor(nameof(IsSingerType))]
+    [NotifyPropertyChangedFor(nameof(IsCurrentResultEmpty))]
+    [NotifyPropertyChangedFor(nameof(ResultSummary))]
     public partial SearchType CurrentSearchType { get; set; } = SearchType.Song;
 
     public int SelectedSearchTypeIndex
@@ -55,44 +49,105 @@ public partial class SearchViewModel(
             if (target == CurrentSearchType)
                 return;
 
-            SwitchSearchType(target.ToString());
+            SwitchSearchType(target);
         }
     }
 
-    [ObservableProperty]
-    public partial string? DetailCover { get; set; }
+    public bool IsSongType => CurrentSearchType == SearchType.Song;
+    public bool IsPlaylistType => CurrentSearchType == SearchType.Playlist;
+    public bool IsAlbumType => CurrentSearchType == SearchType.Album;
+    public bool IsSingerType => CurrentSearchType == SearchType.Singer;
 
     [ObservableProperty]
-    public partial string? DetailSubTitle { get; set; }
-
-    [ObservableProperty]
-    public partial string? DetailTitle { get; set; }
-
-    private bool _hasMoreDetails = true;
-    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsCurrentResultEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowInitialPrompt))]
+    [NotifyPropertyChangedFor(nameof(ResultSummary))]
     public partial bool HasSearched { get; set; }
 
     [ObservableProperty]
-    public partial bool IsLoadingMoreDetails { get; set; }
-
-    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(SearchCommand))]
+    [NotifyPropertyChangedFor(nameof(IsCurrentResultEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowInitialPrompt))]
+    [NotifyPropertyChangedFor(nameof(ResultSummary))]
     public partial bool IsSearching { get; set; }
 
     [ObservableProperty]
-    public partial bool IsShowingDetail { get; set; }
-
-    [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(SearchCommand))]
+    [NotifyPropertyChangedFor(nameof(HasSearchKeyword))]
+    [NotifyPropertyChangedFor(nameof(TopBarDisplayText))]
     public partial string SearchKeyword { get; set; } = "";
 
-    public override string DisplayName => "搜索";
-    public override string Icon => "/Assets/Search.svg";
+    [ObservableProperty]
+    public partial string LastSearchedKeyword { get; set; } = "";
+
+    public bool HasSearchKeyword => !string.IsNullOrWhiteSpace(SearchKeyword);
+
+    public string TopBarDisplayText =>
+        HasSearchKeyword ? SearchKeyword.Trim() : "搜索歌曲、歌手、歌单或专辑...";
+
+    public bool ShowInitialPrompt => !HasSearched && !IsSearching;
+
+    public int CurrentResultCount => CurrentSearchType switch
+    {
+        SearchType.Song => Songs.Count,
+        SearchType.Playlist => Playlists.Count,
+        SearchType.Album => Albums.Count,
+        SearchType.Singer => Singers.Count,
+        _ => 0
+    };
+
+    public bool IsCurrentResultEmpty => HasSearched && !IsSearching && CurrentResultCount == 0;
+
+    public string ResultSummary
+    {
+        get
+        {
+            if (IsSearching)
+                return "正在检索...";
+            if (!HasSearched)
+                return "按 Enter 开始搜索";
+
+            var unit = CurrentSearchType switch
+            {
+                SearchType.Song => "首单曲",
+                SearchType.Playlist => "个歌单",
+                SearchType.Album => "张专辑",
+                SearchType.Singer => "位歌手",
+                _ => "条结果"
+            };
+            return $"找到 {CurrentResultCount} {unit}";
+        }
+    }
 
     public AvaloniaList<SongItem> Songs { get; } = new();
     public AvaloniaList<SearchPlaylistItem> Playlists { get; } = new();
     public AvaloniaList<SearchAlbumItem> Albums { get; } = new();
     public AvaloniaList<SearchAuthorItem> Singers { get; } = new();
-    public AvaloniaList<SongItem> DetailSongs { get; } = new();
+
+    partial void OnSearchKeywordChanged(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) && (HasSearched || IsSearching))
+        {
+            _searchVersion++;
+            IsSearching = false;
+            HasSearched = false;
+            LastSearchedKeyword = string.Empty;
+            ClearResults();
+            NotifyResultStateChanged();
+        }
+    }
+
+    [RelayCommand]
+    private void Open()
+    {
+        IsOpen = true;
+    }
+
+    [RelayCommand]
+    private void Close()
+    {
+        IsOpen = false;
+    }
 
     [RelayCommand]
     private Task PlaySong(SongItem? song) =>
@@ -116,43 +171,48 @@ public partial class SearchViewModel(
     [RelayCommand]
     private void ViewSongSinger(SingerLite? singer)
     {
-        if (singer != null)
-            songInteractions.NavigateToSinger(singer);
+        if (singer == null)
+            return;
+
+        IsOpen = false;
+        songInteractions.NavigateToSinger(singer);
     }
 
-    // 当前是否显示歌单详情（用于控制收藏按钮可见性）
-    public bool IsPlaylistDetail => _currentDetailType == DetailType.Playlist;
-    public bool IsAlbumDetail => _currentDetailType == DetailType.Album;
-    public bool CanCollectDetail => IsPlaylistDetail || IsAlbumDetail;
+    private bool CanSearch() => !string.IsNullOrWhiteSpace(SearchKeyword);
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanSearch), AllowConcurrentExecutions = true)]
     private async Task Search()
     {
-        if (string.IsNullOrWhiteSpace(SearchKeyword)) return;
+        var keyword = SearchKeyword.Trim();
+        if (string.IsNullOrWhiteSpace(keyword))
+            return;
 
+        var version = ++_searchVersion;
+        var searchType = CurrentSearchType;
+
+        LastSearchedKeyword = keyword;
         HasSearched = true;
-        IsShowingDetail = false;
-
         IsSearching = true;
-        logger.LogInformation("正在搜索: {Keyword}, 类型: {Type}", SearchKeyword, CurrentSearchType);
+        logger.LogInformation("正在搜索: {Keyword}, 类型: {Type}", keyword, searchType);
 
         ClearResults();
+        NotifyResultStateChanged();
 
         try
         {
-            switch (CurrentSearchType)
+            switch (searchType)
             {
                 case SearchType.Song:
-                    await SearchSongs();
+                    await SearchSongsAsync(keyword, version);
                     break;
                 case SearchType.Playlist:
-                    await SearchPlaylists();
+                    await SearchPlaylistsAsync(keyword, version);
                     break;
                 case SearchType.Album:
-                    await SearchAlbums();
+                    await SearchAlbumsAsync(keyword, version);
                     break;
                 case SearchType.Singer:
-                    await SearchSingers();
+                    await SearchSingersAsync(keyword, version);
                     break;
             }
         }
@@ -162,7 +222,11 @@ public partial class SearchViewModel(
         }
         finally
         {
-            IsSearching = false;
+            if (version == _searchVersion)
+            {
+                IsSearching = false;
+                NotifyResultStateChanged();
+            }
         }
     }
 
@@ -174,26 +238,44 @@ public partial class SearchViewModel(
         Singers.Clear();
     }
 
-    private async Task SearchSongs()
+    private void NotifyResultStateChanged()
     {
-        var results = await searchClient.SearchAsync(SearchKeyword);
+        OnPropertyChanged(nameof(CurrentResultCount));
+        OnPropertyChanged(nameof(IsCurrentResultEmpty));
+        OnPropertyChanged(nameof(ResultSummary));
+    }
+
+    private async Task SearchSongsAsync(string keyword, int version)
+    {
+        var results = await searchClient.SearchAsync(keyword);
+        if (version != _searchVersion)
+            return;
+
         foreach (var item in results)
             Songs.Add(ConvertSong(item));
     }
 
-    private async Task SearchPlaylists()
+    private async Task SearchPlaylistsAsync(string keyword, int version)
     {
         for (var page = 1; ; page++)
         {
+            if (version != _searchVersion)
+                return;
+
             try
             {
-                var results = await searchClient.SearchSpecialAsync(SearchKeyword, page,pageSize:100);
-                if (results == null || results.Count == 0) break;
+                var results = await searchClient.SearchSpecialAsync(keyword, page, pageSize: 100);
+                if (version != _searchVersion)
+                    return;
+
+                if (results == null || results.Count == 0)
+                    break;
 
                 foreach (var item in results)
                     Playlists.Add(item);
 
-                if (results.Count < 100) break;
+                if (results.Count < 100)
+                    break;
             }
             catch (Exception ex)
             {
@@ -203,19 +285,27 @@ public partial class SearchViewModel(
         }
     }
 
-    private async Task SearchAlbums()
+    private async Task SearchAlbumsAsync(string keyword, int version)
     {
         for (var page = 1; ; page++)
         {
+            if (version != _searchVersion)
+                return;
+
             try
             {
-                var results = await searchClient.SearchAlbumAsync(SearchKeyword, page,pageSize:100);
-                if (results == null || results.Count == 0) break;
-                
+                var results = await searchClient.SearchAlbumAsync(keyword, page, pageSize: 100);
+                if (version != _searchVersion)
+                    return;
+
+                if (results == null || results.Count == 0)
+                    break;
+
                 foreach (var item in results)
                     Albums.Add(item);
 
-                if (results.Count < 100) break;
+                if (results.Count < 100)
+                    break;
             }
             catch (Exception ex)
             {
@@ -225,11 +315,14 @@ public partial class SearchViewModel(
         }
     }
 
-    private async Task SearchSingers()
+    private async Task SearchSingersAsync(string keyword, int version)
     {
         try
         {
-            var results = await searchClient.SearchAuthorAsync(SearchKeyword, pageSize: 50);
+            var results = await searchClient.SearchAuthorAsync(keyword, pageSize: 50);
+            if (version != _searchVersion)
+                return;
+
             if (results == null || results.Count == 0)
                 return;
 
@@ -241,100 +334,34 @@ public partial class SearchViewModel(
         }
     }
 
-    [RelayCommand]
-    private void SwitchSearchType(string type)
+    private void SwitchSearchType(SearchType target)
     {
-        if (!Enum.TryParse<SearchType>(type, out var searchType)) return;
-        CurrentSearchType = searchType;
-        IsShowingDetail = false;
+        CurrentSearchType = target;
         ClearResults();
-        if (!string.IsNullOrWhiteSpace(SearchKeyword)) _ = Search();
+        NotifyResultStateChanged();
+
+        if (!string.IsNullOrWhiteSpace(SearchKeyword))
+            _ = Search();
     }
 
     [RelayCommand]
-    private void ClearSearch()
+    private void OpenPlaylist(SearchPlaylistItem? item)
     {
-        ResetSearchState();
-        navigationService.GoBack();
-    }
+        if (item == null)
+            return;
 
-    private void ResetSearchState()
-    {
-        SearchKeyword = string.Empty;
-        IsSearching = false;
-        IsShowingDetail = false;
-        HasSearched = false;
-
-        _currentDetailType = DetailType.None;
-        _currentDetailId = string.Empty;
-        _currentDetailPage = 1;
-        _hasMoreDetails = true;
-        DetailTitle = null;
-        DetailSubTitle = null;
-        DetailCover = null;
-        _currentAlbumId = 0;
-        _currentAlbumAuthorId = 0;
-        _currentPlaylistGlobalId = string.Empty;
-        _currentPlaylistName = string.Empty;
-
-        ClearResults();
-        DetailSongs.Clear();
-        OnPropertyChanged(nameof(IsPlaylistDetail));
-        OnPropertyChanged(nameof(IsAlbumDetail));
-        OnPropertyChanged(nameof(CanCollectDetail));
+        IsOpen = false;
+        navigationService.NavigateTransient(collectionDetailFactory.CreatePlaylist(item));
     }
 
     [RelayCommand]
-    private async Task OpenPlaylist(SearchPlaylistItem? item)
+    private void OpenAlbum(SearchAlbumItem? item)
     {
-        if (item == null) return;
+        if (item == null)
+            return;
 
-        // 初始化状态
-        _currentDetailType = DetailType.Playlist;
-        OnPropertyChanged(nameof(IsPlaylistDetail));
-        OnPropertyChanged(nameof(IsAlbumDetail));
-        OnPropertyChanged(nameof(CanCollectDetail));
-        _currentDetailId = item.GlobalId;
-        _currentDetailPage = 1;
-        _hasMoreDetails = true;
-
-        // 保存收藏歌单所需的信息
-        _currentPlaylistGlobalId = item.GlobalId;
-        _currentPlaylistName = item.Name;
-
-        DetailTitle = item.Name;
-        DetailSubTitle = $"{item.SongCount} 首歌曲 - {item.CreatorName}";
-        DetailCover = item.Cover ?? DefaultCardCover;
-
-        IsShowingDetail = true;
-        DetailSongs.Clear();
-
-        await LoadMoreDetailsInternal();
-    }
-
-    [RelayCommand]
-    private async Task OpenAlbum(SearchAlbumItem? item)
-    {
-        if (item == null) return;
-
-        _currentDetailType = DetailType.Album;
-        OnPropertyChanged(nameof(IsPlaylistDetail));
-        OnPropertyChanged(nameof(IsAlbumDetail));
-        OnPropertyChanged(nameof(CanCollectDetail));
-        _currentDetailId = item.AlbumId.ToString();
-        _currentAlbumId = item.AlbumId;
-        _currentAlbumAuthorId = 0;
-        _currentDetailPage = 1;
-        _hasMoreDetails = true;
-
-        DetailTitle = item.Name;
-        DetailSubTitle = $"{item.SingerName}";
-        DetailCover = item.Cover ?? DefaultCardCover;
-
-        IsShowingDetail = true;
-        DetailSongs.Clear();
-
-        await LoadMoreDetailsInternal();
+        IsOpen = false;
+        navigationService.NavigateTransient(collectionDetailFactory.CreateAlbum(item));
     }
 
     [RelayCommand]
@@ -343,6 +370,7 @@ public partial class SearchViewModel(
         if (item is not { AuthorId: > 0 })
             return;
 
+        IsOpen = false;
         songInteractions.NavigateToSinger(new SingerLite
         {
             Id = item.AuthorId,
@@ -351,125 +379,14 @@ public partial class SearchViewModel(
         });
     }
 
-    [RelayCommand]
-    private async Task LoadMoreDetails()
-    {
-        if (IsLoadingMoreDetails || !_hasMoreDetails || !IsShowingDetail)
-            return;
-
-
-        _currentDetailPage++;
-        await LoadMoreDetailsInternal();
-    }
-
-    private async Task LoadMoreDetailsInternal()
-    {
-        IsLoadingMoreDetails = true;
-        try
-        {
-            if (_currentDetailType == DetailType.Playlist)
-            {
-                var data = await playlistClient.GetSongsAsync(_currentDetailId, _currentDetailPage, PlaylistSongPageSize);
-                if (data == null)
-                {
-                    logger.LogWarning("Playlist detail response is null. detailId={DetailId} page={Page}",
-                        _currentDetailId, _currentDetailPage);
-                    if (_currentDetailPage > 1) _currentDetailPage--;
-                    return;
-                }
-
-                if (data.Status != 1) logger.LogError("Error : {data.ErrorCode}" ,data.ErrorCode);
-                var songs = data.Songs;
-                if (songs.Count < PlaylistSongPageSize) _hasMoreDetails = false;
-
-                var songItems = songs.AsValueEnumerable().Select(s =>
-                {
-                    var singerName = s.Singers.Count > 0 ? string.Join("、", s.Singers.AsValueEnumerable().Select(x => x.Name).ToArray()) : "未知";
-                    return new SongItem
-                    {
-                        Name = s.Name,
-                        Singer = singerName,
-                        Hash = s.Hash,
-                        AlbumId = s.AlbumId,
-                        AlbumName = s.Album?.Name ?? "",
-                        Singers = s.Singers,
-                        Cover = string.IsNullOrWhiteSpace(s.Cover) ? DefaultSongCover : s.Cover,
-                        DurationSeconds = s.DurationMs / 1000.0
-                    };
-                }).ToList();
-
-                if (songItems.AsValueEnumerable().Any())
-                    DetailSongs.AddRange(songItems);
-            }
-            else if (_currentDetailType == DetailType.Album)
-            {
-                var songs = await albumClient.GetSongsAsync(_currentDetailId, _currentDetailPage, 50);
-
-                if (songs == null || songs.Count < 50) _hasMoreDetails = false;
-
-                if (songs != null)
-                {
-                    var songItems = songs.AsValueEnumerable().Select(s =>
-                    {
-                        var singerName = s.Singers.Count > 0
-                            ? string.Join("、", s.Singers.AsValueEnumerable().Select(x => x.Name).ToArray())
-                            : "未知";
-
-                        return new SongItem
-                        {
-                            Name = s.Name,
-                            Singer = singerName,
-                            Hash = s.Hash,
-                            AlbumId = s.AlbumId,
-                            AlbumName = s.AlbumInfo.AlbumName,
-                            Singers = s.Singers,
-                            Cover = string.IsNullOrWhiteSpace(s.Cover) ? DefaultSongCover : s.Cover,
-                            DurationSeconds = s.DurationMs / 1000.0
-                        };
-                    }).ToList();
-
-                    if (songItems.AsValueEnumerable().Any())
-                    {
-                        if (_currentAlbumAuthorId <= 0)
-                        {
-                            var authorId = songItems
-                                .AsValueEnumerable().SelectMany(x => x.Singers)
-                                .Select(x => x.Id)
-                                .FirstOrDefault(x => x > 0);
-                            if (authorId > 0)
-                                _currentAlbumAuthorId = authorId;
-                        }
-
-                        DetailSongs.AddRange(songItems);
-                    }
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "加载详情失败");
-            if (_currentDetailPage > 1) _currentDetailPage--;
-        }
-        finally
-        {
-            IsLoadingMoreDetails = false;
-        }
-    }
-
-    [RelayCommand]
-    private void GoBack()
-    {
-        IsShowingDetail = false;
-        DetailSongs.Clear();
-    }
-
     public async Task SearchAsync(string keyword)
     {
         SearchKeyword = keyword;
+        IsOpen = true;
         await Search();
     }
 
-    private SongItem ConvertSong(SongInfo item)
+    private static SongItem ConvertSong(SongInfo item)
     {
         return new SongItem
         {
@@ -482,88 +399,5 @@ public partial class SearchViewModel(
             Cover = string.IsNullOrWhiteSpace(item.Cover) ? DefaultSongCover : item.Cover,
             DurationSeconds = item.Duration
         };
-    }
-
-    [RelayCommand]
-    private async Task CollectPlaylist()
-    {
-        if (_currentDetailType == DetailType.Playlist)
-        {
-            await CollectPlaylistInternalAsync();
-            return;
-        }
-
-        if (_currentDetailType == DetailType.Album)
-            await CollectAlbumInternalAsync();
-    }
-
-    private async Task CollectPlaylistInternalAsync()
-    {
-        if (string.IsNullOrEmpty(_currentPlaylistGlobalId))
-            return;
-
-        try
-        {
-            var result = await playlistClient.CollectPlaylistAsync(_currentPlaylistName, _currentPlaylistGlobalId);
-            if (result != null)
-            {
-                messenger.Send(new PlaylistCollectionChangedEvent(PlaylistChangeKind.Created));
-                toastManager.CreateToast()
-                    .OfType(NotificationType.Success)
-                    .WithTitle("收藏成功")
-                    .WithContent($"已将「{_currentPlaylistName}」收藏到我的歌单")
-                    .Dismiss().After(TimeSpan.FromSeconds(3))
-                    .Dismiss().ByClicking()
-                    .Queue();
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "收藏歌单失败");
-            toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("收藏失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(3))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-    }
-
-    private async Task CollectAlbumInternalAsync()
-    {
-        if (_currentAlbumId <= 0 || string.IsNullOrWhiteSpace(DetailTitle))
-            return;
-
-        try
-        {
-            var result = await playlistClient.CollectAlbumAsync(
-                DetailTitle,
-                _currentAlbumId,
-                _currentAlbumAuthorId);
-
-            if (result != null)
-            {
-                messenger.Send(new PlaylistCollectionChangedEvent(PlaylistChangeKind.Created));
-                toastManager.CreateToast()
-                    .OfType(NotificationType.Success)
-                    .WithTitle("收藏成功")
-                    .WithContent($"已将专辑「{DetailTitle}」收藏到我的歌单")
-                    .Dismiss().After(TimeSpan.FromSeconds(3))
-                    .Dismiss().ByClicking()
-                    .Queue();
-            }
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "收藏专辑失败");
-            toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("收藏失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(3))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
     }
 }

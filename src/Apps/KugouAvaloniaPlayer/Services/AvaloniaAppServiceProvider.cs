@@ -80,6 +80,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<IAppUpdateService>().As(Singleton).To<AppUpdateService>()
         .Bind<ISingerViewModelFactory>().To<SingerViewModelFactory>()
         .Bind<IDiscoverTagViewModelFactory>().To<DiscoverTagViewModelFactory>()
+        .Bind<IOnlineCollectionDetailViewModelFactory>().To<OnlineCollectionDetailViewModelFactory>()
         .Bind<IDesktopLyricViewModelFactory>().As(Singleton).To<DesktopLyricViewModelFactory>()
         .Bind<UserCreatedPlaylistCacheService>().As(Singleton).To<UserCreatedPlaylistCacheService>()
 

@@ -234,6 +234,8 @@ public partial class MainWindow : KugouWindow
             if (change.OldValue is MainWindowViewModel oldViewModel)
                 UnsubscribeDialogEvents(oldViewModel);
             _isDialogOpen = false;
+            SearchPalette.CloseOnEscape = true;
+            SearchPalette.EnableGlobalShortcut = true;
             if (change.NewValue is MainWindowViewModel newViewModel)
             {
                 newViewModel.ToastManager.AttachHost(ToastHost);
@@ -241,6 +243,7 @@ public partial class MainWindow : KugouWindow
                 newViewModel.DialogManager.OnDialogShown += OnDialogShown;
                 newViewModel.DialogManager.OnDialogDismissed += OnDialogDismissed;
                 newViewModel.PropertyChanged += OnMainViewModelPropertyChanged;
+                newViewModel.Search.PropertyChanged += OnSearchViewModelPropertyChanged;
                 PopulateNavigationItems(newViewModel);
                 SyncSelectedNavItem(newViewModel.SelectedMenuPage);
             }
@@ -339,6 +342,12 @@ public partial class MainWindow : KugouWindow
         }
     }
 
+    private void OnSearchViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SearchViewModel.CurrentSearchType) && SearchPalette.IsPaletteOpen)
+            SearchPalette.FocusSearchBox();
+    }
+
     private void SyncSelectedNavItem(PageViewModelBase? selectedPage)
     {
         _syncingNavSelection = true;
@@ -355,13 +364,24 @@ public partial class MainWindow : KugouWindow
         }
     }
 
-    private void OnDialogShown(object? sender, KugouDialogManagerEventArgs e) => _isDialogOpen = true;
+    private void OnDialogShown(object? sender, KugouDialogManagerEventArgs e)
+    {
+        _isDialogOpen = true;
+        SearchPalette.CloseOnEscape = false;
+        SearchPalette.EnableGlobalShortcut = false;
+    }
 
-    private void OnDialogDismissed(object? sender, KugouDialogManagerEventArgs e) => _isDialogOpen = false;
+    private void OnDialogDismissed(object? sender, KugouDialogManagerEventArgs e)
+    {
+        _isDialogOpen = false;
+        SearchPalette.CloseOnEscape = true;
+        SearchPalette.EnableGlobalShortcut = true;
+    }
 
     private void UnsubscribeDialogEvents(MainWindowViewModel vm)
     {
         vm.PropertyChanged -= OnMainViewModelPropertyChanged;
+        vm.Search.PropertyChanged -= OnSearchViewModelPropertyChanged;
         vm.ToastManager.DetachHost(ToastHost);
         vm.DialogManager.DetachHost(DialogHost);
         vm.DialogManager.OnDialogShown -= OnDialogShown;

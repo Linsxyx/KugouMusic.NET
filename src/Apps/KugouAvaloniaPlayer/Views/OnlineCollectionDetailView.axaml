@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+             xmlns:localControls="using:KugouAvaloniaPlayer.Controls"
+             x:Class="KugouAvaloniaPlayer.Views.OnlineCollectionDetailView"
+             x:DataType="vm:OnlineCollectionDetailViewModel">
+    <Grid Margin="15">
+        <localControls:SongCollectionDetailView
+            PlaybackCommands="{Binding $parent[localControls:KugouWindow].((vm:MainWindowViewModel)DataContext).Player}"
+            SongInteractions="{Binding $parent[localControls:KugouWindow].((vm:MainWindowViewModel)DataContext).SongInteractions}"
+            Cover="{Binding DetailCover}"
+            Title="{Binding DetailTitle}"
+            Subtitle="{Binding DetailSubTitle}"
+            Songs="{Binding Songs}"
+            LoadMoreCommand="{Binding LoadMoreCommand}"
+            BackCommand="{Binding GoBackCommand}"
+            IsLoading="{Binding IsLoading}"
+            IsLoadingMore="{Binding IsLoadingMore}"
+            LoadingText="正在加载歌曲..."
+            LoadingMoreText="加载更多..."
+            ListPadding="0,0,0,50"
+            ShowAddLoadedSongsToQueueButton="{Binding CanCollect}"
+            HeroActionCommand="{Binding CollectCommand}"
+            HeroActionText="{Binding CollectTooltip}"
+            HeroActionIconData="{x:Static kc:KugouIcons.Star}"
+            HeroActionIsVisible="{Binding CanCollect}" />
+    </Grid>
+</UserControl>

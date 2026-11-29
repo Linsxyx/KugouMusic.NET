@@ -43,7 +43,6 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly INetworkConnectivityService _networkConnectivityService;
     private readonly IUiPreferencesState _uiPreferencesState;
     private readonly IVipEntitlementService _vipEntitlementService;
-    private readonly SearchViewModel _searchViewModel;
     private readonly UserCloudViewModel _userCloudViewModel;
     private readonly KgSessionManager _sessionManager;
     private readonly SettingViewModel _settingViewModel;
@@ -96,9 +95,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _isClosingDesktopLyricForShutdown;
     private bool _isDisposed;
 
-    [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(SearchCommand))]
-    public partial string SearchKeyword { get; set; } = "";
+    public string SearchShortcutHint => OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl+K";
 
     [ObservableProperty]
     public partial string? UserAvatar { get; set; }
@@ -149,7 +146,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _navigationService = navigationService;
 
         LoginViewModel = loginViewModel;
-        _searchViewModel = searchViewModel;
+        Search = searchViewModel;
         _userCloudViewModel = userCloudViewModel;
         _settingViewModel = settingViewModel;
         PlaylistsViewModel = myPlaylistsViewModel;
@@ -343,6 +340,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public PlayerViewModel Player { get; }
     public ISongInteractionService SongInteractions { get; }
     public NowPlayingViewModel NowPlaying { get; }
+    public SearchViewModel Search { get; }
     public IKugouToastManager ToastManager { get; }
     public IKugouDialogManager DialogManager { get; }
 
@@ -676,19 +674,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         await _dailyRecommendViewModel.LoadContentAsync();
     }
 
-    [RelayCommand(CanExecute = nameof(CanSearch))]
-    private async Task Search()
+    [RelayCommand]
+    private void OpenSearch()
     {
-        if (string.IsNullOrWhiteSpace(SearchKeyword))
-            return;
-
-        _navigationService.NavigateTransient(_searchViewModel);
-        await _searchViewModel.SearchAsync(SearchKeyword);
-    }
-
-    private bool CanSearch()
-    {
-        return !string.IsNullOrWhiteSpace(SearchKeyword);
+        Search.IsOpen = true;
     }
 
     [RelayCommand]

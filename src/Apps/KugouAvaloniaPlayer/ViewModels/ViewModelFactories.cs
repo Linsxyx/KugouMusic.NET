@@ -1,3 +1,4 @@
+using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using CommunityToolkit.Mvvm.Messaging;
 using KugouAvaloniaPlayer.Services;
@@ -78,5 +79,45 @@ public sealed class DesktopLyricViewModelFactory(
             uiPreferencesState,
             canMousePassthrough ?? desktopLyricMousePassthroughService.IsSupported,
             usesSeparateLockOverlay: !desktopLyricMousePassthroughService.SupportsSelectiveHitTesting);
+    }
+}
+
+public interface IOnlineCollectionDetailViewModelFactory
+{
+    OnlineCollectionDetailViewModel CreatePlaylist(SearchPlaylistItem item);
+    OnlineCollectionDetailViewModel CreateAlbum(SearchAlbumItem item);
+}
+
+public sealed class OnlineCollectionDetailViewModelFactory(
+    PlaylistClient playlistClient,
+    AlbumClient albumClient,
+    INavigationService navigationService,
+    IMessenger messenger,
+    IKugouToastManager toastManager,
+    ILogger<OnlineCollectionDetailViewModel> logger)
+    : IOnlineCollectionDetailViewModelFactory
+{
+    public OnlineCollectionDetailViewModel CreatePlaylist(SearchPlaylistItem item)
+    {
+        return OnlineCollectionDetailViewModel.CreateForPlaylist(
+            item,
+            playlistClient,
+            albumClient,
+            navigationService,
+            messenger,
+            toastManager,
+            logger);
+    }
+
+    public OnlineCollectionDetailViewModel CreateAlbum(SearchAlbumItem item)
+    {
+        return OnlineCollectionDetailViewModel.CreateForAlbum(
+            item,
+            playlistClient,
+            albumClient,
+            navigationService,
+            messenger,
+            toastManager,
+            logger);
     }
 }

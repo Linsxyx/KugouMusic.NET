@@ -1,0 +1,197 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vela="using:Vela.Avalonia.Controls"
+             xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:models="using:KuGou.Net.Abstractions.Models"
+             x:Class="KugouAvaloniaPlayer.Controls.SearchOverlayContent"
+             x:Name="SearchOverlayRoot"
+             x:DataType="vm:SearchViewModel">
+
+    <Grid>
+        <!-- Initial Prompt -->
+        <StackPanel HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Margin="24,42"
+                    Spacing="8"
+                    IsVisible="{Binding ShowInitialPrompt}">
+            <Border Width="42"
+                    Height="42"
+                    CornerRadius="{StaticResource VelaRadiusPill}"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource VelaSurfaceMutedBrush}">
+                <PathIcon Data="{x:Static kc:KugouIcons.Search}"
+                          Width="18"
+                          Height="18"
+                          Foreground="{DynamicResource VelaTextMutedBrush}" />
+            </Border>
+            <TextBlock Text="输入关键词后按 Enter 开始搜索"
+                       FontSize="{StaticResource KaTextBodySm}"
+                       FontWeight="Medium"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+            <TextBlock Text="支持单曲、歌单、专辑与歌手 · 点击歌单/专辑/歌手将直达详情页"
+                       FontSize="{StaticResource VelaTextXs}"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource VelaTextMutedBrush}" />
+        </StackPanel>
+
+        <!-- Loading -->
+        <StackPanel Orientation="Horizontal"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Margin="24,52"
+                    Spacing="10"
+                    IsVisible="{Binding IsSearching}">
+            <kc:KugouLoading Width="24" Height="24" />
+            <TextBlock Text="正在检索中..."
+                       FontSize="{StaticResource KaTextBodySm}"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+        </StackPanel>
+
+        <!-- Empty Result -->
+        <StackPanel HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Margin="24,48"
+                    Spacing="6"
+                    IsVisible="{Binding IsCurrentResultEmpty}">
+            <TextBlock Text="{Binding LastSearchedKeyword, StringFormat='未找到与「{0}」相关的结果'}"
+                       FontSize="{StaticResource KaTextBodySm}"
+                       FontWeight="Medium"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+            <TextBlock Text="可以尝试更换关键词或切换上方搜索分类"
+                       FontSize="{StaticResource VelaTextXs}"
+                       HorizontalAlignment="Center"
+                       Foreground="{DynamicResource VelaTextMutedBrush}" />
+        </StackPanel>
+
+        <!-- Songs -->
+        <vela:VelaListBox Classes="SongList"
+                          Variant="Plain"
+                          ShowSelectionIndicator="False"
+                          ShowDividers="False"
+                          ItemsSource="{Binding Songs}"
+                          Padding="6,4,6,12">
+            <vela:VelaListBox.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="HasSearched" />
+                    <Binding Path="!IsSearching" />
+                    <Binding Path="!IsCurrentResultEmpty" />
+                    <Binding Path="IsSongType" />
+                </MultiBinding>
+            </vela:VelaListBox.IsVisible>
+            <vela:VelaListBox.Header>
+                <Grid ColumnDefinitions="56, *, 160, 76, 88" Margin="18,6,18,2">
+                    <TextBlock Grid.Column="1" Text="歌曲" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="专辑" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="时长" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="操作" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" />
+                </Grid>
+            </vela:VelaListBox.Header>
+            <vela:VelaListBox.ItemTemplate>
+                <DataTemplate DataType="vm:SongItem">
+                    <kc:SongListItemControl
+                        PlayCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).PlaySongCommand}"
+                        AddToNextCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).AddSongToNextCommand}"
+                        ShowPlaylistDialogCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ShowSongPlaylistDialogCommand}"
+                        ViewSingerCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ViewSongSingerCommand}" />
+                </DataTemplate>
+            </vela:VelaListBox.ItemTemplate>
+        </vela:VelaListBox>
+
+        <!-- Playlists -->
+        <ScrollViewer Padding="12,8,12,14"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <ScrollViewer.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="HasSearched" />
+                    <Binding Path="!IsSearching" />
+                    <Binding Path="!IsCurrentResultEmpty" />
+                    <Binding Path="IsPlaylistType" />
+                </MultiBinding>
+            </ScrollViewer.IsVisible>
+            <ItemsRepeater ItemsSource="{Binding Playlists}">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout MinItemWidth="184"
+                                       MinItemHeight="236"
+                                       MinColumnSpacing="8"
+                                       MinRowSpacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate DataType="models:SearchPlaylistItem">
+                        <kc:MediaCard Cover="{Binding Cover}"
+                                      Title="{Binding Name}"
+                                      Subtitle="{Binding SongCount, StringFormat='{}{0} 首'}"
+                                      Command="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).OpenPlaylistCommand}"
+                                      CommandParameter="{Binding .}" />
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+        </ScrollViewer>
+
+        <!-- Albums -->
+        <ScrollViewer Padding="12,8,12,14"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <ScrollViewer.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="HasSearched" />
+                    <Binding Path="!IsSearching" />
+                    <Binding Path="!IsCurrentResultEmpty" />
+                    <Binding Path="IsAlbumType" />
+                </MultiBinding>
+            </ScrollViewer.IsVisible>
+            <ItemsRepeater ItemsSource="{Binding Albums}">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout MinItemWidth="184"
+                                       MinItemHeight="236"
+                                       MinColumnSpacing="8"
+                                       MinRowSpacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate DataType="models:SearchAlbumItem">
+                        <kc:MediaCard Cover="{Binding Cover}"
+                                      Title="{Binding Name}"
+                                      Subtitle="{Binding SongCount, StringFormat='{}{0} 首'}"
+                                      Command="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).OpenAlbumCommand}"
+                                      CommandParameter="{Binding .}" />
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+        </ScrollViewer>
+
+        <!-- Singers -->
+        <ScrollViewer Padding="12,8,12,14"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <ScrollViewer.IsVisible>
+                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="HasSearched" />
+                    <Binding Path="!IsSearching" />
+                    <Binding Path="!IsCurrentResultEmpty" />
+                    <Binding Path="IsSingerType" />
+                </MultiBinding>
+            </ScrollViewer.IsVisible>
+            <ItemsRepeater ItemsSource="{Binding Singers}">
+                <ItemsRepeater.Layout>
+                    <UniformGridLayout MinItemWidth="184"
+                                       MinItemHeight="236"
+                                       MinColumnSpacing="8"
+                                       MinRowSpacing="8" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate DataType="models:SearchAuthorItem">
+                        <kc:MediaCard Cover="{Binding Cover}"
+                                      Title="{Binding Name}"
+                                      Subtitle="{Binding AudioCount, StringFormat='{}{0} 首歌曲'}"
+                                      Command="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).OpenSingerCommand}"
+                                      CommandParameter="{Binding .}" />
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

@@ -150,11 +150,35 @@
         <Style Selector="Border#WindowHost.custom-bg Border.TopBarGlassPill Button.WindowControlsButton PathIcon">
             <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
         </Style>
-        <Style Selector="Border#WindowHost.custom-bg vela|VelaInput#TopBarSearchInput /template/ Border#PART_Border">
+        <Style Selector="Button#TopBarSearchButton">
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Width" Value="248" />
+            <Setter Property="Padding" Value="12,0,8,0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderSubtleBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button#TopBarSearchButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource VelaSurfaceRaisedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
+        </Style>
+        <Style Selector="Button#TopBarSearchButton TextBlock.SearchPlaceholder">
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextMutedBrush}" />
+        </Style>
+        <Style Selector="Button#TopBarSearchButton TextBlock.SearchPlaceholder.has-keyword">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button#TopBarSearchButton">
             <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
-            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
-            <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowResting}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button#TopBarSearchButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
     </localControls:KugouWindow.Styles>
 
@@ -167,10 +191,60 @@
             CornerRadius="{StaticResource VelaRadiusItem}"
             ClipToBounds="True"
             Background="{DynamicResource VelaBackgroundBrush}">
+        <Grid>
         <vela:VelaDialogHost x:Name="DialogHost">
+            <vela:VelaCommandPalette x:Name="SearchPalette"
+                                     IsOpen="{Binding Search.IsOpen, Mode=TwoWay}"
+                                     SearchText="{Binding Search.SearchKeyword, Mode=TwoWay}"
+                                     SearchCommand="{Binding Search.SearchCommand}"
+                                     PlaceholderText="输入歌曲、歌手、歌单或专辑..."
+                                     ClearSearchOnOpen="False"
+                                     ShowClearButton="True"
+                                     EnableGlobalShortcut="True"
+                                     PanelWidth="800"
+                                     PanelMaxHeight="600"
+                                     PanelMargin="24,56,24,24">
+                <vela:VelaCommandPalette.SearchRightContent>
+                    <Button Classes="Basic"
+                            Command="{Binding Search.SearchCommand}"
+                            Padding="8,4"
+                            CornerRadius="{StaticResource KaRadiusSm}"
+                            Cursor="Hand"
+                            ToolTip.Tip="开始搜索 (Enter)">
+                        <TextBlock Text="搜索"
+                                   FontSize="{StaticResource VelaTextXs}"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource VelaAccentBrush}" />
+                    </Button>
+                </vela:VelaCommandPalette.SearchRightContent>
+
+                <vela:VelaCommandPalette.HeaderContent>
+                    <Grid ColumnDefinitions="Auto,*"
+                          Margin="14,8">
+                        <vela:VelaSegmentedControl Grid.Column="0"
+                                                   HorizontalAlignment="Left"
+                                                   SelectedIndex="{Binding Search.SelectedSearchTypeIndex, Mode=TwoWay}">
+                            <vela:VelaSegmentedItem Content="单曲" />
+                            <vela:VelaSegmentedItem Content="歌单" />
+                            <vela:VelaSegmentedItem Content="专辑" />
+                            <vela:VelaSegmentedItem Content="歌手" />
+                        </vela:VelaSegmentedControl>
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding Search.ResultSummary}"
+                                   FontSize="{StaticResource VelaTextXs}"
+                                   VerticalAlignment="Center"
+                                   HorizontalAlignment="Right"
+                                   Margin="12,0,2,0"
+                                   Foreground="{DynamicResource VelaTextMutedBrush}" />
+                    </Grid>
+                </vela:VelaCommandPalette.HeaderContent>
+
+                <vela:VelaCommandPalette.ResultsContent>
+                    <localControls:SearchOverlayContent DataContext="{Binding Search}" />
+                </vela:VelaCommandPalette.ResultsContent>
+
             <vela:VelaDrawerHost x:Name="DrawerHost">
             <Grid Name="MainGrid">
-                <vela:VelaToastHost x:Name="ToastHost" />
 
                 <vela:VelaNavigationView x:Name="AppNav"
                                          DisplayMode="Left"
@@ -317,18 +391,41 @@
                                         Spacing="8"
                                         VerticalAlignment="Center"
                                         chrome:WindowDecorationProperties.ElementRole="User">
-                                <vela:VelaInput x:Name="TopBarSearchInput"
-                                                Text="{Binding SearchKeyword}"
-                                                PlaceholderText="输入歌曲、歌手、歌单或专辑..."
-                                                LeadingIcon="{x:Static localControls:KugouIcons.Search}"
-                                                IsClearable="True"
-                                                Size="Small"
-                                                Width="260"
-                                                VerticalAlignment="Center">
-                                    <vela:VelaInput.KeyBindings>
-                                        <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
-                                    </vela:VelaInput.KeyBindings>
-                                </vela:VelaInput>
+                                <Button x:Name="TopBarSearchButton"
+                                        Command="{Binding OpenSearchCommand}"
+                                        VerticalAlignment="Center"
+                                        ToolTip.Tip="打开悬浮搜索"
+                                        chrome:WindowDecorationProperties.ElementRole="User">
+                                    <Grid ColumnDefinitions="Auto,*,Auto"
+                                          ColumnSpacing="8"
+                                          VerticalAlignment="Center">
+                                        <PathIcon Grid.Column="0"
+                                                  Width="13"
+                                                  Height="13"
+                                                  Data="{x:Static localControls:KugouIcons.Search}"
+                                                  Foreground="{DynamicResource VelaTextMutedBrush}"
+                                                  VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1"
+                                                   Classes="SearchPlaceholder"
+                                                   Classes.has-keyword="{Binding Search.HasSearchKeyword}"
+                                                   Text="{Binding Search.TopBarDisplayText}"
+                                                   FontSize="{StaticResource VelaTextXs}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   VerticalAlignment="Center" />
+                                        <Border Grid.Column="2"
+                                                Padding="5,1"
+                                                CornerRadius="5"
+                                                BorderThickness="1"
+                                                VerticalAlignment="Center"
+                                                Background="{DynamicResource VelaSurfaceBrush}"
+                                                BorderBrush="{DynamicResource VelaBorderSubtleBrush}">
+                                            <TextBlock Text="{Binding SearchShortcutHint}"
+                                                       FontSize="10"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                        </Border>
+                                    </Grid>
+                                </Button>
                                 <Border Classes="TopBarGlassPill"
                                         VerticalAlignment="Center"
                                         chrome:WindowDecorationProperties.ElementRole="User">
@@ -516,7 +613,10 @@
                                       ZIndex="300" />
             </Grid>
             </vela:VelaDrawerHost>
+            </vela:VelaCommandPalette>
         </vela:VelaDialogHost>
+        <vela:VelaToastHost x:Name="ToastHost" />
+        </Grid>
     </Border>
     </Panel>
     </LayoutTransformControl>

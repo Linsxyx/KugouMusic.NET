@@ -2,9 +2,9 @@ using Avalonia.Controls;
 
 namespace KugouAvaloniaPlayer.Views;
 
-public partial class SearchView : UserControl
+public partial class OnlineCollectionDetailView : UserControl
 {
-    public SearchView()
+    public OnlineCollectionDetailView()
     {
         InitializeComponent();
     }
