@@ -10,8 +10,8 @@
         <Grid x:Name="LayoutGrid" ColumnDefinitions="116,*" ColumnSpacing="20">
             <Grid x:Name="SideNavigation" RowDefinitions="Auto,*">
                 <StackPanel Margin="0,2,0,12" Spacing="2" HorizontalAlignment="Center">
-                    <TextBlock Text="设置" FontSize="19" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                    <TextBlock Text="偏好设置" FontSize="11" Opacity="0.55" HorizontalAlignment="Center" />
+                    <TextBlock Text="设置" FontSize="{StaticResource VelaTextLg}" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="偏好设置" FontSize="{StaticResource VelaTextXs}" Foreground="{DynamicResource VelaTextMutedBrush}" HorizontalAlignment="Center" />
                 </StackPanel>
                 <ScrollViewer Grid.Row="1"
                               HorizontalScrollBarVisibility="Disabled"
@@ -32,8 +32,8 @@
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
                         <Border Classes="HeaderIconTile"><PathIcon Data="{Binding SelectedCategory.Icon}" /></Border>
                         <StackPanel Grid.Column="1" x:Name="CategoryHeading" VerticalAlignment="Center" Spacing="2">
-                            <TextBlock Text="{Binding SelectedCategory.Title}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding SelectedCategory.Description}" FontSize="12" Foreground="{DynamicResource SukiLowText}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SelectedCategory.Title}" FontSize="{StaticResource VelaTextXl}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding SelectedCategory.Description}" FontSize="{StaticResource VelaTextXs}" Foreground="{DynamicResource VelaTextSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
                         <vela:VelaSelect Size="Small" Grid.Column="1" x:Name="CompactNavigation" Classes="SettingsCategoryPicker" IsVisible="False" MaxWidth="Infinity" HorizontalAlignment="Stretch" VerticalAlignment="Center" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}">
                             <vela:VelaSelect.ItemTemplate><DataTemplate x:DataType="models:SettingsCategory"><TextBlock Text="{Binding Title}" /></DataTemplate></vela:VelaSelect.ItemTemplate>

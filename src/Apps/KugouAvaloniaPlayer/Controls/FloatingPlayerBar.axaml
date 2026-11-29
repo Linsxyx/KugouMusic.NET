@@ -328,14 +328,13 @@
                            FontFamily="Monospace"
                            Classes="BarTime"
                            VerticalAlignment="Center" />
-                <vela:VelaElasticSlider x:Name="ProgressSlider"
-                                        Grid.Column="1"
-                                        Minimum="0"
-                                        Maximum="{Binding Player.TotalDurationSeconds}"
-                                        Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
-                                        Step="0.1"
-                                        Classes="MediaProgress MediaDark"
-                                        VerticalAlignment="Center" />
+                <Slider x:Name="ProgressSlider"
+                        Grid.Column="1"
+                        Minimum="0"
+                        Maximum="{Binding Player.TotalDurationSeconds}"
+                        Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
+                        Classes="MediaProgress MediaDark"
+                        VerticalAlignment="Center" />
                 <TextBlock Grid.Column="2"
                            Text="{Binding Player.TotalDurationSeconds, Converter={StaticResource SecondsToTimeConverter}}"
                            FontSize="11"

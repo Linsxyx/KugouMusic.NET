@@ -22,7 +22,6 @@
             LoadingText="正在加载..."
             LoadingMoreText="正在加载更多..."
             ListPadding="0,0,0,50"
-            TitleFontSize="24"
             HeroDropdownItems="{Binding SortOptions}"
             HeroDropdownSelectedItem="{Binding CurrentSortText, Mode=TwoWay}"
              />
@@ -39,7 +38,6 @@
                 BackCommand="{Binding $parent[localControls:KugouWindow].((vm:MainWindowViewModel)DataContext).NavigateBackCommand}"
                 LoadingText="正在加载专辑..."
                 ListPadding="0,0,0,50"
-                TitleFontSize="24"
                 HeroDropdownItems="{Binding SortOptions}"
                 HeroDropdownSelectedItem="{Binding CurrentSortText, Mode=TwoWay}"
                 ShowSongList="False"
@@ -49,7 +47,7 @@
                             Classes="CollectionPanel"
                             Margin="0,15,0,0"
                             Padding="22,16,22,0"
-                            CornerRadius="18">
+                            CornerRadius="{StaticResource KaRadiusCard}">
                 <Grid>
                     <ScrollViewer Padding="0,0,0,50"
                                   VerticalScrollBarVisibility="Auto"
@@ -80,7 +78,7 @@
                                 Spacing="10">
                         <kc:KugouLoading Width="40" Height="40" />
                         <TextBlock Text="正在加载专辑..."
-                                   Foreground="{DynamicResource SukiLiquid2}" />
+                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal"
@@ -92,7 +90,7 @@
                         <kc:KugouLoading Width="20" Height="20" />
                         <TextBlock Text="正在加载更多专辑..."
                                    VerticalAlignment="Center"
-                                   Foreground="{DynamicResource SukiLiquid2}" />
+                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </StackPanel>
                 </Grid>
             </kc:KugouGlassCard>
@@ -113,7 +111,6 @@
             LoadingText="正在加载专辑..."
             LoadingMoreText="正在加载更多..."
             ListPadding="0,0,0,50"
-            TitleFontSize="24"
             ShowAddLoadedSongsToQueueButton="True"
             HeroActionCommand="{Binding CollectAlbumCommand}"
             HeroActionIconData="{x:Static kc:KugouIcons.Star}"

@@ -17,27 +17,25 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <x:String x:Key="DailyRecommendHeroBackground">avares://KugouAvaloniaPlayer/Assets/daily-recommend-hero.webp</x:String>
-                    <Color x:Key="DailyHeroOverlayTop">#100B1D42</Color>
-                    <Color x:Key="DailyHeroOverlayMid">#180B1D42</Color>
-                    <Color x:Key="DailyHeroOverlayBottom">#300B1D42</Color>
-                    <Color x:Key="DailyHeroFadeStart">#00FFFFFF</Color>
-                    <Color x:Key="DailyHeroFadeMid">#28FFFFFF</Color>
-                    <Color x:Key="DailyHeroFadeEnd">#F6FFFFFF</Color>
-                    <SolidColorBrush x:Key="DailyTableHeadingBrush" Color="#6D78A0" />
-                    <SolidColorBrush x:Key="DailyHeroActionBrush" Color="#78101B35" />
-                    <SolidColorBrush x:Key="DailyHeroActionHoverBrush" Color="#9018273E" />
+                    <Color x:Key="DailyHeroOverlayTop">#14000000</Color>
+                    <Color x:Key="DailyHeroOverlayMid">#22000000</Color>
+                    <Color x:Key="DailyHeroOverlayBottom">#40000000</Color>
+                    <Color x:Key="DailyHeroFadeStart">#00FBFBFB</Color>
+                    <Color x:Key="DailyHeroFadeMid">#40FBFBFB</Color>
+                    <Color x:Key="DailyHeroFadeEnd">#F6FBFBFB</Color>
+                    <SolidColorBrush x:Key="DailyHeroActionBrush" Color="#78131313" />
+                    <SolidColorBrush x:Key="DailyHeroActionHoverBrush" Color="#96191919" />
                     <SolidColorBrush x:Key="DailyHeroActionBorderBrush" Color="#78FFFFFF" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
                     <x:String x:Key="DailyRecommendHeroBackground">avares://KugouAvaloniaPlayer/Assets/daily-recommend-hero-dark.webp</x:String>
-                    <Color x:Key="DailyHeroOverlayTop">#24101B35</Color>
-                    <Color x:Key="DailyHeroOverlayMid">#34101B35</Color>
-                    <Color x:Key="DailyHeroOverlayBottom">#68101B35</Color>
-                    <Color x:Key="DailyHeroFadeStart">#0012192A</Color>
-                    <Color x:Key="DailyHeroFadeMid">#A012192A</Color>
-                    <Color x:Key="DailyHeroFadeEnd">#FF12192A</Color>
-                    <SolidColorBrush x:Key="DailyTableHeadingBrush" Color="#9CA8C6" />
+                    <Color x:Key="DailyHeroOverlayTop">#28000000</Color>
+                    <Color x:Key="DailyHeroOverlayMid">#40000000</Color>
+                    <Color x:Key="DailyHeroOverlayBottom">#70000000</Color>
+                    <Color x:Key="DailyHeroFadeStart">#00131313</Color>
+                    <Color x:Key="DailyHeroFadeMid">#A0131313</Color>
+                    <Color x:Key="DailyHeroFadeEnd">#FF131313</Color>
                     <SolidColorBrush x:Key="DailyHeroActionBrush" Color="#2A000000" />
                     <SolidColorBrush x:Key="DailyHeroActionHoverBrush" Color="#44000000" />
                     <SolidColorBrush x:Key="DailyHeroActionBorderBrush" Color="#30FFFFFF" />
@@ -48,30 +46,30 @@
 
     <UserControl.Styles>
         <Style Selector="TextBlock.daily-table-heading">
-            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource DailyTableHeadingBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         </Style>
         <Style Selector="Border.daily-badge">
             <Setter Property="Background" Value="#26FFFFFF" />
             <Setter Property="BorderBrush" Value="#36FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Padding" Value="10,4" />
         </Style>
         <Style Selector="Border.daily-fm-panel">
             <Setter Property="Background" Value="{DynamicResource DailyHeroActionBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource DailyHeroActionBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="18" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
             <Setter Property="Padding" Value="16" />
-            <Setter Property="BoxShadow" Value="0 18 42 0 #30050A24" />
+            <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowFloating}" />
         </Style>
         <Style Selector="Button.fm-glass-icon">
             <Setter Property="Background" Value="#18FFFFFF" />
             <Setter Property="BorderBrush" Value="#2CFFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
@@ -82,11 +80,11 @@
             <Setter Property="Background" Value="#20FFFFFF" />
             <Setter Property="BorderBrush" Value="#36FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Padding" Value="9,4" />
             <Setter Property="Foreground" Value="White" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.fm-pool-toggle:pointerover">
@@ -95,10 +93,10 @@
         <Style Selector="Button.fm-play-fab">
             <Setter Property="Width" Value="38" />
             <Setter Property="Height" Value="38" />
-            <Setter Property="Background" Value="#F4F1FF" />
+            <Setter Property="Background" Value="#F4F4F4" />
             <Setter Property="BorderBrush" Value="#80FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
@@ -109,7 +107,7 @@
             <Setter Property="Background" Value="#18FFFFFF" />
             <Setter Property="BorderBrush" Value="#2CFFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
@@ -129,9 +127,9 @@
             <Grid Grid.Row="0"
                   Height="188"
                   ClipToBounds="False">
-                <Border CornerRadius="16,16,0,0"
+                <Border CornerRadius="24,24,0,0"
                         ClipToBounds="True"
-                        Background="{DynamicResource SukiPrimaryColorLow}">
+                        Background="{DynamicResource VelaSurfaceMutedBrush}">
                     <Grid>
                         <Image asyncImageLoader:ImageLoader.Source="{DynamicResource DailyRecommendHeroBackground}"
                                IsVisible="{DynamicResource KugouHeroBackgroundImageVisible}"
@@ -168,18 +166,18 @@
                         <Border Classes="daily-badge"
                                 HorizontalAlignment="Left">
                             <TextBlock Text="DAILY RECOMMENDATION"
-                                       FontSize="11"
-                                       FontWeight="Heavy"
+                                       FontSize="{StaticResource VelaTextXs}"
+                                       FontWeight="SemiBold"
                                        Foreground="White" />
                         </Border>
                         <TextBlock Text="每日推荐"
-                                   FontSize="34"
+                                   FontSize="{StaticResource VelaText2xl}"
                                    FontWeight="Bold"
                                    Foreground="White"
                                    TextTrimming="CharacterEllipsis"
                                    MaxWidth="520" />
                         <TextBlock Text="{Binding DailyRecommendSubtitle}"
-                                   FontSize="14"
+                                   FontSize="{StaticResource VelaTextSm}"
                                    Foreground="#DCE5FF"
                                    TextTrimming="CharacterEllipsis"
                                    MaxWidth="520" />
@@ -198,8 +196,8 @@
                                                 Spacing="8"
                                                 VerticalAlignment="Center">
                                         <TextBlock Text="{Binding FmCardTitle}"
-                                                   FontSize="21"
-                                                   FontWeight="Bold"
+                                                   FontSize="{StaticResource VelaTextLg}"
+                                                   FontWeight="SemiBold"
                                                    Foreground="White"
                                                    TextTrimming="CharacterEllipsis"
                                                    MaxWidth="180" />
@@ -269,7 +267,7 @@
                                              VerticalAlignment="Center" />
                                     <Border Width="75"
                                             Height="75"
-                                            CornerRadius="999"
+                                            CornerRadius="{StaticResource VelaRadiusPill}"
                                             BorderBrush="#B8FFFFFF"
                                             BorderThickness="2"
                                             ClipToBounds="True"
@@ -332,7 +330,7 @@
             <kc:KugouGlassCard Grid.Row="1"
                             Margin="0,15,0,0"
                             Padding="14,10,14,0"
-                            CornerRadius="18">
+                            CornerRadius="{StaticResource KaRadiusCard}">
                 <Grid>
                     <vela:VelaListBox Classes="SongList"
                                       Variant="Plain"

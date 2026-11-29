@@ -28,7 +28,7 @@
 
     <Border Name="ItemShell"
             Classes="SongListItemShell"
-            CornerRadius="14"
+            CornerRadius="{StaticResource VelaRadiusItem}"
             Background="Transparent"
             Margin="6,2"
             Padding="12,7"
@@ -41,7 +41,7 @@
             <Border Grid.Column="0"
                     Width="44"
                     Height="44"
-                    CornerRadius="8"
+                    CornerRadius="{StaticResource KaRadiusSm}"
                     ClipToBounds="True"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
@@ -60,18 +60,18 @@
                 <TextBlock Text="{Binding Name}"
                            Classes="SongTitle"
                            Classes.playing="{Binding IsPlaying}"
-                           FontSize="13.5"
+                           FontSize="{StaticResource KaTextBodySm}"
                            FontWeight="SemiBold"
                            TextTrimming="CharacterEllipsis" />
                 <TextBlock Text="{Binding Singer}"
-                           FontSize="12"
+                           FontSize="{StaticResource VelaTextXs}"
                            Classes="SongArtist"
                            TextTrimming="CharacterEllipsis" />
             </StackPanel>
 
             <TextBlock Grid.Column="2"
                        Text="{Binding AlbumName}"
-                       FontSize="12.5"
+                       FontSize="{StaticResource VelaTextXs}"
                        Margin="0,0,12,0"
                        VerticalAlignment="Center"
                        Classes="SongAlbum"
@@ -79,7 +79,7 @@
 
             <TextBlock Grid.Column="3"
                        Text="{Binding DurationSeconds, Converter={StaticResource SecondsToTimeConverter}}"
-                       FontSize="12"
+                       FontSize="{StaticResource VelaTextXs}"
                        FontFeatures="+tnum"
                        Classes="SongDuration"
                        VerticalAlignment="Center" />

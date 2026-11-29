@@ -57,11 +57,11 @@
         <localControls:SettingsCard>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
-                    <TextBlock Classes="RowTitle" Text="恢复默认设置" Foreground="{DynamicResource SukiDangerColor}" />
+                    <TextBlock Classes="RowTitle" Text="恢复默认设置" Foreground="{DynamicResource VelaDangerBrush}" />
                     <TextBlock Classes="RowHint" Text="保留本地音乐记录和服务器配置。" />
                 </StackPanel>
                 <Button Grid.Column="1" Classes="Basic" Command="{Binding ResetAllSettingsCommand}" MinWidth="88">
-                    <TextBlock Text="重置" Foreground="{DynamicResource SukiDangerColor}" />
+                    <TextBlock Text="重置" Foreground="{DynamicResource VelaDangerBrush}" />
                 </Button>
             </localControls:SettingsRow>
         </localControls:SettingsCard>

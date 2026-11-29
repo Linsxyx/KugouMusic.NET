@@ -11,7 +11,7 @@
              Name="PlaybackControlPanel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaLiquidGlass#MiniPlayer">
+        <Style Selector="kc|KugouGlassCard#MiniPlayer">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="Transitions">
                 <Transitions>
@@ -19,7 +19,7 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="vela|VelaLiquidGlass#MiniPlayer.hidden">
+        <Style Selector="kc|KugouGlassCard#MiniPlayer.hidden">
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
@@ -40,18 +40,14 @@
     </UserControl.Styles>
 
     <Grid>
-        <vela:VelaLiquidGlass Name="MiniPlayer"
-                              VerticalAlignment="Bottom"
-                              Margin="20,0,20,16"
-                              Padding="16,0"
-                              CornerRadius="24"
-                              BlurRadius="12"
-                              BevelWidth="16"
-                              Refraction="0.72"
-                              Dispersion="0.48"
-                              Specular="0.90"
-                              Classes.hidden="{Binding NowPlaying.IsOpen}"
-                              Height="74">
+        <kc:KugouGlassCard Name="MiniPlayer"
+                           IsOpaque="True"
+                           VerticalAlignment="Bottom"
+                           Margin="20,0,20,16"
+                           Padding="16,0"
+                           CornerRadius="{StaticResource VelaRadiusPanel}"
+                           Classes.hidden="{Binding NowPlaying.IsOpen}"
+                           Height="74">
 
             <Grid ColumnDefinitions="*, Auto, *">
 
@@ -68,7 +64,7 @@
                             IsVisible="{Binding Player.HasDisplayPlaybackQueue}"
                             VerticalAlignment="Center">
                         <Grid ColumnDefinitions="Auto, Auto">
-                            <Border CornerRadius="10"
+                            <Border CornerRadius="{StaticResource KaRadiusCompact}"
                                     ClipToBounds="True"
                                     Width="48"
                                     Height="48">
@@ -86,15 +82,14 @@
                                                           IsScrollingEnabled="{Binding Player.IsPlayingAudio}"
                                                           Width="200"
                                                           Height="18"
-                                                          FontWeight="Bold"
-                                                          FontSize="13"
-                                                          Foreground="{DynamicResource SukiText}" />
+                                                          FontWeight="SemiBold"
+                                                          FontSize="{StaticResource KaTextBodySm}"
+                                                          Foreground="{DynamicResource VelaForegroundBrush}" />
                                 <TextBlock Text="{Binding Player.DisplayedPlayingSong.Singer, TargetNullValue='Ready'}"
-                                           FontSize="12"
-                                           Opacity="0.55"
+                                           FontSize="{StaticResource VelaTextXs}"
                                            Width="200"
                                            TextTrimming="CharacterEllipsis"
-                                           Foreground="{DynamicResource SukiLowText}" />
+                                           Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                             </StackPanel>
                         </Grid>
                     </Button>
@@ -192,26 +187,25 @@
                           Margin="0,2,0,2">
                         <TextBlock
                             Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}"
-                            FontSize="11"
+                            FontSize="{StaticResource VelaTextXs}"
                             FontFeatures="+tnum"
-                            Opacity="0.6"
+                            Foreground="{DynamicResource VelaTextMutedBrush}"
                             Width="44"
                             TextAlignment="Right"
                             VerticalAlignment="Center" />
-                        <vela:VelaElasticSlider Grid.Column="1"
-                                                Minimum="0"
-                                                Maximum="{Binding Player.TotalDurationSeconds}"
-                                                Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
-                                                Step="0.1"
-                                                Margin="4,0"
-                                                HorizontalAlignment="Stretch"
-                                                VerticalAlignment="Center"
-                                                Classes="MediaProgress" />
+                        <Slider Grid.Column="1"
+                                Minimum="0"
+                                Maximum="{Binding Player.TotalDurationSeconds}"
+                                Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
+                                Margin="4,0"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Center"
+                                Classes="MediaProgress" />
                         <TextBlock Grid.Column="2"
                                    Text="{Binding Player.TotalDurationSeconds, Converter={StaticResource SecondsToTimeConverter}}"
-                                   FontSize="11"
+                                   FontSize="{StaticResource VelaTextXs}"
                                    FontFeatures="+tnum"
-                                   Opacity="0.6"
+                                   Foreground="{DynamicResource VelaTextMutedBrush}"
                                    Width="44"
                                    TextAlignment="Left"
                                    VerticalAlignment="Center" />
@@ -242,24 +236,20 @@
                                     ShowMode="TransientWithDismissOnPointerMoveAway"
                                     FlyoutPresenterTheme="{StaticResource TransparentFlyoutPresenterTheme}"
                                     OverlayInputPassThroughElement="{Binding #PlaybackControlPanel}">
-                                <vela:VelaLiquidGlass Width="48"
-                                                      Height="164"
-                                                      CornerRadius="24"
-                                                      BlurRadius="14"
-                                                      BevelWidth="12"
-                                                      Refraction="0.65"
-                                                      Dispersion="0.40"
-                                                      Specular="0.85"
-                                                      Padding="0,12,0,12"
-                                                      Margin="6"
-                                                      Focusable="False">
+                                <kc:KugouGlassCard IsOpaque="True"
+                                                   Width="48"
+                                                   Height="164"
+                                                   CornerRadius="{StaticResource VelaRadiusPanel}"
+                                                   Padding="0,12,0,12"
+                                                   Margin="6"
+                                                   Focusable="False">
                                     <StackPanel Orientation="Vertical"
                                                 Spacing="8"
                                                 HorizontalAlignment="Center"
                                                 VerticalAlignment="Center">
                                         <TextBlock Focusable="False"
                                                    Text="{Binding Player.MusicVolume, StringFormat='{}{0:P0}'}"
-                                                   FontSize="11"
+                                                   FontSize="{StaticResource VelaTextXs}"
                                                    FontWeight="SemiBold"
                                                    FontFeatures="+tnum"
                                                    Foreground="{DynamicResource VelaForegroundBrush}"
@@ -273,7 +263,7 @@
                                                 HorizontalAlignment="Center"
                                                 PointerWheelChanged="VolumeSlider_OnPointerWheelChanged" />
                                     </StackPanel>
-                                </vela:VelaLiquidGlass>
+                                </kc:KugouGlassCard>
                             </Flyout>
                         </FlyoutBase.AttachedFlyout>
                         <Panel>
@@ -360,6 +350,6 @@
                 </StackPanel>
 
             </Grid>
-        </vela:VelaLiquidGlass>
+        </kc:KugouGlassCard>
     </Grid>
 </UserControl>

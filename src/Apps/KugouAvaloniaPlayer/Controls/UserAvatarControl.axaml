@@ -12,7 +12,7 @@
                 Command="{Binding ShowLoginDialogCommand}"
                 HorizontalAlignment="Stretch"
                 IsVisible="{Binding !IsLoggedIn}">
-            <TextBlock Text="点击登录" Foreground="{DynamicResource SukiLowText}" />
+            <TextBlock Text="点击登录" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
         </Button>
 
         <!-- 已登录状态 -->
@@ -22,18 +22,18 @@
             <StackPanel HorizontalAlignment="Center" Spacing="8">
                 <Border Width="60"
                         Height="60"
-                        CornerRadius="26"
+                        CornerRadius="{StaticResource VelaRadiusPill}"
                         ClipToBounds="True"
-                        Background="#E0E0E0">
+                        Background="{DynamicResource VelaSurfaceMutedBrush}">
                     <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar}"
                                          Stretch="UniformToFill" />
                 </Border>
                 <TextBlock Text="{Binding UserName}"
                            MaxWidth="130"
                            TextTrimming="CharacterEllipsis"
-                           FontSize="13"
+                           FontSize="{StaticResource KaTextBodySm}"
                            HorizontalAlignment="Center"
-                           Foreground="{DynamicResource SukiText}" />
+                           Foreground="{DynamicResource VelaForegroundBrush}" />
             </StackPanel>
         </Border>
     </Panel>

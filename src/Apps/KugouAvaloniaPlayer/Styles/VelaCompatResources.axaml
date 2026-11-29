@@ -9,71 +9,33 @@
             <system:TimeSpan x:Key="MediumAnimationDuration">0:0:0.25</system:TimeSpan>
             <system:TimeSpan x:Key="ShortAnimationDuration">0:0:0.15</system:TimeSpan>
 
+            <!-- KaMusic Vela-aligned design scale extensions -->
+            <x:Double x:Key="KaTextBodySm">13</x:Double>
+            <CornerRadius x:Key="KaRadiusSm">8</CornerRadius>
+            <CornerRadius x:Key="KaRadiusCompact">10</CornerRadius>
+            <CornerRadius x:Key="KaRadiusCard">16</CornerRadius>
+
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <x:Boolean x:Key="IsLight">True</x:Boolean>
                     <x:Boolean x:Key="IsDark">False</x:Boolean>
 
-                    <!-- Legacy Suki token bridge as Color (works on both Color & IBrush properties) -->
-                    <Color x:Key="SukiText">#FF111827</Color>
-                    <Color x:Key="SukiLowText">#FF6B7280</Color>
-                    <Color x:Key="SukiBackground">#FFF8FAFC</Color>
-                    <Color x:Key="SukiStrongBackground">#FFF1F5F9</Color>
-                    <Color x:Key="SukiCardBackground">#EBFFFFFF</Color>
-                    <Color x:Key="SukiBorder">#180F172A</Color>
-                    <Color x:Key="SukiBorderBrush">#180F172A</Color>
-                    <Color x:Key="SukiControlTouchBackground">#120F172A</Color>
-                    <Color x:Key="SukiDangerColor">#FFEF4444</Color>
-                    <Color x:Key="SukiPrimaryColor">#FF0EA5E9</Color>
-                    <Color x:Key="SukiPrimaryColor75">#BF0EA5E9</Color>
-                    <Color x:Key="SukiAccentColor75">#BF0EA5E9</Color>
-                    <Color x:Key="SukiPrimaryColorLow">#180EA5E9</Color>
-                    <Color x:Key="SukiPrimaryColor10">#1A0EA5E9</Color>
-                    <Color x:Key="SukiPrimaryColor5">#0D0EA5E9</Color>
-                    <Color x:Key="SukiPrimaryColor3">#080EA5E9</Color>
-                    <Color x:Key="SukiPrimaryColor1">#050EA5E9</Color>
-                    <Color x:Key="SukiPrimaryColor0">#000EA5E9</Color>
-                    <Color x:Key="SukiLiquid1">#CCFFFFFF</Color>
-                    <Color x:Key="SukiLiquid2">#FF64748B</Color>
-
-                    <SolidColorBrush x:Key="KugouIconBrush" Color="#18181B" />
-                    <SolidColorBrush x:Key="KugouCardSurfaceBrush" Color="#DEFFFFFF" />
-                    <SolidColorBrush x:Key="KugouCardOpaqueSurfaceBrush" Color="#FAFFFFFF" />
-                    <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#1C0EA5E9" />
-                    <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#0E0F172A" />
+                    <SolidColorBrush x:Key="KugouIconBrush" Color="#FF0B0B0B" />
+                    <SolidColorBrush x:Key="KugouCardSurfaceBrush" Color="#EBFFFFFF" />
+                    <SolidColorBrush x:Key="KugouCardOpaqueSurfaceBrush" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#180B0B0B" />
+                    <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#FFF4F4F4" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
                     <x:Boolean x:Key="IsLight">False</x:Boolean>
                     <x:Boolean x:Key="IsDark">True</x:Boolean>
 
-                    <!-- Legacy Suki token bridge as Color (works on both Color & IBrush properties) -->
-                    <Color x:Key="SukiText">#FFF4F4F5</Color>
-                    <Color x:Key="SukiLowText">#FFA1A1AA</Color>
-                    <Color x:Key="SukiBackground">#FF0C0D10</Color>
-                    <Color x:Key="SukiStrongBackground">#FF14161C</Color>
-                    <Color x:Key="SukiCardBackground">#D8171A21</Color>
-                    <Color x:Key="SukiBorder">#1EFFFFFF</Color>
-                    <Color x:Key="SukiBorderBrush">#1EFFFFFF</Color>
-                    <Color x:Key="SukiControlTouchBackground">#1AFFFFFF</Color>
-                    <Color x:Key="SukiDangerColor">#FFF87171</Color>
-                    <Color x:Key="SukiPrimaryColor">#FF38BDF8</Color>
-                    <Color x:Key="SukiPrimaryColor75">#BF38BDF8</Color>
-                    <Color x:Key="SukiAccentColor75">#BF38BDF8</Color>
-                    <Color x:Key="SukiPrimaryColorLow">#2238BDF8</Color>
-                    <Color x:Key="SukiPrimaryColor10">#1F38BDF8</Color>
-                    <Color x:Key="SukiPrimaryColor5">#1038BDF8</Color>
-                    <Color x:Key="SukiPrimaryColor3">#0A38BDF8</Color>
-                    <Color x:Key="SukiPrimaryColor1">#0538BDF8</Color>
-                    <Color x:Key="SukiPrimaryColor0">#0038BDF8</Color>
-                    <Color x:Key="SukiLiquid1">#44FFFFFF</Color>
-                    <Color x:Key="SukiLiquid2">#FF94A3B8</Color>
-
-                    <SolidColorBrush x:Key="KugouIconBrush" Color="#A8D8FF" />
-                    <SolidColorBrush x:Key="KugouCardSurfaceBrush" Color="#CC16181F" />
-                    <SolidColorBrush x:Key="KugouCardOpaqueSurfaceBrush" Color="#F5181B22" />
-                    <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#2438BDF8" />
-                    <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#12FFFFFF" />
+                    <SolidColorBrush x:Key="KugouIconBrush" Color="#FFF2F2F2" />
+                    <SolidColorBrush x:Key="KugouCardSurfaceBrush" Color="#D9191919" />
+                    <SolidColorBrush x:Key="KugouCardOpaqueSurfaceBrush" Color="#FF191919" />
+                    <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#24F2F2F2" />
+                    <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#FF242424" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -82,7 +44,7 @@
                 <Setter Property="Background" Value="{DynamicResource KugouCardSurfaceBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="16" />
+                <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
                 <Setter Property="Padding" Value="14" />
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                 <Setter Property="VerticalContentAlignment" Value="Stretch" />
@@ -97,7 +59,6 @@
                                         IsVisible="{TemplateBinding BlurBackground}"
                                         CornerRadius="{TemplateBinding CornerRadius}"
                                         ClipToBounds="True"
-                                        BackdropEffectCache="Retained"
                                         IsHitTestVisible="False" />
 
                                 <Border x:Name="PART_Surface"
@@ -152,8 +113,10 @@
                 <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
                 <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="CornerRadius" Value="10" />
-                <Setter Property="Padding" Value="12,6" />
+                <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusControl}" />
+                <Setter Property="Padding" Value="16,7" />
+                <Setter Property="FontSize" Value="{StaticResource VelaTextSm}" />
+                <Setter Property="FontWeight" Value="Medium" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="HorizontalContentAlignment" Value="Center" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -214,12 +177,13 @@
         <Setter Property="Foreground" Value="{DynamicResource KugouIconBrush}" />
     </Style>
 
-    <!-- Clean Vela-styled replacements for legacy Suki button classes -->
+    <!-- Clean Vela-aligned Button classes -->
     <Style Selector="Button.Basic">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusItem}" />
+        <Setter Property="Padding" Value="12,7" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
 
@@ -227,7 +191,7 @@
         <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="28" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="CornerRadius" Value="7" />
+        <Setter Property="CornerRadius" Value="{StaticResource KaRadiusSm}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
@@ -248,19 +212,30 @@
     </Style>
 
     <Style Selector="Button.Flat">
+        <Setter Property="MinHeight" Value="{StaticResource VelaControlHeightSm}" />
         <Setter Property="Background" Value="{DynamicResource VelaAccentBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource VelaAccentForegroundBrush}" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusControl}" />
+        <Setter Property="Padding" Value="16,0" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
 
     <Style Selector="Button.Outlined">
+        <Setter Property="MinHeight" Value="{StaticResource VelaControlHeightSm}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusControl}" />
+        <Setter Property="Padding" Value="16,0" />
+        <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <Style Selector="Button.Standard">
+        <Setter Property="MinHeight" Value="{StaticResource VelaControlHeightSm}" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusControl}" />
+        <Setter Property="Padding" Value="16,0" />
         <Setter Property="Cursor" Value="Hand" />
     </Style>
 </Styles>

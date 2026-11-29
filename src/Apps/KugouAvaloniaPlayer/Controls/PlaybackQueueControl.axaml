@@ -13,10 +13,31 @@
             <Setter Property="MinHeight" Value="52" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="0,1" />
-            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="IsSelected" Value="{Binding IsPlaying, Mode=OneWay}" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="PART_Row"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter x:Name="PART_ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="vela|VelaListBox.QueueList vela|VelaListBoxItem:pointerover /template/ Border#PART_Row">
+            <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+        </Style>
+        <Style Selector="vela|VelaListBox.QueueList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
+            <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
         </Style>
 
         <Style Selector="vela|VelaListBox.QueueList vela|VelaListBoxItem.dragging">
@@ -40,7 +61,7 @@
             <Setter Property="Width" Value="28" />
             <Setter Property="Height" Value="28" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusSm}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
@@ -77,7 +98,7 @@
         <Style Selector="Button.QueueClearButton">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusSm}" />
             <Setter Property="Padding" Value="8,5" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
@@ -163,7 +184,7 @@
                                        Margin="0,0,10,0">
                                     <Border Width="22"
                                             Height="22"
-                                            CornerRadius="11"
+                                            CornerRadius="{StaticResource VelaRadiusPill}"
                                             Background="{DynamicResource VelaAccentSubtleBrush}"
                                             IsVisible="{Binding IsPlaying}">
                                         <PathIcon Data="{x:Static kc:KugouIcons.NavMusic}"
@@ -189,11 +210,11 @@
                                     <TextBlock Text="{Binding Name}"
                                                Classes="QueueTitle"
                                                Classes.NowPlaying="{Binding IsPlaying}"
-                                               FontSize="13"
+                                               FontSize="{StaticResource KaTextBodySm}"
                                                FontWeight="Medium"
                                                TextTrimming="CharacterEllipsis" />
                                     <TextBlock Text="{Binding Singer}"
-                                               FontSize="11.5"
+                                               FontSize="{StaticResource VelaTextXs}"
                                                TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                                 </StackPanel>
@@ -248,7 +269,7 @@
 
                 <Border x:Name="DragPreviewCard"
                         IsVisible="False"
-                        CornerRadius="10"
+                        CornerRadius="{StaticResource KaRadiusCompact}"
                         Padding="8,6,10,6"
                         MinHeight="52"
                         Background="{DynamicResource VelaSurfaceRaisedBrush}"
@@ -267,7 +288,7 @@
                         <Border Grid.Column="1"
                                 Width="22"
                                 Height="22"
-                                CornerRadius="11"
+                                CornerRadius="{StaticResource VelaRadiusPill}"
                                 Margin="0,0,10,0"
                                 Background="{DynamicResource VelaAccentSubtleBrush}"
                                 VerticalAlignment="Center">
@@ -282,12 +303,12 @@
                                     VerticalAlignment="Center"
                                     Spacing="2">
                             <TextBlock x:Name="DragPreviewTitle"
-                                       FontSize="13"
+                                       FontSize="{StaticResource KaTextBodySm}"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource VelaForegroundBrush}"
                                        TextTrimming="CharacterEllipsis" />
                             <TextBlock x:Name="DragPreviewSinger"
-                                       FontSize="11.5"
+                                       FontSize="{StaticResource VelaTextXs}"
                                        Foreground="{DynamicResource VelaTextSecondaryBrush}"
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>

@@ -34,6 +34,7 @@ public partial class NowPlayingView : UserControl
     public NowPlayingView()
     {
         InitializeComponent();
+        Root.IsVisible = false;
         InitializePerformanceDiagnostics();
         DataContextChanged += OnDataContextChanged;
         BackgroundSourceImage.PropertyChanged += OnBackgroundSourceImagePropertyChanged;
@@ -43,7 +44,7 @@ public partial class NowPlayingView : UserControl
     {
         base.OnAttachedToVisualTree(e);
         HookViewModel();
-        SynchronizeThemeContent();
+        SynchronizeThemeContent(immediate: true);
         LayoutUpdated += OnLayoutUpdated;
         UpdateSharedBackgroundFrame();
         _performanceTimer?.Start();
@@ -63,6 +64,9 @@ public partial class NowPlayingView : UserControl
 
     private void OnLayoutUpdated(object? sender, EventArgs e)
     {
+        if (!IsVisible || !Root.IsVisible)
+            return;
+
         UpdateSharedBackgroundFrame();
     }
 
@@ -252,12 +256,22 @@ public partial class NowPlayingView : UserControl
         _cachedBlurredBackground = null;
     }
 
-    private void SynchronizeThemeContent()
+    private void SynchronizeThemeContent(bool immediate = false)
     {
         if (_nowPlayingViewModel?.IsOpen == true)
         {
             CancelPendingThemeUnload();
+            Root.IsVisible = true;
             LoadThemeContent();
+            UpdateSharedBackgroundFrame();
+            return;
+        }
+
+        if (immediate)
+        {
+            CancelPendingThemeUnload();
+            ClearThemeContent();
+            Root.IsVisible = false;
             return;
         }
 
@@ -311,7 +325,10 @@ public partial class NowPlayingView : UserControl
             {
                 if (ReferenceEquals(_themeUnloadCancellation, cancellation) &&
                     _nowPlayingViewModel?.IsOpen != true)
+                {
                     ClearThemeContent();
+                    Root.IsVisible = false;
+                }
             });
         }
         catch (OperationCanceledException)

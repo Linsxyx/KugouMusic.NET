@@ -17,28 +17,28 @@
                   Margin="0,0,0,20"
                   ColumnDefinitions="*,Auto"
                   ColumnSpacing="10">
-                <TextBox Grid.Column="0"
-                         Text="{Binding SearchKeyword}"
-                         PlaceholderText="输入歌曲、歌手、歌单或专辑..."
-                         CornerRadius="8"
-                         Height="42"
-                         FontSize="15"
-                         VerticalContentAlignment="Center"
-                         behaviors:InteractionBehaviors.EnterKeyCommand="{Binding SearchCommand}">
-                    <TextBox.KeyBindings>
+                <vela:VelaInput Grid.Column="0"
+                                Text="{Binding SearchKeyword}"
+                                PlaceholderText="输入歌曲、歌手、歌单或专辑..."
+                                LeadingIcon="{x:Static kc:KugouIcons.Search}"
+                                IsClearable="True"
+                                behaviors:InteractionBehaviors.EnterKeyCommand="{Binding SearchCommand}">
+                    <vela:VelaInput.KeyBindings>
                         <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
-                    </TextBox.KeyBindings>
-                    <TextBox.InnerRightContent>
+                    </vela:VelaInput.KeyBindings>
+                    <vela:VelaInput.InnerRightContent>
                         <Button Classes="Basic"
                                 Command="{Binding SearchCommand}"
                                 IsEnabled="{Binding IsSearching, Converter={x:Static BoolConverters.Not}}"
-                                Padding="12,0"
+                                Padding="10,4"
                                 Cursor="Hand">
                             <PathIcon Data="{x:Static kc:KugouIcons.Search}"
-                                      Foreground="{DynamicResource SukiPrimaryColor}" />
+                                      Width="15"
+                                      Height="15"
+                                      Foreground="{DynamicResource VelaAccentBrush}" />
                         </Button>
-                    </TextBox.InnerRightContent>
-                </TextBox>
+                    </vela:VelaInput.InnerRightContent>
+                </vela:VelaInput>
 
                 <Button Grid.Column="1"
                         Classes="Basic"
@@ -47,8 +47,8 @@
                         Cursor="Hand"
                         ToolTip.Tip="返回上一页并清空本次搜索">
                     <TextBlock Text="返回"
-                               FontSize="15"
-                               Foreground="{DynamicResource SukiLowText}" />
+                               FontSize="{StaticResource VelaTextSm}"
+                               Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                 </Button>
             </Grid>
 
@@ -74,7 +74,7 @@
                         <kc:KugouLoading Width="24" Height="24" />
                         <TextBlock Text="正在检索中..."
                                    VerticalAlignment="Center"
-                                   Foreground="{DynamicResource SukiLowText}" />
+                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </StackPanel>
 
                     <vela:VelaListBox Classes="SongList"
@@ -215,7 +215,6 @@
                         IsLoadingMore="{Binding IsLoadingMoreDetails}"
                         LoadingMoreText="加载更多..."
                         ListPadding="0,0,0,50"
-                        TitleFontSize="24"
                         ShowAddLoadedSongsToQueueButton="{Binding CanCollectDetail}"
                         HeroActionCommand="{Binding CollectPlaylistCommand}"
                         HeroActionIconData="{x:Static kc:KugouIcons.Star}"

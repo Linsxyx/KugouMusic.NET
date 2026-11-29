@@ -28,7 +28,7 @@
 
         <!-- 二维码登录面板 -->
         <StackPanel IsVisible="{Binding IsQrLoginSelected}" Spacing="15" Margin="0,10">
-            <Border Width="180" Height="180" Background="#F0F0F0" CornerRadius="10" ClipToBounds="True"
+            <Border Width="180" Height="180" Background="#F0F0F0" CornerRadius="{StaticResource VelaRadiusItem}" ClipToBounds="True"
                     HorizontalAlignment="Center">
                 <Panel>
                     <Image Source="{Binding QrCodeImageUrl, Converter={StaticResource Base64ImageConverter}}"
@@ -48,36 +48,36 @@
             </Border>
 
             <TextBlock Text="{Binding QrStatusMessage}"
-                       FontSize="14"
+                       FontSize="{StaticResource VelaTextSm}"
                        HorizontalAlignment="Center"
-                       Foreground="{DynamicResource SukiLiquid2}" />
+                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
         </StackPanel>
 
         <!-- 手机号登录面板 -->
         <StackPanel IsVisible="{Binding !IsQrLoginSelected}" Spacing="15" Margin="0,10">
             <!-- 手机号输入 -->
-            <TextBox Text="{Binding Mobile}"
-                     PlaceholderText="手机号"
-                     MaxLength="11" />
+            <vela:VelaInput Text="{Binding Mobile}"
+                            PlaceholderText="手机号"
+                            MaxLength="11" />
 
             <!-- 验证码输入 + 发送按钮 -->
             <Grid ColumnDefinitions="*, Auto">
-                <TextBox Grid.Column="0"
-                         Text="{Binding Code}"
-                         PlaceholderText="验证码"
-                         MaxLength="6" />
+                <vela:VelaInput Grid.Column="0"
+                                Text="{Binding Code}"
+                                PlaceholderText="验证码"
+                                MaxLength="6" />
                 <Button Grid.Column="1"
                         Classes="Basic"
                         Content="{Binding Countdown, Converter={StaticResource CountdownTextConverter}}"
                         IsEnabled="{Binding Countdown, Converter={StaticResource CountdownEnabledConverter}}"
                         Command="{Binding SendCodeCommand}"
-                        Foreground="{DynamicResource SukiLowText}"
+                        Foreground="{DynamicResource VelaTextSecondaryBrush}"
                         Margin="10,0,0,0"
                         Width="90" />
             </Grid>
 
             <!-- 登录按钮 -->
-            <Button Classes="Standard"
+            <Button Classes="Flat"
                     Content="登录"
                     Command="{Binding LoginCommand}"
                     IsEnabled="{Binding !IsLoggingIn}"
@@ -86,8 +86,8 @@
 
             <StackPanel IsVisible="{Binding HasLoginAccountChoices}" Spacing="8">
                 <TextBlock Text="选择要登录的账号"
-                           FontSize="12"
-                           Foreground="{DynamicResource SukiLowText}" />
+                           FontSize="{StaticResource VelaTextXs}"
+                           Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                 <ItemsControl ItemsSource="{Binding LoginAccountChoices}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:LoginAccountOptionViewModel">
@@ -102,9 +102,9 @@
                                 <Grid ColumnDefinitions="40,*" ColumnSpacing="10">
                                     <Border Width="40"
                                             Height="40"
-                                            CornerRadius="20"
+                                            CornerRadius="{StaticResource VelaRadiusPill}"
                                             ClipToBounds="True"
-                                            Background="{DynamicResource SukiBackground}">
+                                            Background="{DynamicResource VelaSurfaceMutedBrush}">
                                         <Image asyncImageLoader:ImageLoader.Source="{Binding Avatar}"
                                                Stretch="UniformToFill" />
                                     </Border>
@@ -112,11 +112,11 @@
                                                 VerticalAlignment="Center"
                                                 Spacing="2">
                                         <TextBlock Text="{Binding DisplayName}"
-                                                   FontWeight="DemiBold"
+                                                   FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis" />
                                         <TextBlock Text="{Binding UserId}"
-                                                   FontSize="12"
-                                                   Foreground="{DynamicResource SukiLowText}" />
+                                                   FontSize="{StaticResource VelaTextXs}"
+                                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                                     </StackPanel>
                                 </Grid>
                             </Button>
@@ -127,8 +127,8 @@
 
             <!-- 状态信息 -->
             <TextBlock Text="{Binding StatusMessage}"
-                       FontSize="12"
-                       Foreground="{DynamicResource SukiLiquid2}"
+                       FontSize="{StaticResource VelaTextXs}"
+                       Foreground="{DynamicResource VelaTextSecondaryBrush}"
                        HorizontalAlignment="Center"
                        TextWrapping="Wrap" />
         </StackPanel>

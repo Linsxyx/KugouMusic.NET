@@ -176,7 +176,7 @@
                                         Height="38"
                                         CornerRadius="19"
                                         Padding="0"
-                                        BlurRadius="36"
+                                        BlurBackground="False"
                                         TintLevel="Standard">
                         <kc:KugouIcon Path="/Assets/portrait-mode.svg"
                                       Foreground="White"
@@ -251,15 +251,14 @@
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
 
-                        <!-- VelaElasticSlider 弹性进度条 + 等宽时间戳 -->
+                        <!-- 轻量原生进度条 + 等宽时间戳 -->
                         <StackPanel Spacing="2">
-                            <vela:VelaElasticSlider Minimum="0"
-                                                    Maximum="{Binding Player.TotalDurationSeconds}"
-                                                    Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
-                                                    Step="0.1"
-                                                    Margin="-12,0"
-                                                    HorizontalAlignment="Stretch"
-                                                    Classes="MediaProgress MediaDark" />
+                            <Slider Minimum="0"
+                                    Maximum="{Binding Player.TotalDurationSeconds}"
+                                    Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
+                                    Margin="-7,0"
+                                    HorizontalAlignment="Stretch"
+                                    Classes="MediaProgress MediaDark" />
                             <Grid ColumnDefinitions="*,*">
                                 <TextBlock Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}"
                                            FontSize="11.5"
@@ -315,7 +314,7 @@
                                                     Height="50"
                                                     CornerRadius="25"
                                                     Padding="0"
-                                                    BlurRadius="32"
+                                                    BlurBackground="False"
                                                     TintLevel="Standard">
                                     <Panel>
                                         <kc:KugouIcon Path="/Assets/pause-1006-svgrepo-com.svg"
@@ -482,7 +481,7 @@
                                 TriggerSize="44"
                                 MenuWidth="236"
                                 MenuCornerRadius="18"
-                                BlurRadius="44"
+                                BlurBackground="False"
                                 TintLevel="Standard"
                                 ToolTip.Tip="更多操作" />
         </Grid>

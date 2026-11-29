@@ -29,11 +29,13 @@ public class KugouGlassCard : VelaGlassCard
     public static readonly StyledProperty<object?> CommandParameterProperty =
         AvaloniaProperty.Register<KugouGlassCard, object?>(nameof(CommandParameter));
 
+    private static readonly Cursor HandCursor = new(StandardCursorType.Hand);
+
     static KugouGlassCard()
     {
         BlurBackgroundProperty.OverrideDefaultValue<KugouGlassCard>(false);
         CardShadowProperty.OverrideDefaultValue<KugouGlassCard>(default);
-        CornerRadiusProperty.OverrideDefaultValue<KugouGlassCard>(new CornerRadius(14));
+        CornerRadiusProperty.OverrideDefaultValue<KugouGlassCard>(new CornerRadius(16));
         PaddingProperty.OverrideDefaultValue<KugouGlassCard>(new Thickness(14));
         HorizontalContentAlignmentProperty.OverrideDefaultValue<KugouGlassCard>(Avalonia.Layout.HorizontalAlignment.Stretch);
         VerticalContentAlignmentProperty.OverrideDefaultValue<KugouGlassCard>(Avalonia.Layout.VerticalAlignment.Stretch);
@@ -41,7 +43,7 @@ public class KugouGlassCard : VelaGlassCard
 
         IsInteractiveProperty.Changed.AddClassHandler<KugouGlassCard>((card, _) =>
         {
-            card.Cursor = card.IsInteractive ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+            card.Cursor = card.IsInteractive ? HandCursor : Cursor.Default;
         });
     }
 

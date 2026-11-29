@@ -10,23 +10,6 @@
              x:Name="DiscoverTagRoot"
              x:DataType="vm:DiscoverTagViewModel">
 
-    <UserControl.Styles>
-        <Style Selector="ItemsRepeater.MainTagList ContentPresenter">
-            <Setter Property="Margin" Value="0,0,6,0" />
-        </Style>
-        <Style Selector="ItemsRepeater.MainTagList TextBlock">
-            <Setter Property="FontSize" Value="15" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-        </Style>
-
-        <Style Selector="ItemsRepeater.SubTagList ContentPresenter">
-            <Setter Property="Margin" Value="0,0,6,0" />
-        </Style>
-        <Style Selector="ItemsRepeater.SubTagList TextBlock">
-            <Setter Property="FontSize" Value="14" />
-        </Style>
-    </UserControl.Styles>
-
     <Grid Margin="15">
         <Grid IsVisible="{Binding !IsShowingSongs}" RowDefinitions="Auto,Auto,*">
             <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12" Margin="0,0,0,12">
@@ -35,14 +18,14 @@
                         Cursor="Hand"
                         ToolTip.Tip="返回发现">
                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
-                              Foreground="{DynamicResource SukiLowText}" />
+                              Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                 </Button>
                 <TextBlock Text="发现歌单"
-                           FontSize="28"
+                           FontSize="{StaticResource VelaText2xl}"
                            FontWeight="Bold"
                            VerticalAlignment="Center" />
                 <Button Classes="Basic" Command="{Binding LoadTagsCommand}" Cursor="Hand">
-                    <PathIcon Data="{x:Static kc:KugouIcons.Refresh}" Foreground="{DynamicResource SukiLowText}" />
+                    <PathIcon Data="{x:Static kc:KugouIcons.Refresh}" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                 </Button>
             </StackPanel>
 
@@ -77,7 +60,7 @@
                     <kc:KugouLoading Width="24" Height="24" />
                     <TextBlock Text="正在加载歌单..."
                                VerticalAlignment="Center"
-                               Foreground="{DynamicResource SukiLiquid2}" />
+                               Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                 </StackPanel>
 
                 <ScrollViewer IsVisible="{Binding !IsLoading}" Padding="0,0,0,50">

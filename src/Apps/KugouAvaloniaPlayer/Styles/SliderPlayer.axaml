@@ -317,6 +317,116 @@
     </Style>
 
     <!-- =========================================================================
+         Lightweight Native Slider: Media Playback Progress Bar (zero 60Hz spring/layout overhead)
+         ========================================================================= -->
+    <Style Selector="Slider.MediaProgress">
+        <Setter Property="Orientation" Value="Horizontal" />
+        <Setter Property="Background" Value="{DynamicResource VelaControlTrackBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaControlFillBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="SmallChange" Value="1" />
+        <Setter Property="LargeChange" Value="5" />
+        <Setter Property="ClipToBounds" Value="False" />
+        <Setter Property="Template">
+            <ControlTemplate>
+                <DataValidationErrors>
+                    <Grid Background="Transparent" Height="{TemplateBinding Height}" ClipToBounds="False">
+                        <Border x:Name="PART_TrackBackground"
+                                Height="5"
+                                Margin="7,0"
+                                CornerRadius="{StaticResource VelaRadiusPill}"
+                                Background="{TemplateBinding Background}"
+                                VerticalAlignment="Center" />
+
+                        <Track x:Name="PART_Track"
+                               Margin="7,0"
+                               Orientation="Horizontal"
+                               IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
+                            <Track.DecreaseButton>
+                                <RepeatButton x:Name="PART_DecreaseButton"
+                                              Background="{TemplateBinding Foreground}"
+                                              HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Center"
+                                              Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate>
+                                            <Border Height="5"
+                                                    CornerRadius="3,0,0,3"
+                                                    Background="{TemplateBinding Background}"
+                                                    VerticalAlignment="Center" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.DecreaseButton>
+
+                            <Track.IncreaseButton>
+                                <RepeatButton x:Name="PART_IncreaseButton"
+                                              Background="Transparent"
+                                              HorizontalAlignment="Stretch"
+                                              VerticalAlignment="Center"
+                                              Focusable="False">
+                                    <RepeatButton.Template>
+                                        <ControlTemplate>
+                                            <Border Height="20" Background="Transparent" />
+                                        </ControlTemplate>
+                                    </RepeatButton.Template>
+                                </RepeatButton>
+                            </Track.IncreaseButton>
+
+                            <Track.Thumb>
+                                <Thumb x:Name="thumb"
+                                       Width="14"
+                                       Height="14"
+                                       Background="{DynamicResource VelaControlThumbBrush}">
+                                    <Thumb.Template>
+                                        <ControlTemplate>
+                                            <Border Background="{TemplateBinding Background}"
+                                                    CornerRadius="{StaticResource VelaRadiusPill}"
+                                                    BoxShadow="{DynamicResource VelaControlThumbShadow}" />
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
+                </DataValidationErrors>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+
+    <Style Selector="Slider.MediaProgress /template/ Thumb#thumb">
+        <Setter Property="RenderTransform" Value="scale(0.92)" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Slider.MediaProgress:pointerover /template/ Thumb#thumb">
+        <Setter Property="RenderTransform" Value="scale(1.08)" />
+    </Style>
+    <Style Selector="Slider.MediaProgress:pressed /template/ Thumb#thumb">
+        <Setter Property="RenderTransform" Value="scale(1.18)" />
+    </Style>
+
+    <Style Selector="Slider.MediaProgress.MediaDark">
+        <Setter Property="Background" Value="{StaticResource PlayerSliderDarkTrackBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource PlayerSliderDarkFillBrush}" />
+    </Style>
+    <Style Selector="Slider.MediaProgress.MediaDark /template/ Thumb#thumb">
+        <Setter Property="Background" Value="{StaticResource PlayerSliderDarkThumbBrush}" />
+    </Style>
+
+    <Style Selector="Slider.MediaProgress.Compact">
+        <Setter Property="Height" Value="20" />
+    </Style>
+    <Style Selector="Slider.MediaProgress.Compact /template/ Thumb#thumb">
+        <Setter Property="Width" Value="12" />
+        <Setter Property="Height" Value="12" />
+    </Style>
+
+    <!-- =========================================================================
          Vertical Volume Capsule Slider (Vela semantic tokens for vertical flyout)
          ========================================================================= -->
     <Style Selector="Slider.VolumeCapsule">

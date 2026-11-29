@@ -19,7 +19,9 @@ partial class App
 {
     private PlayerViewModel? _playerViewModel;
     private MainWindowViewModel? _trayMainViewModel;
+    private IMainWindowService? _trayMainWindowService;
     private VelaTrayIcon? _trayIcon;
+    private TrayPlaybackPanel? _trayPlaybackPanel;
     private Bitmap? _trayIconBitmap;
     private VelaMenuItem? _playPauseTrayItem;
     private VelaMenuItem? _desktopLyricTrayItem;
@@ -29,6 +31,7 @@ partial class App
     {
         _playerViewModel = player;
         _trayMainViewModel = mainWindowViewModel;
+        _trayMainWindowService = mainWindowService;
         var playbackCommands = (IPlaybackCommands)player;
         var isLinux = OperatingSystem.IsLinux();
 
@@ -123,17 +126,8 @@ partial class App
             _trayIconBitmap = new Bitmap(logoStream);
             _trayIcon.IconBitmap = _trayIconBitmap;
 
-            var playbackPanel = new TrayPlaybackPanel
-            {
-                DataContext = mainWindowViewModel
-            };
-            playbackPanel.ShowMainWindowRequested += (_, _) =>
-            {
-                _trayIcon?.HideFlyout();
-                mainWindowService.ShowMainWindow();
-            };
-
-            _trayIcon.FlyoutHeader = playbackPanel;
+            _trayIcon.FlyoutOpening += OnTrayFlyoutOpening;
+            _trayIcon.FlyoutClosed += OnTrayFlyoutClosed;
             _trayIcon.MenuItems.Add(showItem);
             _trayIcon.MenuItems.Add(_desktopLyricTrayItem);
             _trayIcon.MenuItems.Add(new VelaMenuItem { IsSeparator = true });
@@ -213,6 +207,36 @@ partial class App
         });
     }
 
+    private void OnTrayFlyoutOpening(object? sender, EventArgs e)
+    {
+        if (_trayIcon is null || _trayMainViewModel is null)
+            return;
+
+        if (_trayPlaybackPanel is null)
+        {
+            _trayPlaybackPanel = new TrayPlaybackPanel();
+            _trayPlaybackPanel.ShowMainWindowRequested += OnTrayShowMainWindowRequested;
+        }
+
+        _trayPlaybackPanel.DataContext = _trayMainViewModel;
+        _trayIcon.FlyoutHeader = _trayPlaybackPanel;
+    }
+
+    private void OnTrayFlyoutClosed(object? sender, EventArgs e)
+    {
+        if (_trayPlaybackPanel is not null)
+            _trayPlaybackPanel.DataContext = null;
+
+        if (_trayIcon is not null)
+            _trayIcon.FlyoutHeader = null;
+    }
+
+    private void OnTrayShowMainWindowRequested(object? sender, EventArgs e)
+    {
+        _trayIcon?.HideFlyout();
+        _trayMainWindowService?.ShowMainWindow();
+    }
+
     private void ShutdownTrayIcon()
     {
         if (_playerViewModel is not null)
@@ -227,13 +251,24 @@ partial class App
             _trayMainViewModel = null;
         }
 
+        if (_trayPlaybackPanel is not null)
+        {
+            _trayPlaybackPanel.ShowMainWindowRequested -= OnTrayShowMainWindowRequested;
+            _trayPlaybackPanel.DataContext = null;
+            _trayPlaybackPanel = null;
+        }
+
         if (_trayIcon is not null)
         {
+            _trayIcon.FlyoutOpening -= OnTrayFlyoutOpening;
+            _trayIcon.FlyoutClosed -= OnTrayFlyoutClosed;
+            _trayIcon.FlyoutHeader = null;
             _trayIcon.IsVisible = false;
             _trayIcon.Dispose();
             _trayIcon = null;
         }
 
+        _trayMainWindowService = null;
         _trayIconBitmap?.Dispose();
         _trayIconBitmap = null;
         _playPauseTrayItem = null;

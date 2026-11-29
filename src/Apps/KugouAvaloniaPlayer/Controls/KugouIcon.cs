@@ -15,6 +15,11 @@ namespace KugouAvaloniaPlayer.Controls;
 public sealed class KugouIcon : Control
 {
     private static readonly ConcurrentDictionary<string, Geometry?> GeometryCache = new(StringComparer.Ordinal);
+    private KugouIconDefinition? _cachedDef;
+    private bool _hasCachedDef;
+    private IBrush? _cachedPenBrush;
+    private double _cachedPenWidth;
+    private Pen? _cachedPen;
 
     public static readonly StyledProperty<string?> PathProperty =
         AvaloniaProperty.Register<KugouIcon, string?>(nameof(Path));
@@ -26,6 +31,7 @@ public sealed class KugouIcon : Control
     {
         AffectsRender<KugouIcon>(PathProperty, ForegroundProperty);
         AffectsMeasure<KugouIcon>(PathProperty);
+        PathProperty.Changed.AddClassHandler<KugouIcon>((icon, _) => icon._hasCachedDef = false);
     }
 
     public string? Path
@@ -51,7 +57,14 @@ public sealed class KugouIcon : Control
 
     public override void Render(DrawingContext context)
     {
-        if (!KugouIconRegistry.TryGet(Path, out var def) || def is null)
+        if (!_hasCachedDef)
+        {
+            KugouIconRegistry.TryGet(Path, out _cachedDef);
+            _hasCachedDef = true;
+        }
+
+        var def = _cachedDef;
+        if (def is null)
             return;
 
         var bounds = Bounds;
@@ -88,7 +101,13 @@ public sealed class KugouIcon : Control
                 if (shape.IsStroke)
                 {
                     var strokeWidth = shape.StrokeWidth > 0 ? shape.StrokeWidth : 1.5;
-                    pen = new Pen(brush, strokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                    if (_cachedPen is null || !ReferenceEquals(_cachedPenBrush, brush) || Math.Abs(_cachedPenWidth - strokeWidth) > 1e-6)
+                    {
+                        _cachedPenBrush = brush;
+                        _cachedPenWidth = strokeWidth;
+                        _cachedPen = new Pen(brush, strokeWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                    }
+                    pen = _cachedPen;
                 }
 
                 context.DrawGeometry(fillBrush, pen, geometry);

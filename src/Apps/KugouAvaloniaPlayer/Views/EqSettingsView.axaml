@@ -7,8 +7,8 @@
         <Grid RowDefinitions="Auto,*" RowSpacing="16">
             <StackPanel Spacing="8">
                 <Button Classes="Basic EscapeBackButton" Content="‹  播放与音效" ToolTip.Tip="返回播放与音效" Command="{Binding BackCommand}" HorizontalAlignment="Left" />
-                <TextBlock Text="均衡器" FontSize="24" FontWeight="Bold" />
-                <TextBlock Text="画出你喜欢的声音。按住并划过曲线，调整实时生效。" TextWrapping="Wrap" Foreground="{DynamicResource SukiLowText}" FontSize="12" />
+                <TextBlock Text="均衡器" FontSize="{StaticResource VelaTextXl}" FontWeight="SemiBold" />
+                <TextBlock Text="画出你喜欢的声音。按住并划过曲线，调整实时生效。" TextWrapping="Wrap" Foreground="{DynamicResource VelaTextSecondaryBrush}" FontSize="{StaticResource VelaTextXs}" />
             </StackPanel>
             <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="16">
@@ -17,23 +17,23 @@
                         <Button Classes="Basic" Content="撤销上次修改" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" Margin="0,0,8,8" />
                         <Button Classes="Basic" Content="全部归零" Command="{Binding ResetCommand}" Margin="0,0,0,8" />
                     </WrapPanel>
-                    <Border CornerRadius="12" Background="{DynamicResource SukiPrimaryColorLow}" Padding="8" BorderThickness="1" BorderBrush="{DynamicResource SukiBorder}">
-                        <local:EqualizerCurveControl Height="250" Accent="{DynamicResource SukiPrimaryColor}" GridBrush="{DynamicResource SukiBorder}" TextBrush="{DynamicResource SukiText}" />
+                    <Border CornerRadius="{StaticResource VelaRadiusItem}" Background="{DynamicResource VelaSurfaceMutedBrush}" Padding="8" BorderThickness="1" BorderBrush="{DynamicResource VelaBorderBrush}">
+                        <local:EqualizerCurveControl Height="250" Accent="{DynamicResource VelaAccentBrush}" GridBrush="{DynamicResource VelaBorderBrush}" TextBrush="{DynamicResource VelaForegroundBrush}" />
                     </Border>
-                    <TextBlock Text="32 Hz — 16 kHz · ±15 dB · 曲线连接实际生效的十段增益" FontSize="12" Foreground="{DynamicResource SukiLowText}" TextWrapping="Wrap" />
-                    <TextBlock Text="精细调节" FontSize="16" FontWeight="SemiBold" />
+                    <TextBlock Text="32 Hz — 16 kHz · ±15 dB · 曲线连接实际生效的十段增益" FontSize="{StaticResource VelaTextXs}" Foreground="{DynamicResource VelaTextSecondaryBrush}" TextWrapping="Wrap" />
+                    <TextBlock Text="精细调节" FontSize="{StaticResource VelaTextBase}" FontWeight="SemiBold" />
                     <ItemsControl ItemsSource="{Binding Bands}">
                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
-                            <DataTemplate x:DataType="vm:EqBandViewModel">
+                            <DataTemplate DataType="vm:EqBandViewModel">
                                 <StackPanel Spacing="8" Width="112" Margin="0,0,12,12">
-                                    <TextBlock Text="{Binding Frequency}" FontSize="12" />
+                                    <TextBlock Text="{Binding Frequency}" FontSize="{StaticResource VelaTextXs}" />
                                     <NumericUpDown Minimum="-15" Maximum="15" Increment="0.5" FormatString="0.0" Value="{Binding Value, Mode=TwoWay}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Text="更改自动保存；绘制或微调后切换为自定义预设。" FontSize="12" Foreground="{DynamicResource SukiLowText}" TextWrapping="Wrap" />
+                    <TextBlock Text="更改自动保存；绘制或微调后切换为自定义预设。" FontSize="{StaticResource VelaTextXs}" Foreground="{DynamicResource VelaTextSecondaryBrush}" TextWrapping="Wrap" />
                 </StackPanel>
             </ScrollViewer>
         </Grid>

@@ -14,7 +14,7 @@ public sealed class SettingsCard : StackPanel
     public static readonly StyledProperty<IBrush?> DividerBrushProperty =
         AvaloniaProperty.Register<SettingsCard, IBrush?>(nameof(DividerBrush));
     public static readonly StyledProperty<double> CornerRadiusProperty =
-        AvaloniaProperty.Register<SettingsCard, double>(nameof(CornerRadius), 12);
+        AvaloniaProperty.Register<SettingsCard, double>(nameof(CornerRadius), 16);
     public static readonly StyledProperty<double> DividerInsetProperty =
         AvaloniaProperty.Register<SettingsCard, double>(nameof(DividerInset), 16);
 

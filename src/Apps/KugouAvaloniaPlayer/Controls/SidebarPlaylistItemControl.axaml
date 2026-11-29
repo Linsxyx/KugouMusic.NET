@@ -37,7 +37,7 @@
                   VerticalAlignment="Center">
                 <Border Width="28"
                         Height="28"
-                        CornerRadius="6"
+                        CornerRadius="{StaticResource KaRadiusSm}"
                         ClipToBounds="True"
                         VerticalAlignment="Center"
                         Background="{DynamicResource VelaSurfaceMutedBrush}">
@@ -47,7 +47,7 @@
                 </Border>
                 <TextBlock Grid.Column="1"
                            Text="{Binding Name}"
-                           FontSize="13"
+                           FontSize="{StaticResource KaTextBodySm}"
                            FontWeight="Medium"
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center" />

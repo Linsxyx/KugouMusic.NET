@@ -14,7 +14,7 @@
         <FluentTheme />
         <vela:VelaTheme Accent="Blue" />
         <StyleInclude Source="avares://KugouAvaloniaPlayer/Styles/VelaCompatResources.axaml" />
-        <Style Selector="TemplatedControl">
+        <Style Selector=":is(TemplatedControl)">
             <Setter Property="FontFamily" Value="{DynamicResource AppDefaultFontFamily}" />
         </Style>
         <Style Selector="TextBlock">
@@ -32,6 +32,7 @@
 
     <Application.Resources>
         <FontFamily x:Key="AppDefaultFontFamily">$Default</FontFamily>
+        <FontFamily x:Key="ContentControlThemeFontFamily">$Default</FontFamily>
         <converters:SecondsToMinutesSecondsConverter x:Key="SecondsToTimeConverter" />
         <converters:CountdownTextConverter x:Key="CountdownTextConverter" />
         <converters:CountdownEnabledConverter x:Key="CountdownEnabledConverter" />

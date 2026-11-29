@@ -34,122 +34,124 @@
         </Style>
     </UserControl.Styles>
 
-    <Border Width="920"
-            Padding="22"
-            Background="{DynamicResource SukiBackground}"
-            CornerRadius="18">
-        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
-            <StackPanel Spacing="6"
-                        Margin="0,0,0,16">
-                <TextBlock Text="精确歌单检索"
-                           FontSize="24"
-                           FontWeight="Bold" />
-            </StackPanel>
+    <Grid Width="880"
+          RowDefinitions="Auto,Auto,Auto,*,Auto">
+        <StackPanel Spacing="6"
+                    Margin="0,0,0,16">
+            <TextBlock Text="精确歌单检索"
+                       FontSize="{StaticResource VelaTextXl}"
+                       FontWeight="SemiBold" />
+        </StackPanel>
 
-            <kc:KugouGlassCard Grid.Row="1"
-                            Padding="12"
-                            CornerRadius="14"
-                            Margin="0,0,0,16"
-                            Background="{DynamicResource SukiPrimaryColorLow}">
-                <Grid ColumnDefinitions="Auto,*,20,*">
-                    <Border Grid.Column="0"
-                            Width="54" Height="54"
-                            CornerRadius="10"
-                            ClipToBounds="True"
-                            Background="{DynamicResource SukiPrimaryColor0}">
-                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
-                               Stretch="UniformToFill" />
-                    </Border>
+        <kc:KugouGlassCard Grid.Row="1"
+                        Padding="12"
+                        CornerRadius="{StaticResource KaRadiusCard}"
+                        Margin="0,0,0,16"
+                        Background="{DynamicResource VelaSurfaceBrush}">
+            <Grid ColumnDefinitions="Auto,*,20,*">
+                <Border Grid.Column="0"
+                        Width="54" Height="54"
+                        CornerRadius="{StaticResource KaRadiusCompact}"
+                        ClipToBounds="True"
+                        Background="{DynamicResource VelaSurfaceMutedBrush}">
+                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                           Stretch="UniformToFill" />
+                </Border>
 
-                    <StackPanel Grid.Column="1"
-                                VerticalAlignment="Center"
-                                Margin="14,0,0,0"
-                                Spacing="3">
-                        <TextBlock Text="{Binding Title}"
-                                   FontWeight="SemiBold"
-                                   TextWrapping="NoWrap"
-                                   TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{Binding Artist}"
-                                   TextWrapping="NoWrap"
-                                   Foreground="{DynamicResource SukiLowText}"
-                                   FontSize="12"
-                                   TextTrimming="CharacterEllipsis" />
-                    </StackPanel>
+                <StackPanel Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Margin="14,0,0,0"
+                            Spacing="3">
+                    <TextBlock Text="{Binding Title}"
+                               FontSize="{StaticResource VelaTextSm}"
+                               FontWeight="SemiBold"
+                               TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Artist}"
+                               TextWrapping="NoWrap"
+                               Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                               FontSize="{StaticResource VelaTextXs}"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
 
-                    <StackPanel Grid.Column="3"
-                                VerticalAlignment="Center"
-                                HorizontalAlignment="Right"
-                                Spacing="2">
-                        <TextBlock Text="{Binding Album}"
-                                   Foreground="{DynamicResource SukiLowText}"
-                                   TextWrapping="NoWrap"
-                                   TextTrimming="CharacterEllipsis"
-                                   HorizontalAlignment="Right" />
-                        <TextBlock Text="{Binding Duration, Converter={StaticResource SecondsToTimeConverter}}"
-                                   Foreground="{DynamicResource SukiLowText}"
-                                   TextWrapping="NoWrap"
-                                   FontSize="12"
-                                   HorizontalAlignment="Right" />
-                    </StackPanel>
-                </Grid>
-            </kc:KugouGlassCard>
+                <StackPanel Grid.Column="3"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Right"
+                            Spacing="2">
+                    <TextBlock Text="{Binding Album}"
+                               FontSize="{StaticResource VelaTextXs}"
+                               Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                               TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis"
+                               HorizontalAlignment="Right" />
+                    <TextBlock Text="{Binding Duration, Converter={StaticResource SecondsToTimeConverter}}"
+                               Foreground="{DynamicResource VelaTextMutedBrush}"
+                               FontFeatures="+tnum"
+                               TextWrapping="NoWrap"
+                               FontSize="{StaticResource VelaTextXs}"
+                               HorizontalAlignment="Right" />
+                </StackPanel>
+            </Grid>
+        </kc:KugouGlassCard>
 
-            <TextBlock Grid.Row="2"
-                       Text="所在歌单"
-                       FontWeight="SemiBold"
-                       Foreground="{DynamicResource SukiLowText}"
-                       Margin="0,0,0,8" />
+        <TextBlock Grid.Row="2"
+                   Text="所在歌单"
+                   FontSize="{StaticResource KaTextBodySm}"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                   Margin="0,0,0,8" />
 
-            <ListBox Grid.Row="3"
-                     Classes="TrackPlaylistSearchList"
-                     ItemsSource="{Binding Playlists}"
-                     MaxHeight="340">
-                <ListBox.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <VirtualizingStackPanel />
-                    </ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-                <ListBox.ItemTemplate>
-                    <DataTemplate DataType="vm:TrackPlaylistItem">
-                        <kc:KugouGlassCard Padding="10,8"
-                                        CornerRadius="12"
-                                        IsInteractive="True"
-                                        Command="{Binding $parent[ListBox].((vm:TrackPlaylistSearchDialogViewModel)DataContext).OpenPlaylistCommand}"
-                                        CommandParameter="{Binding .}"
-                                        Background="{DynamicResource SukiPrimaryColor0}"
-                                        Margin="0,0,0,8">
-                            <Grid ColumnDefinitions="40,*,Auto"
-                                  ColumnSpacing="12">
-                                <Border Grid.Column="0"
-                                        Width="40" Height="40"
-                                        CornerRadius="8"
-                                        ClipToBounds="True"
-                                        Background="{DynamicResource SukiPrimaryColorLow}">
-                                    <Image asyncImageLoader:ImageLoader.Source="{Binding PlaylistCover}"
-                                           Stretch="UniformToFill" />
-                                </Border>
+        <ListBox Grid.Row="3"
+                 Classes="TrackPlaylistSearchList"
+                 ItemsSource="{Binding Playlists}"
+                 MaxHeight="340">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <VirtualizingStackPanel />
+                </ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+                <DataTemplate DataType="vm:TrackPlaylistItem">
+                    <kc:KugouGlassCard Padding="10,8"
+                                    CornerRadius="{StaticResource VelaRadiusItem}"
+                                    IsInteractive="True"
+                                    Command="{Binding $parent[ListBox].((vm:TrackPlaylistSearchDialogViewModel)DataContext).OpenPlaylistCommand}"
+                                    CommandParameter="{Binding .}"
+                                    Background="{DynamicResource VelaSurfaceBrush}"
+                                    Margin="0,0,0,8">
+                        <Grid ColumnDefinitions="40,*,Auto"
+                              ColumnSpacing="12">
+                            <Border Grid.Column="0"
+                                    Width="40" Height="40"
+                                    CornerRadius="{StaticResource KaRadiusSm}"
+                                    ClipToBounds="True"
+                                    Background="{DynamicResource VelaSurfaceMutedBrush}">
+                                <Image asyncImageLoader:ImageLoader.Source="{Binding PlaylistCover}"
+                                       Stretch="UniformToFill" />
+                            </Border>
 
-                                <TextBlock Grid.Column="1"
-                                           Text="{Binding PlaylistName}"
-                                           VerticalAlignment="Center"
-                                           TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding PlaylistName}"
+                                       FontSize="{StaticResource VelaTextSm}"
+                                       VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" />
 
-                                <kc:KugouIcon Grid.Column="2"
-                                     Path="avares://KugouAvaloniaPlayer/Assets/NavigateNext.svg" />
-                            </Grid>
-                        </kc:KugouGlassCard>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+                            <kc:KugouIcon Grid.Column="2"
+                                 Classes="ThemeSvgIcon"
+                                 Path="avares://KugouAvaloniaPlayer/Assets/NavigateNext.svg" />
+                        </Grid>
+                    </kc:KugouGlassCard>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
 
-            <Button Grid.Row="4"
-                    Classes="Basic EscapeDialogCancelButton"
-                    Command="{Binding CancelCommand}"
-                    Cursor="Hand"
-                    HorizontalAlignment="Right"
-                    Margin="0,14,0,0">
-                <TextBlock Text="关闭" />
-            </Button>
-        </Grid>
-    </Border>
+        <Button Grid.Row="4"
+                Classes="Basic EscapeDialogCancelButton"
+                Command="{Binding CancelCommand}"
+                Cursor="Hand"
+                HorizontalAlignment="Right"
+                Margin="0,14,0,0">
+            <TextBlock Text="关闭" />
+        </Button>
+    </Grid>
 </UserControl>

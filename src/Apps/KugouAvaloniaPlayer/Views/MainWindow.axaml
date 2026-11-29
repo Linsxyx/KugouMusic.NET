@@ -25,7 +25,7 @@
         <Style Selector="vela|VelaAccordion.SidebarAccordion vela|VelaAccordionItem">
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
             <Setter Property="HeaderPadding" Value="10,7" />
             <Setter Property="Padding" Value="0,2,0,4" />
         </Style>
@@ -49,16 +49,38 @@
             <Setter Property="MinHeight" Value="40" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="0,1" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
             <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=OneWay}" />
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Border x:Name="PART_Row"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter x:Name="PART_ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter>
         </Style>
         <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:pointerover">
             <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
         </Style>
+        <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:pointerover /template/ Border#PART_Row">
+            <Setter Property="Background" Value="{DynamicResource KugouNavHoverPillBrush}" />
+        </Style>
         <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected">
             <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
+            <Setter Property="Background" Value="{DynamicResource KugouNavSelectedPillBrush}" />
         </Style>
         <Style Selector="localControls|KugouWindow[WindowState=Maximized] PathIcon#MaximizeIcon">
             <Setter Property="Data" Value="{x:Static localControls:KugouIcons.WindowRestore}" />
@@ -86,7 +108,7 @@
     <LayoutTransformControl Name="UiScaleHost">
     <Panel>
     <Border Name="WindowHost"
-            CornerRadius="12"
+            CornerRadius="{StaticResource VelaRadiusItem}"
             ClipToBounds="True"
             Background="{DynamicResource VelaBackgroundBrush}">
         <vela:VelaDialogHost x:Name="DialogHost">
@@ -106,8 +128,7 @@
                                          TopBarHeight="48"
                                          TopBarBackground="Transparent"
                                          IsBottomBarVisible="False"
-                                         PageCacheMode="Lru"
-                                         MaxCachedPages="3"
+                                         PageCacheMode="None"
                                          PageTransitionMode="CompositorFade"
                                          Content="{Binding ActivePage}">
                     <vela:VelaNavigationView.PageTemplate>
@@ -129,14 +150,14 @@
                                     Padding="8,6"
                                     IsVisible="{Binding !IsLoggedIn}">
                                 <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                                    <Border Width="30" Height="30" CornerRadius="15"
+                                    <Border Width="30" Height="30" CornerRadius="{StaticResource VelaRadiusPill}"
                                             Background="{DynamicResource VelaAccentSubtleBrush}">
                                         <PathIcon Width="14" Height="14"
                                                   Data="{x:Static localControls:KugouIcons.NavMusic}"
                                                   Foreground="{DynamicResource VelaAccentBrush}" />
                                     </Border>
                                     <TextBlock Text="点击登录"
-                                               FontSize="13"
+                                               FontSize="{StaticResource KaTextBodySm}"
                                                FontWeight="Medium"
                                                VerticalAlignment="Center"
                                                Foreground="{DynamicResource VelaTextSecondaryBrush}" />
@@ -149,7 +170,7 @@
                                   IsVisible="{Binding IsLoggedIn}">
                                 <Border Width="34"
                                         Height="34"
-                                        CornerRadius="17"
+                                        CornerRadius="{StaticResource VelaRadiusPill}"
                                         ClipToBounds="True"
                                         Background="{DynamicResource VelaSurfaceMutedBrush}">
                                     <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar}"
@@ -157,12 +178,12 @@
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                                     <TextBlock Text="{Binding UserName}"
-                                               FontSize="13.5"
+                                               FontSize="{StaticResource KaTextBodySm}"
                                                FontWeight="SemiBold"
                                                TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource VelaForegroundBrush}" />
                                     <TextBlock Text="KA Music"
-                                               FontSize="11"
+                                               FontSize="{StaticResource VelaTextXs}"
                                                Foreground="{DynamicResource VelaTextMutedBrush}" />
                                 </StackPanel>
                             </Grid>
@@ -176,7 +197,7 @@
                                     Width="34"
                                     Height="34"
                                     Padding="0"
-                                    CornerRadius="17"
+                                    CornerRadius="{StaticResource VelaRadiusPill}"
                                     ToolTip.Tip="点击登录"
                                     Command="{Binding ShowLoginDialogCommand}"
                                     IsVisible="{Binding !IsLoggedIn}">
@@ -186,7 +207,7 @@
                             </Button>
                             <Border Width="34"
                                     Height="34"
-                                    CornerRadius="17"
+                                    CornerRadius="{StaticResource VelaRadiusPill}"
                                     ClipToBounds="True"
                                     ToolTip.Tip="{Binding UserName}"
                                     Background="{DynamicResource VelaSurfaceMutedBrush}"
@@ -237,9 +258,7 @@
                                                 LeadingIcon="{x:Static localControls:KugouIcons.Search}"
                                                 IsClearable="True"
                                                 Size="Small"
-                                                CornerRadius="16"
                                                 Width="260"
-                                                FontSize="12"
                                                 VerticalAlignment="Center">
                                     <vela:VelaInput.KeyBindings>
                                         <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
@@ -334,6 +353,7 @@
                                                   Variant="Plain"
                                                   ShowSelectionIndicator="True"
                                                   MaxHeight="300"
+                                                  IsVisible="{Binding IsCreatedPlaylistsExpanded}"
                                                   EmptyContent="暂无歌单"
                                                   ItemsSource="{Binding SidebarCreatedPlaylists}">
                                     <vela:VelaListBox.ItemTemplate>
@@ -352,6 +372,7 @@
                                                   Variant="Plain"
                                                   ShowSelectionIndicator="True"
                                                   MaxHeight="300"
+                                                  IsVisible="{Binding IsCollectedPlaylistsExpanded}"
                                                   EmptyContent="暂无收藏歌单"
                                                   ItemsSource="{Binding SidebarCollectedPlaylists}">
                                     <vela:VelaListBox.ItemTemplate>
@@ -370,6 +391,7 @@
                                                   Variant="Plain"
                                                   ShowSelectionIndicator="True"
                                                   MaxHeight="300"
+                                                  IsVisible="{Binding IsAlbumPlaylistsExpanded}"
                                                   EmptyContent="暂无收藏专辑"
                                                   ItemsSource="{Binding SidebarAlbumPlaylists}">
                                     <vela:VelaListBox.ItemTemplate>
@@ -393,7 +415,7 @@
                                 <Border Grid.Column="0"
                                         Width="22"
                                         Height="22"
-                                        CornerRadius="6"
+                                        CornerRadius="{StaticResource KaRadiusSm}"
                                         VerticalAlignment="Center"
                                         Background="{DynamicResource VelaAccentSubtleBrush}" />
                                 <localControls:KugouIcon Grid.Column="0"
@@ -406,7 +428,7 @@
                                 <TextBlock Grid.Column="1"
                                            Margin="10,0,0,0"
                                            Text="新建歌单"
-                                           FontSize="13"
+                                           FontSize="{StaticResource KaTextBodySm}"
                                            VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis"
                                            Foreground="{DynamicResource VelaTextSecondaryBrush}" />

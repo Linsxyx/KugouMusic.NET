@@ -14,7 +14,7 @@
             <Setter Property="Width" Value="30" />
             <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="15" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
@@ -30,7 +30,7 @@
             <Setter Property="Width" Value="36" />
             <Setter Property="Height" Value="36" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="18" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Background" Value="{DynamicResource VelaAccentBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource VelaAccentForegroundBrush}" />
             <Setter Property="BorderThickness" Value="0" />
@@ -43,7 +43,7 @@
         </Style>
         <Style Selector="Button.TrayHeaderCard">
             <Setter Property="Padding" Value="4" />
-            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -68,7 +68,7 @@
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                 <Border Width="44"
                         Height="44"
-                        CornerRadius="10"
+                        CornerRadius="{StaticResource KaRadiusCompact}"
                         ClipToBounds="True"
                         Background="{DynamicResource VelaSurfaceMutedBrush}">
                     <Panel>
@@ -90,12 +90,12 @@
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                     <TextBlock Text="{Binding Player.DisplayedPlayingSong.DisplayTitle, TargetNullValue='KA Music'}"
-                               FontSize="13.5"
+                               FontSize="{StaticResource KaTextBodySm}"
                                FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource VelaForegroundBrush}" />
                     <TextBlock Text="{Binding Player.DisplayedPlayingSong.Singer, TargetNullValue='未在播放'}"
-                               FontSize="11.5"
+                               FontSize="{StaticResource VelaTextXs}"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                 </StackPanel>
@@ -119,21 +119,20 @@
               Margin="4,-2,4,-2"
               IsVisible="{Binding Player.HasDisplayPlaybackQueue}">
             <TextBlock Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}"
-                       FontSize="10.5"
+                       FontSize="{StaticResource VelaTextXs}"
                        FontFeatures="+tnum"
                        Foreground="{DynamicResource VelaTextMutedBrush}"
                        VerticalAlignment="Center" />
-            <vela:VelaElasticSlider Grid.Column="1"
-                                    Minimum="0"
-                                    Maximum="{Binding Player.TotalDurationSeconds}"
-                                    Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
-                                    Step="0.1"
-                                    HorizontalAlignment="Stretch"
-                                    VerticalAlignment="Center"
-                                    Classes="MediaProgress Compact" />
+            <Slider Grid.Column="1"
+                    Minimum="0"
+                    Maximum="{Binding Player.TotalDurationSeconds}"
+                    Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Center"
+                    Classes="MediaProgress Compact" />
             <TextBlock Grid.Column="2"
                        Text="{Binding Player.TotalDurationSeconds, Converter={StaticResource SecondsToTimeConverter}}"
-                       FontSize="10.5"
+                       FontSize="{StaticResource VelaTextXs}"
                        FontFeatures="+tnum"
                        Foreground="{DynamicResource VelaTextMutedBrush}"
                        VerticalAlignment="Center" />
@@ -226,7 +225,7 @@
         </Grid>
 
         <!-- 紧凑音量控制 -->
-        <Border CornerRadius="10"
+        <Border CornerRadius="{StaticResource KaRadiusCompact}"
                 Padding="8,4"
                 Background="{DynamicResource VelaSurfaceMutedBrush}">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
@@ -261,7 +260,7 @@
 
                 <TextBlock Grid.Column="2"
                            Text="{Binding Player.MusicVolume, StringFormat='{}{0:P0}'}"
-                           FontSize="11"
+                           FontSize="{StaticResource VelaTextXs}"
                            FontFeatures="+tnum"
                            Width="34"
                            TextAlignment="Right"

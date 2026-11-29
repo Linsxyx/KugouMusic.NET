@@ -8,6 +8,7 @@ namespace KugouAvaloniaPlayer.Services;
 public static class AppFontService
 {
     public const string ResourceKey = "AppDefaultFontFamily";
+    public const string FluentThemeFontResourceKey = "ContentControlThemeFontFamily";
     public const string SystemDefaultOption = "系统默认";
 
     public static string[] LoadSystemFontFamilies()
@@ -82,6 +83,8 @@ public static class AppFontService
         if (target == null)
             return;
 
-        target.Resources[ResourceKey] = ResolveConfiguredGlobalFontFamily();
+        var fontFamily = ResolveConfiguredGlobalFontFamily();
+        target.Resources[ResourceKey] = fontFamily;
+        target.Resources[FluentThemeFontResourceKey] = fontFamily;
     }
 }

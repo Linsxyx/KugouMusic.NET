@@ -13,29 +13,17 @@
         <ResourceDictionary>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="DiscoverSectionTitleBrush" Color="#13213B" />
-                    <SolidColorBrush x:Key="DiscoverSectionCaptionBrush" Color="#6F7A93" />
                     <SolidColorBrush x:Key="DiscoverCardTextBrush" Color="White" />
-                    <SolidColorBrush x:Key="DiscoverCardMutedTextBrush" Color="#E3E9F7" />
+                    <SolidColorBrush x:Key="DiscoverCardMutedTextBrush" Color="#E6FFFFFF" />
                     <SolidColorBrush x:Key="DiscoverTopCardBorderBrush" Color="#30FFFFFF" />
-                    <SolidColorBrush x:Key="DiscoverTopCardOverlayBrush" Color="#8A101827" />
-                    <SolidColorBrush x:Key="DiscoverScrollButtonBrush" Color="#EAF0FA" />
-                    <SolidColorBrush x:Key="DiscoverScrollButtonHoverBrush" Color="#DCE6F6" />
-                    <SolidColorBrush x:Key="DiscoverRankCardBrush" Color="#FDFEFF" />
-                    <SolidColorBrush x:Key="DiscoverRankCardBorderBrush" Color="#E9EEF7" />
+                    <SolidColorBrush x:Key="DiscoverTopCardOverlayBrush" Color="#66000000" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="DiscoverSectionTitleBrush" Color="#F1F5FF" />
-                    <SolidColorBrush x:Key="DiscoverSectionCaptionBrush" Color="#9DA9C3" />
                     <SolidColorBrush x:Key="DiscoverCardTextBrush" Color="White" />
-                    <SolidColorBrush x:Key="DiscoverCardMutedTextBrush" Color="#D7DEF0" />
+                    <SolidColorBrush x:Key="DiscoverCardMutedTextBrush" Color="#E0FFFFFF" />
                     <SolidColorBrush x:Key="DiscoverTopCardBorderBrush" Color="#24FFFFFF" />
-                    <SolidColorBrush x:Key="DiscoverTopCardOverlayBrush" Color="#9A080F1A" />
-                    <SolidColorBrush x:Key="DiscoverScrollButtonBrush" Color="#273149" />
-                    <SolidColorBrush x:Key="DiscoverScrollButtonHoverBrush" Color="#34405C" />
-                    <SolidColorBrush x:Key="DiscoverRankCardBrush" Color="#20283B" />
-                    <SolidColorBrush x:Key="DiscoverRankCardBorderBrush" Color="#303A55" />
+                    <SolidColorBrush x:Key="DiscoverTopCardOverlayBrush" Color="#7A000000" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
@@ -46,16 +34,17 @@
             <Setter Property="Width" Value="38" />
             <Setter Property="Height" Value="38" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="19" />
-            <Setter Property="Background" Value="{DynamicResource DiscoverScrollButtonBrush}" />
-            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.DiscoverScrollButton /template/ Border#PART_StateLayer">
             <Setter Property="IsVisible" Value="False" />
         </Style>
         <Style Selector="Button.DiscoverScrollButton:pointerover">
-            <Setter Property="Background" Value="{DynamicResource DiscoverScrollButtonHoverBrush}" />
+            <Setter Property="Background" Value="{DynamicResource VelaBorderSubtleBrush}" />
         </Style>
 
         <Style Selector="Button.TopRecommendCard">
@@ -114,9 +103,9 @@
                 <StackPanel Spacing="26">
                     <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,-4">
                         <TextBlock Text="探索发现"
-                                   FontSize="30"
+                                   FontSize="{StaticResource VelaText2xl}"
                                    FontWeight="Bold"
-                                   Foreground="{DynamicResource DiscoverSectionTitleBrush}" />
+                                   Foreground="{DynamicResource VelaForegroundBrush}" />
                            
 
                         <Button Grid.Column="1"
@@ -127,7 +116,7 @@
                                 VerticalAlignment="Center"
                                 ToolTip.Tip="刷新">
                             <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
-                                      Foreground="{DynamicResource SukiLowText}"
+                                      Foreground="{DynamicResource VelaTextSecondaryBrush}"
                                       Width="18"
                                       Height="18" />
                         </Button>
@@ -136,19 +125,19 @@
                     <Grid RowDefinitions="Auto,Auto" RowSpacing="12">
                         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
                             <TextBlock Text="推荐歌曲"
-                                       FontSize="21"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource DiscoverSectionTitleBrush}" />
+                                       FontSize="{StaticResource VelaTextLg}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource VelaForegroundBrush}" />
                             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                                 <Button Classes="DiscoverScrollButton"
                                         Click="OnTopCardsScrollLeft">
                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
-                                              Foreground="{DynamicResource SukiText}" />
+                                              Foreground="{DynamicResource VelaForegroundBrush}" />
                                 </Button>
                                 <Button Classes="DiscoverScrollButton"
                                         Click="OnTopCardsScrollRight">
                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
-                                              Foreground="{DynamicResource SukiText}" />
+                                              Foreground="{DynamicResource VelaForegroundBrush}" />
                                 </Button>
                             </StackPanel>
                         </Grid>
@@ -176,7 +165,7 @@
                                                     Height="184"
                                                     Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).OpenTopCardCommand}"
                                                     CommandParameter="{Binding .}">
-                                                <Border CornerRadius="14"
+                                                <Border CornerRadius="{StaticResource KaRadiusCard}"
                                                         ClipToBounds="True"
                                                         BorderBrush="{DynamicResource DiscoverTopCardBorderBrush}"
                                                         BorderThickness="1">
@@ -188,26 +177,26 @@
                                                         <Border VerticalAlignment="Bottom" Height="106">
                                                             <Border.Background>
                                                                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                                                                    <GradientStop Color="#00101827" Offset="0" />
-                                                                    <GradientStop Color="#D8101827" Offset="1" />
+                                                                    <GradientStop Color="#00000000" Offset="0" />
+                                                                    <GradientStop Color="#CC000000" Offset="1" />
                                                                 </LinearGradientBrush>
                                                             </Border.Background>
                                                         </Border>
 
                                                         <Grid RowDefinitions="Auto,*,Auto" Margin="12">
                                                             <TextBlock Text="{Binding Title}"
-                                                                       FontSize="18"
-                                                                       FontWeight="Bold"
+                                                                       FontSize="{StaticResource VelaTextLg}"
+                                                                       FontWeight="SemiBold"
                                                                        Foreground="{DynamicResource DiscoverCardTextBrush}"
                                                                        TextTrimming="CharacterEllipsis" />
 
                                                             <Border Grid.Row="2"
-                                                                    CornerRadius="9"
+                                                                    CornerRadius="{StaticResource KaRadiusSm}"
                                                                     Background="#33000000"
                                                                     Padding="8,6">
                                                                 <StackPanel Spacing="2">
                                                                     <TextBlock Text="{Binding SongSummary}"
-                                                                               FontSize="12"
+                                                                               FontSize="{StaticResource VelaTextXs}"
                                                                                FontWeight="SemiBold"
                                                                                Foreground="{DynamicResource DiscoverCardMutedTextBrush}"
                                                                                MaxWidth="140"
@@ -215,8 +204,8 @@
                                                                                TextWrapping="NoWrap"
                                                                                TextTrimming="CharacterEllipsis" />
                                                                     <TextBlock Text="{Binding Description}"
-                                                                               FontSize="12"
-                                                                               Foreground="#C9D2E8"
+                                                                               FontSize="{StaticResource VelaTextXs}"
+                                                                               Foreground="#B8FFFFFF"
                                                                                MaxWidth="140"
                                                                                MaxLines="1"
                                                                                TextWrapping="NoWrap"
@@ -244,11 +233,11 @@
                                     Command="{Binding OpenPlaylistTagsCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock Text="推荐歌单"
-                                               FontSize="21"
-                                               FontWeight="Bold"
-                                               Foreground="{DynamicResource DiscoverSectionTitleBrush}" />
+                                               FontSize="{StaticResource VelaTextLg}"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource VelaForegroundBrush}" />
                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
-                                              Foreground="{DynamicResource SukiLowText}"
+                                              Foreground="{DynamicResource VelaTextSecondaryBrush}"
                                               Width="15"
                                               Height="15"
                                               VerticalAlignment="Center" />
@@ -258,12 +247,12 @@
                                 <Button Classes="DiscoverScrollButton"
                                         Click="OnPlaylistsScrollLeft">
                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
-                                              Foreground="{DynamicResource SukiText}" />
+                                              Foreground="{DynamicResource VelaForegroundBrush}" />
                                 </Button>
                                 <Button Classes="DiscoverScrollButton"
                                         Click="OnPlaylistsScrollRight">
                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
-                                              Foreground="{DynamicResource SukiText}" />
+                                              Foreground="{DynamicResource VelaForegroundBrush}" />
                                 </Button>
                             </StackPanel>
                         </Grid>
@@ -309,11 +298,11 @@
                                     Command="{Binding OpenRanksPageCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock Text="榜单精选"
-                                               FontSize="21"
-                                               FontWeight="Bold"
-                                               Foreground="{DynamicResource DiscoverSectionTitleBrush}" />
+                                               FontSize="{StaticResource VelaTextLg}"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource VelaForegroundBrush}" />
                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
-                                              Foreground="{DynamicResource SukiLowText}"
+                                              Foreground="{DynamicResource VelaTextSecondaryBrush}"
                                               Width="15"
                                               Height="15"
                                               VerticalAlignment="Center" />
@@ -344,18 +333,18 @@
                                                 Height="176"
                                                 Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).OpenRankCardCommand}"
                                                 CommandParameter="{Binding .}">
-                                            <Border CornerRadius="10"
-                                                    Background="{DynamicResource DiscoverRankCardBrush}"
-                                                    BorderBrush="{DynamicResource DiscoverRankCardBorderBrush}"
+                                            <Border CornerRadius="{StaticResource KaRadiusCard}"
+                                                    Background="{DynamicResource VelaSurfaceBrush}"
+                                                    BorderBrush="{DynamicResource VelaBorderBrush}"
                                                     BorderThickness="1"
                                                     Width="396"
                                                     Height="176"
                                                     Padding="20,18">
                                                 <Grid RowDefinitions="Auto,100" RowSpacing="16">
                                                     <TextBlock Text="{Binding Name}"
-                                                               FontSize="19"
-                                                               FontWeight="Bold"
-                                                               Foreground="{DynamicResource DiscoverSectionTitleBrush}"
+                                                               FontSize="{StaticResource VelaTextLg}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource VelaForegroundBrush}"
                                                                Width="356"
                                                                MaxLines="1"
                                                                TextTrimming="CharacterEllipsis" />
@@ -363,7 +352,7 @@
                                                     <Grid Grid.Row="1" ColumnDefinitions="96,220" ColumnSpacing="28">
                                                         <Border Width="96"
                                                                 Height="96"
-                                                                CornerRadius="8"
+                                                                CornerRadius="{StaticResource KaRadiusCompact}"
                                                                 ClipToBounds="True"
                                                                 VerticalAlignment="Center">
                                                             <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
@@ -381,13 +370,13 @@
                                                                 <DataTemplate DataType="vm:DiscoverRankSongPreview">
                                                                     <Grid ColumnDefinitions="24,*">
                                                                         <TextBlock Text="{Binding Index}"
-                                                                                   FontSize="14"
-                                                                                   Foreground="{DynamicResource DiscoverSectionTitleBrush}"
+                                                                                   FontSize="{StaticResource VelaTextSm}"
+                                                                                   Foreground="{DynamicResource VelaForegroundBrush}"
                                                                                    VerticalAlignment="Center" />
                                                                         <TextBlock Grid.Column="1"
                                                                                    Text="{Binding Name}"
-                                                                                   FontSize="14"
-                                                                                   Foreground="{DynamicResource DiscoverSectionCaptionBrush}"
+                                                                                   FontSize="{StaticResource VelaTextSm}"
+                                                                                   Foreground="{DynamicResource VelaTextSecondaryBrush}"
                                                                                    VerticalAlignment="Center"
                                                                                    Width="196"
                                                                                    MaxLines="1"

@@ -18,7 +18,7 @@
             RenderTransformOrigin="0.5,0.5"
             Cursor="Hand">
 
-        <Border CornerRadius="14"
+        <Border CornerRadius="{StaticResource VelaRadiusItem}"
                 ClipToBounds="True">
 
             <Grid RowDefinitions="*, Auto">
@@ -27,8 +27,8 @@
                 <Grid Grid.Row="0" Height="168">
 
                     <!-- 封面图 -->
-                    <Border CornerRadius="14,14,14,14" ClipToBounds="True"
-                            Background="{StaticResource SukiPrimaryColorLow}">
+                    <Border CornerRadius="{StaticResource VelaRadiusItem}" ClipToBounds="True"
+                            Background="{DynamicResource VelaSurfaceMutedBrush}">
                         <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.Cover}"
                                              behaviors:ImageRenderOptions.InterpolationSource="{Binding #Root.Cover}"
                                              Width="168"
@@ -48,16 +48,17 @@
                 <!-- ── 信息区域 ── -->
                 <Border Grid.Row="1"
                         Padding="12,10,12,12"
-                        Background="{StaticResource SukiPrimaryColor0}">
+                        Background="Transparent">
                     <StackPanel Spacing="3">
                         <TextBlock Text="{Binding #Root.Title}"
                                    FontWeight="SemiBold"
-                                   FontSize="13"
+                                   FontSize="{StaticResource KaTextBodySm}"
+                                   Foreground="{DynamicResource VelaForegroundBrush}"
                                    TextTrimming="CharacterEllipsis"
                                    MaxWidth="144" />
                         <TextBlock Text="{Binding #Root.Subtitle}"
-                                   FontSize="11"
-                                   Opacity="0.55"
+                                   FontSize="{StaticResource VelaTextXs}"
+                                   Foreground="{DynamicResource VelaTextSecondaryBrush}"
                                    TextTrimming="CharacterEllipsis"
                                    MaxWidth="144"
                                    IsVisible="{Binding #Root.HasSubtitle}" />

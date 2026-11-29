@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -22,8 +23,8 @@ public class ScrollingTextBlock : Control
     public static readonly StyledProperty<double> FontSizeProperty =
         TextBlock.FontSizeProperty.AddOwner<ScrollingTextBlock>();
 
-    public static readonly StyledProperty<FontFamily?> FontFamilyProperty =
-        AvaloniaProperty.Register<ScrollingTextBlock, FontFamily?>(nameof(FontFamily));
+    public static readonly StyledProperty<FontFamily> FontFamilyProperty =
+        TextElement.FontFamilyProperty.AddOwner<ScrollingTextBlock>();
 
     public static readonly StyledProperty<FontWeight> FontWeightProperty =
         TextBlock.FontWeightProperty.AddOwner<ScrollingTextBlock>();
@@ -80,7 +81,7 @@ public class ScrollingTextBlock : Control
         set => SetValue(FontSizeProperty, value);
     }
 
-    public FontFamily? FontFamily
+    public FontFamily FontFamily
     {
         get => GetValue(FontFamilyProperty);
         set => SetValue(FontFamilyProperty, value);

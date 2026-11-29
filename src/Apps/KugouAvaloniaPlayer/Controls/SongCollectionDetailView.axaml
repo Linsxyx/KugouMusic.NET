@@ -13,13 +13,12 @@
         <ResourceDictionary>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <Color x:Key="CollectionHeroOverlayTop">#100B1D42</Color>
-                    <Color x:Key="CollectionHeroOverlayMid">#180B1D42</Color>
-                    <Color x:Key="CollectionHeroOverlayBottom">#300B1D42</Color>
-                    <Color x:Key="CollectionHeroFadeStart">#00FFFFFF</Color>
-                    <Color x:Key="CollectionHeroFadeMid">#28FFFFFF</Color>
-                    <Color x:Key="CollectionHeroFadeEnd">#F6FFFFFF</Color>
-                    <SolidColorBrush x:Key="CollectionTableHeadingBrush" Color="#6D78A0" />
+                    <Color x:Key="CollectionHeroOverlayTop">#14000000</Color>
+                    <Color x:Key="CollectionHeroOverlayMid">#22000000</Color>
+                    <Color x:Key="CollectionHeroOverlayBottom">#40000000</Color>
+                    <Color x:Key="CollectionHeroFadeStart">#00FBFBFB</Color>
+                    <Color x:Key="CollectionHeroFadeMid">#40FBFBFB</Color>
+                    <Color x:Key="CollectionHeroFadeEnd">#F6FBFBFB</Color>
                     <SolidColorBrush x:Key="CollectionCoverBorderBrush" Color="#70FFFFFF" />
                     <SolidColorBrush x:Key="CollectionCoverBackgroundBrush" Color="#28FFFFFF" />
                     <SolidColorBrush x:Key="CollectionHeroIconButtonBrush" Color="#2AFFFFFF" />
@@ -31,15 +30,14 @@
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
-                    <Color x:Key="CollectionHeroOverlayTop">#24101B35</Color>
-                    <Color x:Key="CollectionHeroOverlayMid">#34101B35</Color>
-                    <Color x:Key="CollectionHeroOverlayBottom">#68101B35</Color>
-                    <Color x:Key="CollectionHeroFadeStart">#0012192A</Color>
-                    <Color x:Key="CollectionHeroFadeMid">#A012192A</Color>
-                    <Color x:Key="CollectionHeroFadeEnd">#FF12192A</Color>
-                    <SolidColorBrush x:Key="CollectionTableHeadingBrush" Color="#9CA8C6" />
+                    <Color x:Key="CollectionHeroOverlayTop">#28000000</Color>
+                    <Color x:Key="CollectionHeroOverlayMid">#40000000</Color>
+                    <Color x:Key="CollectionHeroOverlayBottom">#70000000</Color>
+                    <Color x:Key="CollectionHeroFadeStart">#00131313</Color>
+                    <Color x:Key="CollectionHeroFadeMid">#A0131313</Color>
+                    <Color x:Key="CollectionHeroFadeEnd">#FF131313</Color>
                     <SolidColorBrush x:Key="CollectionCoverBorderBrush" Color="#66FFFFFF" />
-                    <SolidColorBrush x:Key="CollectionCoverBackgroundBrush" Color="#242A3550" />
+                    <SolidColorBrush x:Key="CollectionCoverBackgroundBrush" Color="#24191919" />
                     <SolidColorBrush x:Key="CollectionHeroIconButtonBrush" Color="#30000000" />
                     <SolidColorBrush x:Key="CollectionHeroIconButtonHoverBrush" Color="#4A000000" />
                     <SolidColorBrush x:Key="CollectionHeroButtonBorderBrush" Color="#34FFFFFF" />
@@ -56,7 +54,7 @@
             <Setter Property="Width" Value="42" />
             <Setter Property="Height" Value="42" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="21" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Background" Value="{DynamicResource CollectionHeroIconButtonBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroButtonBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -71,7 +69,7 @@
         <Style Selector="Button.HeroPrimaryButton">
             <Setter Property="MinHeight" Value="44" />
             <Setter Property="Padding" Value="18,0" />
-            <Setter Property="CornerRadius" Value="22" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="White" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -83,7 +81,7 @@
             <Setter Property="MinHeight" Value="38" />
             <Setter Property="MinWidth" Value="126" />
             <Setter Property="Padding" Value="12,0" />
-            <Setter Property="CornerRadius" Value="19" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Background" Value="{DynamicResource CollectionHeroActionBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroActionBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
@@ -99,9 +97,9 @@
         </Style>
         
         <Style Selector="TextBlock.TableHeading">
-            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{DynamicResource CollectionTableHeadingBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         </Style>
     </UserControl.Styles>
 
@@ -110,9 +108,9 @@
         <Grid Grid.Row="0"
               Height="188"
               ClipToBounds="False">
-            <Border CornerRadius="22,22,0,0"
+            <Border CornerRadius="24,24,0,0"
                     ClipToBounds="True"
-                    Background="{DynamicResource SukiPrimaryColorLow}">
+                    Background="{DynamicResource VelaSurfaceMutedBrush}">
                 <Grid>
                     <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.CurrentHeroBackground}"
                            behaviors:ImageRenderOptions.InterpolationSource="{Binding #Root.CurrentHeroBackground}"
@@ -265,7 +263,7 @@
                         Classes="CollectionPanel"
                         Margin="{Binding #Root.ListMargin}"
                         Padding="14,10,14,0"
-                        CornerRadius="18"
+                        CornerRadius="{StaticResource KaRadiusCard}"
                         IsVisible="{Binding #Root.ShowSongList}">
             <Grid>
                 <vela:VelaListBox x:Name="SongList"

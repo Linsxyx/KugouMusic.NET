@@ -1,41 +1,20 @@
 <Styles xmlns="https://github.com/avaloniaui"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:KugouAvaloniaPlayer.Controls">
-    <Styles.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="SettingsCardBackground" Color="#B3FFFFFF" />
-                    <SolidColorBrush x:Key="SettingsCardBorder" Color="#14000000" />
-                    <SolidColorBrush x:Key="SettingsDivider" Color="#0F000000" />
-                    <SolidColorBrush x:Key="SettingsKeycapBackground" Color="#0A000000" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="SettingsCardBackground" Color="#0FFFFFFF" />
-                    <SolidColorBrush x:Key="SettingsCardBorder" Color="#1AFFFFFF" />
-                    <SolidColorBrush x:Key="SettingsDivider" Color="#14FFFFFF" />
-                    <SolidColorBrush x:Key="SettingsKeycapBackground" Color="#14FFFFFF" />
-                </ResourceDictionary>
-            </ResourceDictionary.ThemeDictionaries>
-        </ResourceDictionary>
-    </Styles.Resources>
-
-    <Style Selector="TextBlock"><Setter Property="FontSize" Value="14" /></Style>
-    <Style Selector=":is(ComboBox)"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="MinHeight" Value="36" /><Setter Property="MinWidth" Value="150" /><Setter Property="MaxWidth" Value="280" /></Style>
-    <Style Selector="Button"><Setter Property="MinHeight" Value="32" /></Style>
+    <Style Selector=":is(ComboBox)"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="MinHeight" Value="{StaticResource VelaControlHeightSm}" /><Setter Property="MinWidth" Value="150" /><Setter Property="MaxWidth" Value="280" /></Style>
     <Style Selector="local|SettingsRow"><Setter Property="Margin" Value="16,11" /><Setter Property="RowSpacing" Value="10" /><Setter Property="ColumnSpacing" Value="16" /><Setter Property="MinHeight" Value="38" /></Style>
 
-    <!-- Grouped cards: section label above a rounded surface whose rows are split by hairlines. -->
+    <!-- Grouped cards: aligned with VelaSettingsGroup neutral surface & 16px radius. -->
     <Style Selector="local|SettingsCard">
-        <Setter Property="CardBackground" Value="{DynamicResource SettingsCardBackground}" />
-        <Setter Property="CardBorderBrush" Value="{DynamicResource SettingsCardBorder}" />
-        <Setter Property="DividerBrush" Value="{DynamicResource SettingsDivider}" />
+        <Setter Property="CardBackground" Value="{DynamicResource VelaSurfaceBrush}" />
+        <Setter Property="CardBorderBrush" Value="{DynamicResource VelaBorderBrush}" />
+        <Setter Property="DividerBrush" Value="{DynamicResource VelaBorderSubtleBrush}" />
         <Setter Property="Margin" Value="0,0,0,22" />
     </Style>
     <Style Selector="TextBlock.GroupHeader">
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="{StaticResource KaTextBodySm}" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiLowText}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         <Setter Property="Margin" Value="4,0,0,8" />
         <Setter Property="VerticalAlignment" Value="Bottom" />
     </Style>
@@ -44,33 +23,36 @@
     </Style>
     <Style Selector="Grid.GroupHeader > Button">
         <Setter Property="MinHeight" Value="28" />
-        <Setter Property="Padding" Value="8,2" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="10,4" />
+        <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
         <Setter Property="VerticalAlignment" Value="Bottom" />
         <Setter Property="Margin" Value="0,0,0,2" />
     </Style>
     <Style Selector="TextBlock.RowTitle">
+        <Setter Property="FontSize" Value="{StaticResource VelaTextSm}" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="TextBlock.RowHint">
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
         <Setter Property="Margin" Value="0,3,0,0" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiLowText}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="TextBlock.RowValue">
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="{StaticResource KaTextBodySm}" />
         <Setter Property="MinWidth" Value="48" />
         <Setter Property="TextAlignment" Value="Right" />
         <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiLowText}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         <Setter Property="FontFeatures" Value="+tnum" />
     </Style>
     <Style Selector="TextBlock.RowError">
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
         <Setter Property="Margin" Value="16,0,16,12" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiDangerColor}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaDangerBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
     </Style>
     <Style Selector="StackPanel.RowSlider">
@@ -89,9 +71,9 @@
     <Style Selector="Border.Swatch">
         <Setter Property="Width" Value="28" />
         <Setter Property="Height" Value="28" />
-        <Setter Property="CornerRadius" Value="14" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.PaletteSwatch">
@@ -100,9 +82,9 @@
         <Setter Property="MinHeight" Value="26" />
         <Setter Property="Margin" Value="0,0,8,8" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="CornerRadius" Value="13" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorder}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="RenderTransform" Value="scale(1)" />
         <Setter Property="Transitions">
@@ -120,50 +102,49 @@
     <Style Selector="Border.HeaderIconTile">
         <Setter Property="Width" Value="44" />
         <Setter Property="Height" Value="44" />
-        <Setter Property="CornerRadius" Value="13" />
-        <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor10}" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusItem}" />
+        <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
     <Style Selector="Border.HeaderIconTile > PathIcon">
         <Setter Property="Width" Value="22" />
         <Setter Property="Height" Value="22" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiPrimaryColor}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
     </Style>
 
     <!-- Keyboard shortcut chip. -->
     <Style Selector="Button.Keycap">
         <Setter Property="MinWidth" Value="148" />
         <Setter Property="Padding" Value="12,5" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource SettingsCardBorder}" />
-        <Setter Property="Background" Value="{DynamicResource SettingsKeycapBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
+        <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.Keycap TextBlock">
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="{StaticResource KaTextBodySm}" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiText}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
     </Style>
     <Style Selector="Button.Keycap:focus-within">
-        <Setter Property="BorderBrush" Value="{DynamicResource SukiPrimaryColor}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
     </Style>
 
     <!-- Small rounded label, e.g. version or membership. -->
     <Style Selector="Border.Pill">
-        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
         <Setter Property="Padding" Value="8,2" />
-        <Setter Property="Background" Value="{DynamicResource SukiPrimaryColor10}" />
+        <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
         <Setter Property="HorizontalAlignment" Value="Left" />
     </Style>
     <Style Selector="Border.Pill > TextBlock">
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{DynamicResource SukiPrimaryColor}" />
+        <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
     </Style>
 
     <Style Selector=":is(ComboBox).SettingsCategoryPicker">
-        <Setter Property="CornerRadius" Value="10" />
         <Setter Property="FontWeight" Value="Normal" />
     </Style>
 </Styles>

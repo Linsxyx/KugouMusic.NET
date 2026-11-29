@@ -4,14 +4,14 @@
     <StackPanel>
         <localControls:SettingsCard>
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16" Margin="18">
-                <Border Width="72" Height="72" CornerRadius="18" ClipToBounds="True" Background="{DynamicResource SukiPrimaryColorLow}">
+                <Border Width="72" Height="72" CornerRadius="{StaticResource KaRadiusCard}" ClipToBounds="True" Background="{DynamicResource VelaSurfaceMutedBrush}">
                     <Image Source="/Assets/ka-logo.webp" Stretch="UniformToFill" />
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
-                    <TextBlock Text="{Binding AppDisplayName}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding AppDisplayName}" FontSize="{StaticResource VelaTextLg}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <WrapPanel>
                         <Border Classes="Pill" Margin="0,0,8,0"><TextBlock Text="{Binding AppVersion}" /></Border>
-                        <TextBlock Text="反馈群：1081635731" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource SukiLowText}" />
+                        <TextBlock Text="反馈群：1081635731" FontSize="{StaticResource VelaTextXs}" VerticalAlignment="Center" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </WrapPanel>
                 </StackPanel>
                 <Button Grid.Column="2" Classes="Basic" VerticalAlignment="Center" Command="{Binding OpenRepositoryCommand}" Cursor="Hand" ToolTip.Tip="项目主页">
@@ -60,13 +60,13 @@
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ReleaseNoteItemViewModel">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="16,14">
-                        <Ellipse Width="8" Height="8" Margin="0,6,0,0" VerticalAlignment="Top" Fill="{DynamicResource SukiPrimaryColor}" />
+                        <Ellipse Width="8" Height="8" Margin="0,6,0,0" VerticalAlignment="Top" Fill="{DynamicResource VelaAccentBrush}" />
                         <StackPanel Grid.Column="1" Spacing="6">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Column="1" Text="{Binding PublishedAt}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource SukiLowText}" />
+                                <TextBlock Text="{Binding Title}" FontSize="{StaticResource VelaTextSm}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Text="{Binding PublishedAt}" FontSize="{StaticResource VelaTextXs}" VerticalAlignment="Center" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                             </Grid>
-                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="12" LineHeight="19" Foreground="{DynamicResource SukiLowText}" />
+                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="{StaticResource VelaTextXs}" LineHeight="19" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                         </StackPanel>
                     </Grid>
                 </DataTemplate>
