@@ -208,7 +208,7 @@
                                             Height="38"
                                             CornerRadius="19"
                                             Padding="0"
-                                            BlurBackground="False"
+                                            BlurRadius="36"
                                             TintLevel="Standard">
                             <PathIcon Data="{x:Static kc:KugouIcons.ChevronDown}"
                                       Foreground="White"
@@ -224,7 +224,7 @@
                                         CornerRadius="18"
                                         Height="36"
                                         Padding="4,0"
-                                        BlurBackground="False"
+                                        BlurRadius="32"
                                         TintLevel="Standard"
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Top"

@@ -11,7 +11,7 @@
                             TriggerIcon="{DynamicResource VelaIconSparkles}"
                             MenuWidth="196"
                             MenuCornerRadius="18"
-                            BlurBackground="False"
+                            BlurRadius="44"
                             TintLevel="Standard" />
     </ThemeVariantScope>
 </UserControl>

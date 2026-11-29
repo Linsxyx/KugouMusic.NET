@@ -177,7 +177,7 @@
                                     Height="44"
                                     CornerRadius="22"
                                     Padding="0"
-                                    BlurBackground="False"
+                                    BlurRadius="36"
                                     TintLevel="Standard">
                     <PathIcon Data="{DynamicResource VelaIconSliders}"
                               Foreground="#E6F5FF"

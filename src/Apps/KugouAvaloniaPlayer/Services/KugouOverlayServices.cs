@@ -460,7 +460,7 @@ public sealed class KugouDialogManager : IKugouDialogManager
                 MaxWidth = isCustomControl ? double.NaN : 440,
                 ShowCloseButton = !string.IsNullOrWhiteSpace(title),
                 CloseOnBackdropClick = false,
-                Material = VelaSurfaceMaterial.Solid,
+                Material = showCardBackground ? VelaSurfaceMaterial.GlassCard : VelaSurfaceMaterial.Solid,
                 Style = VelaDialogStyle.Standard,
                 Tone = tone,
             };

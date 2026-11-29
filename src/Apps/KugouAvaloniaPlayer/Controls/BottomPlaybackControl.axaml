@@ -11,7 +11,7 @@
              Name="PlaybackControlPanel">
 
     <UserControl.Styles>
-        <Style Selector="kc|KugouGlassCard#MiniPlayer">
+        <Style Selector="vela|VelaLiquidGlass#MiniPlayer">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="Transitions">
                 <Transitions>
@@ -19,7 +19,7 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="kc|KugouGlassCard#MiniPlayer.hidden">
+        <Style Selector="vela|VelaLiquidGlass#MiniPlayer.hidden">
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
@@ -40,14 +40,18 @@
     </UserControl.Styles>
 
     <Grid>
-        <kc:KugouGlassCard Name="MiniPlayer"
-                           IsOpaque="True"
-                           VerticalAlignment="Bottom"
-                           Margin="20,0,20,16"
-                           Padding="16,0"
-                           CornerRadius="{StaticResource VelaRadiusPanel}"
-                           Classes.hidden="{Binding NowPlaying.IsOpen}"
-                           Height="74">
+        <vela:VelaLiquidGlass Name="MiniPlayer"
+                              VerticalAlignment="Bottom"
+                              Margin="20,0,20,16"
+                              Padding="16,0"
+                              CornerRadius="{StaticResource VelaRadiusPanel}"
+                              BlurRadius="12"
+                              BevelWidth="16"
+                              Refraction="0.72"
+                              Dispersion="0.48"
+                              Specular="0.90"
+                              Classes.hidden="{Binding NowPlaying.IsOpen}"
+                              Height="74">
 
             <Grid ColumnDefinitions="*, Auto, *">
 
@@ -236,13 +240,17 @@
                                     ShowMode="TransientWithDismissOnPointerMoveAway"
                                     FlyoutPresenterTheme="{StaticResource TransparentFlyoutPresenterTheme}"
                                     OverlayInputPassThroughElement="{Binding #PlaybackControlPanel}">
-                                <kc:KugouGlassCard IsOpaque="True"
-                                                   Width="48"
-                                                   Height="164"
-                                                   CornerRadius="{StaticResource VelaRadiusPanel}"
-                                                   Padding="0,12,0,12"
-                                                   Margin="6"
-                                                   Focusable="False">
+                                <vela:VelaLiquidGlass Width="48"
+                                                      Height="164"
+                                                      CornerRadius="{StaticResource VelaRadiusPanel}"
+                                                      BlurRadius="14"
+                                                      BevelWidth="12"
+                                                      Refraction="0.65"
+                                                      Dispersion="0.40"
+                                                      Specular="0.85"
+                                                      Padding="0,12,0,12"
+                                                      Margin="6"
+                                                      Focusable="False">
                                     <StackPanel Orientation="Vertical"
                                                 Spacing="8"
                                                 HorizontalAlignment="Center"
@@ -263,7 +271,7 @@
                                                 HorizontalAlignment="Center"
                                                 PointerWheelChanged="VolumeSlider_OnPointerWheelChanged" />
                                     </StackPanel>
-                                </kc:KugouGlassCard>
+                                </vela:VelaLiquidGlass>
                             </Flyout>
                         </FlyoutBase.AttachedFlyout>
                         <Panel>
@@ -350,6 +358,6 @@
                 </StackPanel>
 
             </Grid>
-        </kc:KugouGlassCard>
+        </vela:VelaLiquidGlass>
     </Grid>
 </UserControl>

@@ -176,7 +176,7 @@
                                         Height="38"
                                         CornerRadius="19"
                                         Padding="0"
-                                        BlurBackground="False"
+                                        BlurRadius="36"
                                         TintLevel="Standard">
                         <kc:KugouIcon Path="/Assets/portrait-mode.svg"
                                       Foreground="White"
@@ -314,7 +314,7 @@
                                                     Height="50"
                                                     CornerRadius="25"
                                                     Padding="0"
-                                                    BlurBackground="False"
+                                                    BlurRadius="32"
                                                     TintLevel="Standard">
                                     <Panel>
                                         <kc:KugouIcon Path="/Assets/pause-1006-svgrepo-com.svg"
@@ -481,7 +481,7 @@
                                 TriggerSize="44"
                                 MenuWidth="236"
                                 MenuCornerRadius="18"
-                                BlurBackground="False"
+                                BlurRadius="44"
                                 TintLevel="Standard"
                                 ToolTip.Tip="更多操作" />
         </Grid>
