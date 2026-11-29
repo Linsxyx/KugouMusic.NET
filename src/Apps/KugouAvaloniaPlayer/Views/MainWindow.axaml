@@ -101,6 +101,61 @@
         <Style Selector="Popup">
             <Setter Property="InheritsTransform" Value="True" />
         </Style>
+
+        <!-- 自定义背景模式：浮岛侧栏升级为 Vela Frosted GPU 毛玻璃浮岛（保持圆角与锐利文字） -->
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaNavigationView#AppNav:frosted /template/ Border#PART_Pane">
+            <Setter Property="Margin" Value="10,10,0,10" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="Background" Value="{DynamicResource KugouGlassSidebarSurfaceBrush}" />
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowRaised}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaNavigationView#AppNav /template/ Border#PART_ActiveIndicator">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassNavSelectedPillBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaNavigationView#AppNav /template/ Border#PART_FooterSection">
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:pointerover /template/ Border#PART_Row">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassNavHoverPillBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassNavSelectedPillBrush}" />
+        </Style>
+
+        <!-- 自定义背景模式：顶栏胶囊与搜索框玻璃化 -->
+        <Style Selector="Border.TopBarGlassPill">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.TopBarGlassPill">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="4,2" />
+            <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowResting}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.TopBarGlassPill.SingleButton">
+            <Setter Property="Padding" Value="2" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.TopBarGlassPill Button.WindowControlsButton">
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.TopBarGlassPill Button.WindowControlsButton PathIcon">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaInput#TopBarSearchInput /template/ Border#PART_Border">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowResting}" />
+        </Style>
     </localControls:KugouWindow.Styles>
 
     <!-- 缩放挂在不裁剪的 Panel 上：Avalonia 计算有效视口时，会先按变换元素自身的 ClipToBounds
@@ -108,6 +163,7 @@
     <LayoutTransformControl Name="UiScaleHost">
     <Panel>
     <Border Name="WindowHost"
+            Classes.custom-bg="{Binding HasCustomBackgroundImage}"
             CornerRadius="{StaticResource VelaRadiusItem}"
             ClipToBounds="True"
             Background="{DynamicResource VelaBackgroundBrush}">
@@ -118,7 +174,7 @@
 
                 <vela:VelaNavigationView x:Name="AppNav"
                                          DisplayMode="Left"
-                                         PaneVariant="Floating"
+                                         PaneVariant="{Binding NavigationPaneVariant}"
                                          OpenPaneLength="244"
                                          CompactPaneLength="60"
                                          IsPaneToggleVisible="True"
@@ -136,7 +192,12 @@
                     </vela:VelaNavigationView.PageTemplate>
 
                     <vela:VelaNavigationView.BackgroundContent>
-                        <Border Background="{DynamicResource KugouCustomBackgroundBrush}" />
+                        <vela:VelaBackgroundLayer ImageSource="{Binding CustomBackgroundImage}"
+                                                  ContentOpacity="{Binding CustomBackgroundOpacity}"
+                                                  BlurRadius="{Binding CustomBackgroundBlurRadius}"
+                                                  OverlayBrush="{DynamicResource VelaBackgroundBrush}"
+                                                  OverlayOpacity="0.08"
+                                                  IsVisible="{Binding HasCustomBackgroundImage}" />
                     </vela:VelaNavigationView.BackgroundContent>
 
                     <!-- Expanded Sidebar Profile Header -->
@@ -230,18 +291,21 @@
                                         Spacing="6"
                                         VerticalAlignment="Center"
                                         chrome:WindowDecorationProperties.ElementRole="User">
-                                <Button Name="SidebarToggleButton"
-                                        Classes="WindowControlsButton"
-                                        Width="30"
-                                        Height="30"
-                                        ToolTip.Tip="展开/折叠导航栏"
-                                        Click="OnSidebarToggleClick"
+                                <Border Classes="TopBarGlassPill SingleButton"
                                         chrome:WindowDecorationProperties.ElementRole="User">
-                                    <PathIcon Width="15"
-                                              Height="15"
-                                              Data="{DynamicResource VelaIconSidebar}"
-                                              Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                                </Button>
+                                    <Button Name="SidebarToggleButton"
+                                            Classes="WindowControlsButton"
+                                            Width="30"
+                                            Height="30"
+                                            ToolTip.Tip="展开/折叠导航栏"
+                                            Click="OnSidebarToggleClick"
+                                            chrome:WindowDecorationProperties.ElementRole="User">
+                                        <PathIcon Width="15"
+                                                  Height="15"
+                                                  Data="{DynamicResource VelaIconSidebar}"
+                                                  Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                    </Button>
+                                </Border>
                             </StackPanel>
 
                             <Border Grid.Column="1"
@@ -250,10 +314,11 @@
 
                             <StackPanel Grid.Column="2"
                                         Orientation="Horizontal"
-                                        Spacing="7"
+                                        Spacing="8"
                                         VerticalAlignment="Center"
                                         chrome:WindowDecorationProperties.ElementRole="User">
-                                <vela:VelaInput Text="{Binding SearchKeyword}"
+                                <vela:VelaInput x:Name="TopBarSearchInput"
+                                                Text="{Binding SearchKeyword}"
                                                 PlaceholderText="输入歌曲、歌手、歌单或专辑..."
                                                 LeadingIcon="{x:Static localControls:KugouIcons.Search}"
                                                 IsClearable="True"
@@ -264,52 +329,61 @@
                                         <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
                                     </vela:VelaInput.KeyBindings>
                                 </vela:VelaInput>
-                                <Button Classes="WindowControlsButton"
-                                        Command="{Binding NavigateToUserCommand}"
-                                        ToolTip.Tip="设置"
+                                <Border Classes="TopBarGlassPill"
+                                        VerticalAlignment="Center"
                                         chrome:WindowDecorationProperties.ElementRole="User">
-                                    <localControls:KugouIcon Classes="ThemeSvgIcon"
-                                         Path="/Assets/gear-svgrepo-com.svg"
-                                         Width="18"
-                                         Height="18"
-                                         VerticalAlignment="Center" />
-                                </Button>
-                                <Button Classes="WindowControlsButton"
-                                        Command="{Binding RequestWindowToggleFullScreenCommand}"
-                                        ToolTip.Tip="全屏"
-                                        chrome:WindowDecorationProperties.ElementRole="User">
-                                    <PathIcon Name="FullScreenIcon"
-                                              Data="{x:Static localControls:KugouIcons.WindowFullScreen}"
-                                              Width="12"
-                                              Height="12" />
-                                </Button>
-                                <Button Classes="WindowControlsButton"
-                                        Command="{Binding RequestWindowMinimizeCommand}"
-                                        ToolTip.Tip="最小化"
-                                        chrome:WindowDecorationProperties.ElementRole="User">
-                                    <PathIcon Data="{x:Static localControls:KugouIcons.WindowMinimize}"
-                                              Width="12"
-                                              Height="12"
-                                              Margin="0,0,0,-6.5" />
-                                </Button>
-                                <Button Name="MaximizeButton"
-                                        Classes="WindowControlsButton"
-                                        Command="{Binding RequestWindowToggleMaximizeCommand}"
-                                        ToolTip.Tip="最大化/还原"
-                                        chrome:WindowDecorationProperties.ElementRole="User">
-                                    <PathIcon Name="MaximizeIcon"
-                                              Data="{x:Static localControls:KugouIcons.WindowMaximize}"
-                                              Width="12"
-                                              Height="12" />
-                                </Button>
-                                <Button Classes="WindowControlsButton Close"
-                                        Command="{Binding RequestWindowCloseCommand}"
-                                        ToolTip.Tip="关闭"
-                                        chrome:WindowDecorationProperties.ElementRole="User">
-                                    <PathIcon Data="{x:Static localControls:KugouIcons.WindowClose}"
-                                              Width="12"
-                                              Height="12" />
-                                </Button>
+                                    <StackPanel Orientation="Horizontal"
+                                                Spacing="2"
+                                                VerticalAlignment="Center"
+                                                chrome:WindowDecorationProperties.ElementRole="User">
+                                        <Button Classes="WindowControlsButton"
+                                                Command="{Binding NavigateToUserCommand}"
+                                                ToolTip.Tip="设置"
+                                                chrome:WindowDecorationProperties.ElementRole="User">
+                                            <localControls:KugouIcon Classes="ThemeSvgIcon"
+                                                 Path="/Assets/gear-svgrepo-com.svg"
+                                                 Width="18"
+                                                 Height="18"
+                                                 VerticalAlignment="Center" />
+                                        </Button>
+                                        <Button Classes="WindowControlsButton"
+                                                Command="{Binding RequestWindowToggleFullScreenCommand}"
+                                                ToolTip.Tip="全屏"
+                                                chrome:WindowDecorationProperties.ElementRole="User">
+                                            <PathIcon Name="FullScreenIcon"
+                                                      Data="{x:Static localControls:KugouIcons.WindowFullScreen}"
+                                                      Width="12"
+                                                      Height="12" />
+                                        </Button>
+                                        <Button Classes="WindowControlsButton"
+                                                Command="{Binding RequestWindowMinimizeCommand}"
+                                                ToolTip.Tip="最小化"
+                                                chrome:WindowDecorationProperties.ElementRole="User">
+                                            <PathIcon Data="{x:Static localControls:KugouIcons.WindowMinimize}"
+                                                      Width="12"
+                                                      Height="12"
+                                                      Margin="0,0,0,-6.5" />
+                                        </Button>
+                                        <Button Name="MaximizeButton"
+                                                Classes="WindowControlsButton"
+                                                Command="{Binding RequestWindowToggleMaximizeCommand}"
+                                                ToolTip.Tip="最大化/还原"
+                                                chrome:WindowDecorationProperties.ElementRole="User">
+                                            <PathIcon Name="MaximizeIcon"
+                                                      Data="{x:Static localControls:KugouIcons.WindowMaximize}"
+                                                      Width="12"
+                                                      Height="12" />
+                                        </Button>
+                                        <Button Classes="WindowControlsButton Close"
+                                                Command="{Binding RequestWindowCloseCommand}"
+                                                ToolTip.Tip="关闭"
+                                                chrome:WindowDecorationProperties.ElementRole="User">
+                                            <PathIcon Data="{x:Static localControls:KugouIcons.WindowClose}"
+                                                      Width="12"
+                                                      Height="12" />
+                                        </Button>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Grid>
                     </vela:VelaNavigationView.TopBarCustomContent>

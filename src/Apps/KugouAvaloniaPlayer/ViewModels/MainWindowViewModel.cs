@@ -17,6 +17,7 @@ using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
+using Vela.Avalonia.Controls;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
@@ -72,7 +73,23 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public partial PlaylistItem? QuickLikePlaylist { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomBackgroundImage))]
+    [NotifyPropertyChangedFor(nameof(NavigationPaneVariant))]
     public partial bool IsMiniPlayerOpaque { get; set; } = true;
+
+    [ObservableProperty]
+    public partial IImage? CustomBackgroundImage { get; set; }
+
+    [ObservableProperty]
+    public partial double CustomBackgroundOpacity { get; set; } = 0.35;
+
+    [ObservableProperty]
+    public partial double CustomBackgroundBlurRadius { get; set; }
+
+    public bool HasCustomBackgroundImage => !IsMiniPlayerOpaque;
+
+    public VelaNavigationPaneVariant NavigationPaneVariant =>
+        HasCustomBackgroundImage ? VelaNavigationPaneVariant.Frosted : VelaNavigationPaneVariant.Floating;
 
     private bool _isUpdatingActivePageFromNavigation;
     private bool _isUpdatingSelectedMenuPageFromNavigation;
@@ -217,29 +234,33 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private void ApplyCustomBackgroundImage(
         bool useCustomImage,
         string? customImagePath,
-        double customImageOpacity)
+        double customImageOpacity,
+        double customImageBlurRadius)
     {
-        var hasCustomImage = UpdateCustomBackgroundBrush(useCustomImage, customImagePath, Math.Clamp(customImageOpacity, 0.1, 1.0));
-        IsMiniPlayerOpaque = !hasCustomImage;
-    }
+        var clampedOpacity = Math.Clamp(customImageOpacity, 0.1, 1.0);
+        var clampedBlur = Math.Clamp(customImageBlurRadius, 0.0, 40.0);
+        var bitmap = ResolveCustomBackgroundBitmap(useCustomImage, customImagePath, out var hasCustomImage);
 
-    private static bool UpdateCustomBackgroundBrush(bool useCustomImage, string? path, double opacity)
-    {
-        var brush = CreateCustomBackgroundBrush(useCustomImage, path, opacity, out var hasCustomImage);
+        CustomBackgroundImage = bitmap;
+        CustomBackgroundOpacity = clampedOpacity;
+        CustomBackgroundBlurRadius = clampedBlur;
+        IsMiniPlayerOpaque = !hasCustomImage;
+
+        var brush = hasCustomImage && bitmap is not null
+            ? (IBrush)new ImageBrush(bitmap) { Stretch = Stretch.UniformToFill, Opacity = clampedOpacity }
+            : Brushes.Transparent;
+
         Dispatcher.UIThread.Post(() =>
         {
             if (Avalonia.Application.Current is not { } app) return;
             app.Resources["KugouCustomBackgroundBrush"] = brush;
             app.Resources["KugouHeroBackgroundImageVisible"] = !hasCustomImage;
         });
-
-        return hasCustomImage;
     }
 
-    private static IBrush CreateCustomBackgroundBrush(
+    private static Bitmap? ResolveCustomBackgroundBitmap(
         bool useCustomImage,
         string? path,
-        double opacity,
         out bool hasCustomImage)
     {
         hasCustomImage = false;
@@ -247,23 +268,19 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (!useCustomImage || string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
         {
             ReleaseCachedCustomBackgroundBitmap();
-            return Brushes.Transparent;
+            return null;
         }
 
         try
         {
-            var brush = new ImageBrush(GetOrCreateCustomBackgroundBitmap(path))
-            {
-                Stretch = Stretch.UniformToFill,
-                Opacity = opacity
-            };
+            var bitmap = GetOrCreateCustomBackgroundBitmap(path);
             hasCustomImage = true;
-            return brush;
+            return bitmap;
         }
         catch
         {
             ReleaseCachedCustomBackgroundBitmap(path);
-            return Brushes.Transparent;
+            return null;
         }
     }
 
@@ -783,7 +800,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ApplyCustomBackgroundImage(
             preferences.UseCustomImage,
             preferences.CustomImagePath,
-            preferences.CustomImageOpacity);
+            preferences.CustomImageOpacity,
+            preferences.CustomImageBlurRadius);
     }
 
     public void Dispose()

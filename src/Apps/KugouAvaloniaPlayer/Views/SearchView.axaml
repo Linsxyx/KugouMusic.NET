@@ -11,7 +11,7 @@
              x:Name="SearchRoot"
              x:DataType="vm:SearchViewModel">
 
-    <kc:KugouGlassCard Margin="15" Padding="25">
+    <kc:KugouGlassCard Classes="SurfacePanel" Margin="15" Padding="25">
         <Grid RowDefinitions="Auto,*">
             <Grid Grid.Row="0"
                   Margin="0,0,0,20"

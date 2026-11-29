@@ -213,6 +213,7 @@ public class AppSettings
     public bool UseCustomBackgroundImage { get; set; }
     public string? CustomBackgroundImagePath { get; set; }
     public double CustomBackgroundImageOpacity { get; set; } = 0.35;
+    public double CustomBackgroundImageBlurRadius { get; set; } = 0;
 
     public string EQPreset { get; set; } = "原声";
 

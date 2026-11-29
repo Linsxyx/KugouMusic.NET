@@ -3,7 +3,7 @@
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels" xmlns:local="using:KugouAvaloniaPlayer.Controls"
              x:Class="KugouAvaloniaPlayer.Views.EqSettingsView" x:DataType="vm:EqSettingsViewModel">
-    <kc:KugouGlassCard Margin="16,16,16,100" Padding="24">
+    <kc:KugouGlassCard Classes="SurfacePanel" Margin="16,16,16,100" Padding="24">
         <Grid RowDefinitions="Auto,*" RowSpacing="16">
             <StackPanel Spacing="8">
                 <Button Classes="Basic EscapeBackButton" Content="‹  播放与音效" ToolTip.Tip="返回播放与音效" Command="{Binding BackCommand}" HorizontalAlignment="Left" />

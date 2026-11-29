@@ -50,6 +50,15 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         </Style>
+        <Style Selector="vela|VelaGlassCard.DailyHeroGlass">
+            <Setter Property="IsVisible" Value="False" />
+            <Setter Property="BlurBackground" Value="False" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaGlassCard.DailyHeroGlass">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="BlurBackground" Value="True" />
+            <Setter Property="BlurRadius" Value="24" />
+        </Style>
         <Style Selector="Border.daily-badge">
             <Setter Property="Background" Value="#26FFFFFF" />
             <Setter Property="BorderBrush" Value="#36FFFFFF" />
@@ -57,24 +66,70 @@
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
             <Setter Property="Padding" Value="10,4" />
         </Style>
-        <Style Selector="Border.daily-fm-panel">
-            <Setter Property="Background" Value="{DynamicResource DailyHeroActionBrush}" />
+        <Style Selector="Border#WindowHost.custom-bg Border.daily-badge">
+            <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="TextBlock.daily-badge-text">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg TextBlock.daily-badge-text">
+            <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+        </Style>
+        <Style Selector="TextBlock.daily-hero-title">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg TextBlock.daily-hero-title">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="TextBlock.daily-hero-subtitle">
+            <Setter Property="Foreground" Value="#E6FFFFFF" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg TextBlock.daily-hero-subtitle">
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+        </Style>
+        <Style Selector="vela|VelaLiquidGlass.daily-fm-panel">
+            <Setter Property="GlassTint" Value="{DynamicResource DailyHeroActionBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource DailyHeroActionBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
             <Setter Property="Padding" Value="16" />
-            <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowFloating}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaLiquidGlass.daily-fm-panel">
+            <Setter Property="GlassTint" Value="{DynamicResource KugouGlassSubtleSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="TextBlock.fm-title">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg TextBlock.fm-title">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="TextBlock.fm-subtitle">
+            <Setter Property="Foreground" Value="#E6FFFFFF" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg TextBlock.fm-subtitle">
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         </Style>
         <Style Selector="Button.fm-glass-icon">
             <Setter Property="Background" Value="#18FFFFFF" />
             <Setter Property="BorderBrush" Value="#2CFFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Foreground" Value="White" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.fm-glass-icon:pointerover">
             <Setter Property="Background" Value="{DynamicResource DailyHeroActionHoverBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.fm-glass-icon">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.fm-glass-icon:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
         </Style>
         <Style Selector="Button.fm-pool-toggle">
             <Setter Property="Background" Value="#20FFFFFF" />
@@ -90,10 +145,19 @@
         <Style Selector="Button.fm-pool-toggle:pointerover">
             <Setter Property="Background" Value="#34FFFFFF" />
         </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.fm-pool-toggle">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.fm-pool-toggle:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
+        </Style>
         <Style Selector="Button.fm-play-fab">
             <Setter Property="Width" Value="38" />
             <Setter Property="Height" Value="38" />
             <Setter Property="Background" Value="#F4F4F4" />
+            <Setter Property="Foreground" Value="#FF0B0B0B" />
             <Setter Property="BorderBrush" Value="#80FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
@@ -103,16 +167,30 @@
         <Style Selector="Button.fm-play-fab:pointerover">
             <Setter Property="Background" Value="White" />
         </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.fm-play-fab">
+            <Setter Property="Background" Value="{DynamicResource VelaAccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaAccentForegroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
         <Style Selector="Button.fm-inline-icon">
             <Setter Property="Background" Value="#18FFFFFF" />
             <Setter Property="BorderBrush" Value="#2CFFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Foreground" Value="White" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
         </Style>
         <Style Selector="Button.fm-inline-icon:pointerover">
             <Setter Property="Background" Value="#2EFFFFFF" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.fm-inline-icon">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.fm-inline-icon:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
         </Style>
         <Style Selector="Button.fm-glass-icon /template/ Border#PART_StateLayer,
                          Button.fm-pool-toggle /template/ Border#PART_StateLayer,
@@ -127,12 +205,13 @@
             <Grid Grid.Row="0"
                   Height="188"
                   ClipToBounds="False">
+                <!-- 默认模式：插画 Hero + 渐隐过渡 -->
                 <Border CornerRadius="24,24,0,0"
                         ClipToBounds="True"
+                        IsVisible="{DynamicResource KugouHeroBackgroundImageVisible}"
                         Background="{DynamicResource VelaSurfaceMutedBrush}">
                     <Grid>
                         <Image asyncImageLoader:ImageLoader.Source="{DynamicResource DailyRecommendHeroBackground}"
-                               IsVisible="{DynamicResource KugouHeroBackgroundImageVisible}"
                                Stretch="UniformToFill" />
                         <Border>
                             <Border.Background>
@@ -143,8 +222,7 @@
                                 </LinearGradientBrush>
                             </Border.Background>
                         </Border>
-                        <Border IsVisible="{DynamicResource KugouHeroBackgroundImageVisible}"
-                                VerticalAlignment="Bottom"
+                        <Border VerticalAlignment="Bottom"
                                 Height="76">
                             <Border.Background>
                                 <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
@@ -157,6 +235,13 @@
                     </Grid>
                 </Border>
 
+                <!-- 自定义背景模式：四角圆角 Vela GPU 毛玻璃横幅 -->
+                <vela:VelaGlassCard Classes="DailyHeroGlass"
+                                    CornerRadius="{StaticResource VelaRadiusPanel}"
+                                    Padding="0"
+                                    TintLevel="Standard"
+                                    IsHitTestVisible="False" />
+
                 <Grid ColumnDefinitions="*,392"
                       ColumnSpacing="24"
                       Margin="30,20,28,18">
@@ -166,26 +251,31 @@
                         <Border Classes="daily-badge"
                                 HorizontalAlignment="Left">
                             <TextBlock Text="DAILY RECOMMENDATION"
+                                       Classes="daily-badge-text"
                                        FontSize="{StaticResource VelaTextXs}"
-                                       FontWeight="SemiBold"
-                                       Foreground="White" />
+                                       FontWeight="SemiBold" />
                         </Border>
                         <TextBlock Text="每日推荐"
+                                   Classes="daily-hero-title"
                                    FontSize="{StaticResource VelaText2xl}"
                                    FontWeight="Bold"
-                                   Foreground="White"
                                    TextTrimming="CharacterEllipsis"
                                    MaxWidth="520" />
                         <TextBlock Text="{Binding DailyRecommendSubtitle}"
+                                   Classes="daily-hero-subtitle"
                                    FontSize="{StaticResource VelaTextSm}"
-                                   Foreground="#DCE5FF"
                                    TextTrimming="CharacterEllipsis"
                                    MaxWidth="520" />
                     </StackPanel>
 
-                    <Border Grid.Column="1"
-                            Classes="daily-fm-panel"
-                            VerticalAlignment="Stretch">
+                    <vela:VelaLiquidGlass Grid.Column="1"
+                                          Classes="daily-fm-panel"
+                                          BlurRadius="12"
+                                          BevelWidth="12"
+                                          Refraction="0.56"
+                                          Dispersion="0.32"
+                                          Specular="0.82"
+                                          VerticalAlignment="Stretch">
                         <Grid RowDefinitions="*,Auto">
                             <Grid Grid.Row="0"
                                   ColumnDefinitions="*,104"
@@ -196,9 +286,9 @@
                                                 Spacing="8"
                                                 VerticalAlignment="Center">
                                         <TextBlock Text="{Binding FmCardTitle}"
+                                                   Classes="fm-title"
                                                    FontSize="{StaticResource VelaTextLg}"
                                                    FontWeight="SemiBold"
-                                                   Foreground="White"
                                                    TextTrimming="CharacterEllipsis"
                                                    MaxWidth="180" />
                                         <Button Classes="fm-glass-icon"
@@ -208,7 +298,7 @@
                                                 IsEnabled="{Binding CanEditFmConfiguration}"
                                                 Command="{Binding CyclePersonalFmModeCommand}">
                                             <kc:KugouIcon Path="/Assets/switch-up.svg"
-                                                          Foreground="White"
+                                                          Foreground="{Binding $parent[Button].Foreground}"
                                                           Width="14"
                                                           Height="14" />
                                         </Button>
@@ -222,21 +312,21 @@
                                             Content="{Binding FmSongPoolButtonText}" />
 
                                     <TextBlock Text="{Binding FmCardSubtitle}"
-                                               Foreground="#DDE8FF"
-                                               FontSize="12"
+                                               Classes="fm-subtitle"
+                                               FontSize="{StaticResource VelaTextXs}"
                                                TextWrapping="Wrap"
                                                MaxLines="2"
                                                IsVisible="{Binding ShowFmSongs}" />
                                     <TextBlock Text="{Binding FmEmptyText}"
-                                               Foreground="#F8FBFF"
-                                               FontSize="12"
+                                               Classes="fm-subtitle"
+                                               FontSize="{StaticResource VelaTextXs}"
                                                FontWeight="SemiBold"
                                                TextWrapping="Wrap"
                                                MaxLines="2"
                                                IsVisible="{Binding ShowFmLoginState}" />
                                     <TextBlock Text="{Binding FmEmptyText}"
-                                               Foreground="#F8FBFF"
-                                               FontSize="12"
+                                               Classes="fm-subtitle"
+                                               FontSize="{StaticResource VelaTextXs}"
                                                FontWeight="SemiBold"
                                                TextWrapping="Wrap"
                                                MaxLines="2"
@@ -247,8 +337,8 @@
                                                 IsVisible="{Binding IsFmLoading}">
                                         <kc:KugouLoading Width="15" Height="15" />
                                         <TextBlock Text="正在更新专属电台..."
-                                                   Foreground="#F8FBFF"
-                                                   FontSize="12"
+                                                   Classes="fm-subtitle"
+                                                   FontSize="{StaticResource VelaTextXs}"
                                                    FontWeight="SemiBold"
                                                    VerticalAlignment="Center" />
                                     </StackPanel>
@@ -284,10 +374,10 @@
                                             Padding="2,2,-2,0"
                                             IsVisible="{Binding ShowFmControls}"
                                             Command="{Binding PlayPersonalFmCommand}">
-                                        <kc:KugouIcon Classes="ThemeSvgIcon"
-                                             Path="{Binding FmPlayIconPath}"
-                                             Width="18"
-                                             Height="18" />
+                                        <kc:KugouIcon Path="{Binding FmPlayIconPath}"
+                                                      Foreground="{Binding $parent[Button].Foreground}"
+                                                      Width="18"
+                                                      Height="18" />
                                     </Button>
                                 </Grid>
                             </Grid>
@@ -303,10 +393,10 @@
                                         ToolTip.Tip="不喜欢"
                                         IsVisible="{Binding ShowFmControls}"
                                         Command="{Binding DislikePersonalFmCommand}">
-                                    <kc:KugouIcon Classes="ThemeSvgIcon"
-                                         Path="/Assets/unlike-svgrepo-com.svg"
-                                         Width="17"
-                                         Height="17" />
+                                    <kc:KugouIcon Path="/Assets/unlike-svgrepo-com.svg"
+                                                  Foreground="{Binding $parent[Button].Foreground}"
+                                                  Width="17"
+                                                  Height="17" />
                                 </Button>
 
                                 <Button Classes="fm-inline-icon"
@@ -317,17 +407,18 @@
                                         IsEnabled="{Binding CanEditFmConfiguration}"
                                         Command="{Binding RefreshPersonalFmCommand}">
                                     <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
-                                              Foreground="White"
+                                              Foreground="{Binding $parent[Button].Foreground}"
                                               Width="15"
                                               Height="15" />
                                 </Button>
                             </StackPanel>
                         </Grid>
-                    </Border>
+                    </vela:VelaLiquidGlass>
                 </Grid>
             </Grid>
 
             <kc:KugouGlassCard Grid.Row="1"
+                            Classes="SurfacePanel"
                             Margin="0,15,0,0"
                             Padding="14,10,14,0"
                             CornerRadius="{StaticResource KaRadiusCard}">

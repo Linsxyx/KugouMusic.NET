@@ -182,6 +182,7 @@ public static class SettingsManager
             ? null
             : Settings.CustomBackgroundImagePath;
         Settings.CustomBackgroundImageOpacity = Math.Clamp(Settings.CustomBackgroundImageOpacity, 0.1, 1.0);
+        Settings.CustomBackgroundImageBlurRadius = Math.Clamp(Settings.CustomBackgroundImageBlurRadius, 0.0, 40.0);
         Settings.MusicVolume = Math.Clamp(Settings.MusicVolume, 0f, 1f);
         Settings.PlaybackSpeed = Math.Clamp(Settings.PlaybackSpeed, 0.5f, 2.0f);
         if (!SimpleAudioPlayer.IsOutputDeviceAvailable(Settings.AudioOutputDeviceId))

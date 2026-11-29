@@ -6,7 +6,7 @@
              xmlns:local="using:KugouAvaloniaPlayer.Controls"
              x:Class="KugouAvaloniaPlayer.Views.SettingView" x:Name="UserRoot" x:DataType="vm:SettingViewModel">
     <UserControl.Styles><StyleInclude Source="/Views/Settings/SettingsStyles.axaml" /></UserControl.Styles>
-    <kc:KugouGlassCard Margin="16,16,16,100" Padding="20">
+    <kc:KugouGlassCard Classes="SurfacePanel" Margin="16,16,16,100" Padding="20">
         <Grid x:Name="LayoutGrid" ColumnDefinitions="116,*" ColumnSpacing="20">
             <Grid x:Name="SideNavigation" RowDefinitions="Auto,*">
                 <StackPanel Margin="0,2,0,12" Spacing="2" HorizontalAlignment="Center">

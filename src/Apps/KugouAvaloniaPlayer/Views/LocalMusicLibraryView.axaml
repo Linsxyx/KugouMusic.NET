@@ -13,7 +13,8 @@
              x:DataType="vm:LocalMusicLibraryViewModel">
 
     <Grid Margin="15">
-        <kc:KugouGlassCard Padding="24"
+        <kc:KugouGlassCard Classes="SurfacePanel"
+                        Padding="24"
                         IsVisible="{Binding IsLocalLibraryHome}">
             <Grid RowDefinitions="Auto,*">
                 <Grid Grid.Row="0"

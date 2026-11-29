@@ -46,6 +46,17 @@
         <Style Selector="Button.DiscoverScrollButton:pointerover">
             <Setter Property="Background" Value="{DynamicResource VelaBorderSubtleBrush}" />
         </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.DiscoverScrollButton">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.DiscoverScrollButton:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.DiscoverRankCardSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
 
         <Style Selector="Button.TopRecommendCard">
             <Setter Property="Padding" Value="0" />
@@ -333,7 +344,8 @@
                                                 Height="176"
                                                 Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).OpenRankCardCommand}"
                                                 CommandParameter="{Binding .}">
-                                            <Border CornerRadius="{StaticResource KaRadiusCard}"
+                                            <Border Classes="DiscoverRankCardSurface"
+                                                    CornerRadius="{StaticResource KaRadiusCard}"
                                                     Background="{DynamicResource VelaSurfaceBrush}"
                                                     BorderBrush="{DynamicResource VelaBorderBrush}"
                                                     BorderThickness="1"

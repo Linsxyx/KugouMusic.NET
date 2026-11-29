@@ -25,6 +25,16 @@
                     <SolidColorBrush x:Key="KugouCardOpaqueSurfaceBrush" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#180B0B0B" />
                     <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#FFF4F4F4" />
+
+                    <!-- Custom-background frosted glass surface palette (Vela neutral luminous tint) -->
+                    <SolidColorBrush x:Key="KugouGlassSidebarSurfaceBrush" Color="#A3FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassPanelSurfaceBrush" Color="#A8FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassHeroSurfaceBrush" Color="#88FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassPillSurfaceBrush" Color="#9EFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassSubtleSurfaceBrush" Color="#66FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassInteractiveHoverBrush" Color="#85FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassNavHoverPillBrush" Color="#52FFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassNavSelectedPillBrush" Color="#78FFFFFF" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
@@ -36,6 +46,16 @@
                     <SolidColorBrush x:Key="KugouCardOpaqueSurfaceBrush" Color="#FF191919" />
                     <SolidColorBrush x:Key="KugouNavSelectedPillBrush" Color="#24F2F2F2" />
                     <SolidColorBrush x:Key="KugouNavHoverPillBrush" Color="#FF242424" />
+
+                    <!-- Custom-background frosted glass surface palette (Vela neutral smoky tint) -->
+                    <SolidColorBrush x:Key="KugouGlassSidebarSurfaceBrush" Color="#9618181A" />
+                    <SolidColorBrush x:Key="KugouGlassPanelSurfaceBrush" Color="#A318181A" />
+                    <SolidColorBrush x:Key="KugouGlassHeroSurfaceBrush" Color="#8218181A" />
+                    <SolidColorBrush x:Key="KugouGlassPillSurfaceBrush" Color="#8F18181A" />
+                    <SolidColorBrush x:Key="KugouGlassSubtleSurfaceBrush" Color="#5218181A" />
+                    <SolidColorBrush x:Key="KugouGlassInteractiveHoverBrush" Color="#7A242428" />
+                    <SolidColorBrush x:Key="KugouGlassNavHoverPillBrush" Color="#1CFFFFFF" />
+                    <SolidColorBrush x:Key="KugouGlassNavSelectedPillBrush" Color="#28FFFFFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
@@ -60,6 +80,16 @@
                                         CornerRadius="{TemplateBinding CornerRadius}"
                                         ClipToBounds="True"
                                         IsHitTestVisible="False" />
+
+                                <vela:VelaGlassRimBorder x:Name="PART_RimBorder"
+                                                         IsVisible="{TemplateBinding BlurBackground}"
+                                                         CornerRadius="{TemplateBinding CornerRadius}"
+                                                         Background="{DynamicResource VelaGlassCardSheenBrush}"
+                                                         BorderThickness="{TemplateBinding RimThickness}"
+                                                         RimStartColor="{DynamicResource VelaGlassRimStartColor}"
+                                                         RimMidColor="{DynamicResource VelaGlassRimMidColor}"
+                                                         RimEndColor="{DynamicResource VelaGlassRimEndColor}"
+                                                         IsHitTestVisible="False" />
 
                                 <Border x:Name="PART_Surface"
                                         CornerRadius="{TemplateBinding CornerRadius}"
@@ -237,5 +267,20 @@
         <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusControl}" />
         <Setter Property="Padding" Value="16,0" />
         <Setter Property="Cursor" Value="Hand" />
+    </Style>
+
+    <!-- Custom-background mode: upgrade page-level surfaces & settings cards to Vela frosted glass -->
+    <Style Selector="Border#WindowHost.custom-bg localControls|KugouGlassCard.SurfacePanel">
+        <Setter Property="BlurBackground" Value="True" />
+        <Setter Property="BlurRadius" Value="24" />
+        <Setter Property="Background" Value="{DynamicResource KugouGlassPanelSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="CardShadow" Value="{DynamicResource VelaShadowResting}" />
+    </Style>
+
+    <Style Selector="Border#WindowHost.custom-bg localControls|SettingsCard">
+        <Setter Property="CardBackground" Value="{DynamicResource KugouGlassSubtleSurfaceBrush}" />
+        <Setter Property="CardBorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        <Setter Property="DividerBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
     </Style>
 </Styles>

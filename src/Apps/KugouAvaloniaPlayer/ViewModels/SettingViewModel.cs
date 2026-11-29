@@ -86,6 +86,10 @@ public partial class SettingViewModel : PageViewModelBase
     [NotifyPropertyChangedFor(nameof(CustomBackgroundImageOpacityDisplay))]
     public partial double CustomBackgroundImageOpacity { get; set; } = 0.35;
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CustomBackgroundImageBlurRadiusDisplay))]
+    public partial double CustomBackgroundImageBlurRadius { get; set; } = 0;
+
     [ObservableProperty] public partial string DesktopLyricColorHexInput { get; set; } = "#FFFFFFFF";
     [ObservableProperty] public partial string DesktopSelectedLyricColorMode { get; set; } = LyricColorModeDefault;
     [ObservableProperty] public partial string DesktopSelectedLyricColorTarget { get; set; } = LyricTargetMain;
@@ -239,6 +243,7 @@ public partial class SettingViewModel : PageViewModelBase
             UseCustomBackgroundImage = SettingsManager.Settings.UseCustomBackgroundImage;
             CustomBackgroundImagePath = SettingsManager.Settings.CustomBackgroundImagePath;
             CustomBackgroundImageOpacity = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageOpacity, 0.1, 1.0);
+            CustomBackgroundImageBlurRadius = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageBlurRadius, 0.0, 40.0);
             EnableGlobalShortcuts = SettingsManager.Settings.GlobalShortcuts.EnableGlobalShortcuts;
 
             var preset = SettingsManager.Settings.EQPreset;
@@ -396,6 +401,8 @@ public partial class SettingViewModel : PageViewModelBase
     public string PlayPageLyricFontSizeDisplay => $"{Math.Round(PlayPageLyricFontSize):0}pt";
     public string NowPlayingBackgroundBlurRadiusDisplay => $"{Math.Round(NowPlayingBackgroundBlurRadius):0}px";
     public string CustomBackgroundImageOpacityDisplay => $"{Math.Round(CustomBackgroundImageOpacity * 100):0}%";
+
+    public string CustomBackgroundImageBlurRadiusDisplay => $"{Math.Round(CustomBackgroundImageBlurRadius):0} px";
 
     public string CustomBackgroundImageStatus =>
         string.IsNullOrWhiteSpace(CustomBackgroundImagePath)
@@ -687,6 +694,22 @@ public partial class SettingViewModel : PageViewModelBase
         }
 
         SettingsManager.Settings.CustomBackgroundImageOpacity = clamped;
+        SaveAndNotifyBackgroundSettings();
+    }
+
+    partial void OnCustomBackgroundImageBlurRadiusChanged(double value)
+    {
+        OnPropertyChanged(nameof(CustomBackgroundImageBlurRadiusDisplay));
+        if (_isApplyingSettingsSnapshot) return;
+
+        var clamped = Math.Clamp(Math.Round(value), 0.0, 40.0);
+        if (Math.Abs(clamped - value) > double.Epsilon)
+        {
+            CustomBackgroundImageBlurRadius = clamped;
+            return;
+        }
+
+        SettingsManager.Settings.CustomBackgroundImageBlurRadius = clamped;
         SaveAndNotifyBackgroundSettings();
     }
 
@@ -1201,6 +1224,7 @@ public partial class SettingViewModel : PageViewModelBase
             UseCustomBackgroundImage = SettingsManager.Settings.UseCustomBackgroundImage;
             CustomBackgroundImagePath = SettingsManager.Settings.CustomBackgroundImagePath;
             CustomBackgroundImageOpacity = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageOpacity, 0.1, 1.0);
+            CustomBackgroundImageBlurRadius = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageBlurRadius, 0.0, 40.0);
             EnableGlobalShortcuts = SettingsManager.Settings.GlobalShortcuts.EnableGlobalShortcuts;
             SelectedEQPreset = Array.Exists(EQPresetOptions, x => x == SettingsManager.Settings.EQPreset)
                 ? SettingsManager.Settings.EQPreset

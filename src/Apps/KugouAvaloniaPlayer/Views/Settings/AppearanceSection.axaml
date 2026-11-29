@@ -67,6 +67,16 @@
                     <TextBlock Classes="RowValue" Text="{Binding CustomBackgroundImageOpacityDisplay}" />
                 </StackPanel>
             </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsEnabled="{Binding UseCustomBackgroundImage}">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="背景模糊" />
+                    <TextBlock Classes="RowHint" Text="柔化主界面壁纸，0 为保持清晰仅靠前景玻璃模糊。" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Classes="RowSlider">
+                    <vela:VelaElasticSlider Classes="Inline" Minimum="0" Maximum="40" Step="2" ValueSuffix=" px" Value="{Binding CustomBackgroundImageBlurRadius, Mode=TwoWay}" />
+                    <TextBlock Classes="RowValue" Text="{Binding CustomBackgroundImageBlurRadiusDisplay}" />
+                </StackPanel>
+            </localControls:SettingsRow>
         </localControls:SettingsCard>
 
         <TextBlock Classes="GroupHeader" Text="播放页" />

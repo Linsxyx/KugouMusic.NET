@@ -44,7 +44,7 @@
                 ShowPlayAllButton="False" />
 
             <kc:KugouGlassCard Grid.Row="1"
-                            Classes="CollectionPanel"
+                            Classes="CollectionPanel SurfacePanel"
                             Margin="0,15,0,0"
                             Padding="22,16,22,0"
                             CornerRadius="{StaticResource KaRadiusCard}">
