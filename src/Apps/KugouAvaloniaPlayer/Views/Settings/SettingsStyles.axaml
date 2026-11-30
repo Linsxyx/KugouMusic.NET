@@ -72,39 +72,9 @@
         <Setter Property="Width" Value="210" />
         <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
-    <!-- Expanded editor (color / font) nested under its mode row. -->
-    <Style Selector="StackPanel.RowDetail">
-        <Setter Property="Margin" Value="16,12,16,14" />
-        <Setter Property="Spacing" Value="10" />
-    </Style>
-    <Style Selector="Border.Swatch">
-        <Setter Property="Width" Value="28" />
-        <Setter Property="Height" Value="28" />
-        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
-        <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button.PaletteSwatch">
-        <Setter Property="Width" Value="26" />
-        <Setter Property="Height" Value="26" />
-        <Setter Property="MinHeight" Value="26" />
-        <Setter Property="Margin" Value="0,0,8,8" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="RenderTransform" Value="scale(1)" />
-        <Setter Property="Transitions">
-            <Transitions><TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.12" /></Transitions>
-        </Setter>
-    </Style>
-    <Style Selector="Button.PaletteSwatch /template/ Border#PART_StateLayer">
-        <Setter Property="IsVisible" Value="False" />
-    </Style>
-    <Style Selector="Button.PaletteSwatch:pointerover">
-        <Setter Property="RenderTransform" Value="scale(1.15)" />
+    <!-- Align right-hand VelaColorPicker popups cleanly with the card's right edge. -->
+    <Style Selector="local|SettingsRow vela|VelaColorPicker[HorizontalAlignment=Right] /template/ Popup#PART_Popup[IsLightDismissEnabled=True]">
+        <Setter Property="Placement" Value="BottomEdgeAlignedRight" />
     </Style>
 
     <!-- Page header. -->

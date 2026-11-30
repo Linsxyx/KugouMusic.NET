@@ -415,6 +415,23 @@
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
     </Style>
 
+    <Style Selector="Border#WindowHost vela|VelaColorPicker /template/ Button#PART_Trigger[IsVisible=True]">
+        <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+    </Style>
+    <Style Selector="Border#WindowHost vela|VelaColorPicker /template/ Button#PART_Trigger /template/ Border#PART_Bg[IsVisible=True]">
+        <Setter Property="Transitions" Value="{x:Null}" />
+    </Style>
+    <Style Selector="Border#WindowHost vela|VelaColorPicker:pointerover /template/ Button#PART_Trigger[IsVisible=True]">
+        <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientControlBorderHoverBrush}" />
+    </Style>
+    <Style Selector="Border#WindowHost vela|VelaColorPicker /template/ Button#PART_Trigger:pointerover /template/ Border#PART_Bg">
+        <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
+    </Style>
+    <Style Selector="Border#WindowHost vela|VelaColorPicker:open /template/ Button#PART_Trigger[IsVisible=True]">
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+    </Style>
+
     <!-- Custom-background mode: 3-tier surface clarity (Clear / Mist / Frosted) -->
     <Style Selector="Border#WindowHost.custom-bg.custom-bg-clear localControls|KugouGlassCard.SurfacePanel">
         <Setter Property="BlurBackground" Value="False" />

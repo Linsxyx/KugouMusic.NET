@@ -13,23 +13,7 @@ public partial class SettingViewModel
     public Dictionary<string, Vector> ScrollPositions { get; } = new();
     [ObservableProperty] public partial SettingsCategory SelectedCategory { get; set; } = SettingsCatalog.Categories[0];
     [ObservableProperty] public partial string SelectedLyricSection { get; set; } = "播放页";
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDesktopColorError))]
-    public partial string DesktopColorError { get; set; } = "";
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasPlayPageColorError))]
-    public partial string PlayPageColorError { get; set; } = "";
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTaskbarUnplayedColorError))]
-    public partial string TaskbarUnplayedColorError { get; set; } = "";
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasTaskbarPlayedColorError))]
-    public partial string TaskbarPlayedColorError { get; set; } = "";
     [ObservableProperty] public partial string UpdateStatus { get; set; } = "尚未检查更新";
-    public bool HasDesktopColorError => !string.IsNullOrEmpty(DesktopColorError);
-    public bool HasPlayPageColorError => !string.IsNullOrEmpty(PlayPageColorError);
-    public bool HasTaskbarUnplayedColorError => !string.IsNullOrEmpty(TaskbarUnplayedColorError);
-    public bool HasTaskbarPlayedColorError => !string.IsNullOrEmpty(TaskbarPlayedColorError);
     public string[] LyricSections => IsTaskbarLyricsSupported ? ["播放页", "桌面", "任务栏"] : ["播放页", "桌面"];
     public bool IsAppearanceSection => SelectedSettingsSection == "appearance";
     public bool IsPlayerLyrics => SelectedLyricSection == "播放页";
@@ -60,6 +44,4 @@ public partial class SettingViewModel
         try { SelectedEQPreset = SettingsManager.Settings.EQPreset; }
         finally { _isApplyingSettingsSnapshot = false; }
     }
-    partial void OnTaskbarUnplayedColorHexInputChanged(string value) => TaskbarUnplayedColorError = "";
-    partial void OnTaskbarPlayedColorHexInputChanged(string value) => TaskbarPlayedColorError = "";
 }

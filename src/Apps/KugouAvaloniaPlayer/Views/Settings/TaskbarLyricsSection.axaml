@@ -59,24 +59,26 @@
             <Button Grid.Column="1" Classes="Basic" Content="恢复默认" Command="{Binding ResetTaskbarLyricsAppearanceCommand}" IsEnabled="{Binding EnableTaskbarLyrics}" />
         </Grid>
         <localControls:SettingsCard IsEnabled="{Binding EnableTaskbarLyrics}">
-            <localControls:SettingsRow ColumnDefinitions="*,Auto,140,Auto" ColumnSpacing="10">
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="未播放颜色" />
                     <TextBlock Classes="RowHint" Text="同时用于翻译。" />
-                    <TextBlock Classes="RowHint" Text="{Binding TaskbarUnplayedColorError}" IsVisible="{Binding HasTaskbarUnplayedColorError}" Foreground="{DynamicResource VelaDangerBrush}" />
                 </StackPanel>
-                <Border Grid.Column="1" Classes="Swatch" CornerRadius="{StaticResource KaRadiusSm}" Background="{Binding TaskbarUnplayedColorPreviewBrush}" />
-                <vela:VelaInput Grid.Column="2" Size="Small" PlaceholderText="#FF2E2E2E" Text="{Binding TaskbarUnplayedColorHexInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                <Button Grid.Column="3" Classes="Basic" MinWidth="64" Content="应用" Command="{Binding ApplyTaskbarUnplayedColorHexCommand}" />
+                <vela:VelaColorPicker x:Name="UnplayedColorPicker"
+                                      Grid.Column="1"
+                                      Label="未播放"
+                                      SelectedColor="{Binding TaskbarUnplayedColor, Mode=TwoWay}"
+                                      ShowAlpha="True"
+                                      ShowContrast="False" />
             </localControls:SettingsRow>
-            <localControls:SettingsRow ColumnDefinitions="*,Auto,140,Auto" ColumnSpacing="10">
-                <StackPanel>
-                    <TextBlock Classes="RowTitle" Text="已播放颜色" />
-                    <TextBlock Classes="RowHint" Text="{Binding TaskbarPlayedColorError}" IsVisible="{Binding HasTaskbarPlayedColorError}" Foreground="{DynamicResource VelaDangerBrush}" />
-                </StackPanel>
-                <Border Grid.Column="1" Classes="Swatch" CornerRadius="{StaticResource KaRadiusSm}" Background="{Binding TaskbarPlayedColorPreviewBrush}" />
-                <vela:VelaInput Grid.Column="2" Size="Small" PlaceholderText="#FF268EEB" Text="{Binding TaskbarPlayedColorHexInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                <Button Grid.Column="3" Classes="Basic" MinWidth="64" Content="应用" Command="{Binding ApplyTaskbarPlayedColorHexCommand}" />
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
+                <TextBlock Classes="RowTitle" Text="已播放颜色" />
+                <vela:VelaColorPicker x:Name="PlayedColorPicker"
+                                      Grid.Column="1"
+                                      Label="已播放"
+                                      SelectedColor="{Binding TaskbarPlayedColor, Mode=TwoWay}"
+                                      ShowAlpha="True"
+                                      ShowContrast="False" />
             </localControls:SettingsRow>
         </localControls:SettingsCard>
     </StackPanel>

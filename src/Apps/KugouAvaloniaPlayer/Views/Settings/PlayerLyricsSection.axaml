@@ -64,24 +64,18 @@
                 <TextBlock Classes="RowTitle" Text="颜色模式" />
                 <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding LyricColorModeOptions}" SelectedItem="{Binding PlayPageSelectedLyricColorMode}" />
             </localControls:SettingsRow>
-            <StackPanel Classes="RowDetail" IsVisible="{Binding IsPlayPageLyricColorCustomMode}">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                    <Border Classes="Swatch" Background="{Binding PlayPageLyricColorPreviewBrush}" />
-                    <vela:VelaInput Grid.Column="1" Size="Small" PlaceholderText="#FFFFFFFF" Text="{Binding PlayPageLyricColorHexInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-                    <Button Grid.Column="2" Classes="Basic" Command="{Binding ApplyPlayPageLyricColorHexCommand}" Content="应用" MinWidth="72" />
-                </Grid>
-                <ItemsControl ItemsSource="{Binding LyricColorPalette}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="x:String">
-                            <Button Classes="PaletteSwatch" Background="{Binding .}" ToolTip.Tip="{Binding .}" Command="{Binding #UserRoot.((vm:SettingViewModel)DataContext).PickPlayPageLyricPaletteColorCommand}" CommandParameter="{Binding .}" />
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock Text="{Binding PlayPageColorError}" IsVisible="{Binding HasPlayPageColorError}" Foreground="{DynamicResource VelaDangerBrush}" FontSize="{StaticResource VelaTextXs}" TextWrapping="Wrap" />
-            </StackPanel>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding IsPlayPageLyricColorCustomMode}">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="自定义颜色" />
+                    <TextBlock Classes="RowHint" Text="点击打开调色盘，支持透明度与色值输入，调整即时生效。" />
+                </StackPanel>
+                <vela:VelaColorPicker x:Name="LyricColorPicker"
+                                      Grid.Column="1"
+                                      Label="{Binding PlayPageSelectedLyricColorTarget}"
+                                      SelectedColor="{Binding PlayPageLyricColor, Mode=TwoWay}"
+                                      ShowAlpha="True"
+                                      ShowContrast="False" />
+            </localControls:SettingsRow>
         </localControls:SettingsCard>
     </StackPanel>
 </UserControl>
