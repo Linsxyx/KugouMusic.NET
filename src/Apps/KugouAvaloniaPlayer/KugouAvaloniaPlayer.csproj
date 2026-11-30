@@ -38,6 +38,7 @@
 
     <ItemGroup>
         <AvaloniaResource Include="Assets\**" Exclude="Assets\**\*.svg"/>
+        <EmbeddedResource Include="Shaders\SukiAmbientBubble.sksl" />
     </ItemGroup>
 
     <ItemGroup>
