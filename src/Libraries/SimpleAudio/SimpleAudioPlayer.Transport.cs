@@ -458,27 +458,32 @@ public partial class SimpleAudioPlayer : IDisposable
 
     public void SetPosition(TimeSpan time)
     {
-        if (Stream == 0)
+        var stream = Stream;
+        if (stream == 0)
         {
             return;
         }
 
-        var positionBytes = Bass.ChannelSeconds2Bytes(Stream, time.TotalSeconds);
-        Bass.ChannelSetPosition(Stream, positionBytes);
+        var positionBytes = Bass.ChannelSeconds2Bytes(stream, time.TotalSeconds);
+        if (positionBytes >= 0)
+        {
+            Bass.ChannelSetPosition(stream, positionBytes);
+        }
     }
 
     public void SetPosition(double percentage)
     {
-        if (Stream == 0)
+        var stream = Stream;
+        if (stream == 0)
         {
             return;
         }
 
-        var len = Bass.ChannelGetLength(Stream);
+        var len = Bass.ChannelGetLength(stream);
         if (len > 0)
         {
             var pos = (long)(len * Math.Clamp(percentage, 0.0, 1.0));
-            Bass.ChannelSetPosition(Stream, pos);
+            Bass.ChannelSetPosition(stream, pos);
         }
     }
 

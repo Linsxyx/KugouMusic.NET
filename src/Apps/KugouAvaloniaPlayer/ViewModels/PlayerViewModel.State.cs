@@ -14,13 +14,13 @@ public partial class PlayerViewModel
 {
     private void OnPlaybackTimerTick(object? sender, EventArgs e)
     {
-        if (_player.IsStopped || IsDraggingProgress)
+        if (_player.IsStopped || IsDraggingProgress || HasPendingSeek())
             return;
 
         IsBuffering = _player.IsStalled;
 
         var pos = _player.GetPosition();
-        CurrentPositionSeconds = pos.TotalSeconds;
+        SetCurrentPositionSilently(pos.TotalSeconds);
 
         // The FFT snapshot is only consumed by the visualizer and by transition
         // telemetry inside the analysis window; skip the BASS FFT otherwise.
@@ -68,11 +68,57 @@ public partial class PlayerViewModel
         TryStartAutoCrossfade(remainingSec);
     }
 
-    partial void OnCurrentPositionSecondsChanged(double value)
+    public void BeginProgressDrag()
     {
-        _systemMediaSessionService.UpdateTimeline(value, TotalDurationSeconds);
+        IsDraggingProgress = true;
+    }
 
-        if (Math.Abs(value - _player.GetPosition().TotalSeconds) < 0.5)
+    public void CancelProgressDrag()
+    {
+        IsDraggingProgress = false;
+    }
+
+    public void CommitProgressDrag(double targetSeconds)
+    {
+        if (!IsDraggingProgress)
+            return;
+
+        IsDraggingProgress = false;
+        var clamped = ClampSeekSeconds(targetSeconds);
+        SetCurrentPositionSilently(clamped);
+        RequestSeek(clamped);
+    }
+
+    private void SetCurrentPositionSilently(double seconds)
+    {
+        _suppressSeekOnPositionChange = true;
+        try
+        {
+            CurrentPositionSeconds = seconds;
+        }
+        finally
+        {
+            _suppressSeekOnPositionChange = false;
+        }
+    }
+
+    private double ClampSeekSeconds(double targetSeconds)
+    {
+        if (double.IsNaN(targetSeconds) || double.IsInfinity(targetSeconds))
+            return 0;
+
+        var maxSeconds = TotalDurationSeconds > 0
+            ? TotalDurationSeconds
+            : Math.Max(0, targetSeconds);
+        return Math.Clamp(targetSeconds, 0, maxSeconds);
+    }
+
+    private void RequestSeek(double targetSeconds)
+    {
+        _systemMediaSessionService.UpdateTimeline(targetSeconds, TotalDurationSeconds);
+        SyncCurrentLyricFromPosition(targetSeconds * 1000);
+
+        if (_player.IsStopped)
             return;
 
         if (_player.IsCrossfading)
@@ -81,19 +127,127 @@ public partial class PlayerViewModel
             ResetTransitionPipeline(false);
         }
 
-        _player.SetPosition(TimeSpan.FromSeconds(value));
-        SyncCurrentLyricFromPosition(value * 1000);
+        ScheduleSeek(TimeSpan.FromSeconds(targetSeconds));
+    }
+
+    private void ScheduleSeek(TimeSpan target)
+    {
+        if (Volatile.Read(ref _disposeState) != 0)
+            return;
+
+        var playVersion = Volatile.Read(ref _playRequestVersion);
+        var shouldStartWorker = false;
+        lock (_seekGate)
+        {
+            _pendingSeekTarget = target;
+            _pendingSeekPlayVersion = playVersion;
+            _seekSequence++;
+            if (!_isSeekWorkerRunning)
+            {
+                _isSeekWorkerRunning = true;
+                shouldStartWorker = true;
+            }
+        }
+
+        if (shouldStartWorker)
+            _ = Task.Run(ProcessPendingSeeksAsync);
+    }
+
+    private void ProcessPendingSeeksAsync()
+    {
+        while (true)
+        {
+            TimeSpan target;
+            int playVersion;
+            long sequence;
+
+            lock (_seekGate)
+            {
+                if (!_pendingSeekTarget.HasValue)
+                {
+                    _isSeekWorkerRunning = false;
+                    return;
+                }
+
+                target = _pendingSeekTarget.Value;
+                playVersion = _pendingSeekPlayVersion;
+                sequence = _seekSequence;
+            }
+
+            if (Volatile.Read(ref _disposeState) != 0 ||
+                playVersion != Volatile.Read(ref _playRequestVersion))
+            {
+                lock (_seekGate)
+                {
+                    if (_seekSequence == sequence)
+                    {
+                        _pendingSeekTarget = null;
+                        _isSeekWorkerRunning = false;
+                        return;
+                    }
+                }
+
+                continue;
+            }
+
+            try
+            {
+                _player.SetPosition(target);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "后台跳转音频进度失败: {Target}", target);
+            }
+
+            lock (_seekGate)
+            {
+                if (_seekSequence == sequence)
+                {
+                    _pendingSeekTarget = null;
+                    _isSeekWorkerRunning = false;
+                    return;
+                }
+            }
+        }
+    }
+
+    private bool HasPendingSeek()
+    {
+        lock (_seekGate)
+        {
+            return _isSeekWorkerRunning || _pendingSeekTarget.HasValue;
+        }
+    }
+
+    private void ClearPendingSeeks()
+    {
+        lock (_seekGate)
+        {
+            _seekSequence++;
+            _pendingSeekTarget = null;
+        }
+    }
+
+    partial void OnCurrentPositionSecondsChanged(double value)
+    {
+        if (IsDraggingProgress)
+            return;
+
+        _systemMediaSessionService.UpdateTimeline(value, TotalDurationSeconds);
+
+        if (_suppressSeekOnPositionChange)
+            return;
+
+        RequestSeek(ClampSeekSeconds(value));
     }
 
     [RelayCommand]
     private void SeekToLyricLine(TimeSpan position)
     {
-        var targetSeconds = position.TotalSeconds;
-        var maxSeconds = TotalDurationSeconds > 0
-            ? TotalDurationSeconds
-            : Math.Max(0, targetSeconds);
-
-        CurrentPositionSeconds = Math.Clamp(targetSeconds, 0, maxSeconds);
+        var targetSeconds = ClampSeekSeconds(position.TotalSeconds);
+        IsDraggingProgress = false;
+        SetCurrentPositionSilently(targetSeconds);
+        RequestSeek(targetSeconds);
     }
 
     partial void OnMusicVolumeChanged(float value)
@@ -390,7 +544,7 @@ public partial class PlayerViewModel
 
             var safePosition = Math.Clamp(resumePosition, 0, Math.Max(TotalDurationSeconds - 0.25, 0));
             _player.SetPosition(TimeSpan.FromSeconds(safePosition));
-            CurrentPositionSeconds = safePosition;
+            SetCurrentPositionSilently(safePosition);
 
             SyncCurrentLyricFromPosition(safePosition * 1000, preserveExistingText: true);
 

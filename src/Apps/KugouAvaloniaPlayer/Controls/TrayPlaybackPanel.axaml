@@ -123,13 +123,15 @@
                        FontFeatures="+tnum"
                        Foreground="{DynamicResource VelaTextMutedBrush}"
                        VerticalAlignment="Center" />
-            <Slider Grid.Column="1"
-                    Minimum="0"
-                    Maximum="{Binding Player.TotalDurationSeconds}"
-                    Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Center"
-                    Classes="MediaProgress Compact" />
+            <vela:VelaElasticSlider Grid.Column="1"
+                                    Minimum="0"
+                                    Maximum="{Binding Player.TotalDurationSeconds}"
+                                    Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
+                                    behaviors:ProgressSeekBehavior.Player="{Binding Player}"
+                                    Step="0.1"
+                                    HorizontalAlignment="Stretch"
+                                    VerticalAlignment="Center"
+                                    Classes="MediaProgress Compact" />
             <TextBlock Grid.Column="2"
                        Text="{Binding Player.TotalDurationSeconds, Converter={StaticResource SecondsToTimeConverter}}"
                        FontSize="{StaticResource VelaTextXs}"

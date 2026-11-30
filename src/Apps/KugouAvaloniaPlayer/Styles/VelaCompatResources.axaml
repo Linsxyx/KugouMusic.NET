@@ -387,7 +387,7 @@
         <Setter Property="Background" Value="{DynamicResource KugouAmbientTrackHoverBrush}" />
     </Style>
 
-    <Style Selector="Border#WindowHost vela|VelaElasticSlider /template/ Border#PART_Track[IsVisible=True]">
+    <Style Selector="Border#WindowHost vela|VelaElasticSlider:not(.MediaDark) /template/ Border#PART_Track[IsVisible=True]">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientTrackBrush}" />
     </Style>
 

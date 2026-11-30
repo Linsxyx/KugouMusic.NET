@@ -361,6 +361,8 @@ public partial class PlayerViewModel
     {
         CancelAndDisposeDelayedVisualSwitchCancellation();
         ResetTransitionPipeline(true);
+        ClearPendingSeeks();
+        IsDraggingProgress = false;
         _playbackTimer.Stop();
         _playbackCoordinator.InvalidatePendingLoads();
         _player.Stop();
@@ -368,7 +370,7 @@ public partial class PlayerViewModel
         CurrentLyricLine = null;
         CurrentLyricIndex = -1;
         NextLyricLine = null;
-        CurrentPositionSeconds = 0;
+        SetCurrentPositionSilently(0);
         _lyricsService.Clear();
         Interlocked.Increment(ref _lyricsLoadVersion);
         CompleteNowPlayingLyricsTransition();
@@ -402,7 +404,7 @@ public partial class PlayerViewModel
                 DisplayedPlayingSong = currentSong;
                 IsLiked = _favoriteService.IsLiked(currentSong.Hash);
                 TotalDurationSeconds = currentSong.DurationSeconds;
-                CurrentPositionSeconds = 0;
+                SetCurrentPositionSilently(0);
                 IsPlayingAudio = false;
                 SyncDisplayPlaybackQueue();
             }

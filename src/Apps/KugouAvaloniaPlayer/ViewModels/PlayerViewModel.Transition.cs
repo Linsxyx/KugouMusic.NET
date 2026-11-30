@@ -318,7 +318,9 @@ public partial class PlayerViewModel
         CurrentPlayingSong.IsPlaying = true;
         IsLiked = _favoriteService.IsLiked(CurrentPlayingSong.Hash);
         ClearLyricsForPendingSongSwitch();
-        CurrentPositionSeconds = 0;
+        ClearPendingSeeks();
+        IsDraggingProgress = false;
+        SetCurrentPositionSilently(0);
         TotalDurationSeconds = CurrentPlayingSong.DurationSeconds > 0
             ? CurrentPlayingSong.DurationSeconds
             : _player.GetDuration().TotalSeconds;

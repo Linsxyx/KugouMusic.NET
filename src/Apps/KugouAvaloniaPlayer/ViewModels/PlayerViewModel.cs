@@ -83,6 +83,12 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     public partial double CurrentPositionSeconds { get; set; }
 
     private int _disposeState;
+    private readonly object _seekGate = new();
+    private TimeSpan? _pendingSeekTarget;
+    private int _pendingSeekPlayVersion;
+    private long _seekSequence;
+    private bool _isSeekWorkerRunning;
+    private bool _suppressSeekOnPositionChange;
     private bool _isAnalyzingTransition;
     [ObservableProperty]
     public partial bool IsBuffering { get; set; }
@@ -256,6 +262,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         CancelAndDisposeDelayedVisualSwitchCancellation();
         CancelAndDisposeTransitionCancellation();
         CancelAndDisposeQueueCacheSaveCancellation();
+        ClearPendingSeeks();
         ClearPersonalFmSession();
         _playSongLock.Dispose();
         _playbackTimer.Stop();

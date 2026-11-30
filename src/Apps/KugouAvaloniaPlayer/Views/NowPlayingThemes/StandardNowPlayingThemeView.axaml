@@ -251,14 +251,16 @@
                                        TextTrimming="CharacterEllipsis" />
                         </StackPanel>
 
-                        <!-- 轻量原生进度条 + 等宽时间戳 -->
+                        <!-- VelaElasticSlider 弹性进度条 + 等宽时间戳 -->
                         <StackPanel Spacing="2">
-                            <Slider Minimum="0"
-                                    Maximum="{Binding Player.TotalDurationSeconds}"
-                                    Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
-                                    Margin="-7,0"
-                                    HorizontalAlignment="Stretch"
-                                    Classes="MediaProgress MediaDark" />
+                            <vela:VelaElasticSlider Minimum="0"
+                                                    Maximum="{Binding Player.TotalDurationSeconds}"
+                                                    Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
+                                                    behaviors:ProgressSeekBehavior.Player="{Binding Player}"
+                                                    Step="0.1"
+                                                    Margin="-12,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    Classes="MediaProgress MediaDark" />
                             <Grid ColumnDefinitions="*,*">
                                 <TextBlock Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}"
                                            FontSize="11.5"
