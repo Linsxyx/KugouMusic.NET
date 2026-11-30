@@ -39,6 +39,7 @@ public class KugouWindow : Window
                 : WindowDecorations.BorderOnly;
         ExtendClientAreaToDecorationsHint = true;
         ExtendClientAreaTitleBarHeightHint = -1;
+        WindowDrawnDecorations.SetTitleBarDecorations(this, TitleBarDecorations.None);
     }
 
     /// <summary>
@@ -99,6 +100,9 @@ public class KugouWindow : Window
         WindowDecorations = useFullDecorations
             ? WindowDecorations.Full
             : WindowDecorations.BorderOnly;
+        WindowDrawnDecorations.SetTitleBarDecorations(
+            this,
+            useFullDecorations ? TitleBarDecorations.All : TitleBarDecorations.None);
     }
 
     public void ToggleFullScreen()
