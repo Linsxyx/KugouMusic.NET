@@ -3,24 +3,6 @@ using System.Runtime.InteropServices;
 
 namespace AvaloniaSilkEffects.Gpu;
 
-/// <summary>The graphics API an effect surface renders with.</summary>
-public enum EffectGpuBackend
-{
-    OpenGl,
-    Metal,
-    Vulkan,
-}
-
-/// <summary>Which backend <see cref="SilkEffectControl"/> tries first. Every choice falls back to OpenGL.</summary>
-public enum EffectGpuBackendPreference
-{
-    /// <summary>Metal on macOS, Vulkan on Windows and Linux, when the compositor can import their images.</summary>
-    Auto,
-    Metal,
-    Vulkan,
-    OpenGl,
-}
-
 internal enum GpuBlend
 {
     None,
@@ -54,7 +36,7 @@ internal enum GpuTopology
     TriangleStrip,
 }
 
-/// <summary>A rectangle in target pixels with OpenGL's bottom-left origin; every backend keeps that convention.</summary>
+/// <summary>A rectangle in target pixels with OpenGL's bottom-left origin.</summary>
 internal readonly record struct GpuRect(int X, int Y, int Width, int Height);
 
 internal readonly record struct GpuVertexAttribute(int Location, int Components, int Offset);
@@ -70,9 +52,8 @@ internal sealed class GpuVertexLayout(int stride, params GpuVertexAttribute[] at
 }
 
 /// <summary>
-/// The small immediate-mode GPU interface the effects draw through. State (target, viewport, scissor, blend,
-/// color writes, stencil) is sticky like OpenGL's; each draw snapshots it. Coordinates and texture orientation
-/// follow OpenGL in every backend: a render target's row 0 is its bottom, and the presenter flips the final image.
+/// The small immediate-mode OpenGL GPU interface the effects draw through. State (target, viewport, scissor, blend,
+/// color writes, stencil) is sticky; each draw snapshots it.
 /// </summary>
 internal abstract class GpuDevice : IDisposable
 {
@@ -81,12 +62,11 @@ internal abstract class GpuDevice : IDisposable
 
     protected GpuDevice() => Resources = new EffectGpuResources();
 
-    public abstract EffectGpuBackend Backend { get; }
-    /// <summary>API and version, e.g. "OpenGL 4.1 Metal - 89.4" or "Metal 3".</summary>
+    /// <summary>OpenGL API version string.</summary>
     public abstract string ApiVersion { get; }
     public abstract string Renderer { get; }
     public abstract int MaxSamples { get; }
-    /// <summary>OpenGL ES rasterizes multisampled targets without GL_MULTISAMPLE; only the GL backend cares.</summary>
+    /// <summary>OpenGL ES rasterizes multisampled targets without GL_MULTISAMPLE.</summary>
     public virtual bool IsGles => false;
 
     public EffectGpuResources Resources { get; }
@@ -102,8 +82,7 @@ internal abstract class GpuDevice : IDisposable
     public abstract GpuTexture CreateTexture(int width, int height, ReadOnlySpan<byte> rgba, GpuFilter filter);
     public abstract GpuBuffer CreateBuffer(ReadOnlySpan<byte> data, bool index);
     public abstract GpuShader CreateShader(string vertexSource, string fragmentSource, string name);
-    /// <summary>Requests stencil-mask storage when true. Effects never test or write depth;
-    /// a backend may provide a stencil-only attachment instead of a combined depth/stencil format.</summary>
+    /// <summary>Requests stencil-mask storage when true. Effects never test or write depth.</summary>
     public abstract GpuRenderTarget CreateRenderTarget(bool depthStencil);
 
     public GpuBuffer CreateBuffer<T>(ReadOnlySpan<T> data, bool index = false) where T : unmanaged =>
@@ -212,7 +191,7 @@ internal abstract class GpuBuffer : GpuResource
 }
 
 /// <summary>
-/// A color target (RGBA8) with an optional stencil-mask attachment (combined with depth on some backends). Resizing recreates the attachments;
+/// A color target (RGBA8) with an optional depth/stencil attachment. Resizing recreates the attachments;
 /// <see cref="Texture"/> is null while multisampled (resolve into a single-sample target to sample it).
 /// </summary>
 internal abstract class GpuRenderTarget : GpuResource

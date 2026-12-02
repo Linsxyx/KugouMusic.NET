@@ -46,7 +46,6 @@ internal sealed class GlGpuDevice : GpuDevice
 
     public GL Gl { get; }
     public string Version { get; }
-    public override EffectGpuBackend Backend => EffectGpuBackend.OpenGl;
     public override string ApiVersion => Version;
     public override string Renderer { get; }
     public override int MaxSamples { get; }

@@ -9,25 +9,19 @@ public sealed class EffectDevice : IDisposable
 {
     private readonly PostProcessPipeline _postProcessPipeline;
     private readonly EffectRenderContext _renderContext;
-    private readonly bool _ownsGpu;
     private bool _disposed;
 
-    internal EffectDevice(GL gl) : this(new GlGpuDevice(gl)) { }
-
-    internal EffectDevice(GpuDevice gpu, bool ownsGpu = true)
+    internal EffectDevice(GL gl)
     {
-        Gpu = gpu;
-        _ownsGpu = ownsGpu;
-        Primitives = new EffectPrimitiveRenderer(gpu);
-        Textures = new EffectTextureCache(gpu);
+        Gpu = new GlGpuDevice(gl);
+        Primitives = new EffectPrimitiveRenderer(Gpu);
+        Textures = new EffectTextureCache(Gpu);
         PostProcess = new PostProcessSettings();
-        _postProcessPipeline = new PostProcessPipeline(gpu);
+        _postProcessPipeline = new PostProcessPipeline(Gpu);
         _renderContext = new EffectRenderContext(this, Primitives);
     }
 
-    internal GpuDevice Gpu { get; }
-    public EffectGpuBackend Backend => Gpu.Backend;
-    /// <summary>The graphics API version string, e.g. "4.1 Metal - 89.4" or "Metal 3".</summary>
+    internal GlGpuDevice Gpu { get; }
     public string OpenGlVersion => Gpu.ApiVersion;
     public string Renderer => Gpu.Renderer;
     public EffectPrimitiveRenderer Primitives { get; }
@@ -43,8 +37,7 @@ public sealed class EffectDevice : IDisposable
         EffectColor clearColor,
         double prepareMilliseconds = 0, long prepareAllocatedBytes = 0)
     {
-        var gl = Gpu as GlGpuDevice ?? throw new InvalidOperationException("Framebuffer targets need the OpenGL backend.");
-        Render(scene, frame, gl.WrapFramebuffer(targetFramebuffer, frame.PixelSize.Width, frame.PixelSize.Height),
+        Render(scene, frame, Gpu.WrapFramebuffer(targetFramebuffer, frame.PixelSize.Width, frame.PixelSize.Height),
             clearColor, prepareMilliseconds, prepareAllocatedBytes);
     }
 
@@ -118,7 +111,7 @@ public sealed class EffectDevice : IDisposable
         Textures.Dispose();
         Primitives.Dispose();
         _postProcessPipeline.Dispose();
-        if (_ownsGpu) Gpu.Dispose();
+        Gpu.Dispose();
     }
 
     internal void Abandon()
@@ -127,8 +120,7 @@ public sealed class EffectDevice : IDisposable
             return;
         _disposed = true;
         Textures.Abandon();
-        if (_ownsGpu) Gpu.Abandon();
-        else Gpu.Resources.Abandon();
+        Gpu.Abandon();
     }
 }
 

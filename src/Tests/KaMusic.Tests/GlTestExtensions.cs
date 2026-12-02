@@ -8,7 +8,7 @@ internal static class GlTestExtensions
 {
     extension(EffectDevice device)
     {
-        public GL Gl => ((GlGpuDevice)device.Gpu).Gl;
+        public GL Gl => device.Gpu.Gl;
     }
 
     extension(EffectTexture texture)

@@ -245,7 +245,7 @@ public sealed class SilkThemePlaybackCoordinator
 
         _diagnosticOverlay.IsVisible = true;
         _diagnosticText.Text =
-            $"{_themeDisplayName}尚未获得 OpenGL 渲染上下文。\n请完全退出并重新启动播放器；macOS 会按 OpenGL → Metal → Software 顺序选择后端。";
+            $"{_themeDisplayName}尚未获得 OpenGL 渲染上下文。\n请完全退出并重新启动播放器；macOS 会按 OpenGL → Software 顺序选择后端。";
     }
 }
 

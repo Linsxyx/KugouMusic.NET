@@ -26,17 +26,6 @@
             </localControls:SettingsRow>
         </localControls:SettingsCard>
 
-        <TextBlock Classes="GroupHeader" Text="渲染" />
-        <localControls:SettingsCard>
-            <localControls:SettingsRow ColumnDefinitions="*,Auto">
-                <StackPanel>
-                    <TextBlock Classes="RowTitle" Text="使用 OpenGL 渲染" />
-                    <TextBlock Classes="RowHint" Text="默认开启以提升兼容性；关闭后将优先使用 Vulkan / Metal 渲染。重启软件后生效。" TextWrapping="Wrap" />
-                </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding PreferOpenGlRendering, Mode=TwoWay}" />
-            </localControls:SettingsRow>
-        </localControls:SettingsCard>
-
         <TextBlock Classes="GroupHeader" Text="诊断" />
         <localControls:SettingsCard>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">

@@ -84,7 +84,7 @@ internal sealed class ShowcaseWindow : Window
         });
         panel.Children.Add(new TextBlock
         {
-            Text = "Metal · Vulkan · OpenGL kinetic graphics laboratory",
+            Text = "OpenGL kinetic graphics laboratory",
             Foreground = Brushes.Gray,
         });
         panel.Children.Add(_performance);
@@ -131,7 +131,7 @@ internal sealed class ShowcaseWindow : Window
         panel.Children.Add(_status);
         panel.Children.Add(new TextBlock
         {
-            Text = "If this stays blank on macOS, confirm the Showcase started with the OpenGL backend instead of Metal/software.",
+            Text = "If this stays blank on macOS, confirm the Showcase started with the OpenGL backend instead of software.",
             FontSize = 11,
             Foreground = Brushes.Gray,
             TextWrapping = TextWrapping.Wrap,
