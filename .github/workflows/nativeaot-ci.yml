@@ -21,8 +21,8 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
-  test-cli:
-    name: CLI regression tests
+  test-core:
+    name: Core & CLI regression tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -34,11 +34,22 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-test-nuget-
+
       - name: Test CLI services
         run: dotnet test src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj -c Release
 
-      - name: Test terminal colors, paging and session persistence
-        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release --filter 'FullyQualifiedName~Terminal'
+      - name: Test core player & effects logic
+        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release
+
+      - name: Test audio engine
+        run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release
 
       - name: Run CLI self-test
         run: dotnet run --project src/Apps/KaMusic.Cli/KaMusic.Cli.csproj -c Release --no-build -- --self-test
@@ -46,7 +57,7 @@ jobs:
   publish-windows:
     name: Publish Windows x64 NativeAOT
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
 
     steps:
       - name: Checkout
@@ -57,29 +68,40 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-win-x64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-win-x64-nuget-
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
+          targets: x86_64-pc-windows-msvc
           components: clippy, rustfmt
 
-      - name: Build optional WinRT native bridge
+      - name: Cache Cargo registry and taskbar native build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            src/Native/KugouTaskbarNative/target
+          key: ${{ runner.os }}-win-x64-taskbar-cargo-${{ hashFiles('src/Native/KugouTaskbarNative/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-win-x64-taskbar-cargo-
+
+      - name: Setup MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build Windows taskbar native components (win-x64)
         shell: pwsh
-        run: |
-          $manifest = 'src/Native/KugouWinRtNative/Cargo.toml'
-          if (-not (Test-Path -LiteralPath $manifest)) {
-            Write-Host 'KugouWinRtNative is not present on this revision; skipping its checks.'
-            exit 0
-          }
-
-          cargo fmt --manifest-path $manifest -- --check
-          cargo clippy --manifest-path $manifest --release -- -D warnings
-          cargo test --manifest-path $manifest --release
-          cargo build --manifest-path $manifest --release
-
-          Copy-Item `
-            -LiteralPath 'src/Native/KugouWinRtNative/target/release/KugouWinRtNative.dll' `
-            -Destination 'src/Apps/KugouAvaloniaPlayer/Native/KugouWinRtNative.dll' `
-            -Force
+        run: ./.github/scripts/build-windows-native.ps1 -Rid win-x64
 
       - name: Publish NativeAOT
         shell: pwsh
@@ -92,23 +114,125 @@ jobs:
             --self-contained true `
             -p:PublishAot=true `
             -p:IlcSingleThreaded=true `
-            -p:DebugType=None `
-            -p:DebugSymbols=false `
             -o artifacts/nativeaot
 
       - name: Verify publish output
         shell: pwsh
         run: |
           $publishDirectory = 'artifacts/nativeaot'
-          $appPath = Join-Path $publishDirectory 'KugouAvaloniaPlayer.exe'
-          if (-not (Test-Path -LiteralPath $appPath)) {
-            throw "NativeAOT executable was not produced: $appPath"
-          }
-
-          $manifest = 'src/Native/KugouWinRtNative/Cargo.toml'
-          if (Test-Path -LiteralPath $manifest) {
-            $bridgePath = Join-Path $publishDirectory 'KugouWinRtNative.dll'
-            if (-not (Test-Path -LiteralPath $bridgePath)) {
-              throw "WinRT native bridge was not published: $bridgePath"
+          foreach ($file in @('KugouAvaloniaPlayer.exe', 'KugouTaskbarNative.dll', 'KugouTaskbarLyrics.exe')) {
+            $path = Join-Path $publishDirectory $file
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+              throw "Required NativeAOT output was not produced: $path"
             }
           }
+
+  publish-macos:
+    name: Publish macOS arm64 NativeAOT
+    runs-on: macos-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-osx-arm64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-osx-arm64-nuget-
+
+      - name: Publish NativeAOT
+        shell: bash
+        run: |
+          dotnet publish ./src/Apps/KugouAvaloniaPlayer/KugouAvaloniaPlayer.csproj \
+            -c Release \
+            -f net10.0 \
+            -r osx-arm64 \
+            --self-contained true \
+            -p:PublishAot=true \
+            -p:IlcSingleThreaded=true \
+            -o artifacts/nativeaot
+
+      - name: Verify and smoke run macOS binary
+        shell: bash
+        run: |
+          APP_BIN="./artifacts/nativeaot/KugouAvaloniaPlayer"
+          test -x "$APP_BIN"
+          test ! -f "./artifacts/nativeaot/KuGou.Net.xml"
+
+          "$APP_BIN" > smoke.log 2>&1 &
+          APP_PID=$!
+          sleep 6
+          if ps -p "$APP_PID" > /dev/null; then
+            echo "macOS NativeAOT smoke test passed"
+            kill "$APP_PID" || true
+            wait "$APP_PID" || true
+          else
+            wait "$APP_PID" || EXIT_CODE=$?
+            echo "ERROR: macOS NativeAOT binary exited early (exit code: ${EXIT_CODE:-0})"
+            cat smoke.log || true
+            exit 1
+          fi
+
+  publish-linux:
+    name: Publish Linux x64 NativeAOT
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: ubuntu:22.04
+
+    steps:
+      - name: Install Linux NativeAOT prerequisites
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates \
+            clang \
+            zlib1g-dev \
+            libicu-dev \
+            libssl-dev
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: linux-linux-x64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            linux-linux-x64-nuget-
+
+      - name: Publish NativeAOT
+        shell: bash
+        run: |
+          dotnet publish ./src/Apps/KugouAvaloniaPlayer/KugouAvaloniaPlayer.csproj \
+            -c Release \
+            -f net10.0 \
+            -r linux-x64 \
+            --self-contained true \
+            -p:PublishAot=true \
+            -p:IlcSingleThreaded=true \
+            -o artifacts/nativeaot
+
+      - name: Verify Linux publish output
+        shell: bash
+        run: |
+          test -x "./artifacts/nativeaot/KugouAvaloniaPlayer"
+          test ! -f "./artifacts/nativeaot/KuGou.Net.xml"
