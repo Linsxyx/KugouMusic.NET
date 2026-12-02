@@ -13,37 +13,53 @@
         <ResourceDictionary>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <Color x:Key="CollectionHeroOverlayTop">#14000000</Color>
-                    <Color x:Key="CollectionHeroOverlayMid">#22000000</Color>
-                    <Color x:Key="CollectionHeroOverlayBottom">#40000000</Color>
-                    <Color x:Key="CollectionHeroFadeStart">#00FFFFFF</Color>
-                    <Color x:Key="CollectionHeroFadeMid">#30FFFFFF</Color>
-                    <Color x:Key="CollectionHeroFadeEnd">#ECF5F7FC</Color>
-                    <SolidColorBrush x:Key="CollectionCoverBorderBrush" Color="#70FFFFFF" />
+                    <Color x:Key="CollectionHeroOverlayTop">#1A0A0D18</Color>
+                    <Color x:Key="CollectionHeroOverlayMid">#2E0A0D18</Color>
+                    <Color x:Key="CollectionHeroOverlayBottom">#5A0A0D18</Color>
+                    <Color x:Key="CollectionHeroLeftScrimStart">#360A0D18</Color>
+                    <Color x:Key="CollectionHeroLeftScrimEnd">#000A0D18</Color>
+                    <BoxShadows x:Key="CollectionHeroShadow">0 8 24 0 #1A0F172A</BoxShadows>
+                    <BoxShadows x:Key="CollectionCoverShadow">0 12 28 0 #42000000</BoxShadows>
+                    <SolidColorBrush x:Key="CollectionHeroRimBrush" Color="#38FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionCoverBorderBrush" Color="#66FFFFFF" />
                     <SolidColorBrush x:Key="CollectionCoverBackgroundBrush" Color="#28FFFFFF" />
-                    <SolidColorBrush x:Key="CollectionHeroIconButtonBrush" Color="#2AFFFFFF" />
-                    <SolidColorBrush x:Key="CollectionHeroIconButtonHoverBrush" Color="#40FFFFFF" />
-                    <SolidColorBrush x:Key="CollectionHeroButtonBorderBrush" Color="#58FFFFFF" />
-                    <SolidColorBrush x:Key="CollectionHeroActionBrush" Color="#24FFFFFF" />
-                    <SolidColorBrush x:Key="CollectionHeroActionHoverBrush" Color="#38FFFFFF" />
-                    <SolidColorBrush x:Key="CollectionHeroActionBorderBrush" Color="#50FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroIconButtonBrush" Color="#320C0E18" />
+                    <SolidColorBrush x:Key="CollectionHeroIconButtonHoverBrush" Color="#4C0C0E18" />
+                    <SolidColorBrush x:Key="CollectionHeroButtonBorderBrush" Color="#4DFFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroSegmentTrackBrush" Color="#300C0E18" />
+                    <!-- Custom-bg translucent glass tokens (Light) -->
+                    <SolidColorBrush x:Key="CollectionHeroCustomPrimaryTintBrush" Color="#7EFFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomPrimaryHoverTintBrush" Color="#A6FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomPrimaryPressedTintBrush" Color="#66FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomPrimaryBorderBrush" Color="#330F172A" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomSegmentTrackBrush" Color="#52FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomSegmentActiveBrush" Color="#B0FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomSegmentActiveBorderBrush" Color="#220F172A" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
-                    <Color x:Key="CollectionHeroOverlayTop">#28000000</Color>
-                    <Color x:Key="CollectionHeroOverlayMid">#40000000</Color>
-                    <Color x:Key="CollectionHeroOverlayBottom">#70000000</Color>
-                    <Color x:Key="CollectionHeroFadeStart">#001B1728</Color>
-                    <Color x:Key="CollectionHeroFadeMid">#581B1728</Color>
-                    <Color x:Key="CollectionHeroFadeEnd">#BA1B1728</Color>
-                    <SolidColorBrush x:Key="CollectionCoverBorderBrush" Color="#66FFFFFF" />
+                    <Color x:Key="CollectionHeroOverlayTop">#26070812</Color>
+                    <Color x:Key="CollectionHeroOverlayMid">#42070812</Color>
+                    <Color x:Key="CollectionHeroOverlayBottom">#74070812</Color>
+                    <Color x:Key="CollectionHeroLeftScrimStart">#44070812</Color>
+                    <Color x:Key="CollectionHeroLeftScrimEnd">#00070812</Color>
+                    <BoxShadows x:Key="CollectionHeroShadow">0 10 28 0 #44000000</BoxShadows>
+                    <BoxShadows x:Key="CollectionCoverShadow">0 14 30 0 #66000000</BoxShadows>
+                    <SolidColorBrush x:Key="CollectionHeroRimBrush" Color="#24FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionCoverBorderBrush" Color="#48FFFFFF" />
                     <SolidColorBrush x:Key="CollectionCoverBackgroundBrush" Color="#24191919" />
-                    <SolidColorBrush x:Key="CollectionHeroIconButtonBrush" Color="#30000000" />
-                    <SolidColorBrush x:Key="CollectionHeroIconButtonHoverBrush" Color="#4A000000" />
-                    <SolidColorBrush x:Key="CollectionHeroButtonBorderBrush" Color="#34FFFFFF" />
-                    <SolidColorBrush x:Key="CollectionHeroActionBrush" Color="#2A000000" />
-                    <SolidColorBrush x:Key="CollectionHeroActionHoverBrush" Color="#44000000" />
-                    <SolidColorBrush x:Key="CollectionHeroActionBorderBrush" Color="#30FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroIconButtonBrush" Color="#3A000000" />
+                    <SolidColorBrush x:Key="CollectionHeroIconButtonHoverBrush" Color="#56000000" />
+                    <SolidColorBrush x:Key="CollectionHeroButtonBorderBrush" Color="#36FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroSegmentTrackBrush" Color="#38000000" />
+                    <!-- Custom-bg translucent glass tokens (Dark) -->
+                    <SolidColorBrush x:Key="CollectionHeroCustomPrimaryTintBrush" Color="#2CFFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomPrimaryHoverTintBrush" Color="#42FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomPrimaryPressedTintBrush" Color="#20FFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomPrimaryBorderBrush" Color="#4AFFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomSegmentTrackBrush" Color="#381D162C" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomSegmentActiveBrush" Color="#2EFFFFFF" />
+                    <SolidColorBrush x:Key="CollectionHeroCustomSegmentActiveBorderBrush" Color="#42FFFFFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
@@ -62,6 +78,7 @@
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
             <Setter Property="CardShadow" Value="{DynamicResource VelaShadowResting}" />
         </Style>
+
         <Style Selector="TextBlock.CollectionHeroTitle">
             <Setter Property="Foreground" Value="White" />
         </Style>
@@ -74,79 +91,173 @@
         <Style Selector="Border#WindowHost.custom-bg TextBlock.CollectionHeroSubtitle">
             <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         </Style>
-        <Style Selector="Button.HeroIconButton">
-            <Setter Property="Width" Value="42" />
-            <Setter Property="Height" Value="42" />
+
+        <Style Selector="Border.CollectionCoverFrame">
+            <Setter Property="BorderBrush" Value="{DynamicResource CollectionCoverBorderBrush}" />
+            <Setter Property="Background" Value="{DynamicResource CollectionCoverBackgroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.CollectionCoverFrame">
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+        </Style>
+
+        <!-- Hero Primary CTA: VelaLiquidGlass optical glass pill inside VelaButton (keeps Vela spring press) -->
+        <Style Selector="vela|VelaButton.HeroPrimaryButton">
+            <Setter Property="Height" Value="40" />
+            <Setter Property="MinHeight" Value="40" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="20" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextSm}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Border#WindowHost vela|VelaButton.HeroPrimaryButton:pointerover /template/ Border#PART_Border,
+                         Border#WindowHost vela|VelaButton.HeroPrimaryButton:pressed /template/ Border#PART_Border">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroPrimaryButton">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroPrimaryButton:pointerover">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroPrimaryButton vela|VelaLiquidGlass.HeroPrimaryGlass">
+            <Setter Property="GlassTint" Value="#34FFFFFF" />
+            <Setter Property="BorderBrush" Value="#62FFFFFF" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroPrimaryButton:pointerover vela|VelaLiquidGlass.HeroPrimaryGlass">
+            <Setter Property="GlassTint" Value="#4CFFFFFF" />
+            <Setter Property="BorderBrush" Value="#82FFFFFF" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroPrimaryButton:pressed vela|VelaLiquidGlass.HeroPrimaryGlass">
+            <Setter Property="GlassTint" Value="#26FFFFFF" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaButton.HeroPrimaryButton">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaButton.HeroPrimaryButton:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaButton.HeroPrimaryButton vela|VelaLiquidGlass.HeroPrimaryGlass">
+            <Setter Property="GlassTint" Value="{DynamicResource CollectionHeroCustomPrimaryTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroCustomPrimaryBorderBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaButton.HeroPrimaryButton:pointerover vela|VelaLiquidGlass.HeroPrimaryGlass">
+            <Setter Property="GlassTint" Value="{DynamicResource CollectionHeroCustomPrimaryHoverTintBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaButton.HeroPrimaryButton:pressed vela|VelaLiquidGlass.HeroPrimaryGlass">
+            <Setter Property="GlassTint" Value="{DynamicResource CollectionHeroCustomPrimaryPressedTintBrush}" />
+        </Style>
+
+        <!-- Hero Secondary Icon Buttons: unified translucent glass pill -->
+        <Style Selector="vela|VelaButton.HeroIconButton">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="MinHeight" Value="40" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="BorderThickness" Value="1" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroIconButton">
             <Setter Property="Background" Value="{DynamicResource CollectionHeroIconButtonBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroButtonBorderBrush}" />
             <Setter Property="Foreground" Value="White" />
-            <Setter Property="BorderThickness" Value="1" />
         </Style>
-        <Style Selector="Button.HeroIconButton /template/ Border#PART_StateLayer,
-                         Button.HeroPrimaryButton /template/ Border#PART_StateLayer">
-            <Setter Property="IsVisible" Value="False" />
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroIconButton:pointerover">
+            <Setter Property="Foreground" Value="White" />
         </Style>
-        <Style Selector="Button.HeroIconButton:pointerover">
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroIconButton:pointerover /template/ Border#PART_Border">
             <Setter Property="Background" Value="{DynamicResource CollectionHeroIconButtonHoverBrush}" />
+            <Setter Property="BorderBrush" Value="#6BFFFFFF" />
         </Style>
-        <Style Selector="Border#WindowHost.custom-bg Button.HeroIconButton">
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaButton.HeroIconButton:pressed /template/ Border#PART_Border">
+            <Setter Property="Background" Value="#5C0C0E18" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaButton.HeroIconButton">
             <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
             <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
         </Style>
-        <Style Selector="Border#WindowHost.custom-bg Button.HeroIconButton:pointerover">
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaButton.HeroIconButton:pointerover">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaButton.HeroIconButton:pointerover /template/ Border#PART_Border">
             <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientControlBorderHoverBrush}" />
         </Style>
-        <Style Selector="Button.HeroPrimaryButton">
-            <Setter Property="MinHeight" Value="44" />
-            <Setter Property="Padding" Value="18,0" />
-            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
-            <Setter Property="Background" Value="#26FFFFFF" />
-            <Setter Property="BorderBrush" Value="#50FFFFFF" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+
+        <!-- Hero Segmented Control: VelaLiquidGlass outer track + frosted translucent sliding pill (40px) -->
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaLiquidGlass.HeroSegmentedGlass">
+            <Setter Property="GlassTint" Value="{DynamicResource CollectionHeroSegmentTrackBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroButtonBorderBrush}" />
         </Style>
-        <Style Selector="Button.HeroPrimaryButton:pointerover">
-            <Setter Property="Background" Value="#3DFFFFFF" />
-        </Style>
-        <Style Selector="Border#WindowHost.custom-bg Button.HeroPrimaryButton">
-            <Setter Property="Background" Value="{DynamicResource VelaAccentBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource VelaAccentForegroundBrush}" />
-        </Style>
-        <Style Selector="Border#WindowHost.custom-bg Button.HeroPrimaryButton:pointerover">
-            <Setter Property="Opacity" Value="0.92" />
-        </Style>
-        <Style Selector=":is(ComboBox).HeroDropdown">
-            <Setter Property="MinHeight" Value="38" />
-            <Setter Property="MinWidth" Value="126" />
-            <Setter Property="Padding" Value="12,0" />
-            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
-            <Setter Property="Background" Value="{DynamicResource CollectionHeroActionBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroActionBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
-        </Style>
-        <Style Selector=":is(ComboBox).HeroDropdown:pointerover /template/ Border#Background,
-                         :is(ComboBox).HeroDropdown:dropdownopen /template/ Border#Background">
-            <Setter Property="Background" Value="{DynamicResource CollectionHeroActionHoverBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroActionBorderBrush}" />
-        </Style>
-        <Style Selector="Border#WindowHost.custom-bg :is(ComboBox).HeroDropdown">
-            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaLiquidGlass.HeroSegmentedGlass">
+            <Setter Property="GlassTint" Value="{DynamicResource CollectionHeroCustomSegmentTrackBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
-        <Style Selector=":is(ComboBox).HeroDropdown TextBlock">
+
+        <Style Selector="Border#WindowHost vela|VelaSegmentedControl.HeroSegmented">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="vela|VelaSegmentedControl.HeroSegmented vela|VelaSegmentedItem">
+            <Setter Property="MinHeight" Value="32" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
-        
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaSegmentedControl.HeroSegmented /template/ Border#PART_Indicator[IsVisible=True]">
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Background" Value="#3CFFFFFF" />
+            <Setter Property="BorderBrush" Value="#66FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BoxShadow" Value="0 2 8 0 #22000000" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaSegmentedControl.HeroSegmented vela|VelaSegmentedItem">
+            <Setter Property="Foreground" Value="#BDFFFFFF" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaSegmentedControl.HeroSegmented vela|VelaSegmentedItem:pointerover">
+            <Setter Property="Foreground" Value="#EBFFFFFF" />
+        </Style>
+        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaSegmentedControl.HeroSegmented vela|VelaSegmentedItem:selected">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaSegmentedControl.HeroSegmented /template/ Border#PART_Indicator[IsVisible=True]">
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Background" Value="{DynamicResource CollectionHeroCustomSegmentActiveBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroCustomSegmentActiveBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BoxShadow" Value="0 2 8 0 #1E000000" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaSegmentedControl.HeroSegmented vela|VelaSegmentedItem">
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaSegmentedControl.HeroSegmented vela|VelaSegmentedItem:pointerover,
+                         Border#WindowHost.custom-bg vela|VelaSegmentedControl.HeroSegmented vela|VelaSegmentedItem:selected">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+
         <Style Selector="TextBlock.TableHeading">
             <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+        </Style>
+
+        <Style Selector="vela|VelaButton.LocatePlayingButton">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="MinHeight" Value="26" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusSm}" />
         </Style>
     </UserControl.Styles>
 
@@ -155,170 +266,215 @@
         <Grid Grid.Row="0"
               Height="188"
               ClipToBounds="False">
-            <Border CornerRadius="24,24,0,0"
-                    ClipToBounds="True"
-                    IsVisible="{DynamicResource KugouHeroBackgroundImageVisible}"
-                    Background="{DynamicResource VelaSurfaceMutedBrush}">
-                <Grid>
-                    <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.CurrentHeroBackground}"
-                           behaviors:ImageRenderOptions.InterpolationSource="{Binding #Root.CurrentHeroBackground}"
-                           Stretch="UniformToFill" />
-                    <Border>
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                                <GradientStop Color="{DynamicResource CollectionHeroOverlayTop}" Offset="0" />
-                                <GradientStop Color="{DynamicResource CollectionHeroOverlayMid}" Offset="0.62" />
-                                <GradientStop Color="{DynamicResource CollectionHeroOverlayBottom}" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <Border VerticalAlignment="Bottom"
-                            Height="76">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                                <GradientStop Color="{DynamicResource CollectionHeroFadeStart}" Offset="0" />
-                                <GradientStop Color="{DynamicResource CollectionHeroFadeMid}" Offset="0.56" />
-                                <GradientStop Color="{DynamicResource CollectionHeroFadeEnd}" Offset="1" />
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                </Grid>
+            <!-- Rounded Hero Banner Card with subtle elevation + directional contrast scrim -->
+            <Border CornerRadius="20"
+                    BoxShadow="{DynamicResource CollectionHeroShadow}"
+                    IsVisible="{DynamicResource KugouHeroBackgroundImageVisible}">
+                <Border CornerRadius="20"
+                        ClipToBounds="True"
+                        Background="{DynamicResource VelaSurfaceMutedBrush}">
+                    <Grid>
+                        <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.CurrentHeroBackground}"
+                               behaviors:ImageRenderOptions.InterpolationSource="{Binding #Root.CurrentHeroBackground}"
+                               Stretch="UniformToFill" />
+                        <!-- Vertical contrast scrim for title & bottom action row -->
+                        <Border>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                    <GradientStop Color="{DynamicResource CollectionHeroOverlayTop}" Offset="0" />
+                                    <GradientStop Color="{DynamicResource CollectionHeroOverlayMid}" Offset="0.52" />
+                                    <GradientStop Color="{DynamicResource CollectionHeroOverlayBottom}" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <!-- Soft left scrim so titles stay legible over bright highlights -->
+                        <Border>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0%,50%" EndPoint="70%,50%">
+                                    <GradientStop Color="{DynamicResource CollectionHeroLeftScrimStart}" Offset="0" />
+                                    <GradientStop Color="{DynamicResource CollectionHeroLeftScrimEnd}" Offset="1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                        <!-- Crisp inner specular rim -->
+                        <Border CornerRadius="20"
+                                BorderBrush="{DynamicResource CollectionHeroRimBrush}"
+                                BorderThickness="1"
+                                IsHitTestVisible="False" />
+                    </Grid>
+                </Border>
             </Border>
 
             <!-- 自定义背景（磨砂档）横幅玻璃背板；通透/轻雾档保持开放展示壁纸主体 -->
             <kc:KugouGlassCard Classes="CollectionHeroGlass"
-                               CornerRadius="{StaticResource VelaRadiusPanel}"
+                               CornerRadius="20"
                                Padding="0"
                                IsHitTestVisible="False" />
 
             <Grid ColumnDefinitions="Auto,*"
-                  Margin="28,20,28,18">
+                  Margin="24,22">
+                <!-- Dimensional elevated cover -->
                 <Border Grid.Column="0"
-                        Width="164"
-                        Height="164"
+                        Width="144"
+                        Height="144"
+                        Margin="0,0,22,0"
                         IsVisible="{Binding #Root.ShowCover}"
-                        CornerRadius="16"
-                        ClipToBounds="True"
-                        VerticalAlignment="Top"
-                        BorderBrush="{DynamicResource CollectionCoverBorderBrush}"
-                        BorderThickness="2"
-                        Background="{DynamicResource CollectionCoverBackgroundBrush}">
-                    <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.Cover}"
-                           behaviors:ImageRenderOptions.InterpolationSource="{Binding #Root.Cover}"
-                           Width="164"
-                           Height="164"
-                           Stretch="UniformToFill"
-                           />
+                        CornerRadius="18"
+                        VerticalAlignment="Center"
+                        BoxShadow="{DynamicResource CollectionCoverShadow}">
+                    <Border Classes="CollectionCoverFrame"
+                            CornerRadius="18"
+                            ClipToBounds="True"
+                            BorderThickness="1">
+                        <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.Cover}"
+                               behaviors:ImageRenderOptions.InterpolationSource="{Binding #Root.Cover}"
+                               Width="144"
+                               Height="144"
+                               Stretch="UniformToFill" />
+                    </Border>
                 </Border>
 
+                <!-- Right content column: Top (Title + Back) / Bottom (Primary Liquid Glass CTA + Glass Actions + Liquid Glass Segmented Control) -->
                 <Grid Grid.Column="1"
-                      Margin="24,0,0,0">
-                    <StackPanel Margin="0,6,54,0"
-                                HorizontalAlignment="Left"
-                                VerticalAlignment="Top"
-                                Spacing="10">
-                        <TextBlock Text="{Binding #Root.Title}"
-                                   Classes="CollectionHeroTitle"
-                                   FontSize="{Binding #Root.TitleFontSize}"
-                                   FontWeight="Bold"
-                                   TextTrimming="CharacterEllipsis"
-                                   MaxWidth="{Binding #Root.TitleMaxWidth}" />
-                        <TextBlock Text="{Binding #Root.Subtitle}"
-                                   Classes="CollectionHeroSubtitle"
-                                   IsVisible="{Binding #Root.HasSubtitle}"
-                                   FontSize="14"
-                                   TextTrimming="CharacterEllipsis"
-                                   MaxWidth="{Binding #Root.TitleMaxWidth}" />
+                      RowDefinitions="*,Auto"
+                      Margin="0,2">
+                    <Grid Grid.Row="0"
+                          ColumnDefinitions="*,Auto"
+                          ColumnSpacing="12">
+                        <StackPanel Grid.Column="0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Spacing="6">
+                            <TextBlock Text="{Binding #Root.Title}"
+                                       Classes="CollectionHeroTitle"
+                                       FontSize="{Binding #Root.TitleFontSize}"
+                                       FontWeight="Bold"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="{Binding #Root.TitleMaxWidth}" />
+                            <TextBlock Text="{Binding #Root.Subtitle}"
+                                       Classes="CollectionHeroSubtitle"
+                                       IsVisible="{Binding #Root.HasSubtitle}"
+                                       FontSize="13.5"
+                                       TextTrimming="CharacterEllipsis"
+                                       MaxWidth="{Binding #Root.TitleMaxWidth}" />
+                        </StackPanel>
 
-                        <StackPanel Spacing="8">
-                            <Grid ColumnDefinitions="Auto,Auto,Auto"
-                                  ColumnSpacing="12"
-                                  HorizontalAlignment="Left"
-                                  MaxWidth="{Binding #Root.TitleMaxWidth}">
-                                <Button Classes="HeroPrimaryButton"
-                                        Command="{Binding #Root.PlayFirstSongCommand}"
-                                        IsVisible="{Binding #Root.ShowPlayAllButton}"
-                                        Cursor="Hand">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <kc:KugouIcon Path="/Assets/play-1003-svgrepo-com.svg"
-                                                      Foreground="{Binding $parent[Button].Foreground}"
-                                                      Width="16" Height="16" />
-                                        <TextBlock Text="播放全部" VerticalAlignment="Center" />
+                        <vela:VelaButton Grid.Column="1"
+                                         Variant="Ghost"
+                                         Classes="HeroIconButton EscapeBackButton"
+                                         Command="{Binding #Root.BackCommand}"
+                                         IsVisible="{Binding #Root.ShowBackButton}"
+                                         HorizontalAlignment="Right"
+                                         VerticalAlignment="Top"
+                                         ToolTip.Tip="返回">
+                            <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
+                                      Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                      Width="18"
+                                      Height="18" />
+                        </vela:VelaButton>
+                    </Grid>
+
+                    <!-- Unified Bottom Action Bar (all controls aligned to 40px pill height) -->
+                    <Grid Grid.Row="1"
+                          ColumnDefinitions="Auto,*,Auto"
+                          ColumnSpacing="12"
+                          VerticalAlignment="Bottom">
+                        <StackPanel Grid.Column="0"
+                                    Orientation="Horizontal"
+                                    Spacing="10"
+                                    VerticalAlignment="Center">
+                            <vela:VelaButton Variant="Ghost"
+                                             Classes="HeroPrimaryButton"
+                                             Command="{Binding #Root.PlayFirstSongCommand}"
+                                             IsVisible="{Binding #Root.ShowPlayAllButton}">
+                                <vela:VelaLiquidGlass Classes="HeroPrimaryGlass"
+                                                      Height="40"
+                                                      Padding="18,0"
+                                                      CornerRadius="20"
+                                                      BlurRadius="10"
+                                                      BevelWidth="10"
+                                                      Refraction="0.52"
+                                                      Dispersion="0.30"
+                                                      Specular="0.82">
+                                    <StackPanel Orientation="Horizontal"
+                                                Spacing="8"
+                                                VerticalAlignment="Center">
+                                        <PathIcon Data="{x:Static kc:KugouIcons.Play}"
+                                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                                  Width="14"
+                                                  Height="14"
+                                                  VerticalAlignment="Center" />
+                                        <TextBlock Text="播放全部"
+                                                   Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                                   VerticalAlignment="Center" />
                                     </StackPanel>
-                                </Button>
+                                </vela:VelaLiquidGlass>
+                            </vela:VelaButton>
 
-                                <Button Grid.Column="1"
-                                        Classes="Icon"
-                                        Command="{Binding #Root.HeroActionCommand}"
-                                        IsVisible="{Binding #Root.HasHeroAction}"
-                                        VerticalAlignment="Center"
-                                        Cursor="Hand"
-                                        ToolTip.Tip="{Binding #Root.HeroActionText}"
-                                        ToolTip.ServiceEnabled="{Binding #Root.HasHeroActionText}"
-                                        ToolTip.Placement="Top"
-                                        ToolTip.VerticalOffset="-2">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <kc:KugouIcon Classes="ThemeSvgIcon"
-                                             Path="{Binding #Root.HeroActionSvgPath}"
-                                             Width="16"
-                                             Height="16"
-                                             IsVisible="{Binding #Root.HasHeroActionSvgPath}" />
-                                        <PathIcon Data="{Binding #Root.HeroActionIconData}"
+                            <vela:VelaButton Variant="Ghost"
+                                             Classes="HeroIconButton"
+                                             Command="{Binding #Root.HeroActionCommand}"
+                                             IsVisible="{Binding #Root.HasHeroAction}"
+                                             ToolTip.Tip="{Binding #Root.HeroActionText}"
+                                             ToolTip.ServiceEnabled="{Binding #Root.HasHeroActionText}"
+                                             ToolTip.Placement="Top"
+                                             ToolTip.VerticalOffset="-4">
+                                <Panel>
+                                    <kc:KugouIcon Path="{Binding #Root.HeroActionSvgPath}"
+                                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}"
                                                   Width="16"
                                                   Height="16"
-                                                  IsVisible="{Binding #Root.HasHeroActionIconData}" />
-                                    </StackPanel>
-                                </Button>
+                                                  IsVisible="{Binding #Root.HasHeroActionSvgPath}" />
+                                    <PathIcon Data="{Binding #Root.HeroActionIconData}"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                              Width="16"
+                                              Height="16"
+                                              IsVisible="{Binding #Root.HasHeroActionIconData}" />
+                                </Panel>
+                            </vela:VelaButton>
 
-                                <Button Grid.Column="2"
-                                        Classes="Icon"
-                                        Command="{Binding #Root.OpenBatchActionsCommand}"
-                                        IsVisible="{Binding #Root.ShowAddLoadedSongsToQueueButton}"
-                                        Cursor="Hand"
-                                        ToolTip.Tip="批量操作"
-                                        ToolTip.Placement="Top"
-                                        ToolTip.VerticalOffset="-2">
-                                    <kc:KugouIcon Classes="ThemeSvgIcon" Path="/Assets/FormatList.svg" Width="16" Height="16" />
-                                </Button>
-                            </Grid>
-
-                            <StackPanel Orientation="Horizontal"
-                                        Spacing="8"
-                                        IsVisible="{Binding #Root.HasHeroDropdown}">
-                                <TextBlock Text="{Binding #Root.HeroDropdownLabel}"
-                                           Classes="CollectionHeroSubtitle"
-                                           IsVisible="{Binding #Root.HasHeroDropdownLabel}"
-                                           FontWeight="SemiBold"
-                                           VerticalAlignment="Center" />
-                                <vela:VelaSelect Size="Small" Classes="HeroDropdown"
-                                          ItemsSource="{Binding #Root.HeroDropdownItems}"
-                                          SelectedItem="{Binding #Root.HeroDropdownSelectedItem, Mode=TwoWay}" />
-                            </StackPanel>
+                            <vela:VelaButton Variant="Ghost"
+                                             Classes="HeroIconButton"
+                                             Command="{Binding #Root.OpenBatchActionsCommand}"
+                                             IsVisible="{Binding #Root.ShowAddLoadedSongsToQueueButton}"
+                                             ToolTip.Tip="批量操作"
+                                             ToolTip.Placement="Top"
+                                             ToolTip.VerticalOffset="-4">
+                                <kc:KugouIcon Path="/Assets/FormatList.svg"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                              Width="16"
+                                              Height="16" />
+                            </vela:VelaButton>
                         </StackPanel>
-                    </StackPanel>
 
-                    <Button Command="{Binding #Root.BackCommand}"
-                            Classes="Basic HeroIconButton EscapeBackButton"
-                            IsVisible="{Binding #Root.ShowBackButton}"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Top"
-                            Cursor="Hand"
-                            ToolTip.Tip="返回">
-                        <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
-                                  Foreground="{Binding $parent[Button].Foreground}"
-                                  Width="22"
-                                  Height="22" />
-                    </Button>
+                        <vela:VelaLiquidGlass Grid.Column="2"
+                                              Classes="HeroSegmentedGlass"
+                                              IsVisible="{Binding #Root.HasHeroDropdown}"
+                                              Height="40"
+                                              Padding="3"
+                                              CornerRadius="20"
+                                              BlurRadius="10"
+                                              BevelWidth="10"
+                                              Refraction="0.48"
+                                              Dispersion="0.25"
+                                              Specular="0.72"
+                                              HorizontalAlignment="Right"
+                                              VerticalAlignment="Center">
+                            <vela:VelaSegmentedControl Classes="HeroSegmented"
+                                                       ItemsSource="{Binding #Root.HeroDropdownItems}"
+                                                       SelectedItem="{Binding #Root.HeroDropdownSelectedItem, Mode=TwoWay}" />
+                        </vela:VelaLiquidGlass>
+                    </Grid>
                 </Grid>
             </Grid>
         </Grid>
 
         <kc:KugouGlassCard Grid.Row="1"
-                        Classes="CollectionPanel SurfacePanel"
-                        Margin="{Binding #Root.ListMargin}"
-                        Padding="14,10,14,0"
-                        CornerRadius="{StaticResource KaRadiusCard}"
-                        IsVisible="{Binding #Root.ShowSongList}">
+                           Classes="CollectionPanel SurfacePanel"
+                           Margin="{Binding #Root.ListMargin}"
+                           Padding="14,10,14,0"
+                           CornerRadius="{StaticResource KaRadiusCard}"
+                           IsVisible="{Binding #Root.ShowSongList}">
             <Grid>
                 <vela:VelaListBox x:Name="SongList"
                                   Classes="SongList"
@@ -329,32 +485,33 @@
                                   behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding #Root.LoadMoreCommand}"
                                   Padding="{Binding #Root.ListPadding}">
                     <vela:VelaListBox.Header>
-                        <Grid ColumnDefinitions="56, *, 160, 76, 88">
-                            <TextBlock Grid.Column="1" Classes="TableHeading" Text="歌曲" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="2" Classes="TableHeading" Text="专辑" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="3" Classes="TableHeading" Text="时长" VerticalAlignment="Center" />
-                            <StackPanel Grid.Column="4"
-                                        Orientation="Horizontal"
-                                        Spacing="6"
-                                        HorizontalAlignment="Right"
-                                        VerticalAlignment="Center">
-                                <TextBlock Classes="TableHeading"
-                                           Text="操作"
-                                           VerticalAlignment="Center" />
-                                <Button Classes="Basic"
-                                        Width="24"
-                                        Height="24"
-                                        Padding="0"
-                                        Cursor="Hand"
-                                        Command="{Binding #Root.ScrollToPlayingSongCommand}"
-                                        ToolTip.Tip="定位当前播放">
-                                    <kc:KugouIcon Classes="ThemeSvgIcon"
-                                         Path="/Assets/TargetIcon.svg"
-                                         Width="18"
-                                         Height="18" />
-                                </Button>
-                            </StackPanel>
-                        </Grid>
+                        <Border BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                                BorderThickness="0,0,0,1"
+                                Padding="0,0,0,8">
+                            <Grid ColumnDefinitions="56, *, 160, 76, 88">
+                                <TextBlock Grid.Column="1" Classes="TableHeading" Text="歌曲" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Classes="TableHeading" Text="专辑" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Classes="TableHeading" Text="时长" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="4"
+                                            Orientation="Horizontal"
+                                            Spacing="4"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Classes="TableHeading"
+                                               Text="操作"
+                                               VerticalAlignment="Center" />
+                                    <vela:VelaButton Variant="Ghost"
+                                                     Classes="LocatePlayingButton"
+                                                     Command="{Binding #Root.ScrollToPlayingSongCommand}"
+                                                     ToolTip.Tip="定位当前播放">
+                                        <kc:KugouIcon Path="/Assets/TargetIcon.svg"
+                                                      Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                                      Width="16"
+                                                      Height="16" />
+                                    </vela:VelaButton>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
                     </vela:VelaListBox.Header>
                     <vela:VelaListBox.ItemTemplate>
                         <DataTemplate DataType="vm:SongItem">

@@ -164,7 +164,7 @@ public partial class SongCollectionDetailView : UserControl
         AvaloniaProperty.Register<SongCollectionDetailView, Thickness>(nameof(HeaderMargin), new Thickness(0));
 
     public static readonly StyledProperty<Thickness> ListMarginProperty =
-        AvaloniaProperty.Register<SongCollectionDetailView, Thickness>(nameof(ListMargin), new Thickness(0, 15, 0, 0));
+        AvaloniaProperty.Register<SongCollectionDetailView, Thickness>(nameof(ListMargin), new Thickness(0, 12, 0, 0));
 
     public static readonly StyledProperty<Thickness> ListPaddingProperty =
         AvaloniaProperty.Register<SongCollectionDetailView, Thickness>(nameof(ListPadding), new Thickness(0, 0, 0, 80));

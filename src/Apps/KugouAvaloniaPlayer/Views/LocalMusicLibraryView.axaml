@@ -141,7 +141,6 @@
             SongLocateRequest="{Binding PendingSongLocateRequest}"
             BackCommand="{Binding BackFromPlaylistCommand}"
             IsLoadingMore="{Binding IsLoadingMore}"
-            ListMargin="0"
             ShowAddLoadedSongsToQueueButton="True"
             AllowAddToPlaylistAction="False"
             HeroDropdownLabel="排序"

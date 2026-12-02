@@ -20,7 +20,6 @@
             LoadMoreCommand="{Binding LoadMoreCommand}"
             BackCommand="{Binding $parent[localControls:KugouWindow].((vm:MainWindowViewModel)DataContext).NavigateBackCommand}"
             IsLoadingMore="{Binding IsLoadingMore}"
-            ListMargin="0"
             ShowAddLoadedSongsToQueueButton="True"
             HeroDropdownLabel="排序"
             HeroDropdownItems="{Binding SortOptions}"

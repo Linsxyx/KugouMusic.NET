@@ -25,7 +25,6 @@
             ShowAddLoadedSongsToQueueButton="True"
             ShowBackButton="False"
             LoadingText="正在读取云盘歌曲..."
-            LoadingMoreText="正在加载更多云盘歌曲..."
-            ListMargin="0" />
+            LoadingMoreText="正在加载更多云盘歌曲..." />
     </Grid>
 </UserControl>
