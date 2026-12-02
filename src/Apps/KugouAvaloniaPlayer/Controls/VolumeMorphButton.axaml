@@ -9,6 +9,19 @@
              Focusable="True"
              AutomationProperties.Name="音量">
 
+    <UserControl.Styles>
+        <Style Selector="vela|VelaLiquidGlass#GlassSurface">
+            <Setter Property="EnableRefraction" Value="True" />
+            <Setter Property="GlassTint" Value="{DynamicResource VelaLiquidGlassTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaLiquidGlassBorderBrush}" />
+        </Style>
+        <Style Selector="vela|VelaLiquidGlass#GlassSurface.frosted">
+            <Setter Property="EnableRefraction" Value="False" />
+            <Setter Property="GlassTint" Value="{DynamicResource KugouBottomBarFrostedTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+    </UserControl.Styles>
+
     <kc:BottomAnchorOverlayPanel x:Name="AnchorPanel"
                                  SlotSize="32"
                                  ClipToBounds="False">
@@ -22,7 +35,7 @@
               PointerExited="ShellRoot_OnPointerExited"
               PointerWheelChanged="ShellRoot_OnPointerWheelChanged">
 
-            <!-- Layer 1: VelaLiquidGlass backdrop + crisp hairline (zero GPU cost when collapsed) -->
+            <!-- Layer 1: Surface material backdrop (zero GPU cost when collapsed or Solid) -->
             <Panel x:Name="GlassHost"
                    IsHitTestVisible="False"
                    IsVisible="False"
@@ -36,12 +49,32 @@
                                       Refraction="0.65"
                                       Dispersion="0.40"
                                       Specular="0.85"
+                                      IsVisible="False"
                                       IsHitTestVisible="False" />
+                <vela:VelaGlassCard x:Name="GlassCardSurface"
+                                    CornerRadius="12"
+                                    Padding="0"
+                                    BlurBackground="False"
+                                    BlurRadius="32"
+                                    TintLevel="HighContrast"
+                                    RimThickness="1.2"
+                                    CardShadow="{DynamicResource VelaShadowRaised}"
+                                    IsVisible="False"
+                                    IsHitTestVisible="False" />
+                <Border x:Name="SolidSurface"
+                        CornerRadius="12"
+                        BorderThickness="1"
+                        Background="{DynamicResource VelaSurfaceRaisedBrush}"
+                        BorderBrush="{DynamicResource VelaBorderBrush}"
+                        BoxShadow="{DynamicResource VelaShadowRaised}"
+                        IsVisible="False"
+                        IsHitTestVisible="False" />
                 <Border x:Name="HairlineBorder"
                         CornerRadius="12"
                         BorderThickness="1"
                         BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}"
                         Background="Transparent"
+                        IsVisible="False"
                         IsHitTestVisible="False" />
             </Panel>
 

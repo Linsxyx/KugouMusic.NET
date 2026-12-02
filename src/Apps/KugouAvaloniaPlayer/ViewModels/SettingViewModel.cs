@@ -20,6 +20,7 @@ using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.GlobalShortcutService;
 using SimpleAudio;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
@@ -49,6 +50,13 @@ public partial class SettingViewModel : PageViewModelBase
     private static readonly Color DefaultTranslationLyricColor = Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF);
     private static readonly Color DefaultTaskbarUnplayedColorValue = Color.Parse(DefaultTaskbarUnplayedColor);
     private static readonly Color DefaultTaskbarPlayedColorValue = Color.Parse(DefaultTaskbarPlayedColor);
+    private static readonly VelaSurfaceMaterial[] BottomPlaybackBarMaterialOrder =
+    [
+        VelaSurfaceMaterial.LiquidGlass,
+        VelaSurfaceMaterial.GlassCard,
+        VelaSurfaceMaterial.Frosted,
+        VelaSurfaceMaterial.Solid
+    ];
 
     private readonly INavigationService _navigation;
     private readonly LoginClient _authClient;
@@ -97,6 +105,9 @@ public partial class SettingViewModel : PageViewModelBase
 
     [ObservableProperty]
     public partial int CustomBackgroundSurfaceStyleIndex { get; set; } = (int)CustomBackgroundSurfaceStyle.Clear;
+
+    [ObservableProperty]
+    public partial int BottomPlaybackBarMaterialIndex { get; set; }
 
     [ObservableProperty] public partial Color DesktopLyricColor { get; set; } = Colors.White;
     [ObservableProperty] public partial string DesktopSelectedLyricColorMode { get; set; } = LyricColorModeDefault;
@@ -251,6 +262,7 @@ public partial class SettingViewModel : PageViewModelBase
             CustomBackgroundSurfaceStyleIndex = Enum.IsDefined(SettingsManager.Settings.CustomBackgroundSurfaceStyle)
                 ? (int)SettingsManager.Settings.CustomBackgroundSurfaceStyle
                 : (int)CustomBackgroundSurfaceStyle.Clear;
+            BottomPlaybackBarMaterialIndex = ToBottomPlaybackBarMaterialIndex(SettingsManager.Settings.BottomPlaybackBarMaterial);
             EnableGlobalShortcuts = SettingsManager.Settings.GlobalShortcuts.EnableGlobalShortcuts;
 
             var preset = SettingsManager.Settings.EQPreset;
@@ -620,6 +632,27 @@ public partial class SettingViewModel : PageViewModelBase
 
         SettingsManager.Settings.CustomBackgroundSurfaceStyle = (CustomBackgroundSurfaceStyle)clamped;
         SaveAndNotifyBackgroundSettings();
+    }
+
+    partial void OnBottomPlaybackBarMaterialIndexChanged(int value)
+    {
+        if (_isApplyingSettingsSnapshot) return;
+
+        var clamped = Math.Clamp(value, 0, BottomPlaybackBarMaterialOrder.Length - 1);
+        if (clamped != value)
+        {
+            BottomPlaybackBarMaterialIndex = clamped;
+            return;
+        }
+
+        SettingsManager.Settings.BottomPlaybackBarMaterial = BottomPlaybackBarMaterialOrder[clamped];
+        SaveAndNotifyBackgroundSettings();
+    }
+
+    private static int ToBottomPlaybackBarMaterialIndex(VelaSurfaceMaterial material)
+    {
+        var index = Array.IndexOf(BottomPlaybackBarMaterialOrder, material);
+        return index >= 0 ? index : 0;
     }
 
     partial void OnEnableGlobalShortcutsChanged(bool value)
@@ -1179,6 +1212,7 @@ public partial class SettingViewModel : PageViewModelBase
             CustomBackgroundSurfaceStyleIndex = Enum.IsDefined(SettingsManager.Settings.CustomBackgroundSurfaceStyle)
                 ? (int)SettingsManager.Settings.CustomBackgroundSurfaceStyle
                 : (int)CustomBackgroundSurfaceStyle.Clear;
+            BottomPlaybackBarMaterialIndex = ToBottomPlaybackBarMaterialIndex(SettingsManager.Settings.BottomPlaybackBarMaterial);
             EnableGlobalShortcuts = SettingsManager.Settings.GlobalShortcuts.EnableGlobalShortcuts;
             SelectedEQPreset = Array.Exists(EQPresetOptions, x => x == SettingsManager.Settings.EQPreset)
                 ? SettingsManager.Settings.EQPreset

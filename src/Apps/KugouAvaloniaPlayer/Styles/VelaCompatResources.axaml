@@ -64,6 +64,7 @@
                     <SolidColorBrush x:Key="KugouGlassInteractiveHoverBrush" Color="#A3FFFFFF" />
                     <SolidColorBrush x:Key="KugouGlassNavHoverPillBrush" Color="#40FFFFFF" />
                     <SolidColorBrush x:Key="KugouGlassNavSelectedPillBrush" Color="#6BFFFFFF" />
+                    <SolidColorBrush x:Key="KugouBottomBarFrostedTintBrush" Color="#B8FFFFFF" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
@@ -114,6 +115,7 @@
                     <SolidColorBrush x:Key="KugouGlassInteractiveHoverBrush" Color="#822D2342" />
                     <SolidColorBrush x:Key="KugouGlassNavHoverPillBrush" Color="#1EE8DCFF" />
                     <SolidColorBrush x:Key="KugouGlassNavSelectedPillBrush" Color="#2CE8DCFF" />
+                    <SolidColorBrush x:Key="KugouBottomBarFrostedTintBrush" Color="#B81F1F24" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 

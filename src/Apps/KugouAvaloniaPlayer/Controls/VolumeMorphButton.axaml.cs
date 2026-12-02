@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Vela.Avalonia.Motion;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.Controls;
 
@@ -109,6 +110,11 @@ public partial class VolumeMorphButton : UserControl
     public static readonly StyledProperty<double> ExpandedBlurRadiusProperty =
         AvaloniaProperty.Register<VolumeMorphButton, double>(nameof(ExpandedBlurRadius), 16.0);
 
+    public static readonly StyledProperty<VelaSurfaceMaterial> SurfaceMaterialProperty =
+        AvaloniaProperty.Register<VolumeMorphButton, VelaSurfaceMaterial>(
+            nameof(SurfaceMaterial),
+            VelaSurfaceMaterial.LiquidGlass);
+
     public static readonly StyledProperty<ICommand?> ToggleMuteCommandProperty =
         AvaloniaProperty.Register<VolumeMorphButton, ICommand?>(nameof(ToggleMuteCommand));
 
@@ -154,6 +160,12 @@ public partial class VolumeMorphButton : UserControl
         set => SetValue(ExpandedBlurRadiusProperty, value);
     }
 
+    public VelaSurfaceMaterial SurfaceMaterial
+    {
+        get => GetValue(SurfaceMaterialProperty);
+        set => SetValue(SurfaceMaterialProperty, value);
+    }
+
     public ICommand? ToggleMuteCommand
     {
         get => GetValue(ToggleMuteCommandProperty);
@@ -185,6 +197,7 @@ public partial class VolumeMorphButton : UserControl
     private bool _isDraggingSlider;
     private bool _isSliderPointerOver;
     private bool _lastGlassActive;
+    private VelaSurfaceMaterial? _appliedMaterial;
     private bool _lastElasticTopOrigin;
 
     static VolumeMorphButton()
@@ -195,6 +208,8 @@ public partial class VolumeMorphButton : UserControl
         TriggerSizeProperty.Changed.AddClassHandler<VolumeMorphButton>((c, _) => c.SyncTriggerSize());
         ExpandedWidthProperty.Changed.AddClassHandler<VolumeMorphButton>((c, _) => c.UpdateMorphTargets(animate: c.IsOpen));
         ExpandedHeightProperty.Changed.AddClassHandler<VolumeMorphButton>((c, _) => c.UpdateMorphTargets(animate: c.IsOpen));
+        ExpandedBlurRadiusProperty.Changed.AddClassHandler<VolumeMorphButton>((c, _) => c.SyncSurfaceMaterial(c._lastGlassActive, force: true));
+        SurfaceMaterialProperty.Changed.AddClassHandler<VolumeMorphButton>((c, _) => c.SyncSurfaceMaterial(c._lastGlassActive, force: true));
     }
 
     public VolumeMorphButton()
@@ -450,6 +465,8 @@ public partial class VolumeMorphButton : UserControl
         if (glassActive)
         {
             GlassSurface.CornerRadius = corner;
+            GlassCardSurface.CornerRadius = corner;
+            SolidSurface.CornerRadius = corner;
             HairlineBorder.CornerRadius = corner;
             GlassHost.Opacity = Math.Clamp(rev * 1.35, 0.0, 1.0);
         }
@@ -463,14 +480,74 @@ public partial class VolumeMorphButton : UserControl
 
     private void SetGlassActive(bool active)
     {
-        if (_lastGlassActive == active)
+        SyncSurfaceMaterial(active, force: false);
+    }
+
+    private void SyncSurfaceMaterial(bool active, bool force)
+    {
+        var material = SurfaceMaterial;
+        if (!force && _lastGlassActive == active && _appliedMaterial == material)
             return;
 
         _lastGlassActive = active;
-        GlassHost.IsVisible = active;
-        GlassSurface.BlurRadius = active ? Math.Max(0.0, ExpandedBlurRadius) : 0.0;
+        _appliedMaterial = material;
+
         if (!active)
+        {
+            GlassHost.IsVisible = false;
             GlassHost.Opacity = 0.0;
+            GlassSurface.BlurRadius = 0.0;
+            GlassSurface.IsVisible = false;
+            GlassCardSurface.BlurBackground = false;
+            GlassCardSurface.IsVisible = false;
+            SolidSurface.IsVisible = false;
+            HairlineBorder.IsVisible = false;
+            return;
+        }
+
+        GlassHost.IsVisible = true;
+        var blurRadius = Math.Max(0.0, ExpandedBlurRadius);
+
+        switch (material)
+        {
+            case VelaSurfaceMaterial.LiquidGlass:
+                GlassSurface.Classes.Set("frosted", false);
+                GlassSurface.IsVisible = true;
+                GlassSurface.BlurRadius = blurRadius;
+                GlassCardSurface.BlurBackground = false;
+                GlassCardSurface.IsVisible = false;
+                SolidSurface.IsVisible = false;
+                HairlineBorder.IsVisible = true;
+                break;
+
+            case VelaSurfaceMaterial.Frosted:
+                GlassSurface.Classes.Set("frosted", true);
+                GlassSurface.IsVisible = true;
+                GlassSurface.BlurRadius = blurRadius;
+                GlassCardSurface.BlurBackground = false;
+                GlassCardSurface.IsVisible = false;
+                SolidSurface.IsVisible = false;
+                HairlineBorder.IsVisible = false;
+                break;
+
+            case VelaSurfaceMaterial.GlassCard:
+                GlassSurface.BlurRadius = 0.0;
+                GlassSurface.IsVisible = false;
+                GlassCardSurface.IsVisible = true;
+                GlassCardSurface.BlurBackground = true;
+                SolidSurface.IsVisible = false;
+                HairlineBorder.IsVisible = false;
+                break;
+
+            default:
+                GlassSurface.BlurRadius = 0.0;
+                GlassSurface.IsVisible = false;
+                GlassCardSurface.BlurBackground = false;
+                GlassCardSurface.IsVisible = false;
+                SolidSurface.IsVisible = true;
+                HairlineBorder.IsVisible = false;
+                break;
+        }
     }
 
     private void ApplySliderVisual()

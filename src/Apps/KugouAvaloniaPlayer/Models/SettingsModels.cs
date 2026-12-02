@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using KuGou.Net.Abstractions;
 using KugouAvaloniaPlayer.Services.DesktopLyric;
 using SimpleAudio;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.Models;
 
@@ -222,6 +223,7 @@ public class AppSettings
     public double CustomBackgroundImageOpacity { get; set; } = 0.55;
     public double CustomBackgroundImageBlurRadius { get; set; } = 0;
     public CustomBackgroundSurfaceStyle CustomBackgroundSurfaceStyle { get; set; } = CustomBackgroundSurfaceStyle.Clear;
+    public VelaSurfaceMaterial BottomPlaybackBarMaterial { get; set; } = VelaSurfaceMaterial.LiquidGlass;
 
     public string EQPreset { get; set; } = "原声";
 

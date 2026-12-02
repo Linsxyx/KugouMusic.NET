@@ -18,6 +18,7 @@ using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
 using Vela.Avalonia.Controls;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
@@ -98,6 +99,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(NavigationPaneFrostedBlurRadius))]
     [NotifyPropertyChangedFor(nameof(CustomBackgroundOverlayOpacity))]
     public partial CustomBackgroundSurfaceStyle CustomBackgroundSurfaceStyle { get; set; } = CustomBackgroundSurfaceStyle.Clear;
+
+    [ObservableProperty]
+    public partial VelaSurfaceMaterial BottomPlaybackBarMaterial { get; set; } = VelaSurfaceMaterial.LiquidGlass;
 
     public bool HasCustomBackgroundImage => !IsMiniPlayerOpaque;
 
@@ -210,6 +214,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         SelectedMenuPage = _dailyRecommendViewModel;
         IsDesktopLyricEnabled = _desktopLyricWindowService.IsOpen;
         ApplyCustomBackgroundImage(_uiPreferencesState.Current.AppBackground);
+        BottomPlaybackBarMaterial = _uiPreferencesState.Current.BottomPlaybackBarMaterial;
         _uiPreferencesState.PropertyChanged += OnUiPreferencesChanged;
 
         PlaylistsViewModel.Items.CollectionChanged += OnPlaylistItemsChanged;
@@ -823,7 +828,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OnUiPreferencesChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(IUiPreferencesState.Current))
+        {
             ApplyCustomBackgroundImage(_uiPreferencesState.Current.AppBackground);
+            BottomPlaybackBarMaterial = _uiPreferencesState.Current.BottomPlaybackBarMaterial;
+        }
     }
 
     private void ApplyCustomBackgroundImage(AppBackgroundPreferences preferences)

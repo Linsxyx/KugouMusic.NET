@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using KugouAvaloniaPlayer.Models;
 using Serilog;
 using SimpleAudio;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.Services;
 
@@ -18,6 +19,7 @@ namespace KugouAvaloniaPlayer.Services;
 [JsonSerializable(typeof(NowPlayingLyricDisplayMode))]
 [JsonSerializable(typeof(NowPlayingBackgroundSource))]
 [JsonSerializable(typeof(CustomBackgroundSurfaceStyle))]
+[JsonSerializable(typeof(VelaSurfaceMaterial))]
 [JsonSerializable(typeof(SavedMainWindowState))]
 [JsonSerializable(typeof(MainWindowStateSettings))]
 [JsonSerializable(typeof(DesktopLyricWindowPositionSettings))]
@@ -186,6 +188,8 @@ public static class SettingsManager
         Settings.CustomBackgroundImageBlurRadius = Math.Clamp(Settings.CustomBackgroundImageBlurRadius, 0.0, 30.0);
         if (!Enum.IsDefined(Settings.CustomBackgroundSurfaceStyle))
             Settings.CustomBackgroundSurfaceStyle = CustomBackgroundSurfaceStyle.Clear;
+        if (!Enum.IsDefined(Settings.BottomPlaybackBarMaterial))
+            Settings.BottomPlaybackBarMaterial = VelaSurfaceMaterial.LiquidGlass;
         Settings.MusicVolume = Math.Clamp(Settings.MusicVolume, 0f, 1f);
         Settings.PlaybackSpeed = Math.Clamp(Settings.PlaybackSpeed, 0.5f, 2.0f);
         if (!SimpleAudioPlayer.IsOutputDeviceAvailable(Settings.AudioOutputDeviceId))

@@ -11,7 +11,7 @@
              Name="PlaybackControlPanel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaLiquidGlass#MiniPlayer">
+        <Style Selector="Panel#MiniPlayer">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="Transitions">
                 <Transitions>
@@ -19,9 +19,19 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="vela|VelaLiquidGlass#MiniPlayer.hidden">
+        <Style Selector="Panel#MiniPlayer.hidden">
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
+        </Style>
+        <Style Selector="vela|VelaLiquidGlass#LiquidGlassSurface">
+            <Setter Property="EnableRefraction" Value="True" />
+            <Setter Property="GlassTint" Value="{DynamicResource VelaLiquidGlassTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaLiquidGlassBorderBrush}" />
+        </Style>
+        <Style Selector="vela|VelaLiquidGlass#LiquidGlassSurface.frosted">
+            <Setter Property="EnableRefraction" Value="False" />
+            <Setter Property="GlassTint" Value="{DynamicResource KugouBottomBarFrostedTintBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
         <Style Selector=":is(ComboBox).QualityCombo">
             <Setter Property="MinWidth" Value="96" />
@@ -36,20 +46,45 @@
     </UserControl.Styles>
 
     <Grid>
-        <vela:VelaLiquidGlass Name="MiniPlayer"
-                              VerticalAlignment="Bottom"
-                              Margin="20,0,20,16"
-                              Padding="16,0"
-                              CornerRadius="{StaticResource VelaRadiusPanel}"
-                              BlurRadius="12"
-                              BevelWidth="16"
-                              Refraction="0.72"
-                              Dispersion="0.48"
-                              Specular="0.90"
-                              Classes.hidden="{Binding NowPlaying.IsOpen}"
-                              Height="74">
+        <Panel Name="MiniPlayer"
+               VerticalAlignment="Bottom"
+               Margin="20,0,20,16"
+               ClipToBounds="False"
+               Classes.hidden="{Binding NowPlaying.IsOpen}"
+               Height="74">
 
-            <Grid ColumnDefinitions="*, Auto, *">
+            <!-- 背景材质层：按设置互斥显示，未激活材质关闭 GPU 模糊以零开销运行 -->
+            <vela:VelaLiquidGlass x:Name="LiquidGlassSurface"
+                                  CornerRadius="{StaticResource VelaRadiusPanel}"
+                                  Padding="0"
+                                  BlurRadius="12"
+                                  BevelWidth="16"
+                                  Refraction="0.72"
+                                  Dispersion="0.48"
+                                  Specular="0.90"
+                                  IsHitTestVisible="False" />
+            <vela:VelaGlassCard x:Name="GlassCardSurface"
+                                CornerRadius="{StaticResource VelaRadiusPanel}"
+                                Padding="0"
+                                BlurBackground="False"
+                                BlurRadius="32"
+                                TintLevel="HighContrast"
+                                RimThickness="1.2"
+                                CardShadow="{DynamicResource VelaShadowRaised}"
+                                IsVisible="False"
+                                IsHitTestVisible="False" />
+            <Border x:Name="SolidSurface"
+                    CornerRadius="{StaticResource VelaRadiusPanel}"
+                    BorderThickness="1"
+                    Background="{DynamicResource VelaSurfaceRaisedBrush}"
+                    BorderBrush="{DynamicResource VelaBorderBrush}"
+                    BoxShadow="{DynamicResource VelaShadowRaised}"
+                    IsVisible="False"
+                    IsHitTestVisible="False" />
+
+            <Grid ColumnDefinitions="*, Auto, *"
+                  Margin="16,0"
+                  ClipToBounds="False">
 
                 <!-- 左侧：封面 + 歌曲信息 -->
                 <StackPanel Grid.Column="0"
@@ -223,10 +258,11 @@
                             ClipToBounds="False"
                             ZIndex="20">
 
-                    <!-- 音量控制：单按钮原位悬浮向上弹性展开液态玻璃音量胶囊 -->
+                    <!-- 音量控制：单按钮原位悬浮向上弹性展开音量胶囊（材质跟随底部控制栏） -->
                     <local:VolumeMorphButton x:Name="VolumeButton"
                                              Volume="{Binding Player.MusicVolume, Mode=TwoWay}"
                                              IsMuted="{Binding Player.IsMuted}"
+                                             SurfaceMaterial="{Binding BottomPlaybackBarMaterial}"
                                              MuteToggled="VolumeButton_OnMuteToggled"
                                              ZIndex="20" />
 
@@ -298,6 +334,6 @@
                 </StackPanel>
 
             </Grid>
-        </vela:VelaLiquidGlass>
+        </Panel>
     </Grid>
 </UserControl>

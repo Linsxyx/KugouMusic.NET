@@ -20,30 +20,46 @@ public partial class BottomPlaybackControl : UserControl
 
     private VelaContextMenu? _speedMenu;
     private PlaybackQueueControl? _queueControl;
+    private MainWindowViewModel? _mainWindowVm;
     private NowPlayingViewModel? _nowPlayingVm;
+    private VelaSurfaceMaterial? _appliedMaterial;
     private CancellationTokenSource? _miniPlayerHideCts;
 
     public BottomPlaybackControl()
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        SyncMiniPlayerMaterial(VelaSurfaceMaterial.LiquidGlass);
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        HookNowPlaying();
+        HookViewModels();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
-        HookNowPlaying();
+        HookViewModels();
     }
 
-    private void HookNowPlaying()
+    private void HookViewModels()
     {
-        var next = (DataContext as MainWindowViewModel)?.NowPlaying;
-        if (ReferenceEquals(_nowPlayingVm, next))
+        var nextMain = DataContext as MainWindowViewModel;
+        if (!ReferenceEquals(_mainWindowVm, nextMain))
+        {
+            if (_mainWindowVm is not null)
+                _mainWindowVm.PropertyChanged -= OnMainWindowPropertyChanged;
+
+            _mainWindowVm = nextMain;
+            if (_mainWindowVm is not null)
+                _mainWindowVm.PropertyChanged += OnMainWindowPropertyChanged;
+        }
+
+        SyncMiniPlayerMaterial(_mainWindowVm?.BottomPlaybackBarMaterial ?? VelaSurfaceMaterial.LiquidGlass);
+
+        var nextNowPlaying = nextMain?.NowPlaying;
+        if (ReferenceEquals(_nowPlayingVm, nextNowPlaying))
         {
             SyncMiniPlayerVisibility(immediate: true);
             return;
@@ -52,11 +68,62 @@ public partial class BottomPlaybackControl : UserControl
         if (_nowPlayingVm is not null)
             _nowPlayingVm.PropertyChanged -= OnNowPlayingPropertyChanged;
 
-        _nowPlayingVm = next;
+        _nowPlayingVm = nextNowPlaying;
         if (_nowPlayingVm is not null)
             _nowPlayingVm.PropertyChanged += OnNowPlayingPropertyChanged;
 
         SyncMiniPlayerVisibility(immediate: true);
+    }
+
+    private void OnMainWindowPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainWindowViewModel.BottomPlaybackBarMaterial) && _mainWindowVm is not null)
+            SyncMiniPlayerMaterial(_mainWindowVm.BottomPlaybackBarMaterial);
+    }
+
+    private void SyncMiniPlayerMaterial(VelaSurfaceMaterial material)
+    {
+        if (_appliedMaterial == material)
+            return;
+
+        _appliedMaterial = material;
+
+        switch (material)
+        {
+            case VelaSurfaceMaterial.LiquidGlass:
+                LiquidGlassSurface.Classes.Set("frosted", false);
+                LiquidGlassSurface.IsVisible = true;
+                LiquidGlassSurface.BlurRadius = 12.0;
+                GlassCardSurface.BlurBackground = false;
+                GlassCardSurface.IsVisible = false;
+                SolidSurface.IsVisible = false;
+                break;
+
+            case VelaSurfaceMaterial.Frosted:
+                LiquidGlassSurface.Classes.Set("frosted", true);
+                LiquidGlassSurface.IsVisible = true;
+                LiquidGlassSurface.BlurRadius = 18.0;
+                GlassCardSurface.BlurBackground = false;
+                GlassCardSurface.IsVisible = false;
+                SolidSurface.IsVisible = false;
+                break;
+
+            case VelaSurfaceMaterial.GlassCard:
+                LiquidGlassSurface.BlurRadius = 0.0;
+                LiquidGlassSurface.IsVisible = false;
+                GlassCardSurface.IsVisible = true;
+                GlassCardSurface.BlurBackground = true;
+                SolidSurface.IsVisible = false;
+                break;
+
+            default:
+                LiquidGlassSurface.BlurRadius = 0.0;
+                LiquidGlassSurface.IsVisible = false;
+                GlassCardSurface.BlurBackground = false;
+                GlassCardSurface.IsVisible = false;
+                SolidSurface.IsVisible = true;
+                break;
+        }
     }
 
     private void OnNowPlayingPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -155,6 +222,11 @@ public partial class BottomPlaybackControl : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         CancelMiniPlayerHide();
+        if (_mainWindowVm is not null)
+        {
+            _mainWindowVm.PropertyChanged -= OnMainWindowPropertyChanged;
+            _mainWindowVm = null;
+        }
         if (_nowPlayingVm is not null)
         {
             _nowPlayingVm.PropertyChanged -= OnNowPlayingPropertyChanged;

@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using KugouAvaloniaPlayer.Models;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.Services;
 
@@ -25,6 +26,7 @@ public sealed record AppBackgroundPreferences(
 public sealed record UiPreferencesSnapshot(
     string GlobalFontFamily,
     AppBackgroundPreferences AppBackground,
+    VelaSurfaceMaterial BottomPlaybackBarMaterial,
     LyricStylePreferences DesktopLyric,
     DesktopLyricLayoutMode DesktopLyricLayoutMode,
     LyricStylePreferences PlayPageLyric,
@@ -71,6 +73,9 @@ public sealed class UiPreferencesState : IUiPreferencesState
                 Enum.IsDefined(settings.CustomBackgroundSurfaceStyle)
                     ? settings.CustomBackgroundSurfaceStyle
                     : CustomBackgroundSurfaceStyle.Clear),
+            Enum.IsDefined(settings.BottomPlaybackBarMaterial)
+                ? settings.BottomPlaybackBarMaterial
+                : VelaSurfaceMaterial.LiquidGlass,
             new LyricStylePreferences(
                 settings.DesktopLyricUseCustomMainColor,
                 settings.DesktopLyricCustomMainColor,

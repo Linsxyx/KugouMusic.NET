@@ -36,6 +36,20 @@
                     </vela:VelaSelect.ItemTemplate>
                 </vela:VelaSelect>
             </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="底部控制栏材质" />
+                    <TextBlock Classes="RowHint" Text="切换底部播放控制栏与音量胶囊的外观材质，默认液态玻璃。" />
+                </StackPanel>
+                <vela:VelaSegmentedControl Grid.Column="1"
+                                           VerticalAlignment="Center"
+                                           SelectedIndex="{Binding BottomPlaybackBarMaterialIndex, Mode=TwoWay}">
+                    <vela:VelaSegmentedItem Content="液态玻璃" />
+                    <vela:VelaSegmentedItem Content="玻璃卡片" />
+                    <vela:VelaSegmentedItem Content="磨砂" />
+                    <vela:VelaSegmentedItem Content="纯色" />
+                </vela:VelaSegmentedControl>
+            </localControls:SettingsRow>
         </localControls:SettingsCard>
 
         <TextBlock Classes="GroupHeader" Text="自定义背景" />
