@@ -43,7 +43,9 @@
                     Margin="24,52"
                     Spacing="10"
                     IsVisible="{Binding IsSearching}">
-            <kc:KugouLoading Width="24" Height="24" />
+            <kc:KugouLoading Width="24"
+                             Height="24"
+                             VerticalAlignment="Center" />
             <TextBlock Text="正在检索中..."
                        FontSize="{StaticResource KaTextBodySm}"
                        VerticalAlignment="Center"

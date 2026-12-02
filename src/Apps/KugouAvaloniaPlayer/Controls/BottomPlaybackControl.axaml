@@ -33,10 +33,6 @@
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
         </Style>
-        <Style Selector="Button#VolumeButton Popup">
-            <Setter Property="ShouldUseOverlayLayer" Value="True" />
-            <Setter Property="WindowManagerAddShadowHint" Value="False" />
-        </Style>
     </UserControl.Styles>
 
     <Grid>
@@ -223,74 +219,16 @@
                             Orientation="Horizontal"
                             Spacing="10"
                             VerticalAlignment="Center"
-                            HorizontalAlignment="Right">
+                            HorizontalAlignment="Right"
+                            ClipToBounds="False"
+                            ZIndex="20">
 
-                    <!-- 音量控制：悬浮展开竖向滑块，点击按钮静音切换 -->
-                    <Button x:Name="VolumeButton"
-                            Cursor="Hand"
-                            Classes="Basic"
-                            Width="32"
-                            Height="32"
-                            ToolTip.Tip="音量"
-                            PointerEntered="VolumeButton_OnPointerEntered"
-                            PointerWheelChanged="VolumeButton_OnPointerWheelChanged"
-                            Click="VolumeButton_OnClick">
-                        <!-- 使用AttachedFlyout以禁用Button的触发影响 -->
-                        <FlyoutBase.AttachedFlyout>
-                            <Flyout Placement="Top"
-                                    VerticalOffset="-8"
-                                    ShowMode="TransientWithDismissOnPointerMoveAway"
-                                    FlyoutPresenterTheme="{StaticResource TransparentFlyoutPresenterTheme}"
-                                    OverlayInputPassThroughElement="{Binding #PlaybackControlPanel}">
-                                <vela:VelaLiquidGlass Width="48"
-                                                      Height="164"
-                                                      CornerRadius="{StaticResource VelaRadiusPanel}"
-                                                      BlurRadius="14"
-                                                      BevelWidth="12"
-                                                      Refraction="0.65"
-                                                      Dispersion="0.40"
-                                                      Specular="0.85"
-                                                      Padding="0,12,0,12"
-                                                      Margin="6"
-                                                      Focusable="False">
-                                    <StackPanel Orientation="Vertical"
-                                                Spacing="8"
-                                                HorizontalAlignment="Center"
-                                                VerticalAlignment="Center">
-                                        <TextBlock Focusable="False"
-                                                   Text="{Binding Player.MusicVolume, StringFormat='{}{0:P0}'}"
-                                                   FontSize="{StaticResource VelaTextXs}"
-                                                   FontWeight="SemiBold"
-                                                   FontFeatures="+tnum"
-                                                   Foreground="{DynamicResource VelaForegroundBrush}"
-                                                   HorizontalAlignment="Center" />
-                                        <Slider Minimum="0" Maximum="1"
-                                                SmallChange="0.05" LargeChange="0.1"
-                                                TickFrequency="0.25"
-                                                Value="{Binding Player.MusicVolume}"
-                                                Classes="VolumeCapsule"
-                                                x:Name="VolumeSlider"
-                                                HorizontalAlignment="Center"
-                                                PointerWheelChanged="VolumeSlider_OnPointerWheelChanged" />
-                                    </StackPanel>
-                                </vela:VelaLiquidGlass>
-                            </Flyout>
-                        </FlyoutBase.AttachedFlyout>
-                        <Panel>
-                            <kc:KugouIcon Classes="ThemeSvgIcon"
-                                 Path="/Assets/volume-max-svgrepo-com.svg"
-                                 Width="18"
-                                 Height="18"
-                                 Opacity="0.7"
-                                 IsVisible="{Binding !Player.IsMuted}" />
-                            <kc:KugouIcon Classes="ThemeSvgIcon"
-                                 Path="/Assets/VolumeOff.svg"
-                                 Width="18"
-                                 Height="18"
-                                 Opacity="0.7"
-                                 IsVisible="{Binding Player.IsMuted}" />
-                        </Panel>
-                    </Button>
+                    <!-- 音量控制：单按钮原位悬浮向上弹性展开液态玻璃音量胶囊 -->
+                    <local:VolumeMorphButton x:Name="VolumeButton"
+                                             Volume="{Binding Player.MusicVolume, Mode=TwoWay}"
+                                             IsMuted="{Binding Player.IsMuted}"
+                                             MuteToggled="VolumeButton_OnMuteToggled"
+                                             ZIndex="20" />
 
                     <!--~1~ 分隔感 @1@
                     <Border Width="1" Height="20" Opacity="0.12" Background="Gray" Margin="4,0" />-->

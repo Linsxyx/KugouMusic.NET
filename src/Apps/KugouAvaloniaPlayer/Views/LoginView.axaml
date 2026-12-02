@@ -35,8 +35,11 @@
                            Stretch="Uniform" />
 
                     <!-- 加载圈 -->
-                    <kc:KugouLoading Width="40" Height="40"
-                                  IsVisible="{Binding QrCodeImageUrl, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+                    <kc:KugouLoading Width="40"
+                                     Height="40"
+                                     HorizontalAlignment="Center"
+                                     VerticalAlignment="Center"
+                                     IsVisible="{Binding QrCodeImageUrl, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
 
                     <!-- 过期遮罩层 -->
                     <Border Background="#A0000000" IsVisible="{Binding IsQrExpired}">

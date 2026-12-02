@@ -74,24 +74,36 @@
 
                     <StackPanel VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
+                                Margin="0,0,0,76"
+                                IsHitTestVisible="False"
                                 IsVisible="{Binding IsLoadingAlbums}"
                                 Spacing="10">
-                        <kc:KugouLoading Width="40" Height="40" />
+                        <kc:KugouLoading Width="40"
+                                         Height="40"
+                                         HorizontalAlignment="Center" />
                         <TextBlock Text="正在加载专辑..."
+                                   HorizontalAlignment="Center"
                                    Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </StackPanel>
 
-                    <StackPanel Orientation="Horizontal"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Bottom"
-                                Margin="10"
-                                Spacing="10"
-                                IsVisible="{Binding IsLoadingMoreAlbums}">
-                        <kc:KugouLoading Width="20" Height="20" />
-                        <TextBlock Text="正在加载更多专辑..."
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                    </StackPanel>
+                    <Border Classes="LoadingMorePill">
+                        <Border.IsVisible>
+                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                <Binding Path="IsLoadingMoreAlbums" />
+                                <Binding Path="!IsLoadingAlbums" />
+                            </MultiBinding>
+                        </Border.IsVisible>
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="10">
+                            <kc:KugouLoading Width="18"
+                                             Height="18"
+                                             VerticalAlignment="Center" />
+                            <TextBlock Text="正在加载更多专辑..."
+                                       FontSize="{StaticResource VelaTextXs}"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </kc:KugouGlassCard>
         </Grid>

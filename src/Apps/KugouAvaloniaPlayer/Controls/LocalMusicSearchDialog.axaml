@@ -100,9 +100,12 @@
                         Spacing="10"
                         Margin="0,24"
                         IsVisible="{Binding IsSearching}">
-                <kc:KugouLoading Width="36" Height="36" />
+                <kc:KugouLoading Width="36"
+                                 Height="36"
+                                 HorizontalAlignment="Center" />
                 <TextBlock Text="正在搜索本地音乐库..."
                            FontSize="{StaticResource VelaTextSm}"
+                           HorizontalAlignment="Center"
                            Foreground="{DynamicResource VelaTextSecondaryBrush}" />
             </StackPanel>
 
@@ -242,12 +245,16 @@
                                           Margin="34,6,6,4">
                                         <StackPanel IsVisible="{Binding IsLoadingPlaylists}"
                                                     HorizontalAlignment="Center"
+                                                    VerticalAlignment="Center"
                                                     Orientation="Horizontal"
                                                     Spacing="8"
                                                     Margin="8">
-                                            <kc:KugouLoading Width="18" Height="18" />
+                                            <kc:KugouLoading Width="18"
+                                                             Height="18"
+                                                             VerticalAlignment="Center" />
                                             <TextBlock Text="正在加载所在歌单..."
                                                        FontSize="{StaticResource VelaTextXs}"
+                                                       VerticalAlignment="Center"
                                                        Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                                         </StackPanel>
 

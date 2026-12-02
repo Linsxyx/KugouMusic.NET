@@ -530,24 +530,31 @@
 
                 <StackPanel VerticalAlignment="Center"
                             HorizontalAlignment="Center"
-                            IsVisible="{Binding #Root.IsLoading}"
+                            Margin="0,36,0,76"
+                            IsHitTestVisible="False"
+                            IsVisible="{Binding #Root.ShowCenterLoading}"
                             Spacing="10">
-                    <kc:KugouLoading Width="40" Height="40" />
-                    <TextBlock Text="{Binding #Root.LoadingText}"
+                    <kc:KugouLoading Width="40"
+                                     Height="40"
+                                     HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding #Root.ActiveCenterLoadingText}"
+                               HorizontalAlignment="Center"
                                Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Bottom"
-                            Margin="10"
-                            Spacing="10"
-                            IsVisible="{Binding #Root.IsLoadingMore}">
-                    <kc:KugouLoading Width="20" Height="20" />
-                    <TextBlock Text="{Binding #Root.LoadingMoreText}"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                </StackPanel>
+                <Border Classes="LoadingMorePill"
+                        IsVisible="{Binding #Root.ShowBottomLoadingMore}">
+                    <StackPanel Orientation="Horizontal"
+                                Spacing="10">
+                        <kc:KugouLoading Width="18"
+                                         Height="18"
+                                         VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding #Root.LoadingMoreText}"
+                                   FontSize="{StaticResource VelaTextXs}"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                    </StackPanel>
+                </Border>
             </Grid>
         </kc:KugouGlassCard>
     </Grid>

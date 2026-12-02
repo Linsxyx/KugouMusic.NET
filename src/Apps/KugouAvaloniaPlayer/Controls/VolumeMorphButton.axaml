@@ -1,0 +1,155 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vela="using:Vela.Avalonia.Controls"
+             xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+             x:Class="KugouAvaloniaPlayer.Controls.VolumeMorphButton"
+             Width="32"
+             Height="32"
+             ClipToBounds="False"
+             Focusable="True"
+             AutomationProperties.Name="音量">
+
+    <kc:BottomAnchorOverlayPanel x:Name="AnchorPanel"
+                                 SlotSize="32"
+                                 ClipToBounds="False">
+        <!-- Morphing capsule shell anchored to bottom-center so expansion grows upward without shifting layout -->
+        <Grid x:Name="ShellRoot"
+              Width="32"
+              Height="32"
+              Background="Transparent"
+              ClipToBounds="False"
+              PointerEntered="ShellRoot_OnPointerEntered"
+              PointerExited="ShellRoot_OnPointerExited"
+              PointerWheelChanged="ShellRoot_OnPointerWheelChanged">
+
+            <!-- Layer 1: VelaLiquidGlass backdrop + crisp hairline (zero GPU cost when collapsed) -->
+            <Panel x:Name="GlassHost"
+                   IsHitTestVisible="False"
+                   IsVisible="False"
+                   Opacity="0"
+                   ClipToBounds="False">
+                <vela:VelaLiquidGlass x:Name="GlassSurface"
+                                      CornerRadius="12"
+                                      Padding="0"
+                                      BlurRadius="0"
+                                      BevelWidth="12"
+                                      Refraction="0.65"
+                                      Dispersion="0.40"
+                                      Specular="0.85"
+                                      IsHitTestVisible="False" />
+                <Border x:Name="HairlineBorder"
+                        CornerRadius="12"
+                        BorderThickness="1"
+                        BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}"
+                        Background="Transparent"
+                        IsHitTestVisible="False" />
+            </Panel>
+
+            <!-- Layer 2: Clipped morphing foreground (upward-revealed elastic slider + anchored mute button) -->
+            <Border x:Name="ForegroundClip"
+                    CornerRadius="12"
+                    Background="Transparent"
+                    ClipToBounds="True">
+                <Panel>
+                    <!-- Upper expanded volume region: percentage readout + vertical elastic capsule slider -->
+                    <Grid x:Name="ExpandedRegion"
+                          RowDefinitions="Auto, *"
+                          VerticalAlignment="Top"
+                          Height="150"
+                          Margin="0,13,0,0"
+                          Opacity="0"
+                          IsVisible="False"
+                          IsHitTestVisible="False"
+                          ClipToBounds="False">
+                        <TextBlock x:Name="PercentText"
+                                   Grid.Row="0"
+                                   Text="100%"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   FontFeatures="+tnum"
+                                   Foreground="{DynamicResource VelaForegroundBrush}"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,0,0,5"
+                                   IsHitTestVisible="False" />
+
+                        <Grid x:Name="SliderHitArea"
+                              Grid.Row="1"
+                              Width="36"
+                              Height="124"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Background="Transparent"
+                              Cursor="Hand"
+                              ClipToBounds="False"
+                              PointerEntered="SliderHitArea_OnPointerEntered"
+                              PointerExited="SliderHitArea_OnPointerExited"
+                              PointerPressed="SliderHitArea_OnPointerPressed"
+                              PointerMoved="SliderHitArea_OnPointerMoved"
+                              PointerReleased="SliderHitArea_OnPointerReleased"
+                              PointerCaptureLost="SliderHitArea_OnPointerCaptureLost">
+                            <Grid x:Name="TrackHost"
+                                  Margin="0,7"
+                                  HorizontalAlignment="Center"
+                                  VerticalAlignment="Stretch"
+                                  ClipToBounds="False">
+                                <Border x:Name="SliderTrack"
+                                        Width="6"
+                                        CornerRadius="999"
+                                        Background="{DynamicResource VelaControlTrackBrush}"
+                                        ClipToBounds="True"
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Stretch">
+                                    <Border x:Name="SliderFill"
+                                            VerticalAlignment="Bottom"
+                                            HorizontalAlignment="Stretch"
+                                            Height="0"
+                                            CornerRadius="999"
+                                            Background="{DynamicResource VelaControlFillBrush}" />
+                                </Border>
+                            </Grid>
+
+                            <Border x:Name="SliderThumb"
+                                    Width="14"
+                                    Height="14"
+                                    CornerRadius="999"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top"
+                                    Background="{DynamicResource VelaControlThumbBrush}"
+                                    BoxShadow="{DynamicResource VelaControlThumbShadow}"
+                                    IsHitTestVisible="False" />
+                        </Grid>
+                    </Grid>
+
+                    <!-- Bottom anchored mute/unmute icon button (stays stationary throughout morph) -->
+                    <Button x:Name="MuteButton"
+                            Classes="Basic"
+                            Width="32"
+                            Height="32"
+                            Padding="0"
+                            CornerRadius="12"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Bottom"
+                            Focusable="False"
+                            Cursor="Hand"
+                            Click="MuteButton_OnClick">
+                        <Panel x:Name="IconPanel">
+                            <kc:KugouIcon x:Name="VolumeOnIcon"
+                                          Classes="ThemeSvgIcon"
+                                          Path="/Assets/volume-max-svgrepo-com.svg"
+                                          Width="18"
+                                          Height="18"
+                                          Opacity="0.78" />
+                            <kc:KugouIcon x:Name="VolumeOffIcon"
+                                          Classes="ThemeSvgIcon"
+                                          Path="/Assets/VolumeOff.svg"
+                                          Width="18"
+                                          Height="18"
+                                          Opacity="0.58"
+                                          IsVisible="False" />
+                        </Panel>
+                    </Button>
+                </Panel>
+            </Border>
+        </Grid>
+    </kc:BottomAnchorOverlayPanel>
+</UserControl>

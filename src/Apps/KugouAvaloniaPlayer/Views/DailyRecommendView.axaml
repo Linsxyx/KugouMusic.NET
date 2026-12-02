@@ -337,7 +337,9 @@
                                     <StackPanel Orientation="Horizontal"
                                                 Spacing="8"
                                                 IsVisible="{Binding IsFmLoading}">
-                                        <kc:KugouLoading Width="15" Height="15" />
+                                        <kc:KugouLoading Width="15"
+                                                         Height="15"
+                                                         VerticalAlignment="Center" />
                                         <TextBlock Text="正在更新专属电台..."
                                                    Classes="fm-subtitle"
                                                    FontSize="{StaticResource VelaTextXs}"
@@ -452,10 +454,15 @@
 
                     <StackPanel VerticalAlignment="Center"
                                 HorizontalAlignment="Center"
+                                Margin="0,28,0,76"
+                                IsHitTestVisible="False"
                                 IsVisible="{Binding IsDailyRecommendationsLoading}"
                                 Spacing="10">
-                        <kc:KugouLoading Width="40" Height="40" />
+                        <kc:KugouLoading Width="40"
+                                         Height="40"
+                                         HorizontalAlignment="Center" />
                         <TextBlock Text="正在加载每日推荐..."
+                                   HorizontalAlignment="Center"
                                    Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </StackPanel>
                 </Grid>

@@ -1240,7 +1240,8 @@ partial class FavoritePlaylistService
                             new KugouLoading
                             {
                                 Width = 22,
-                                Height = 22
+                                Height = 22,
+                                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
                             },
                             new TextBlock
                             {

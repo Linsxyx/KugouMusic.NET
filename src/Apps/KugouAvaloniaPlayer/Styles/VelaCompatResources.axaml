@@ -470,4 +470,17 @@
         <Setter Property="CardBorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         <Setter Property="DividerBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
     </Style>
+
+    <Style Selector="Border.LoadingMorePill">
+        <Setter Property="HorizontalAlignment" Value="Center" />
+        <Setter Property="VerticalAlignment" Value="Bottom" />
+        <Setter Property="Margin" Value="0,0,0,92" />
+        <Setter Property="Padding" Value="14,7" />
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+        <Setter Property="Background" Value="{DynamicResource KugouCardSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowResting}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
 </Styles>

@@ -55,9 +55,13 @@
                 <StackPanel Orientation="Horizontal"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
+                            Margin="0,0,0,76"
                             Spacing="10"
+                            IsHitTestVisible="False"
                             IsVisible="{Binding IsLoading}">
-                    <kc:KugouLoading Width="24" Height="24" />
+                    <kc:KugouLoading Width="24"
+                                     Height="24"
+                                     VerticalAlignment="Center" />
                     <TextBlock Text="正在加载歌单..."
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource VelaTextSecondaryBrush}" />

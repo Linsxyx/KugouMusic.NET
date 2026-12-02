@@ -133,6 +133,15 @@ public partial class SongCollectionDetailView : UserControl
     public static readonly StyledProperty<string> LoadingMoreTextProperty =
         AvaloniaProperty.Register<SongCollectionDetailView, string>(nameof(LoadingMoreText), "正在加载歌曲...");
 
+    public static readonly StyledProperty<bool> ShowCenterLoadingProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, bool>(nameof(ShowCenterLoading));
+
+    public static readonly StyledProperty<bool> ShowBottomLoadingMoreProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, bool>(nameof(ShowBottomLoadingMore));
+
+    public static readonly StyledProperty<string> ActiveCenterLoadingTextProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, string>(nameof(ActiveCenterLoadingText), "正在加载...");
+
     public static readonly StyledProperty<ICommand?> HeroActionCommandProperty =
         AvaloniaProperty.Register<SongCollectionDetailView, ICommand?>(nameof(HeroActionCommand));
 
@@ -187,6 +196,7 @@ public partial class SongCollectionDetailView : UserControl
         ViewSingerCommand = new RelayCommand<SingerLite?>(ViewSinger);
         InitializeComponent();
         UpdateCurrentHeroBackground();
+        UpdateLoadingIndicators();
     }
 
     public ICommand PlayFirstSongCommand { get; }
@@ -402,6 +412,24 @@ public partial class SongCollectionDetailView : UserControl
         set => SetValue(LoadingMoreTextProperty, value);
     }
 
+    public bool ShowCenterLoading
+    {
+        get => GetValue(ShowCenterLoadingProperty);
+        private set => SetValue(ShowCenterLoadingProperty, value);
+    }
+
+    public bool ShowBottomLoadingMore
+    {
+        get => GetValue(ShowBottomLoadingMoreProperty);
+        private set => SetValue(ShowBottomLoadingMoreProperty, value);
+    }
+
+    public string ActiveCenterLoadingText
+    {
+        get => GetValue(ActiveCenterLoadingTextProperty);
+        private set => SetValue(ActiveCenterLoadingTextProperty, value);
+    }
+
     public ICommand? HeroActionCommand
     {
         get => GetValue(HeroActionCommandProperty);
@@ -512,10 +540,17 @@ public partial class SongCollectionDetailView : UserControl
             change.Property == NightHeroBackgroundProperty)
             UpdateCurrentHeroBackground();
 
+        if (change.Property == IsLoadingProperty ||
+            change.Property == IsLoadingMoreProperty ||
+            change.Property == LoadingTextProperty ||
+            change.Property == LoadingMoreTextProperty)
+            UpdateLoadingIndicators();
+
         if (change.Property == SongsProperty)
         {
             DetachSongsCollectionChanged(change.OldValue as IEnumerable);
             AttachSongsCollectionChanged(change.NewValue as IEnumerable);
+            UpdateLoadingIndicators();
             SyncPlayingState();
             ScheduleLocateRequestedSong();
         }
@@ -532,6 +567,7 @@ public partial class SongCollectionDetailView : UserControl
         AttachSongsCollectionChanged(Songs);
         AttachPlayerPropertyChanged();
         UpdateCurrentHeroBackground();
+        UpdateLoadingIndicators();
         SyncPlayingState();
         ScheduleLocateRequestedSong();
     }
@@ -667,6 +703,7 @@ public partial class SongCollectionDetailView : UserControl
 
     private void OnSongsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
+        UpdateLoadingIndicators();
         SyncPlayingState();
         ScheduleLocateRequestedSong();
     }
@@ -782,5 +819,42 @@ public partial class SongCollectionDetailView : UserControl
         CurrentHeroBackground = ActualThemeVariant == ThemeVariant.Dark
             ? NightHeroBackground
             : LightHeroBackground;
+    }
+
+    private void UpdateLoadingIndicators()
+    {
+        void Update()
+        {
+            var isLoading = IsLoading;
+            var isLoadingMore = IsLoadingMore;
+            var hasSongs = HasAnySongs(Songs);
+
+            ShowCenterLoading = isLoading || (isLoadingMore && !hasSongs);
+            ShowBottomLoadingMore = !isLoading && isLoadingMore && hasSongs;
+            ActiveCenterLoadingText = isLoading ? LoadingText : LoadingMoreText;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Update();
+        else
+            Dispatcher.UIThread.Post(Update);
+    }
+
+    private static bool HasAnySongs(IEnumerable? songs)
+    {
+        if (songs is ICollection collection)
+            return collection.Count > 0;
+        if (songs is null)
+            return false;
+
+        var enumerator = songs.GetEnumerator();
+        try
+        {
+            return enumerator.MoveNext();
+        }
+        finally
+        {
+            (enumerator as IDisposable)?.Dispose();
+        }
     }
 }
