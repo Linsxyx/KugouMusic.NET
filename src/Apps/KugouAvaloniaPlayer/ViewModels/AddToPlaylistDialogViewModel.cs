@@ -110,6 +110,7 @@ public partial class AddToPlaylistDialogViewModel : ObservableObject
 
     private void ApplyFilter(string? filter)
     {
+        var previousSelection = SelectedPlaylist;
         var keyword = filter?.Trim();
         IEnumerable<PlaylistDialogPlaylistItemViewModel> source = _allPlaylists;
 
@@ -122,6 +123,9 @@ public partial class AddToPlaylistDialogViewModel : ObservableObject
         FilteredPlaylists.Clear();
         foreach (var playlist in source)
             FilteredPlaylists.Add(playlist);
+
+        if (previousSelection is not null && FilteredPlaylists.Contains(previousSelection))
+            SelectedPlaylist = previousSelection;
 
         OnPropertyChanged(nameof(HasFilteredPlaylists));
     }

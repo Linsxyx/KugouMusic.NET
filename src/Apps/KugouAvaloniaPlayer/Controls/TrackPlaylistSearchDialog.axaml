@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
@@ -8,33 +9,20 @@
              x:DataType="vm:TrackPlaylistSearchDialogViewModel">
 
     <UserControl.Styles>
-        <Style Selector="ListBox.TrackPlaylistSearchList">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
+        <Style Selector="vela|VelaListBox.TrackPlaylistSearchList">
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
 
-        <Style Selector="ListBox.TrackPlaylistSearchList ListBoxItem">
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <ContentPresenter Name="PART_ContentPresenter"
-                                      Content="{TemplateBinding Content}"
-                                      ContentTemplate="{TemplateBinding ContentTemplate}"
-                                      Padding="{TemplateBinding Padding}"
-                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                      Background="Transparent" />
-                </ControlTemplate>
-            </Setter>
+        <Style Selector="vela|VelaListBox.TrackPlaylistSearchList vela|VelaListBoxItem">
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
         </Style>
     </UserControl.Styles>
 
-    <Grid Width="880"
+    <Grid Width="680"
           RowDefinitions="Auto,Auto,Auto,*,Auto">
         <StackPanel Spacing="6"
                     Margin="0,0,0,16">
@@ -43,16 +31,21 @@
                        FontWeight="SemiBold" />
         </StackPanel>
 
-        <kc:KugouGlassCard Grid.Row="1"
-                        Padding="12"
-                        CornerRadius="{StaticResource KaRadiusCard}"
-                        Margin="0,0,0,16"
-                        Background="{DynamicResource VelaSurfaceBrush}">
+        <Border Grid.Row="1"
+                Padding="12"
+                CornerRadius="{StaticResource KaRadiusCard}"
+                Margin="0,0,0,16"
+                BorderBrush="{DynamicResource VelaBorderBrush}"
+                BorderThickness="1"
+                Background="{DynamicResource VelaSurfaceBrush}">
             <Grid ColumnDefinitions="Auto,*,20,*">
                 <Border Grid.Column="0"
-                        Width="54" Height="54"
+                        Width="54"
+                        Height="54"
                         CornerRadius="{StaticResource KaRadiusCompact}"
                         ClipToBounds="True"
+                        BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                        BorderThickness="1"
                         Background="{DynamicResource VelaSurfaceMutedBrush}">
                     <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
                            Stretch="UniformToFill" />
@@ -92,7 +85,7 @@
                                HorizontalAlignment="Right" />
                 </StackPanel>
             </Grid>
-        </kc:KugouGlassCard>
+        </Border>
 
         <TextBlock Grid.Row="2"
                    Text="所在歌单"
@@ -101,57 +94,57 @@
                    Foreground="{DynamicResource VelaTextSecondaryBrush}"
                    Margin="0,0,0,8" />
 
-        <ListBox Grid.Row="3"
-                 Classes="TrackPlaylistSearchList"
-                 ItemsSource="{Binding Playlists}"
-                 MaxHeight="340">
-            <ListBox.ItemsPanel>
-                <ItemsPanelTemplate>
-                    <VirtualizingStackPanel />
-                </ItemsPanelTemplate>
-            </ListBox.ItemsPanel>
-            <ListBox.ItemTemplate>
+        <vela:VelaListBox x:Name="PlaylistListBox"
+                          Grid.Row="3"
+                          Classes="TrackPlaylistSearchList"
+                          Variant="Card"
+                          ShowSelectionIndicator="False"
+                          ShowCheckmarks="False"
+                          SelectionMode="Single"
+                          ItemsSource="{Binding Playlists}"
+                          MaxHeight="340"
+                          Tapped="OnPlaylistTapped"
+                          ItemInvoked="OnPlaylistItemInvoked">
+            <vela:VelaListBox.ItemTemplate>
                 <DataTemplate DataType="vm:TrackPlaylistItem">
-                    <kc:KugouGlassCard Padding="10,8"
-                                    CornerRadius="{StaticResource VelaRadiusItem}"
-                                    IsInteractive="True"
-                                    Command="{Binding $parent[ListBox].((vm:TrackPlaylistSearchDialogViewModel)DataContext).OpenPlaylistCommand}"
-                                    CommandParameter="{Binding .}"
-                                    Background="{DynamicResource VelaSurfaceBrush}"
-                                    Margin="0,0,0,8">
-                        <Grid ColumnDefinitions="40,*,Auto"
-                              ColumnSpacing="12">
-                            <Border Grid.Column="0"
-                                    Width="40" Height="40"
-                                    CornerRadius="{StaticResource KaRadiusSm}"
-                                    ClipToBounds="True"
-                                    Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                <Image asyncImageLoader:ImageLoader.Source="{Binding PlaylistCover}"
-                                       Stretch="UniformToFill" />
-                            </Border>
+                    <Grid ColumnDefinitions="Auto,*,Auto"
+                          ColumnSpacing="12">
+                        <Border Grid.Column="0"
+                                Width="40"
+                                Height="40"
+                                CornerRadius="{StaticResource KaRadiusSm}"
+                                ClipToBounds="True"
+                                BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                                BorderThickness="1"
+                                Background="{DynamicResource VelaSurfaceMutedBrush}">
+                            <Image asyncImageLoader:ImageLoader.Source="{Binding PlaylistCover}"
+                                   Stretch="UniformToFill" />
+                        </Border>
 
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding PlaylistName}"
-                                       FontSize="{StaticResource VelaTextSm}"
-                                       VerticalAlignment="Center"
-                                       TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding PlaylistName}"
+                                   FontSize="{StaticResource VelaTextSm}"
+                                   FontWeight="Medium"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
 
-                            <kc:KugouIcon Grid.Column="2"
-                                 Classes="ThemeSvgIcon"
-                                 Path="avares://KugouAvaloniaPlayer/Assets/NavigateNext.svg" />
-                        </Grid>
-                    </kc:KugouGlassCard>
+                        <PathIcon Grid.Column="2"
+                                  Data="{x:Static kc:KugouIcons.ChevronRight}"
+                                  Width="14"
+                                  Height="14"
+                                  Foreground="{DynamicResource VelaTextMutedBrush}"
+                                  VerticalAlignment="Center" />
+                    </Grid>
                 </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+            </vela:VelaListBox.ItemTemplate>
+        </vela:VelaListBox>
 
-        <Button Grid.Row="4"
-                Classes="Basic EscapeDialogCancelButton"
-                Command="{Binding CancelCommand}"
-                Cursor="Hand"
-                HorizontalAlignment="Right"
-                Margin="0,14,0,0">
-            <TextBlock Text="关闭" />
-        </Button>
+        <vela:VelaButton Grid.Row="4"
+                         Variant="Ghost"
+                         Classes="EscapeDialogCancelButton"
+                         Command="{Binding CancelCommand}"
+                         HorizontalAlignment="Right"
+                         Margin="0,14,0,0"
+                         Content="关闭" />
     </Grid>
 </UserControl>

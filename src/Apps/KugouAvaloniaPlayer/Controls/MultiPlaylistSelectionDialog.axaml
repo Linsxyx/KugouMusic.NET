@@ -10,45 +10,31 @@
              x:DataType="vm:MultiPlaylistSelectionDialogViewModel">
 
     <UserControl.Styles>
-        <Style Selector="ListBox.BatchSelectionList">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="0" />
+        <Style Selector="vela|VelaListBox.PlaylistPickerList">
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
 
-        <Style Selector="ListBox.BatchSelectionList ListBoxItem">
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <ContentPresenter Name="PART_ContentPresenter"
-                                      Content="{TemplateBinding Content}"
-                                      ContentTemplate="{TemplateBinding ContentTemplate}"
-                                      Padding="{TemplateBinding Padding}"
-                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                      Background="Transparent" />
-                </ControlTemplate>
-            </Setter>
+        <Style Selector="vela|VelaListBox.PlaylistPickerList vela|VelaListBoxItem">
+            <Setter Property="Padding" Value="14,9" />
+            <Setter Property="Margin" Value="0,2" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
         </Style>
 
-        <Style Selector="Border.PlaylistCard Border.Chrome">
-            <Setter Property="Background" Value="{DynamicResource VelaSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
+        <Style Selector="vela|VelaBadge.PlaylistTypeBadge">
+            <Setter Property="Tone" Value="Neutral" />
+        </Style>
+
+        <Style Selector="vela|VelaBadge.PlaylistTypeBadge.liked">
+            <Setter Property="Tone" Value="Accent" />
         </Style>
     </UserControl.Styles>
 
-    <Grid Width="760"
+    <Grid Width="640"
           RowDefinitions="Auto,Auto,*,Auto">
         <StackPanel Spacing="4"
-                    Margin="0,0,0,18">
+                    Margin="0,0,0,16">
             <TextBlock Text="添加到歌单"
                        FontSize="{StaticResource VelaTextXl}"
                        FontWeight="SemiBold" />
@@ -57,168 +43,120 @@
                        Foreground="{DynamicResource VelaTextSecondaryBrush}" />
         </StackPanel>
 
-        <Grid Row="1"
+        <Grid Grid.Row="1"
               ColumnDefinitions="*,Auto,Auto,Auto"
-              ColumnSpacing="10"
-              Margin="0,0,0,16">
+              ColumnSpacing="8"
+              Margin="0,0,0,14">
             <vela:VelaInput PlaceholderText="搜索歌单"
                             LeadingIcon="{x:Static kc:KugouIcons.Search}"
                             IsClearable="True"
                             Text="{Binding FilterText}" />
 
-            <Border Grid.Column="1"
-                    Padding="12,8"
-                    CornerRadius="{StaticResource VelaRadiusPill}"
-                    VerticalAlignment="Center"
-                    Background="{DynamicResource VelaSurfaceMutedBrush}">
-                <TextBlock Text="{Binding SelectedCount, StringFormat='已选 {0} 个歌单'}"
-                           FontSize="{StaticResource VelaTextXs}"
-                           Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-            </Border>
+            <vela:VelaBadge Grid.Column="1"
+                            Tone="Neutral"
+                            IsPill="True"
+                            Content="{Binding SelectedCount, StringFormat='已选 {0} 个'}" />
 
-            <Button Grid.Column="2"
-                    Classes="Basic"
-                    Command="{Binding SelectAllFilteredCommand}">
-                <TextBlock Text="全选当前筛选" />
-            </Button>
+            <vela:VelaButton Grid.Column="2"
+                             Variant="Secondary"
+                             Size="Small"
+                             Command="{Binding SelectAllFilteredCommand}"
+                             Content="全选当前筛选" />
 
-            <Button Grid.Column="3"
-                    Classes="Basic"
-                    Command="{Binding ClearSelectionCommand}">
-                <TextBlock Text="清空选择" />
-            </Button>
+            <vela:VelaButton Grid.Column="3"
+                             Variant="Ghost"
+                             Size="Small"
+                             Command="{Binding ClearSelectionCommand}"
+                             Content="清空选择" />
         </Grid>
 
-        <Grid Row="2">
-            <Border IsVisible="{Binding !HasFilteredPlaylists}"
-                    Padding="24"
-                    CornerRadius="{StaticResource KaRadiusCard}"
-                    Background="{DynamicResource VelaSurfaceMutedBrush}">
-                <StackPanel HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Spacing="8">
-                    <TextBlock Text="没有找到匹配的歌单"
-                               FontSize="{StaticResource VelaTextBase}"
-                               FontWeight="SemiBold"
-                               HorizontalAlignment="Center" />
-                    <TextBlock Text="换个关键词试试，或者先创建一个在线歌单。"
-                               FontSize="{StaticResource VelaTextSm}"
-                               Foreground="{DynamicResource VelaTextSecondaryBrush}"
-                               HorizontalAlignment="Center" />
-                </StackPanel>
-            </Border>
+        <Grid Grid.Row="2">
+            <vela:VelaEmptyState IsVisible="{Binding !HasFilteredPlaylists}"
+                                 Icon="{x:Static kc:KugouIcons.NavMusic}"
+                                 Title="没有找到匹配的歌单"
+                                 Description="换个关键词试试，或者先创建一个在线歌单。" />
 
-            <ListBox Classes="BatchSelectionList"
-                     IsVisible="{Binding HasFilteredPlaylists}"
-                     MaxHeight="360"
-                     SelectionMode="Toggle"
-                     ItemsSource="{Binding FilteredPlaylists}">
-                <ListBox.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <VirtualizingStackPanel />
-                    </ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-                <ListBox.ItemTemplate>
+            <vela:VelaListBox x:Name="PlaylistListBox"
+                              Classes="PlaylistPickerList"
+                              IsVisible="{Binding HasFilteredPlaylists}"
+                              Variant="Card"
+                              ShowSelectionIndicator="True"
+                              ShowCheckmarks="False"
+                              SelectionMode="Multiple,Toggle"
+                              MaxHeight="360"
+                              ItemsSource="{Binding FilteredPlaylists}"
+                              SelectionChanged="OnPlaylistSelectionChanged">
+                <vela:VelaListBox.ItemTemplate>
                     <DataTemplate DataType="vm:PlaylistDialogPlaylistItemViewModel">
-                        <Border Classes="PlaylistCard"
-                                Height="102"
-                                CornerRadius="{StaticResource KaRadiusCard}"
-                                Background="Transparent"
-                                Margin="0,0,12,12">
-                            <Grid>
-                                <Border Classes="Chrome"
-                                        CornerRadius="{StaticResource KaRadiusCard}" />
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto"
+                              ColumnSpacing="12">
+                            <vela:VelaCheckBox IsChecked="{Binding IsSelected}"
+                                               IsHitTestVisible="False"
+                                               VerticalAlignment="Center" />
 
-                                <Border CornerRadius="{StaticResource KaRadiusCard}"
-                                        BorderBrush="{DynamicResource VelaAccentBrush}"
-                                        BorderThickness="2"
-                                        IsVisible="{Binding IsSelected}" />
+                            <Border Grid.Column="1"
+                                    Width="48"
+                                    Height="48"
+                                    CornerRadius="{StaticResource VelaRadiusItem}"
+                                    ClipToBounds="True"
+                                    BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    Background="{DynamicResource VelaSurfaceMutedBrush}"
+                                    VerticalAlignment="Center">
+                                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                       behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
+                                       Stretch="UniformToFill" />
+                            </Border>
 
-                                <Grid ColumnDefinitions="Auto,76,*"
-                                      Margin="10">
-                                    <vela:VelaCheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                              VerticalAlignment="Center"
-                                              Margin="2,0,6,0" />
+                            <StackPanel Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Spacing="3">
+                                <TextBlock Text="{Binding Name}"
+                                           FontSize="{StaticResource VelaTextSm}"
+                                           FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" />
 
-                                    <Border Grid.Column="1"
-                                            Width="66"
-                                            Height="66"
-                                            CornerRadius="{StaticResource VelaRadiusItem}"
-                                            ClipToBounds="True"
-                                            Background="{DynamicResource VelaSurfaceMutedBrush}"
-                                            VerticalAlignment="Center">
-                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
-                                               behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
-                                               Stretch="UniformToFill" />
-                                    </Border>
+                                <TextBlock Text="{Binding Subtitle}"
+                                           FontSize="{StaticResource VelaTextXs}"
+                                           Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
 
-                                    <StackPanel Grid.Column="2"
-                                                Margin="12,2,8,2"
-                                                VerticalAlignment="Center"
-                                                Spacing="5">
-                                        <Border Padding="8,3"
-                                                CornerRadius="{StaticResource VelaRadiusPill}"
-                                                HorizontalAlignment="Left"
-                                                Background="{DynamicResource VelaAccentSubtleBrush}">
-                                            <TextBlock Text="{Binding BadgeText}"
-                                                       FontSize="{StaticResource VelaTextXs}"
-                                                       FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource VelaAccentBrush}" />
-                                        </Border>
-
-                                        <TextBlock Text="{Binding Name}"
-                                                   FontSize="{StaticResource VelaTextSm}"
-                                                   FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   MaxWidth="220" />
-
-                                        <TextBlock Text="{Binding Subtitle}"
-                                                   FontSize="{StaticResource VelaTextXs}"
-                                                   Foreground="{DynamicResource VelaTextSecondaryBrush}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   MaxWidth="220" />
-                                    </StackPanel>
-                                </Grid>
-                            </Grid>
-                        </Border>
+                            <vela:VelaBadge Grid.Column="3"
+                                            Classes="PlaylistTypeBadge"
+                                            Classes.liked="{Binding IsLikedPlaylist}"
+                                            Size="Small"
+                                            IsPill="True"
+                                            Margin="8,0,0,0"
+                                            Content="{Binding BadgeText}" />
+                        </Grid>
                     </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
+                </vela:VelaListBox.ItemTemplate>
+            </vela:VelaListBox>
         </Grid>
 
-        <Grid Row="3"
+        <Grid Grid.Row="3"
               ColumnDefinitions="*,Auto,Auto"
               ColumnSpacing="10"
-              Margin="0,18,0,0">
+              Margin="0,16,0,0">
             <TextBlock Text="{Binding SelectedCount, StringFormat='已选择 {0} 个歌单'}"
                        FontSize="{StaticResource VelaTextSm}"
                        VerticalAlignment="Center"
                        Foreground="{DynamicResource VelaTextSecondaryBrush}" />
 
-            <Button Grid.Column="1"
-                    Command="{Binding CancelCommand}"
-                    Classes="Basic EscapeDialogCancelButton">
-                <TextBlock Text="取消" />
-            </Button>
+            <vela:VelaButton Grid.Column="1"
+                             Variant="Ghost"
+                             Classes="EscapeDialogCancelButton"
+                             Command="{Binding CancelCommand}"
+                             Content="取消" />
 
-            <Button Grid.Column="2"
-                    Command="{Binding ConfirmCommand}"
-                    Classes="Flat"
-                    IsEnabled="{Binding CanConfirm}"
-                    MinWidth="140">
-                <Grid ColumnDefinitions="Auto,Auto">
-                    <kc:KugouLoading Width="16"
-                                  Height="16"
-                                  Margin="0,0,8,0"
-                                  IsVisible="{Binding IsSubmitting}" />
-                    <TextBlock Grid.Column="1"
-                               Text="添加到所选歌单"
-                               IsVisible="{Binding !IsSubmitting}" />
-                    <TextBlock Grid.Column="1"
-                               Text="正在添加..."
-                               IsVisible="{Binding IsSubmitting}" />
-                </Grid>
-            </Button>
+            <vela:VelaButton Grid.Column="2"
+                             Variant="Primary"
+                             Command="{Binding ConfirmCommand}"
+                             IsEnabled="{Binding CanConfirm}"
+                             IsLoading="{Binding IsSubmitting}"
+                             MinWidth="140"
+                             Content="添加到所选歌单" />
         </Grid>
     </Grid>
 </UserControl>

@@ -1,59 +1,105 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+             xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:models="using:KuGou.Net.Abstractions.Models"
              xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              x:Class="KugouAvaloniaPlayer.Controls.LyricMatchDialog"
              x:DataType="vm:LyricMatchDialogViewModel">
-    <Grid RowDefinitions="Auto,*,Auto" MinWidth="440" MaxWidth="600">
-        <TextBlock Text="{Binding Title}" FontSize="{StaticResource VelaTextXl}" FontWeight="SemiBold" Margin="0,0,0,14" />
 
-        <ListBox Grid.Row="1"
-                 ItemsSource="{Binding Results}"
-                 SelectedItem="{Binding SelectedSong}"
-                 BorderThickness="0"
-                 Background="Transparent"
-                 MaxHeight="430"
-                 ScrollViewer.VerticalScrollBarVisibility="Auto"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-            <ListBox.ItemTemplate>
+    <UserControl.Styles>
+        <Style Selector="vela|VelaListBox.LyricMatchList">
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
+        </Style>
+
+        <Style Selector="vela|VelaListBox.LyricMatchList vela|VelaListBoxItem">
+            <Setter Property="Padding" Value="14,9" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,*,Auto"
+          MinWidth="460"
+          MaxWidth="600">
+        <TextBlock Text="{Binding Title}"
+                   FontSize="{StaticResource VelaTextXl}"
+                   FontWeight="SemiBold"
+                   Margin="0,0,0,14" />
+
+        <vela:VelaListBox Grid.Row="1"
+                          Classes="LyricMatchList"
+                          Variant="Card"
+                          ShowSelectionIndicator="True"
+                          ShowCheckmarks="True"
+                          SelectionMode="Single"
+                          ItemsSource="{Binding Results}"
+                          SelectedItem="{Binding SelectedSong, Mode=TwoWay}"
+                          MaxHeight="430">
+            <vela:VelaListBox.ItemTemplate>
                 <DataTemplate DataType="models:SongInfo">
-                    <kc:KugouGlassCard CornerRadius="{StaticResource VelaRadiusItem}" IsInteractive="True"
-                                    Background="{DynamicResource VelaSurfaceBrush}">
-                        <Grid ColumnDefinitions="52,*,Auto" ColumnSpacing="12">
-                            <Border Width="48" Height="48" CornerRadius="{StaticResource KaRadiusSm}" ClipToBounds="True"
-                                    Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                <Image Width="48" Height="48" Stretch="UniformToFill"
-                                       asyncImageLoader:ImageLoader.Source="{Binding Cover}" />
-                            </Border>
-                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Name}" FontSize="{StaticResource VelaTextSm}" FontWeight="SemiBold"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding Singer}" FontSize="{StaticResource VelaTextXs}" Foreground="{DynamicResource VelaTextSecondaryBrush}"
-                                           TextTrimming="CharacterEllipsis" />
-                                <TextBlock Text="{Binding AlbumName}" FontSize="{StaticResource VelaTextXs}" Foreground="{DynamicResource VelaTextMutedBrush}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="2" Text="{Binding Duration,Converter={StaticResource SecondsToTimeConverter}}"
-                                       VerticalAlignment="Center" FontSize="{StaticResource VelaTextXs}" FontFeatures="+tnum" Foreground="{DynamicResource VelaTextMutedBrush}" />
-                        </Grid>
-                    </kc:KugouGlassCard>
-                </DataTemplate>
-            </ListBox.ItemTemplate>
-        </ListBox>
+                    <Grid ColumnDefinitions="Auto,*,Auto"
+                          ColumnSpacing="12">
+                        <Border Width="48"
+                                Height="48"
+                                CornerRadius="{StaticResource KaRadiusSm}"
+                                ClipToBounds="True"
+                                BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                                BorderThickness="1"
+                                Background="{DynamicResource VelaSurfaceMutedBrush}"
+                                VerticalAlignment="Center">
+                            <Image Width="48"
+                                   Height="48"
+                                   Stretch="UniformToFill"
+                                   asyncImageLoader:ImageLoader.Source="{Binding Cover}" />
+                        </Border>
 
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right"
-                    Spacing="8" Margin="0,14,0,0">
-            <Button Classes="Basic EscapeDialogCancelButton" Command="{Binding CancelCommand}" Cursor="Hand">
-                <TextBlock Text="关闭" />
-            </Button>
-            <Button Classes="Standard" Command="{Binding UseTemporaryCommand}" Cursor="Hand">
-                <TextBlock Text="临时匹配" />
-            </Button>
-            <Button Classes="Flat" Command="{Binding EmbedCommand}" Cursor="Hand">
-                <TextBlock Text="内嵌到文件" />
-            </Button>
+                        <StackPanel Grid.Column="1"
+                                    Spacing="2"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}"
+                                       FontSize="{StaticResource VelaTextSm}"
+                                       FontWeight="SemiBold"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding Singer}"
+                                       FontSize="{StaticResource VelaTextXs}"
+                                       Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding AlbumName}"
+                                       FontSize="{StaticResource VelaTextXs}"
+                                       Foreground="{DynamicResource VelaTextMutedBrush}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+
+                        <TextBlock Grid.Column="2"
+                                   Text="{Binding Duration, Converter={StaticResource SecondsToTimeConverter}}"
+                                   VerticalAlignment="Center"
+                                   Margin="4,0,4,0"
+                                   FontSize="{StaticResource VelaTextXs}"
+                                   FontFeatures="+tnum"
+                                   Foreground="{DynamicResource VelaTextMutedBrush}" />
+                    </Grid>
+                </DataTemplate>
+            </vela:VelaListBox.ItemTemplate>
+        </vela:VelaListBox>
+
+        <StackPanel Grid.Row="2"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Spacing="10"
+                    Margin="0,16,0,0">
+            <vela:VelaButton Variant="Ghost"
+                             Classes="EscapeDialogCancelButton"
+                             Command="{Binding CancelCommand}"
+                             Content="关闭" />
+            <vela:VelaButton Variant="Secondary"
+                             Command="{Binding UseTemporaryCommand}"
+                             Content="临时匹配" />
+            <vela:VelaButton Variant="Primary"
+                             Command="{Binding EmbedCommand}"
+                             Content="内嵌到文件" />
         </StackPanel>
     </Grid>
 </UserControl>
