@@ -317,8 +317,17 @@ internal sealed class TerminalPlaybackService : IDisposable
             return;
         }
 
-        _player.Play();
-        StatusMessage = "播放中";
+        if (_player.Play() || _player.TryRecoverPlayback())
+        {
+            StatusMessage = "播放中";
+            return;
+        }
+
+        if (CurrentSong != null)
+        {
+            StatusMessage = $"正在恢复播放：{CurrentSong.Name}";
+            _ = PlayAsync(CurrentSong, _queue);
+        }
     }
 
     public void Stop()

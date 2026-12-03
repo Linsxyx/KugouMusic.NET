@@ -19,6 +19,7 @@ public static class KgPrimaryHandler
             UseCookies = cookieContainer != null,
             CookieContainer = cookieContainer ?? new CookieContainer(),
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(2),
             ConnectCallback = ConnectPreferingIpv4
         };
     }
@@ -37,6 +38,7 @@ public static class KgPrimaryHandler
         foreach (var address in ordered)
         {
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            ConfigureTcpKeepAlive(socket);
             try
             {
                 using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -57,5 +59,20 @@ public static class KgPrimaryHandler
         }
 
         throw lastError ?? new SocketException((int)SocketError.HostNotFound);
+    }
+
+    private static void ConfigureTcpKeepAlive(Socket socket)
+    {
+        try
+        {
+            socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 15);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+        }
+        catch
+        {
+            // 部分平台/内核不支持全部 Keep-Alive 细分选项，忽略即可。
+        }
     }
 }

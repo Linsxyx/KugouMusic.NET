@@ -160,6 +160,7 @@ public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator> logger) : I
             using var playbackSource = await RemoteAudioCache
                 .OpenPlaybackSourceAsync(source, _remoteAudioClient, cancellationToken)
                 .ConfigureAwait(false);
+            using var abortRegistration = cancellationToken.Register(playbackSource.Abort);
             var loaded = prepareOnly
                 ? Player.PrepareNext(playbackSource, normalizationGain)
                 : Player.Load(playbackSource, normalizationGain);

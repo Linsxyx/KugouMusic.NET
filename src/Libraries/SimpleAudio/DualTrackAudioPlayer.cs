@@ -226,10 +226,18 @@ public sealed class DualTrackAudioPlayer : IDisposable
         LastErrorDetail = null;
     }
 
-    public void Play()
+    public bool Play()
     {
-        _activeDeck.Play();
+        var played = _activeDeck.Play();
         _fadingDeck?.Play();
+        return played;
+    }
+
+    public bool TryRecoverPlayback()
+    {
+        var recovered = _activeDeck.TryRecoverPlayback(resumePlayback: true);
+        _fadingDeck?.TryRecoverPlayback(resumePlayback: true);
+        return recovered;
     }
 
     public void Pause()
@@ -409,7 +417,15 @@ public sealed class DualTrackAudioPlayer : IDisposable
             incomingDeck.SetTransitionTone(profile.IncomingToneDepth);
             incomingDeck.SetReverbAmount(profile.IncomingReverbAmount);
             incomingDeck.SetStereoWidth(profile.StereoWidth * 0.85f);
-            incomingDeck.Play();
+            if (!incomingDeck.Play())
+            {
+                LastErrorDetail = incomingDeck.LastErrorDetail ?? $"智能过渡启动新音轨失败: source={incomingSource}";
+                incomingDeck.Stop();
+                SetStoredNormalizationGain(incomingDeck, 1.0f);
+                _preparedSource = null;
+                _preparedIsLiveStream = false;
+                return false;
+            }
 
             _activeDeck = incomingDeck;
             _standbyDeck = outgoingDeck;
@@ -474,13 +490,19 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     private void HandleDeckPlaybackEnded(SimpleAudioPlayer deck)
     {
-        if (IsCrossfading)
+        if (ReferenceEquals(deck, _fadingDeck))
         {
             return;
         }
 
         if (ReferenceEquals(deck, _activeDeck))
         {
+            if (IsCrossfading)
+            {
+                // 避免在 BASS 同步回调线程直接同步停止旧轨，改为异步清理过渡状态并继续上报结束事件。
+                _ = Task.Run(AbortCrossfade);
+            }
+
             PlaybackEnded?.Invoke();
         }
     }

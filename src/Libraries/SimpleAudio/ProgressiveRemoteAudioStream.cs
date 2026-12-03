@@ -137,6 +137,10 @@ internal sealed class ProgressiveDownloadSession
 {
     private const int CopyBufferSize = 64 * 1024;
     private const int InitialReadyBytes = 32 * 1024;
+    private const int MaxResumeAttempts = 4;
+    internal static TimeSpan ChunkReadTimeout = TimeSpan.FromSeconds(12);
+    internal static TimeSpan ResumeRequestTimeout = TimeSpan.FromSeconds(10);
+    internal static TimeSpan ResumeBaseBackoff = TimeSpan.FromMilliseconds(300);
 
     private readonly object _sync = new();
     private readonly Action<ProgressiveDownloadSession, bool> _onFinished;
@@ -400,40 +404,116 @@ internal sealed class ProgressiveDownloadSession
         var succeeded = false;
         try
         {
-            var responseStream = _responseStream!;
             var writeStream = _writeStream!;
             var ct = _downloadCts.Token;
+            var resumeAttempts = 0;
 
-            while (true)
+            while (!ct.IsCancellationRequested)
             {
-                var bytesRead = await responseStream
-                    .ReadAsync(buffer.AsMemory(0, CopyBufferSize), ct)
-                    .ConfigureAwait(false);
-                if (bytesRead <= 0)
+                var responseStream = _responseStream;
+                if (responseStream == null)
                 {
                     break;
                 }
 
-                await writeStream
-                    .WriteAsync(buffer.AsMemory(0, bytesRead), ct)
-                    .ConfigureAwait(false);
-                await writeStream.FlushAsync(ct).ConfigureAwait(false);
-
-                var signalInitialReady = false;
-                lock (_sync)
+                var needsResume = false;
+                try
                 {
-                    _writtenBytes += bytesRead;
-                    if (_writtenBytes >= _initialThreshold)
-                    {
-                        signalInitialReady = true;
-                    }
+                    using var chunkTimeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    chunkTimeoutCts.CancelAfter(ChunkReadTimeout);
+                    var bytesRead = await responseStream
+                        .ReadAsync(buffer.AsMemory(0, CopyBufferSize), chunkTimeoutCts.Token)
+                        .ConfigureAwait(false);
 
-                    Monitor.PulseAll(_sync);
+                    if (bytesRead <= 0)
+                    {
+                        var currentWritten = WrittenBytes;
+                        if (currentWritten >= TotalLength)
+                        {
+                            break;
+                        }
+
+                        needsResume = true;
+                    }
+                    else
+                    {
+                        resumeAttempts = 0;
+                        await writeStream
+                            .WriteAsync(buffer.AsMemory(0, bytesRead), ct)
+                            .ConfigureAwait(false);
+                        await writeStream.FlushAsync(ct).ConfigureAwait(false);
+
+                        var signalInitialReady = false;
+                        long updatedWritten;
+                        lock (_sync)
+                        {
+                            _writtenBytes += bytesRead;
+                            updatedWritten = _writtenBytes;
+                            if (updatedWritten >= _initialThreshold)
+                            {
+                                signalInitialReady = true;
+                            }
+
+                            Monitor.PulseAll(_sync);
+                        }
+
+                        if (signalInitialReady)
+                        {
+                            _initialReadyTcs.TrySetResult(true);
+                        }
+
+                        if (updatedWritten >= TotalLength)
+                        {
+                            break;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (ex is IOException or HttpRequestException or OperationCanceledException)
+                {
+                    // 单块读超时或连接抖动：尝试通过 HTTP Range 断点续传，避免静默挂死或提前断流。
+                    needsResume = true;
                 }
 
-                if (signalInitialReady)
+                if (needsResume)
                 {
-                    _initialReadyTcs.TrySetResult(true);
+                    var reconnected = false;
+                    while (!ct.IsCancellationRequested && HasActiveLeases && resumeAttempts < MaxResumeAttempts)
+                    {
+                        var resumeOffset = WrittenBytes;
+                        if (resumeOffset >= TotalLength)
+                        {
+                            break;
+                        }
+
+                        if (resumeOffset > 0 && !SupportsRange)
+                        {
+                            break;
+                        }
+
+                        resumeAttempts++;
+                        await DisposeCurrentResponseAsync().ConfigureAwait(false);
+
+                        var backoffMs = (int)Math.Min(3000, ResumeBaseBackoff.TotalMilliseconds * (1 << (resumeAttempts - 1)));
+                        if (backoffMs > 0)
+                        {
+                            await Task.Delay(backoffMs, ct).ConfigureAwait(false);
+                        }
+
+                        if (await TryReconnectDownloadAsync(resumeOffset, ct).ConfigureAwait(false))
+                        {
+                            reconnected = true;
+                            break;
+                        }
+                    }
+
+                    if (!reconnected)
+                    {
+                        break;
+                    }
                 }
             }
 
@@ -457,9 +537,6 @@ internal sealed class ProgressiveDownloadSession
 
                 Monitor.PulseAll(_sync);
             }
-
-            _initialReadyTcs.TrySetResult(succeeded);
-            _completionTcs.TrySetResult(succeeded ? FilePath : null);
         }
         catch
         {
@@ -468,9 +545,6 @@ internal sealed class ProgressiveDownloadSession
                 _isFailed = true;
                 Monitor.PulseAll(_sync);
             }
-
-            _initialReadyTcs.TrySetResult(false);
-            _completionTcs.TrySetResult(null);
         }
         finally
         {
@@ -488,29 +562,114 @@ internal sealed class ProgressiveDownloadSession
             {
             }
 
-            try
-            {
-                if (_responseStream != null)
-                {
-                    await _responseStream.DisposeAsync().ConfigureAwait(false);
-                    _responseStream = null;
-                }
-            }
-            catch
-            {
-            }
-
-            try
-            {
-                _response?.Dispose();
-                _response = null;
-            }
-            catch
-            {
-            }
+            await DisposeCurrentResponseAsync().ConfigureAwait(false);
 
             _downloadCts.Dispose();
+
+            // 先完成缓存注册与 Inflight 清理，再唤醒等待完成的调用方，避免紧随其后的缓存命中查询出现竞态漏命中。
             _onFinished(this, succeeded);
+            _initialReadyTcs.TrySetResult(succeeded);
+            _completionTcs.TrySetResult(succeeded ? FilePath : null);
+        }
+    }
+
+    private async Task DisposeCurrentResponseAsync()
+    {
+        try
+        {
+            if (_responseStream != null)
+            {
+                await _responseStream.DisposeAsync().ConfigureAwait(false);
+                _responseStream = null;
+            }
+        }
+        catch
+        {
+            _responseStream = null;
+        }
+
+        try
+        {
+            _response?.Dispose();
+            _response = null;
+        }
+        catch
+        {
+            _response = null;
+        }
+    }
+
+    private async Task<bool> TryReconnectDownloadAsync(long offset, CancellationToken ct)
+    {
+        HttpResponseMessage? response = null;
+        Stream? stream = null;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, Url);
+            if (offset > 0)
+            {
+                request.Headers.Range = new RangeHeaderValue(offset, null);
+            }
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(ResumeRequestTimeout);
+
+            response = await HttpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+                .ConfigureAwait(false);
+
+            if (offset > 0)
+            {
+                if (response.StatusCode != HttpStatusCode.PartialContent)
+                {
+                    if (response.StatusCode == HttpStatusCode.OK)
+                    {
+                        DisableRange();
+                    }
+
+                    response.Dispose();
+                    return false;
+                }
+
+                var rangeFrom = response.Content.Headers.ContentRange?.From;
+                if (rangeFrom.HasValue && rangeFrom.Value != offset)
+                {
+                    response.Dispose();
+                    return false;
+                }
+            }
+            else if (!response.IsSuccessStatusCode)
+            {
+                response.Dispose();
+                return false;
+            }
+
+            stream = await response.Content.ReadAsStreamAsync(timeoutCts.Token).ConfigureAwait(false);
+            _response = response;
+            _responseStream = stream;
+            response = null;
+            stream = null;
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (stream != null)
+            {
+                try { await stream.DisposeAsync().ConfigureAwait(false); } catch { }
+            }
+
+            if (response != null)
+            {
+                try { response.Dispose(); } catch { }
+            }
         }
     }
 }
@@ -520,9 +679,10 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
 {
     private const long RangeReadThresholdBytes = 256 * 1024;
     private const long TailProbeMaxBytes = 128 * 1024;
-    private static readonly TimeSpan ReadWaitTimeout = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan RangeRequestTimeout = TimeSpan.FromSeconds(15);
+    internal static TimeSpan ReadWaitTimeout = TimeSpan.FromSeconds(15);
+    internal static TimeSpan RangeRequestTimeout = TimeSpan.FromSeconds(10);
 
+    private readonly object _readGate = new();
     private readonly ProgressiveDownloadSession _session;
     private readonly FileStream _readFileStream;
     private readonly CancellationTokenSource _abortCts = new();
@@ -559,7 +719,13 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
 
     public override long Position
     {
-        get => _position;
+        get
+        {
+            lock (_readGate)
+            {
+                return _position;
+            }
+        }
         set => Seek(value, SeekOrigin.Begin);
     }
 
@@ -583,25 +749,28 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
 
     public override long Seek(long offset, SeekOrigin origin)
     {
-        var target = origin switch
+        lock (_readGate)
         {
-            SeekOrigin.Begin => offset,
-            SeekOrigin.Current => _position + offset,
-            SeekOrigin.End => _session.TotalLength + offset,
-            _ => throw new ArgumentOutOfRangeException(nameof(origin))
-        };
+            var target = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => _session.TotalLength + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin))
+            };
 
-        if (target < 0)
-        {
-            target = 0;
-        }
-        else if (target > _session.TotalLength)
-        {
-            target = _session.TotalLength;
-        }
+            if (target < 0)
+            {
+                target = 0;
+            }
+            else if (target > _session.TotalLength)
+            {
+                target = _session.TotalLength;
+            }
 
-        _position = target;
-        return _position;
+            _position = target;
+            return _position;
+        }
     }
 
     public override int Read(byte[] buffer, int offset, int count)
@@ -616,71 +785,103 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
             return 0;
         }
 
-        if (_position >= _session.TotalLength)
+        lock (_readGate)
         {
+            if (Volatile.Read(ref _aborted) != 0 || Volatile.Read(ref _disposed) != 0)
+            {
+                return 0;
+            }
+
+            if (_position >= _session.TotalLength)
+            {
+                return 0;
+            }
+
+            var maxCount = (int)Math.Min(buffer.Length, _session.TotalLength - _position);
+            if (maxCount <= 0)
+            {
+                return 0;
+            }
+
+            while (Volatile.Read(ref _aborted) == 0 && Volatile.Read(ref _disposed) == 0)
+            {
+                var written = _session.WrittenBytes;
+                if (_position < written)
+                {
+                    CloseRangeStream();
+                    var available = (int)Math.Min(maxCount, written - _position);
+                    var readFromFile = ReadFromLocalFile(buffer[..available]);
+                    if (readFromFile > 0)
+                    {
+                        return readFromFile;
+                    }
+
+                    // 强制重新定位后再试一次，防止底层文件流缓冲陈旧；若仍为 0 则不要进入死循环。
+                    _readFileStream.Seek(_position, SeekOrigin.Begin);
+                    readFromFile = ReadFromLocalFile(buffer[..available]);
+                    if (readFromFile > 0)
+                    {
+                        return readFromFile;
+                    }
+
+                    return 0;
+                }
+
+                if (TryReadFromTailCache(buffer[..maxCount], out var cachedRead))
+                {
+                    return cachedRead;
+                }
+
+                if (_session.IsCompleted)
+                {
+                    var finalWritten = _session.WrittenBytes;
+                    if (_position < finalWritten)
+                    {
+                        var available = (int)Math.Min(maxCount, finalWritten - _position);
+                        return ReadFromLocalFile(buffer[..available]);
+                    }
+
+                    return 0;
+                }
+
+                // 若已有位置对齐的活动 Range 流，即使后台下载已接近读指针也继续复用，避免无谓阻塞等待。
+                var hasAlignedRangeStream = _rangeStream != null && _rangePosition == _position;
+                var gap = _position - written;
+                if (_session.SupportsRange && (hasAlignedRangeStream || gap > RangeReadThresholdBytes || _session.IsFailed))
+                {
+                    var rangeRead = TryReadViaRange(buffer[..maxCount]);
+                    if (rangeRead > 0)
+                    {
+                        return rangeRead;
+                    }
+                }
+
+                if (_session.IsFailed)
+                {
+                    return 0;
+                }
+
+                var requiredBytes = Math.Min(_session.TotalLength, _position + 1);
+                if (!_session.WaitForBytesAvailable(requiredBytes, _abortCts.Token, ReadWaitTimeout))
+                {
+                    // 等待超时后若服务端支持 Range，最后尝试一次 Range 兜底，避免后台连接卡死直接把播放掐断。
+                    if (Volatile.Read(ref _aborted) == 0 &&
+                        Volatile.Read(ref _disposed) == 0 &&
+                        _session.SupportsRange)
+                    {
+                        var fallbackRead = TryReadViaRange(buffer[..maxCount]);
+                        if (fallbackRead > 0)
+                        {
+                            return fallbackRead;
+                        }
+                    }
+
+                    return 0;
+                }
+            }
+
             return 0;
         }
-
-        var maxCount = (int)Math.Min(buffer.Length, _session.TotalLength - _position);
-        if (maxCount <= 0)
-        {
-            return 0;
-        }
-
-        while (Volatile.Read(ref _aborted) == 0 && Volatile.Read(ref _disposed) == 0)
-        {
-            var written = _session.WrittenBytes;
-            if (_position < written)
-            {
-                CloseRangeStream();
-                var available = (int)Math.Min(maxCount, written - _position);
-                var readFromFile = ReadFromLocalFile(buffer[..available]);
-                if (readFromFile > 0)
-                {
-                    return readFromFile;
-                }
-            }
-
-            if (TryReadFromTailCache(buffer[..maxCount], out var cachedRead))
-            {
-                return cachedRead;
-            }
-
-            if (_session.IsCompleted)
-            {
-                var finalWritten = _session.WrittenBytes;
-                if (_position < finalWritten)
-                {
-                    var available = (int)Math.Min(maxCount, finalWritten - _position);
-                    return ReadFromLocalFile(buffer[..available]);
-                }
-
-                return 0;
-            }
-
-            if (_session.IsFailed)
-            {
-                return 0;
-            }
-
-            var gap = _position - written;
-            if (gap > RangeReadThresholdBytes && _session.SupportsRange)
-            {
-                var rangeRead = TryReadViaRange(buffer[..maxCount]);
-                if (rangeRead > 0)
-                {
-                    return rangeRead;
-                }
-            }
-
-            var requiredBytes = Math.Min(_session.TotalLength, _position + 1);
-            if (!_session.WaitForBytesAvailable(requiredBytes, _abortCts.Token, ReadWaitTimeout))
-            {
-                return 0;
-            }
-        }
-
-        return 0;
     }
 
     private int ReadFromLocalFile(Span<byte> destination)
@@ -734,9 +935,9 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
             return 0;
         }
 
-        try
+        if (_rangeStream != null && _rangePosition == _position)
         {
-            if (_rangeStream != null && _rangePosition == _position)
+            try
             {
                 var read = ReadStreamCancelable(_rangeStream, destination, _abortCts.Token, RangeRequestTimeout);
                 if (read > 0)
@@ -745,10 +946,22 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
                     _position += read;
                     return read;
                 }
-
-                CloseRangeStream();
+            }
+            catch
+            {
+                // 已有 Range 连接超时或中断时关闭并立刻重建，避免直接退回漫长等待。
             }
 
+            CloseRangeStream();
+        }
+
+        if (Volatile.Read(ref _aborted) != 0 || Volatile.Read(ref _disposed) != 0)
+        {
+            return 0;
+        }
+
+        try
+        {
             CloseRangeStream();
             using var request = new HttpRequestMessage(HttpMethod.Get, _session.Url);
             request.Headers.Range = new RangeHeaderValue(_position, null);
@@ -931,14 +1144,17 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
 
         if (disposing)
         {
-            CloseRangeStream();
-            _tailCache = null;
-            try
+            lock (_readGate)
             {
-                _readFileStream.Dispose();
-            }
-            catch
-            {
+                CloseRangeStream();
+                _tailCache = null;
+                try
+                {
+                    _readFileStream.Dispose();
+                }
+                catch
+                {
+                }
             }
 
             _abortCts.Dispose();

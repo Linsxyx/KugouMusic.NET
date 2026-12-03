@@ -177,6 +177,7 @@ public partial class PlayerViewModel
             _player.Pause();
             IsPlayingAudio = false;
             _playbackTimer.Stop();
+            ResetPlaybackWatchdog();
             ResetVisualizerBars();
         }
         else
@@ -187,7 +188,17 @@ public partial class PlayerViewModel
                 return;
             }
 
-            _player.Play();
+            if (!_player.Play())
+            {
+                if (CurrentPlayingSong != null)
+                {
+                    _ = PlaySongAsync(CurrentPlayingSong);
+                }
+
+                return;
+            }
+
+            ResetPlaybackWatchdog();
             IsPlayingAudio = true;
             _playbackTimer.Start();
         }
@@ -362,6 +373,7 @@ public partial class PlayerViewModel
         CancelAndDisposeDelayedVisualSwitchCancellation();
         ResetTransitionPipeline(true);
         ClearPendingSeeks();
+        ResetPlaybackWatchdog();
         IsDraggingProgress = false;
         _playbackTimer.Stop();
         _playbackCoordinator.InvalidatePendingLoads();

@@ -9,6 +9,8 @@ public partial class SimpleAudioPlayer
 {
     private const int RealtimeSpectrumBandCount = 28;
     private const float OutputLimiterSlope = 64f;
+    // BASS 按 priority 降序执行 FX/DSP（数值越小越晚执行），固定最低优先级确保限幅器始终处于链路末端，无需反复拆装。
+    private const int OutputLimiterDspPriority = -1000;
 
     public void SetEQ(float[]? gains)
     {
@@ -193,200 +195,210 @@ public partial class SimpleAudioPlayer
 
     private void ApplyEQ()
     {
-        if (Stream == 0)
+        lock (_state.EffectsGate)
         {
-            return;
-        }
-
-        if (PeakEqHandle == 0)
-        {
-            PeakEqHandle = Bass.ChannelSetFX(Stream, EffectType.PeakEQ, 0);
-        }
-
-        if (PeakEqHandle != 0)
-        {
-            for (var i = 0; i < 10; i++)
+            var stream = Stream;
+            if (stream == 0)
             {
-                var eq = new PeakEQParameters
-                {
-                    lBand = i,
-                    fCenter = EQFreqs[i],
-                    fGain = CurrentEq[i],
-                    fBandwidth = 1f,
-                    fQ = 0f
-                };
-                Bass.FXSetParameters(PeakEqHandle, eq);
+                return;
             }
-        }
 
-        // PeakEQ may be (re-)attached at runtime after the limiter; re-arm the limiter to the end of the chain.
-        RearmOutputLimiter();
+            if (PeakEqHandle == 0)
+            {
+                PeakEqHandle = Bass.ChannelSetFX(stream, EffectType.PeakEQ, 0);
+            }
+
+            if (PeakEqHandle != 0)
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    var eq = new PeakEQParameters
+                    {
+                        lBand = i,
+                        fCenter = EQFreqs[i],
+                        fGain = CurrentEq[i],
+                        fBandwidth = 1f,
+                        fQ = 0f
+                    };
+                    Bass.FXSetParameters(PeakEqHandle, eq);
+                }
+            }
+
+            EnsureOutputLimiterAttachedLocked(stream);
+        }
     }
 
     private void ApplySpatialEffects()
     {
-        if (Stream == 0)
+        lock (_state.EffectsGate)
         {
-            return;
-        }
-
-        Bass.ChannelGetInfo(Stream, out var info);
-        var hasStereoWidth = StereoWidth > 0.001f && info.Channels == 2;
-        var hasReverb = ReverbAmount > 0.001f && info.Channels <= 2;
-        var hasChorus = ChorusMix > 0.001f && info.Channels == 2;
-        var hasEcho = EchoMix > 0.001f;
-
-        if (hasStereoWidth)
-        {
-            if (StereoDspHandle == 0)
+            var stream = Stream;
+            if (stream == 0)
             {
-                StereoDspHandle = Bass.ChannelSetDSP(Stream, _stereoDspProc, IntPtr.Zero);
+                return;
             }
-        }
-        else if (StereoDspHandle != 0)
-        {
-            Bass.ChannelRemoveDSP(Stream, StereoDspHandle);
-            StereoDspHandle = 0;
-        }
 
-        if (hasReverb)
-        {
-            if (ReverbHandle == 0)
+            Bass.ChannelGetInfo(stream, out var info);
+            var hasStereoWidth = StereoWidth > 0.001f && info.Channels == 2;
+            var hasReverb = ReverbAmount > 0.001f && info.Channels <= 2;
+            var hasChorus = ChorusMix > 0.001f && info.Channels == 2;
+            var hasEcho = EchoMix > 0.001f;
+
+            if (hasStereoWidth)
             {
-                ReverbHandle = Bass.ChannelSetFX(Stream, EffectType.DXReverb, 1);
+                if (StereoDspHandle == 0)
+                {
+                    StereoDspHandle = Bass.ChannelSetDSP(stream, _stereoDspProc, IntPtr.Zero);
+                }
             }
-        }
-        else if (ReverbHandle != 0)
-        {
-            Bass.ChannelRemoveFX(Stream, ReverbHandle);
-            ReverbHandle = 0;
-        }
-
-        if (ReverbHandle != 0)
-        {
-            var reverb = new DXReverbParameters
+            else if (StereoDspHandle != 0)
             {
-                // Let the room be obvious: the direct PA stays present under a long, lively tail.
-                fInGain = -0.8f,
-                fReverbMix = Math.Clamp(-22f + ReverbAmount * 34f, -22f, -2f),
-                fReverbTime = ReverbTimeMs,
-                fHighFreqRTRatio = 0.38f + ReverbAmount * 0.42f
-            };
-            Bass.FXSetParameters(ReverbHandle, reverb);
-        }
-
-        if (hasChorus)
-        {
-            if (ChorusHandle == 0)
-            {
-                ChorusHandle = Bass.ChannelSetFX(Stream, EffectType.DXChorus, 2);
+                Bass.ChannelRemoveDSP(stream, StereoDspHandle);
+                StereoDspHandle = 0;
             }
-        }
-        else if (ChorusHandle != 0)
-        {
-            Bass.ChannelRemoveFX(Stream, ChorusHandle);
-            ChorusHandle = 0;
-        }
 
-        if (ChorusHandle != 0)
-        {
-            var chorus = new DXChorusParameters
+            if (hasReverb)
             {
-                // Very light decorrelation: enough to open the room without a synthetic swirl.
-                fDelay = 12f + ChorusMix * 5f,
-                fDepth = 2f + ChorusMix * 8f,
-                fFeedback = -2f + ChorusMix * 4f,
-                fFrequency = 0.12f + ChorusMix * 0.18f,
-                lWaveform = DXWaveform.Sine,
-                fWetDryMix = ChorusMix * 18f,
-                lPhase = DXPhase.Positive180
-            };
-            Bass.FXSetParameters(ChorusHandle, chorus);
-        }
-
-        if (hasEcho)
-        {
-            if (EchoHandle == 0)
-            {
-                EchoHandle = Bass.ChannelSetFX(Stream, EffectType.Echo, 3);
+                if (ReverbHandle == 0)
+                {
+                    ReverbHandle = Bass.ChannelSetFX(stream, EffectType.DXReverb, 1);
+                }
             }
-        }
-        else if (EchoHandle != 0)
-        {
-            Bass.ChannelRemoveFX(Stream, EchoHandle);
-            EchoHandle = 0;
-        }
-
-        if (EchoHandle != 0)
-        {
-            Bass.FXSetParameters(EchoHandle, new EchoParameters
+            else if (ReverbHandle != 0)
             {
-                // An audible, cross-channel delayed reflection recreates the rear-wall bounce.
-                fDryMix = Math.Clamp(1f - EchoMix * 0.12f, 0.82f, 1f),
-                fWetMix = EchoMix * 0.36f,
-                fFeedback = 0.12f + EchoMix * 0.55f,
-                fDelay = 0.10f + EchoMix * 0.30f,
-                bStereo = info.Channels == 2 ? 1 : 0
-            });
-        }
+                Bass.ChannelRemoveFX(stream, ReverbHandle);
+                ReverbHandle = 0;
+            }
 
-        // Spatial DSPs re-attached at runtime land after the limiter, so re-arm it to stay at the end of the chain.
-        RearmOutputLimiter();
+            if (ReverbHandle != 0)
+            {
+                var reverb = new DXReverbParameters
+                {
+                    // Let the room be obvious: the direct PA stays present under a long, lively tail.
+                    fInGain = -0.8f,
+                    fReverbMix = Math.Clamp(-22f + ReverbAmount * 34f, -22f, -2f),
+                    fReverbTime = ReverbTimeMs,
+                    fHighFreqRTRatio = 0.38f + ReverbAmount * 0.42f
+                };
+                Bass.FXSetParameters(ReverbHandle, reverb);
+            }
+
+            if (hasChorus)
+            {
+                if (ChorusHandle == 0)
+                {
+                    ChorusHandle = Bass.ChannelSetFX(stream, EffectType.DXChorus, 2);
+                }
+            }
+            else if (ChorusHandle != 0)
+            {
+                Bass.ChannelRemoveFX(stream, ChorusHandle);
+                ChorusHandle = 0;
+            }
+
+            if (ChorusHandle != 0)
+            {
+                var chorus = new DXChorusParameters
+                {
+                    // Very light decorrelation: enough to open the room without a synthetic swirl.
+                    fDelay = 12f + ChorusMix * 5f,
+                    fDepth = 2f + ChorusMix * 8f,
+                    fFeedback = -2f + ChorusMix * 4f,
+                    fFrequency = 0.12f + ChorusMix * 0.18f,
+                    lWaveform = DXWaveform.Sine,
+                    fWetDryMix = ChorusMix * 18f,
+                    lPhase = DXPhase.Positive180
+                };
+                Bass.FXSetParameters(ChorusHandle, chorus);
+            }
+
+            if (hasEcho)
+            {
+                if (EchoHandle == 0)
+                {
+                    EchoHandle = Bass.ChannelSetFX(stream, EffectType.Echo, 3);
+                }
+            }
+            else if (EchoHandle != 0)
+            {
+                Bass.ChannelRemoveFX(stream, EchoHandle);
+                EchoHandle = 0;
+            }
+
+            if (EchoHandle != 0)
+            {
+                Bass.FXSetParameters(EchoHandle, new EchoParameters
+                {
+                    // An audible, cross-channel delayed reflection recreates the rear-wall bounce.
+                    fDryMix = Math.Clamp(1f - EchoMix * 0.12f, 0.82f, 1f),
+                    fWetMix = EchoMix * 0.36f,
+                    fFeedback = 0.12f + EchoMix * 0.55f,
+                    fDelay = 0.10f + EchoMix * 0.30f,
+                    bStereo = info.Channels == 2 ? 1 : 0
+                });
+            }
+
+            EnsureOutputLimiterAttachedLocked(stream);
+        }
     }
 
     private void ApplyTransitionTone()
     {
-        if (Stream == 0)
+        lock (_state.EffectsGate)
         {
-            return;
-        }
+            var stream = Stream;
+            if (stream == 0)
+            {
+                return;
+            }
 
-        if (TransitionToneDepth <= 0.001f)
-        {
+            if (TransitionToneDepth <= 0.001f)
+            {
+                if (HighShelfHandle != 0)
+                {
+                    Bass.ChannelRemoveFX(stream, HighShelfHandle);
+                    HighShelfHandle = 0;
+                }
+
+                if (LowPassHandle != 0)
+                {
+                    Bass.ChannelRemoveFX(stream, LowPassHandle);
+                    LowPassHandle = 0;
+                }
+
+                return;
+            }
+
+            if (HighShelfHandle == 0)
+            {
+                HighShelfHandle = Bass.ChannelSetFX(stream, EffectType.BQF, 10);
+            }
+
             if (HighShelfHandle != 0)
             {
-                Bass.ChannelRemoveFX(Stream, HighShelfHandle);
-                HighShelfHandle = 0;
+                Bass.FXSetParameters(HighShelfHandle, new BQFParameters
+                {
+                    lFilter = BQFType.HighShelf,
+                    fCenter = DefaultHighShelfCenterHz,
+                    fGain = -24f * TransitionToneDepth,
+                    fS = 0.82f
+                });
+            }
+
+            if (LowPassHandle == 0)
+            {
+                LowPassHandle = Bass.ChannelSetFX(stream, EffectType.BQF, 11);
             }
 
             if (LowPassHandle != 0)
             {
-                Bass.ChannelRemoveFX(Stream, LowPassHandle);
-                LowPassHandle = 0;
+                Bass.FXSetParameters(LowPassHandle, new BQFParameters
+                {
+                    lFilter = BQFType.LowPass,
+                    fCenter = Math.Clamp(DefaultLowPassCutoffHz - TransitionToneDepth * 17200f, 800f, DefaultLowPassCutoffHz),
+                    fQ = 0.65f + TransitionToneDepth * 1.35f
+                });
             }
-
-            return;
-        }
-
-        if (HighShelfHandle == 0)
-        {
-            HighShelfHandle = Bass.ChannelSetFX(Stream, EffectType.BQF, 10);
-        }
-
-        if (HighShelfHandle != 0)
-        {
-            Bass.FXSetParameters(HighShelfHandle, new BQFParameters
-            {
-                lFilter = BQFType.HighShelf,
-                fCenter = DefaultHighShelfCenterHz,
-                fGain = -24f * TransitionToneDepth,
-                fS = 0.82f
-            });
-        }
-
-        if (LowPassHandle == 0)
-        {
-            LowPassHandle = Bass.ChannelSetFX(Stream, EffectType.BQF, 11);
-        }
-
-        if (LowPassHandle != 0)
-        {
-            Bass.FXSetParameters(LowPassHandle, new BQFParameters
-            {
-                lFilter = BQFType.LowPass,
-                fCenter = Math.Clamp(DefaultLowPassCutoffHz - TransitionToneDepth * 17200f, 800f, DefaultLowPassCutoffHz),
-                fQ = 0.65f + TransitionToneDepth * 1.35f
-            });
         }
     }
 
@@ -397,34 +409,43 @@ public partial class SimpleAudioPlayer
 
     private void StereoEnhancerDSP(int handle, int channel, IntPtr buffer, int length, IntPtr user)
     {
-        if (length == 0 || buffer == IntPtr.Zero)
+        if (length <= 0 || buffer == IntPtr.Zero)
         {
             return;
         }
 
-        var floatCount = length / 4;
-        if (DspBuffer.Length < floatCount)
+        try
         {
-            DspBuffer = new float[floatCount];
+            var floatCount = length / 4;
+            var dspBuffer = StereoDspBuffer;
+            if (dspBuffer.Length < floatCount)
+            {
+                dspBuffer = new float[floatCount];
+                StereoDspBuffer = dspBuffer;
+            }
+
+            Marshal.Copy(buffer, dspBuffer, 0, floatCount);
+
+            var sideGain = 1f + StereoWidth * 0.65f;
+            var normalization = 1f / MathF.Sqrt((1f + sideGain * sideGain) * 0.5f);
+            for (var i = 0; i < floatCount - 1; i += 2)
+            {
+                var l = dspBuffer[i];
+                var r = dspBuffer[i + 1];
+                var mid = (l + r) * 0.5f;
+                var side = (l - r) * 0.5f * sideGain;
+                var widenedLeft = (mid + side) * normalization;
+                var widenedRight = (mid - side) * normalization;
+                dspBuffer[i] = ApplyLiveHouseSaturation(widenedLeft);
+                dspBuffer[i + 1] = ApplyLiveHouseSaturation(widenedRight);
+            }
+
+            Marshal.Copy(dspBuffer, 0, buffer, floatCount);
         }
-
-        Marshal.Copy(buffer, DspBuffer, 0, floatCount);
-
-        var sideGain = 1f + StereoWidth * 0.65f;
-        var normalization = 1f / MathF.Sqrt((1f + sideGain * sideGain) * 0.5f);
-        for (var i = 0; i < floatCount - 1; i += 2)
+        catch
         {
-            var l = DspBuffer[i];
-            var r = DspBuffer[i + 1];
-            var mid = (l + r) * 0.5f;
-            var side = (l - r) * 0.5f * sideGain;
-            var widenedLeft = (mid + side) * normalization;
-            var widenedRight = (mid - side) * normalization;
-            DspBuffer[i] = ApplyLiveHouseSaturation(widenedLeft);
-            DspBuffer[i + 1] = ApplyLiveHouseSaturation(widenedRight);
+            // 禁止托管异常逃逸至原生 BASS 音频线程。
         }
-
-        Marshal.Copy(DspBuffer, 0, buffer, floatCount);
     }
 
     private static float ApplyLiveHouseSaturation(float sample)
@@ -433,21 +454,14 @@ public partial class SimpleAudioPlayer
                (1f + LiveHouseSaturation * MathF.Abs(sample));
     }
 
-    private void RearmOutputLimiter()
+    private void EnsureOutputLimiterAttachedLocked(int stream)
     {
-        if (Stream == 0)
+        if (stream == 0 || LimiterDspHandle != 0)
         {
             return;
         }
 
-        // New same-priority DSP/FX land after the limiter; re-append it so it always stays the last stage.
-        if (LimiterDspHandle != 0)
-        {
-            Bass.ChannelRemoveDSP(Stream, LimiterDspHandle);
-            LimiterDspHandle = 0;
-        }
-
-        LimiterDspHandle = Bass.ChannelSetDSP(Stream, _outputLimiterProc, IntPtr.Zero);
+        LimiterDspHandle = Bass.ChannelSetDSP(stream, _outputLimiterProc, IntPtr.Zero, OutputLimiterDspPriority);
         if (LimiterDspHandle == 0)
         {
             Console.WriteLine($"[BASS ChannelSetDSP Error] output limiter attach failed, error={Bass.LastError}");
@@ -456,25 +470,34 @@ public partial class SimpleAudioPlayer
 
     private void OutputLimiterDSP(int handle, int channel, IntPtr buffer, int length, IntPtr user)
     {
-        if (length == 0 || buffer == IntPtr.Zero)
+        if (length <= 0 || buffer == IntPtr.Zero)
         {
             return;
         }
 
-        var floatCount = length / 4;
-        if (DspBuffer.Length < floatCount)
+        try
         {
-            DspBuffer = new float[floatCount];
+            var floatCount = length / 4;
+            var dspBuffer = LimiterDspBuffer;
+            if (dspBuffer.Length < floatCount)
+            {
+                dspBuffer = new float[floatCount];
+                LimiterDspBuffer = dspBuffer;
+            }
+
+            Marshal.Copy(buffer, dspBuffer, 0, floatCount);
+
+            for (var i = 0; i < floatCount; i++)
+            {
+                dspBuffer[i] = ApplyOutputLimiter(dspBuffer[i]);
+            }
+
+            Marshal.Copy(dspBuffer, 0, buffer, floatCount);
         }
-
-        Marshal.Copy(buffer, DspBuffer, 0, floatCount);
-
-        for (var i = 0; i < floatCount; i++)
+        catch
         {
-            DspBuffer[i] = ApplyOutputLimiter(DspBuffer[i]);
+            // 禁止托管异常逃逸至原生 BASS 音频线程。
         }
-
-        Marshal.Copy(DspBuffer, 0, buffer, floatCount);
     }
 
     private static float ApplyOutputLimiter(float sample)

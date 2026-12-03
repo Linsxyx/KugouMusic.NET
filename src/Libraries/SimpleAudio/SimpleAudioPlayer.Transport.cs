@@ -223,16 +223,24 @@ public partial class SimpleAudioPlayer : IDisposable
         EndSyncProc = endSync;
         Bass.ChannelSetSync(createdStream, SyncFlags.End, 0, endSync, IntPtr.Zero);
 
-        PeakEqHandle = 0;
-        StereoDspHandle = 0;
-        ReverbHandle = 0;
-        ChorusHandle = 0;
-        EchoHandle = 0;
-        HighShelfHandle = 0;
-        LowPassHandle = 0;
-        LimiterDspHandle = 0;
-        TransitionGain = 1.0f;
-        TransitionToneDepth = 0f;
+        // 监听输出设备失效（如蓝牙断开、系统休眠唤醒或 CoreAudio/WASAPI 重置），在独立线程自动恢复播放设备。
+        SyncProcedure deviceFailSync = DeviceFailSync;
+        DeviceFailSyncProc = deviceFailSync;
+        Bass.ChannelSetSync(createdStream, SyncFlags.Stop | SyncFlags.Thread, 0, deviceFailSync, IntPtr.Zero);
+
+        lock (_state.EffectsGate)
+        {
+            PeakEqHandle = 0;
+            StereoDspHandle = 0;
+            ReverbHandle = 0;
+            ChorusHandle = 0;
+            EchoHandle = 0;
+            HighShelfHandle = 0;
+            LowPassHandle = 0;
+            LimiterDspHandle = 0;
+            TransitionGain = 1.0f;
+            TransitionToneDepth = 0f;
+        }
 
         ApplyEQ();
         ApplySpatialEffects();
@@ -281,15 +289,77 @@ public partial class SimpleAudioPlayer : IDisposable
         return true;
     }
 
-    public void Play()
+    public bool Play()
     {
-        if (Stream != 0)
+        var stream = Stream;
+        if (stream == 0)
         {
-            if (!Bass.ChannelPlay(Stream))
+            return false;
+        }
+
+        if (Bass.ChannelPlay(stream))
+        {
+            return true;
+        }
+
+        var error = Bass.LastError;
+        if (error is Errors.Start or Errors.Device or Errors.Init or Errors.NotPlaying or Errors.Driver)
+        {
+            if (TryRecoverPlayback(resumePlayback: true))
             {
-                LastErrorDetail = $"BASS ChannelPlay 失败: error={Bass.LastError}";
-                Console.WriteLine($"[Play Error] {Bass.LastError}");
+                return true;
             }
+
+            error = Bass.LastError;
+        }
+
+        LastErrorDetail = $"BASS ChannelPlay 失败: error={error}";
+        Console.WriteLine($"[Play Error] {error}");
+        return false;
+    }
+
+    // 输出设备失效或音频线程短暂停滞时，尝试重启/重新绑定输出设备并恢复播放。
+    public bool TryRecoverPlayback(bool resumePlayback = true)
+    {
+        lock (BassDeviceGate)
+        {
+            var stream = Stream;
+            if (stream == 0)
+            {
+                return false;
+            }
+
+            var currentDevice = Bass.ChannelGetDevice(stream);
+            if (currentDevice > 0)
+            {
+                Bass.CurrentDevice = currentDevice;
+                Bass.Start();
+            }
+
+            if (resumePlayback && Bass.ChannelPlay(stream))
+            {
+                return true;
+            }
+
+            if (!TryInitializeOutputDevice(_preferredOutputDeviceId, out var actualDeviceId))
+            {
+                _preferredOutputDeviceId = Bass.DefaultDevice;
+                if (!TryInitializeOutputDevice(Bass.DefaultDevice, out actualDeviceId))
+                {
+                    return false;
+                }
+            }
+
+            if (Bass.ChannelGetDevice(stream) != actualDeviceId)
+            {
+                Bass.ChannelSetDevice(stream, actualDeviceId);
+            }
+
+            Bass.CurrentDevice = actualDeviceId;
+            Bass.Start();
+            UpdateActualVolume();
+
+            return !resumePlayback || Bass.ChannelPlay(stream);
         }
     }
 
@@ -327,8 +397,21 @@ public partial class SimpleAudioPlayer : IDisposable
             _state.SourceChannelLayoutName = string.Empty;
             _state.OutputChannelLayoutName = string.Empty;
             _state.ReloadableSourcePath = null;
-            TransitionGain = 1.0f;
-            TransitionToneDepth = 0f;
+            EndSyncProc = null;
+            DeviceFailSyncProc = null;
+            lock (_state.EffectsGate)
+            {
+                PeakEqHandle = 0;
+                StereoDspHandle = 0;
+                ReverbHandle = 0;
+                ChorusHandle = 0;
+                EchoHandle = 0;
+                HighShelfHandle = 0;
+                LowPassHandle = 0;
+                LimiterDspHandle = 0;
+                TransitionGain = 1.0f;
+                TransitionToneDepth = 0f;
+            }
         }
 
         // 先唤醒可能阻塞在 Read 回调里的自定义流（含正在锁外打开中的流），避免 Bass.StreamFree 或并发 Load 卡住。
@@ -516,34 +599,72 @@ public partial class SimpleAudioPlayer : IDisposable
 
     private void UpdateActualVolume()
     {
-        if (Stream != 0)
+        lock (_state.EffectsGate)
         {
-            var hasSpatialFx = StereoWidth > 0.001f || ReverbAmount > 0.001f || ChorusMix > 0.001f || EchoMix > 0.001f;
-            var toneHeadroom = TransitionToneDepth > 0.001f ? 0.9f : 1.0f;
-            var headroom = hasSpatialFx || CurrentEq.Any(g => g > 3f) ? 0.8f : 1.0f;
-            var actualVolume = (float)Math.Pow(UserVolume, 2) * VolumeNormalizationGain * headroom * toneHeadroom *
-                               Math.Clamp(TransitionGain, 0f, 1.25f);
-            // The composite gain can exceed 1.0 (normalization x transition x user volume). Digital
-            // amplification past full scale clips at the DAC, and the volume attribute applies after
-            // the output limiter, so clamp it to 1.0 to keep the limiter effective.
-            Bass.ChannelSetAttribute(Stream, ChannelAttribute.Volume, Math.Clamp(actualVolume, 0f, 1f));
+            var stream = Stream;
+            if (stream != 0)
+            {
+                var hasSpatialFx = StereoWidth > 0.001f || ReverbAmount > 0.001f || ChorusMix > 0.001f || EchoMix > 0.001f;
+                var toneHeadroom = TransitionToneDepth > 0.001f ? 0.9f : 1.0f;
+                var headroom = hasSpatialFx || CurrentEq.Any(g => g > 3f) ? 0.8f : 1.0f;
+                var actualVolume = (float)Math.Pow(UserVolume, 2) * VolumeNormalizationGain * headroom * toneHeadroom *
+                                   Math.Clamp(TransitionGain, 0f, 1.25f);
+                // The composite gain can exceed 1.0 (normalization x transition x user volume). Digital
+                // amplification past full scale clips at the DAC, and the volume attribute applies after
+                // the output limiter, so clamp it to 1.0 to keep the limiter effective.
+                Bass.ChannelSetAttribute(stream, ChannelAttribute.Volume, Math.Clamp(actualVolume, 0f, 1f));
+            }
         }
     }
 
     private void ApplyPlaybackSpeed()
     {
-        if (Stream == 0)
+        lock (_state.EffectsGate)
         {
-            return;
-        }
+            var stream = Stream;
+            if (stream == 0)
+            {
+                return;
+            }
 
-        var tempoPercent = (PlaybackSpeed - 1.0f) * 100.0f;
-        Bass.ChannelSetAttribute(Stream, ChannelAttribute.Tempo, tempoPercent);
+            var tempoPercent = (PlaybackSpeed - 1.0f) * 100.0f;
+            Bass.ChannelSetAttribute(stream, ChannelAttribute.Tempo, tempoPercent);
+        }
     }
 
     private void EndSync(int handle, int channel, int data, IntPtr user)
     {
         PlaybackEnded?.Invoke();
+    }
+
+    private void DeviceFailSync(int handle, int channel, int data, IntPtr user)
+    {
+        if (channel == 0 || Interlocked.CompareExchange(ref _state.IsRecoveringDevice, 1, 0) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(150).ConfigureAwait(false);
+                if (Stream != channel)
+                {
+                    return;
+                }
+
+                TryRecoverPlayback(resumePlayback: true);
+            }
+            catch
+            {
+                // Best-effort device recovery.
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _state.IsRecoveringDevice, 0);
+            }
+        });
     }
 
     private static string GetBassPluginName(string baseName)

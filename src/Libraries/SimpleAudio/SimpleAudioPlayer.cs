@@ -45,10 +45,16 @@ public partial class SimpleAudioPlayer
         set => _state.CurrentEQ = value;
     }
 
-    private float[] DspBuffer
+    private float[] StereoDspBuffer
     {
-        get => _state.DspBuffer;
-        set => _state.DspBuffer = value;
+        get => _state.StereoDspBuffer;
+        set => _state.StereoDspBuffer = value;
+    }
+
+    private float[] LimiterDspBuffer
+    {
+        get => _state.LimiterDspBuffer;
+        set => _state.LimiterDspBuffer = value;
     }
 
     private int EchoHandle
@@ -67,6 +73,12 @@ public partial class SimpleAudioPlayer
     {
         get => _state.EndSyncProc;
         set => _state.EndSyncProc = value;
+    }
+
+    private SyncProcedure? DeviceFailSyncProc
+    {
+        get => _state.DeviceFailSyncProc;
+        set => _state.DeviceFailSyncProc = value;
     }
 
     private int HighShelfHandle
@@ -283,7 +295,9 @@ public partial class SimpleAudioPlayer
 
     public bool IsStopped => Stream == 0 || Bass.ChannelIsActive(Stream) == PlaybackState.Stopped;
 
-    public bool IsStalled => Stream != 0 && Bass.ChannelIsActive(Stream) == PlaybackState.Stalled;
+    public bool IsStalled =>
+        (Stream != 0 && Bass.ChannelIsActive(Stream) == PlaybackState.Stalled) ||
+        (SourceStream != 0 && SourceStream != Stream && Bass.ChannelIsActive(SourceStream) == PlaybackState.Stalled);
 
     public AudioChannelMode ChannelMode => _state.ChannelMode;
 
@@ -352,9 +366,10 @@ public partial class SimpleAudioPlayer
             return;
         }
 
+        // Windows/macOS/Linux 均启用 Default 虚拟设备，使播放流自动跟随系统默认输出切换（如蓝牙耳机插拔/重连）。
+        Bass.Configure(Configuration.IncludeDefaultDevice, true);
         if (OperatingSystem.IsWindows())
         {
-            Bass.Configure(Configuration.IncludeDefaultDevice, true);
             Bass.Configure(Configuration.UnicodeDeviceInformation, true);
         }
 

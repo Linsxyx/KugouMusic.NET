@@ -307,6 +307,76 @@ public sealed class RemoteAudioStreamingTests
         Assert.True(stopSw.Elapsed < TimeSpan.FromSeconds(1.5), $"停止持续流不应卡顿，实际耗时 {stopSw.Elapsed.TotalMilliseconds:F0}ms");
     }
 
+    [Fact]
+    public async Task OpenPlaybackSourceAsync_MidDownloadDisconnect_ResumesViaRangeAndCompletes()
+    {
+        var wavData = CreateSyntheticWav(durationSeconds: 2);
+        var disconnectPoint = wavData.Length / 3;
+        var fullRequests = 0;
+        var resumeRangeRequests = 0;
+
+        await using var server = new LocalTestHttpServer(async (_, headers, stream, ct) =>
+        {
+            if (headers.TryGetValue("Range", out var rangeValue) && TryParseRange(rangeValue, wavData.Length, out var start, out var end))
+            {
+                Interlocked.Increment(ref resumeRangeRequests);
+                var sliceLength = end - start + 1;
+                var rangeHeader =
+                    $"HTTP/1.1 206 Partial Content\r\n" +
+                    $"Content-Type: audio/wav\r\n" +
+                    $"Accept-Ranges: bytes\r\n" +
+                    $"Content-Range: bytes {start}-{end}/{wavData.Length}\r\n" +
+                    $"Content-Length: {sliceLength}\r\n" +
+                    $"Connection: close\r\n\r\n";
+                await stream.WriteAsync(Encoding.ASCII.GetBytes(rangeHeader), ct);
+                await stream.WriteAsync(wavData.AsMemory((int)start, (int)sliceLength), ct);
+                await stream.FlushAsync(ct);
+                return;
+            }
+
+            Interlocked.Increment(ref fullRequests);
+            var fullHeader =
+                $"HTTP/1.1 200 OK\r\n" +
+                $"Content-Type: audio/wav\r\n" +
+                $"Accept-Ranges: bytes\r\n" +
+                $"Content-Length: {wavData.Length}\r\n" +
+                $"Connection: close\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(fullHeader), ct);
+            // 故意只发前 1/3 后直接断开连接，模拟 CDN 中途断流。
+            await stream.WriteAsync(wavData.AsMemory(0, disconnectPoint), ct);
+            await stream.FlushAsync(ct);
+        });
+
+        var url = $"{server.BaseUrl}/disconnect-{Guid.NewGuid():N}.wav";
+        using var httpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        using var playbackSource = await RemoteAudioCache.OpenPlaybackSourceAsync(url, httpClient);
+        Assert.NotNull(playbackSource.Stream);
+
+        // 顺序读取整个流，验证断点续传后能无损读完全部字节而不提前 EOF 或卡死。
+        var actual = new byte[wavData.Length];
+        var totalRead = 0;
+        while (totalRead < actual.Length)
+        {
+            var n = playbackSource.Stream!.Read(actual, totalRead, Math.Min(16 * 1024, actual.Length - totalRead));
+            if (n <= 0)
+            {
+                break;
+            }
+
+            totalRead += n;
+        }
+
+        Assert.Equal(wavData.Length, totalRead);
+        Assert.Equal(wavData, actual);
+        Assert.Equal(1, Volatile.Read(ref fullRequests));
+        Assert.True(Volatile.Read(ref resumeRangeRequests) >= 1, "应通过 Range 断点续传补齐剩余音频数据。");
+
+        var completedPath = await RemoteAudioCache.ResolveCompletedFileAsync(url, httpClient);
+        Assert.False(string.IsNullOrWhiteSpace(completedPath));
+        Assert.True(File.Exists(completedPath));
+        Assert.Equal(wavData.Length, new FileInfo(completedPath!).Length);
+    }
+
     private static byte[] CreateSyntheticWav(int durationSeconds)
     {
         const int sampleRate = 44100;

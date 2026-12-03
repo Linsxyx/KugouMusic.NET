@@ -89,6 +89,11 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private long _seekSequence;
     private bool _isSeekWorkerRunning;
     private bool _suppressSeekOnPositionChange;
+    private double _watchdogLastPositionSeconds = -1;
+    private long _watchdogStalledSinceTick;
+    private long _watchdogStoppedSinceTick;
+    private int _watchdogRecoveryAttempts;
+    private int _isWatchdogRecovering;
     private bool _isAnalyzingTransition;
     [ObservableProperty]
     public partial bool IsBuffering { get; set; }
@@ -363,7 +368,17 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
                 _consecutiveFailures = 0;
                 _player.SetVolume(MusicVolume);
-                _player.Play();
+                if (!_player.Play())
+                {
+                    HandlePlayError(
+                        song,
+                        requestVersion,
+                        "音频流启动播放失败",
+                        _player.LastErrorDetail ?? "播放器启动输出失败");
+                    return;
+                }
+
+                ResetPlaybackWatchdog();
                 IsPlayingAudio = true;
                 TotalDurationSeconds =
                     song.DurationSeconds > 0 ? song.DurationSeconds : _player.GetDuration().TotalSeconds;
@@ -380,10 +395,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                         currentLoadCts.Token);
                 }
 
-                if (!_player.IsActiveLiveStream)
-                {
-                    _ = EnsurePreparedNextTrackAsync(requestVersion, currentLoadCts.Token);
-                }
+                // 下一首预加载由 OnPlaybackTimerTick 在剩余时间进入 PreloadWindowSec（18s）时按需触发，
+                // 避免歌曲刚开播就过早申请并闲置下一首远程流导致签名过期或连接断流。
             }
             else
             {

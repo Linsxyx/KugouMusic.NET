@@ -12,15 +12,27 @@ namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class PlayerViewModel
 {
+    private const long WatchdogStallThresholdMs = 6000;
+    private const long WatchdogStoppedThresholdMs = 1500;
+    private const int MaxWatchdogRecoveryAttempts = 2;
+
     private void OnPlaybackTimerTick(object? sender, EventArgs e)
     {
-        if (_player.IsStopped || IsDraggingProgress || HasPendingSeek())
+        if (IsDraggingProgress || HasPendingSeek())
             return;
 
+        if (_player.IsStopped)
+        {
+            HandleStoppedWhilePlayingWatchdog();
+            return;
+        }
+
+        _watchdogStoppedSinceTick = 0;
         IsBuffering = _player.IsStalled;
 
         var pos = _player.GetPosition();
         SetCurrentPositionSilently(pos.TotalSeconds);
+        CheckPlaybackStallWatchdog(pos.TotalSeconds);
 
         // The FFT snapshot is only consumed by the visualizer and by transition
         // telemetry inside the analysis window; skip the BASS FFT otherwise.
@@ -85,8 +97,115 @@ public partial class PlayerViewModel
 
         IsDraggingProgress = false;
         var clamped = ClampSeekSeconds(targetSeconds);
+        ResetPlaybackWatchdog();
         SetCurrentPositionSilently(clamped);
         RequestSeek(clamped);
+    }
+
+    private void ResetPlaybackWatchdog()
+    {
+        _watchdogLastPositionSeconds = -1;
+        _watchdogStalledSinceTick = 0;
+        _watchdogStoppedSinceTick = 0;
+        _watchdogRecoveryAttempts = 0;
+    }
+
+    private void HandleStoppedWhilePlayingWatchdog()
+    {
+        if (!IsPlayingAudio)
+            return;
+
+        var now = Environment.TickCount64;
+        if (_watchdogStoppedSinceTick == 0)
+        {
+            _watchdogStoppedSinceTick = now;
+            return;
+        }
+
+        if (now - _watchdogStoppedSinceTick < WatchdogStoppedThresholdMs)
+            return;
+
+        _watchdogStoppedSinceTick = now;
+        if (_watchdogRecoveryAttempts < MaxWatchdogRecoveryAttempts)
+        {
+            _watchdogRecoveryAttempts++;
+            TriggerBackgroundPlaybackRecovery("检测到音频意外停止");
+        }
+        else
+        {
+            IsBuffering = false;
+            IsPlayingAudio = false;
+            _playbackTimer.Stop();
+            ResetVisualizerBars();
+        }
+    }
+
+    private void CheckPlaybackStallWatchdog(double positionSeconds)
+    {
+        if (!IsPlayingAudio || _player.IsPaused)
+        {
+            _watchdogStalledSinceTick = 0;
+            _watchdogLastPositionSeconds = positionSeconds;
+            return;
+        }
+
+        if (_watchdogLastPositionSeconds < 0 || Math.Abs(positionSeconds - _watchdogLastPositionSeconds) >= 0.005)
+        {
+            _watchdogLastPositionSeconds = positionSeconds;
+            _watchdogStalledSinceTick = 0;
+            _watchdogRecoveryAttempts = 0;
+            return;
+        }
+
+        var now = Environment.TickCount64;
+        if (_watchdogStalledSinceTick == 0)
+        {
+            _watchdogStalledSinceTick = now;
+            return;
+        }
+
+        if (now - _watchdogStalledSinceTick < WatchdogStallThresholdMs ||
+            _watchdogRecoveryAttempts >= MaxWatchdogRecoveryAttempts)
+        {
+            return;
+        }
+
+        _watchdogStalledSinceTick = now;
+        _watchdogRecoveryAttempts++;
+        TriggerBackgroundPlaybackRecovery("检测到音频播放进度持续停滞");
+    }
+
+    private void TriggerBackgroundPlaybackRecovery(string reason)
+    {
+        if (Volatile.Read(ref _disposeState) != 0 ||
+            Interlocked.CompareExchange(ref _isWatchdogRecovering, 1, 0) != 0)
+        {
+            return;
+        }
+
+        var playVersion = Volatile.Read(ref _playRequestVersion);
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                if (Volatile.Read(ref _disposeState) != 0 ||
+                    playVersion != Volatile.Read(ref _playRequestVersion))
+                {
+                    return;
+                }
+
+                var recovered = _player.TryRecoverPlayback();
+                _logger.LogWarning("{Reason}，尝试恢复音频输出: recovered={Recovered}", reason, recovered);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "后台恢复音频输出失败");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isWatchdogRecovering, 0);
+            }
+        });
     }
 
     private void SetCurrentPositionSilently(double seconds)
