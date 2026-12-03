@@ -222,6 +222,13 @@ xattr -dr com.apple.quarantine /Applications/KugouAvaloniaPlayer.app
 
 完整版本历史请查看 [Releases](https://github.com/Linsxyx/KugouMusic.NET/releases)。
 
+### v5.0.0
+- UI全面升级，底部控制栏支持多种材质
+- 酷狗历史记录同步云端，全面改造历史记录页面
+- 支持听歌识曲
+- 播放列表支持拖拽更改播放顺序
+- 修复部分已知问题
+  
 ### v4.3.0
 - 优化导航栏相关交互
 - 支持更多音频格式，增强多声道支持
@@ -235,12 +242,7 @@ xattr -dr com.apple.quarantine /Applications/KugouAvaloniaPlayer.app
 - 优化设置页面
 - 修复部分已知问题
 
-### v4.1.0
-- 修复linux-arm64 无法正常使用
-- 修复部分已知问题
-
 ## 开发者入口
-
 这个仓库不只有播放器本体，也包含围绕酷狗能力做的几个底层项目。
 
 - `src/Apps/KugouAvaloniaPlayer`：Avalonia 桌面客户端，也就是现在的 `KA Music`
