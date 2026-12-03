@@ -142,4 +142,47 @@ public partial class PlaylistItem : ObservableObject
 
     [ObservableProperty]
     public partial bool IsLikePlaylist { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SourceBadgeText))]
+    [NotifyPropertyChangedFor(nameof(IsFolderSource))]
+    [NotifyPropertyChangedFor(nameof(IsJellyfinSource))]
+    [NotifyPropertyChangedFor(nameof(IsManualSource))]
+    public partial string LocalKind { get; set; } = "";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UpdatedAtText))]
+    public partial DateTime UpdatedAt { get; set; }
+
+    public bool IsFolderSource => string.Equals(LocalKind, "ImportedFolder", StringComparison.Ordinal);
+
+    public bool IsJellyfinSource => string.Equals(LocalKind, "JellyfinLibrary", StringComparison.Ordinal);
+
+    public bool IsManualSource => !IsFolderSource && !IsJellyfinSource;
+
+    public string SourceBadgeText => LocalKind switch
+    {
+        "ImportedFolder" => "本地文件夹",
+        "JellyfinLibrary" => "Jellyfin",
+        _ => "自建"
+    };
+
+    public string UpdatedAtText
+    {
+        get
+        {
+            if (UpdatedAt == default)
+                return "";
+
+            var localTime = UpdatedAt.Kind == DateTimeKind.Utc ? UpdatedAt.ToLocalTime() : UpdatedAt;
+            var today = DateTime.Today;
+            if (localTime.Date == today)
+                return $"今天 {localTime:HH:mm}";
+            if (localTime.Date == today.AddDays(-1))
+                return $"昨天 {localTime:HH:mm}";
+            return localTime.Year == today.Year
+                ? localTime.ToString("MM/dd HH:mm")
+                : localTime.ToString("yyyy/MM/dd");
+        }
+    }
 }

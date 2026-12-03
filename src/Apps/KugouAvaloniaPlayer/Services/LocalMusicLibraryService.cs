@@ -65,7 +65,13 @@ public interface ILocalMusicLibraryService {
     Task SetTrackCoverAsync(long trackId, string coverPath, CancellationToken cancellationToken = default);
 }
 
-public sealed record LocalPlaylistSummary(long Id, string Name, string? CoverPath, int TrackCount, DateTime UpdatedAt);
+public sealed record LocalPlaylistSummary(
+    long Id,
+    string Name,
+    string? CoverPath,
+    int TrackCount,
+    DateTime UpdatedAt,
+    string Kind = LocalMusicLibraryService.PlaylistKindManual);
 
 public sealed record LocalTrackItem(
     long Id,
@@ -86,9 +92,9 @@ public sealed record LocalTrackSearchResult(
 
 public sealed class LocalMusicLibraryService(IJellyfinClient jellyfinClient, ILogger<LocalMusicLibraryService> logger)
     : ILocalMusicLibraryService {
-    private const string PlaylistKindManual = "Manual";
-    private const string PlaylistKindImportedFolder = "ImportedFolder";
-    private const string PlaylistKindJellyfinLibrary = "JellyfinLibrary";
+    public const string PlaylistKindManual = "Manual";
+    public const string PlaylistKindImportedFolder = "ImportedFolder";
+    public const string PlaylistKindJellyfinLibrary = "JellyfinLibrary";
     private const string SourceTypeLocalFile = "LocalFile";
     private const int LocalImportBatchSize = 32;
     public const string SourceTypeJellyfin = "Jellyfin";
@@ -269,7 +275,7 @@ public sealed class LocalMusicLibraryService(IJellyfinClient jellyfinClient, ILo
         await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-                              SELECT p.id, p.name, p.cover_path, p.updated_at,
+                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind,
                                      (SELECT COUNT(*) FROM playlist_tracks pt2 WHERE pt2.playlist_id = p.id) AS track_count
                               FROM playlist_tracks pt
                               INNER JOIN playlists p ON p.id = pt.playlist_id
@@ -851,11 +857,11 @@ public sealed class LocalMusicLibraryService(IJellyfinClient jellyfinClient, ILo
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-                              SELECT p.id, p.name, p.cover_path, p.updated_at, COUNT(pt.track_id) AS track_count
+                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind, COUNT(pt.track_id) AS track_count
                               FROM playlists p
                               LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
                               WHERE p.id = $playlistId
-                              GROUP BY p.id, p.name, p.cover_path, p.updated_at
+                              GROUP BY p.id, p.name, p.cover_path, p.updated_at, p.kind
                               LIMIT 1;
                               """;
         command.Parameters.AddWithValue("$playlistId", playlistId);
@@ -872,10 +878,10 @@ public sealed class LocalMusicLibraryService(IJellyfinClient jellyfinClient, ILo
         CancellationToken cancellationToken) {
         await using var command = connection.CreateCommand();
         command.CommandText = """
-                              SELECT p.id, p.name, p.cover_path, p.updated_at, COUNT(pt.track_id) AS track_count
+                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind, COUNT(pt.track_id) AS track_count
                               FROM playlists p
                               LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-                              GROUP BY p.id, p.name, p.cover_path, p.updated_at
+                              GROUP BY p.id, p.name, p.cover_path, p.updated_at, p.kind
                               ORDER BY p.updated_at DESC, p.id DESC;
                               """;
 
@@ -1270,7 +1276,8 @@ public sealed class LocalMusicLibraryService(IJellyfinClient jellyfinClient, ILo
             reader.GetString(reader.GetOrdinal("name")),
             GetNullableString(reader, "cover_path"),
             Convert.ToInt32(reader.GetInt64(reader.GetOrdinal("track_count"))),
-            AppDatabase.ReadDateTime(reader, "updated_at"));
+            AppDatabase.ReadDateTime(reader, "updated_at"),
+            GetNullableString(reader, "kind") ?? PlaylistKindManual);
     }
 
     private static LocalTrackItem ReadTrackItem(SqliteDataReader reader) {

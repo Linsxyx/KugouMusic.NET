@@ -28,12 +28,21 @@ public partial class DiscoverTopCard : ObservableObject
     public partial string Description { get; set; } = "";
 
     [ObservableProperty]
+    public partial bool IsActive { get; set; }
+
+    [ObservableProperty]
     public partial string SongSummary { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string TagLabel { get; set; } = "";
 
     [ObservableProperty]
     public partial string Title { get; set; } = "";
 
+    public string TrackCountText => $"{Songs.Count} 首精选";
+
     public AvaloniaList<SongItem> Songs { get; } = [];
+    public AvaloniaList<SongItem> PreviewSongs { get; } = [];
 }
 
 public partial class DiscoverPlaylist : ObservableObject
@@ -57,10 +66,12 @@ public partial class DiscoverPlaylist : ObservableObject
     public partial long PlayCount { get; set; }
 
     public string PlayCountText => FormatPlayCount(PlayCount);
+    public bool HasPlayCount => PlayCount > 0;
 
     partial void OnPlayCountChanged(long value)
     {
         OnPropertyChanged(nameof(PlayCountText));
+        OnPropertyChanged(nameof(HasPlayCount));
     }
 
     private static string FormatPlayCount(long value)
@@ -78,6 +89,8 @@ public partial class DiscoverPlaylist : ObservableObject
 public sealed class DiscoverRankSongPreview
 {
     public int Index { get; init; }
+
+    public bool IsFirst => Index == 1;
 
     public string Name { get; init; } = "";
 }
@@ -105,12 +118,12 @@ public partial class DiscoverViewModel : PageViewModelBase
 
     private static readonly DiscoverTopCardDefinition[] TopCardDefinitions =
     [
-        new(1, "私人专属好歌"),
-        new(2, "经典怀旧金曲"),
-        new(3, "热门好歌精选"),
-        new(4, "小众宝藏佳作"),
-        new(5, "潮流尝鲜"),
-        new(6, "VIP 专属推荐")
+        new(1, "私人专属好歌", "私人定制"),
+        new(2, "经典怀旧金曲", "时光金曲"),
+        new(3, "热门好歌精选", "热播精选"),
+        new(4, "小众宝藏佳作", "小众宝藏"),
+        new(5, "潮流尝鲜", "前沿新声"),
+        new(6, "VIP 专属推荐", "VIP 甄选")
     ];
 
     private readonly RecommendClient _discoveryClient;
@@ -118,6 +131,7 @@ public partial class DiscoverViewModel : PageViewModelBase
     private readonly ILogger<DiscoverViewModel> _logger;
     private readonly IMessenger _messenger;
     private readonly INavigationService _navigationService;
+    private readonly IPlaybackCommands _playbackCommands;
     private readonly PlaylistClient _playlistClient;
     private readonly RankClient _rankClient;
     private readonly RankViewModel _rankViewModel;
@@ -125,7 +139,12 @@ public partial class DiscoverViewModel : PageViewModelBase
     private DetailSource _detailSource = DetailSource.None;
     private bool _hasMoreSongs = true;
     private int _playlistLoadVersion;
+    private int _playlistsChannelVersion;
     private int _songPage = 1;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveTopCard))]
+    public partial DiscoverTopCard? ActiveTopCard { get; set; }
 
     [ObservableProperty]
     public partial string DetailCover { get; set; } = DefaultCardCover;
@@ -143,13 +162,20 @@ public partial class DiscoverViewModel : PageViewModelBase
     public partial bool IsLoadingMoreSongs { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowPlaylistsEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowPlaylistsContent))]
     public partial bool IsPlaylistsLoading { get; set; }
 
     [ObservableProperty]
     public partial bool IsShowingSongs { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTopCardsEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowTopCardsContent))]
     public partial bool IsTopCardsLoading { get; set; }
+
+    [ObservableProperty]
+    public partial int SelectedPlaylistChannelIndex { get; set; }
 
     [ObservableProperty]
     public partial DiscoverPlaylist? SelectedPlaylist { get; set; }
@@ -164,6 +190,7 @@ public partial class DiscoverViewModel : PageViewModelBase
         RankViewModel rankViewModel,
         IDiscoverTagViewModelFactory discoverTagViewModelFactory,
         INavigationService navigationService,
+        IPlaybackCommands playbackCommands,
         IKugouToastManager toastManager,
         IMessenger messenger,
         ILogger<DiscoverViewModel> logger)
@@ -174,6 +201,7 @@ public partial class DiscoverViewModel : PageViewModelBase
         _rankViewModel = rankViewModel;
         _discoverTagViewModelFactory = discoverTagViewModelFactory;
         _navigationService = navigationService;
+        _playbackCommands = playbackCommands;
         _toastManager = toastManager;
         _messenger = messenger;
         _logger = logger;
@@ -184,6 +212,16 @@ public partial class DiscoverViewModel : PageViewModelBase
     public override string Icon => "/Assets/tag-svgrepo-com.svg";
 
     public bool CanCollectSelectedPlaylist => SelectedPlaylist is not null;
+    public bool HasActiveTopCard => ActiveTopCard is not null;
+    public bool HasTopCards => TopCards.Count > 0;
+    public bool HasPlaylists => Playlists.Count > 0;
+    public bool HasRanks => RankCards.Count > 0;
+    public bool ShowTopCardsContent => !IsTopCardsLoading && HasTopCards;
+    public bool ShowTopCardsEmpty => !IsTopCardsLoading && !HasTopCards;
+    public bool ShowPlaylistsContent => !IsPlaylistsLoading && HasPlaylists;
+    public bool ShowPlaylistsEmpty => !IsPlaylistsLoading && !HasPlaylists;
+    public bool ShowRanksContent => !IsRanksLoading && HasRanks;
+    public bool ShowRanksEmpty => !IsRanksLoading && !HasRanks;
     public AvaloniaList<DiscoverPlaylist> Playlists { get; } = [];
     public AvaloniaList<DiscoverRankCard> RankCards { get; } = [];
     public AvaloniaList<SongItem> SelectedDetailSongs { get; } = [];
@@ -191,6 +229,8 @@ public partial class DiscoverViewModel : PageViewModelBase
     public AvaloniaList<DiscoverTopCard> TopCards { get; } = [];
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowRanksEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowRanksContent))]
     public partial bool IsRanksLoading { get; set; }
 
     partial void OnSelectedPlaylistChanged(DiscoverPlaylist? value)
@@ -198,14 +238,24 @@ public partial class DiscoverViewModel : PageViewModelBase
         OnPropertyChanged(nameof(CanCollectSelectedPlaylist));
     }
 
+    partial void OnSelectedPlaylistChannelIndexChanged(int value)
+    {
+        var channelVersion = ++_playlistsChannelVersion;
+        _ = LoadRecommendedPlaylistsAsync(_playlistLoadVersion, channelVersion);
+    }
+
     public async Task LoadContentAsync()
     {
         var version = ++_playlistLoadVersion;
+        var channelVersion = ++_playlistsChannelVersion;
         IsLoading = true;
 
         try
         {
-            await Task.WhenAll(LoadTopCardsAsync(), LoadRecommendedPlaylistsAsync(version), LoadRankCardsAsync(version));
+            await Task.WhenAll(
+                LoadTopCardsAsync(),
+                LoadRecommendedPlaylistsAsync(version, channelVersion),
+                LoadRankCardsAsync(version));
         }
         finally
         {
@@ -218,6 +268,99 @@ public partial class DiscoverViewModel : PageViewModelBase
     private async Task RefreshDiscovery()
     {
         await LoadContentAsync();
+    }
+
+    [RelayCommand]
+    private async Task RetryTopCards()
+    {
+        await LoadTopCardsAsync();
+    }
+
+    [RelayCommand]
+    private async Task RetryPlaylists()
+    {
+        var channelVersion = ++_playlistsChannelVersion;
+        await LoadRecommendedPlaylistsAsync(_playlistLoadVersion, channelVersion);
+    }
+
+    [RelayCommand]
+    private async Task RetryRanks()
+    {
+        await LoadRankCardsAsync(_playlistLoadVersion);
+    }
+
+    [RelayCommand]
+    private void SelectTopCard(DiscoverTopCard? card)
+    {
+        if (card is null)
+            return;
+
+        foreach (var item in TopCards)
+            item.IsActive = ReferenceEquals(item, card);
+
+        ActiveTopCard = card;
+    }
+
+    [RelayCommand]
+    private void OpenActiveTopCard()
+    {
+        OpenTopCard(ActiveTopCard);
+    }
+
+    [RelayCommand]
+    private async Task PlayActiveTopCard()
+    {
+        if (ActiveTopCard is null || ActiveTopCard.Songs.Count == 0)
+            return;
+
+        await _playbackCommands.PlayAsync(ActiveTopCard.Songs[0], ActiveTopCard.Songs);
+    }
+
+    [RelayCommand]
+    private async Task PlayTopCardSong(SongItem? song)
+    {
+        if (song is null)
+            return;
+
+        await _playbackCommands.PlayAsync(song, ActiveTopCard?.Songs);
+    }
+
+    [RelayCommand]
+    private async Task PlayPlaylist(DiscoverPlaylist? playlist)
+    {
+        if (playlist is null || string.IsNullOrWhiteSpace(playlist.GlobalId))
+            return;
+
+        try
+        {
+            var data = await _playlistClient.GetSongsAsync(playlist.GlobalId, 1, PlaylistSongPageSize);
+            var songs = data?.Songs;
+            if (songs is null || songs.Count == 0)
+            {
+                ShowWarning("歌单为空", $"「{playlist.Name}」中暂无可播放歌曲。");
+                return;
+            }
+
+            var songItems = songs.AsValueEnumerable().Select(s => new SongItem
+            {
+                Name = s.Name,
+                Singer = s.Singers.Count > 0 ? string.Join("、", s.Singers.AsValueEnumerable().Select(x => x.Name).ToArray()) : "未知",
+                Hash = s.Hash,
+                AlbumId = s.AlbumId,
+                AlbumName = s.Album?.Name ?? "",
+                FileId = s.FileId,
+                Singers = s.Singers,
+                Cover = string.IsNullOrWhiteSpace(s.Cover) ? DefaultSongCover : s.Cover,
+                DurationSeconds = s.DurationMs / 1000.0
+            }).ToArray();
+
+            await _playbackCommands.PlayAsync(songItems[0], songItems);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "直接播放推荐歌单失败 globalId={GlobalId}", playlist.GlobalId);
+            ShowWarning("播放失败", ex.Message);
+        }
     }
 
     [RelayCommand]
@@ -363,10 +506,24 @@ public partial class DiscoverViewModel : PageViewModelBase
 
             TopCards.Clear();
             TopCards.AddRange(cards);
+
+            var activeCard = ActiveTopCard is not null
+                ? cards.AsValueEnumerable().FirstOrDefault(c => c.CardId == ActiveTopCard.CardId) ?? cards.AsValueEnumerable().FirstOrDefault()
+                : cards.AsValueEnumerable().FirstOrDefault();
+
+            foreach (var item in TopCards)
+                item.IsActive = ReferenceEquals(item, activeCard);
+
+            ActiveTopCard = activeCard;
+            OnPropertyChanged(nameof(HasTopCards));
+            OnPropertyChanged(nameof(ShowTopCardsContent));
+            OnPropertyChanged(nameof(ShowTopCardsEmpty));
         }
         finally
         {
             IsTopCardsLoading = false;
+            OnPropertyChanged(nameof(ShowTopCardsContent));
+            OnPropertyChanged(nameof(ShowTopCardsEmpty));
         }
     }
 
@@ -384,13 +541,14 @@ public partial class DiscoverViewModel : PageViewModelBase
         }
     }
 
-    private async Task LoadRecommendedPlaylistsAsync(int version)
+    private async Task LoadRecommendedPlaylistsAsync(int version, int channelVersion)
     {
         IsPlaylistsLoading = true;
+        var categoryId = SelectedPlaylistChannelIndex == 1 ? 11292 : 0;
         try
         {
-            var result = await _discoveryClient.GetRecommendedPlaylistsAsync(page: 1, pageSize: PlaylistPageSize);
-            if (version != _playlistLoadVersion)
+            var result = await _discoveryClient.GetRecommendedPlaylistsAsync(categoryId: categoryId, page: 1, pageSize: PlaylistPageSize);
+            if (version != _playlistLoadVersion || channelVersion != _playlistsChannelVersion)
                 return;
 
             Playlists.Clear();
@@ -403,14 +561,19 @@ public partial class DiscoverViewModel : PageViewModelBase
         }
         catch (Exception ex)
         {
-            if (version == _playlistLoadVersion)
+            if (version == _playlistLoadVersion && channelVersion == _playlistsChannelVersion)
                 ShowWarning("加载推荐歌单失败", ex.Message);
             _logger.LogWarning("加载推荐歌单失败,{ex}",ex.Message);
         }
         finally
         {
-            if (version == _playlistLoadVersion)
+            if (version == _playlistLoadVersion && channelVersion == _playlistsChannelVersion)
+            {
                 IsPlaylistsLoading = false;
+                OnPropertyChanged(nameof(HasPlaylists));
+                OnPropertyChanged(nameof(ShowPlaylistsContent));
+                OnPropertyChanged(nameof(ShowPlaylistsEmpty));
+            }
         }
     }
 
@@ -459,7 +622,12 @@ public partial class DiscoverViewModel : PageViewModelBase
         finally
         {
             if (version == _playlistLoadVersion)
+            {
                 IsRanksLoading = false;
+                OnPropertyChanged(nameof(HasRanks));
+                OnPropertyChanged(nameof(ShowRanksContent));
+                OnPropertyChanged(nameof(ShowRanksEmpty));
+            }
         }
     }
 
@@ -519,6 +687,7 @@ public partial class DiscoverViewModel : PageViewModelBase
         {
             CardId = definition.CardId,
             Title = definition.Title,
+            TagLabel = definition.TagLabel,
             Cover = string.IsNullOrWhiteSpace(response?.Cover) ? DefaultCardCover : response.Cover,
             Description = response?.RecommendDescription ?? ""
         };
@@ -528,6 +697,7 @@ public partial class DiscoverViewModel : PageViewModelBase
 
         var songs = response.Songs.AsValueEnumerable().Select(MapTopCardSong).ToList();
         card.Songs.AddRange(songs);
+        card.PreviewSongs.AddRange(songs.AsValueEnumerable().Take(3).ToArray());
 
         var firstSong = songs.AsValueEnumerable().FirstOrDefault();
         card.SongSummary = firstSong == null
@@ -626,7 +796,7 @@ public partial class DiscoverViewModel : PageViewModelBase
             .Queue();
     }
 
-    private readonly record struct DiscoverTopCardDefinition(int CardId, string Title);
+    private readonly record struct DiscoverTopCardDefinition(int CardId, string Title, string TagLabel);
 
     private enum DetailSource
     {

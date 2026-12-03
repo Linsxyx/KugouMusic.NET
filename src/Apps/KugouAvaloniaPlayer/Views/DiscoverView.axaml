@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
@@ -13,67 +14,118 @@
         <ResourceDictionary>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="DiscoverCardTextBrush" Color="White" />
-                    <SolidColorBrush x:Key="DiscoverCardMutedTextBrush" Color="#E6FFFFFF" />
-                    <SolidColorBrush x:Key="DiscoverTopCardBorderBrush" Color="#30FFFFFF" />
-                    <SolidColorBrush x:Key="DiscoverTopCardOverlayBrush" Color="#66000000" />
+                    <Color x:Key="DiscoverHeroTopScrim">#380B1020</Color>
+                    <Color x:Key="DiscoverHeroMidScrim">#620B1020</Color>
+                    <Color x:Key="DiscoverHeroBottomScrim">#B80B1020</Color>
+                    <Color x:Key="DiscoverHeroLeftScrim">#520B1020</Color>
+                    <Color x:Key="DiscoverHeroRightScrim">#180B1020</Color>
+                    <BoxShadows x:Key="DiscoverHeroShadow">0 10 28 0 #200F172A</BoxShadows>
+                    <SolidColorBrush x:Key="DiscoverHeroRimBrush" Color="#40FFFFFF" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="DiscoverCardTextBrush" Color="White" />
-                    <SolidColorBrush x:Key="DiscoverCardMutedTextBrush" Color="#E0FFFFFF" />
-                    <SolidColorBrush x:Key="DiscoverTopCardBorderBrush" Color="#24FFFFFF" />
-                    <SolidColorBrush x:Key="DiscoverTopCardOverlayBrush" Color="#7A000000" />
+                    <Color x:Key="DiscoverHeroTopScrim">#42060812</Color>
+                    <Color x:Key="DiscoverHeroMidScrim">#72060812</Color>
+                    <Color x:Key="DiscoverHeroBottomScrim">#CC060812</Color>
+                    <Color x:Key="DiscoverHeroLeftScrim">#5E060812</Color>
+                    <Color x:Key="DiscoverHeroRightScrim">#20060812</Color>
+                    <BoxShadows x:Key="DiscoverHeroShadow">0 12 30 0 #4A000000</BoxShadows>
+                    <SolidColorBrush x:Key="DiscoverHeroRimBrush" Color="#2AFFFFFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
 
     <UserControl.Styles>
-        <Style Selector="Button.DiscoverScrollButton">
-            <Setter Property="Width" Value="38" />
-            <Setter Property="Height" Value="38" />
+        <!-- Circular horizontal scroll buttons -->
+        <Style Selector="vela|VelaButton.DiscoverScrollButton">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="MinHeight" Value="32" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
-            <Setter Property="Background" Value="{DynamicResource KugouAmbientPillSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Cursor" Value="Hand" />
-        </Style>
-        <Style Selector="Button.DiscoverScrollButton /template/ Border#PART_StateLayer">
-            <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="Button.DiscoverScrollButton:pointerover">
-            <Setter Property="Background" Value="{DynamicResource KugouAmbientInteractiveHoverBrush}" />
-        </Style>
-        <Style Selector="Border.DiscoverRankCardSurface">
-            <Setter Property="Background" Value="{DynamicResource KugouAmbientPanelSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
-        </Style>
-        <Style Selector="Border#WindowHost.custom-bg Button.DiscoverScrollButton">
-            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
-        </Style>
-        <Style Selector="Border#WindowHost.custom-bg Button.DiscoverScrollButton:pointerover">
-            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
-        </Style>
-        <Style Selector="Border#WindowHost.custom-bg.custom-bg-clear Border.DiscoverRankCardSurface">
-            <Setter Property="Background" Value="{DynamicResource KugouGlassClearPanelSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
-        </Style>
-        <Style Selector="Border#WindowHost.custom-bg.custom-bg-mist Border.DiscoverRankCardSurface">
-            <Setter Property="Background" Value="{DynamicResource KugouGlassMistPanelSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
-        </Style>
-        <Style Selector="Border#WindowHost.custom-bg.custom-bg-frosted Border.DiscoverRankCardSurface">
-            <Setter Property="Background" Value="{DynamicResource KugouGlassFrostedPanelSurfaceBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
 
-        <Style Selector="Button.TopRecommendCard">
+        <!-- Hero Primary Liquid Glass CTA -->
+        <Style Selector="vela|VelaButton.DiscoverHeroPrimaryBtn">
+            <Setter Property="Height" Value="36" />
+            <Setter Property="MinHeight" Value="36" />
             <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="18" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Border#WindowHost vela|VelaButton.DiscoverHeroPrimaryBtn:pointerover /template/ Border#PART_Border,
+                         Border#WindowHost vela|VelaButton.DiscoverHeroPrimaryBtn:pressed /template/ Border#PART_Border">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
+        </Style>
+        <Style Selector="vela|VelaButton.DiscoverHeroPrimaryBtn vela|VelaLiquidGlass.DiscoverHeroCtaGlass">
+            <Setter Property="GlassTint" Value="#38FFFFFF" />
+            <Setter Property="BorderBrush" Value="#66FFFFFF" />
+        </Style>
+        <Style Selector="vela|VelaButton.DiscoverHeroPrimaryBtn:pointerover vela|VelaLiquidGlass.DiscoverHeroCtaGlass">
+            <Setter Property="GlassTint" Value="#52FFFFFF" />
+            <Setter Property="BorderBrush" Value="#88FFFFFF" />
+        </Style>
+
+        <!-- Hero Secondary Glass Pill Button -->
+        <Style Selector="vela|VelaButton.DiscoverHeroGhostBtn">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Background" Value="#24FFFFFF" />
+            <Setter Property="BorderBrush" Value="#40FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+            <Setter Property="FontWeight" Value="Medium" />
+        </Style>
+        <Style Selector="Border#WindowHost vela|VelaButton.DiscoverHeroGhostBtn:pointerover /template/ Border#PART_Border">
+            <Setter Property="Background" Value="#3CFFFFFF" />
+            <Setter Property="BorderBrush" Value="#66FFFFFF" />
+        </Style>
+
+        <!-- Preview Track Row inside Spotlight Hero -->
+        <Style Selector="Button.DiscoverPreviewTrackBtn">
+            <Setter Property="Background" Value="#1CFFFFFF" />
+            <Setter Property="BorderBrush" Value="#24FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.DiscoverPreviewTrackBtn /template/ Border#PART_StateLayer">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Button.DiscoverPreviewTrackBtn:pointerover">
+            <Setter Property="Background" Value="#32FFFFFF" />
+            <Setter Property="BorderBrush" Value="#4DFFFFFF" />
+        </Style>
+        <Style Selector="Button.DiscoverPreviewTrackBtn PathIcon.TrackPlayHint">
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="Button.DiscoverPreviewTrackBtn:pointerover PathIcon.TrackPlayHint">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
+
+        <!-- Right-side Bento Channel Selector Tiles -->
+        <Style Selector="Button.DiscoverChannelButton">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="RenderTransform" Value="scale(1)" />
@@ -83,22 +135,133 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="Button.TopRecommendCard /template/ Border#PART_StateLayer">
+        <Style Selector="Button.DiscoverChannelButton /template/ Border#PART_StateLayer">
             <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="Button.TopRecommendCard:pointerover">
-            <Setter Property="RenderTransform" Value="scale(1.02)" />
+        <Style Selector="Button.DiscoverChannelButton:pointerover">
+            <Setter Property="RenderTransform" Value="scale(1.015)" />
         </Style>
-        <Style Selector="Button.TopRecommendCard:pressed">
+        <Style Selector="Button.DiscoverChannelButton:pressed">
             <Setter Property="RenderTransform" Value="scale(0.985)" />
         </Style>
 
+        <Style Selector="Border.DiscoverChannelSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="10" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-clear Border.DiscoverChannelSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassClearPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-mist Border.DiscoverChannelSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassMistPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-frosted Border.DiscoverChannelSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassFrostedPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Button.DiscoverChannelButton:pointerover Border.DiscoverChannelSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientInteractiveHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientControlBorderHoverBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button.DiscoverChannelButton:pointerover Border.DiscoverChannelSurface">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
+        </Style>
+        <Style Selector="Border.DiscoverChannelSurface.active">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSelectedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.DiscoverChannelSurface.active">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+        </Style>
+        <Style Selector="TextBlock.ChannelTagText">
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextMutedBrush}" />
+        </Style>
+        <Style Selector="Border.DiscoverChannelSurface.active TextBlock.ChannelTagText">
+            <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+        </Style>
+
+        <!-- Curated Playlist Card -->
+        <Style Selector="Border.DiscoverPlaylistCard">
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="6" />
+            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+            <Setter Property="RenderTransform" Value="scale(1)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.DiscoverPlaylistCard:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientNavHoverPillBrush}" />
+            <Setter Property="RenderTransform" Value="scale(1.02)" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.DiscoverPlaylistCard:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassNavHoverPillBrush}" />
+        </Style>
+
+        <Style Selector="Button.DiscoverCardOpenButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.DiscoverCardOpenButton /template/ Border#PART_StateLayer">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <Style Selector="Button.DiscoverPlaylistPlayFab">
+            <Setter Property="Width" Value="38" />
+            <Setter Property="Height" Value="38" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+            <Setter Property="RenderTransform" Value="translateY(6px) scale(0.9)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.DiscoverPlaylistPlayFab /template/ Border#PART_StateLayer">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Border.DiscoverPlaylistCard:pointerover Button.DiscoverPlaylistPlayFab">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="RenderTransform" Value="translateY(0px) scale(1)" />
+        </Style>
+        <Style Selector="Button.DiscoverPlaylistPlayFab:pointerover">
+            <Setter Property="RenderTransform" Value="translateY(0px) scale(1.08)" />
+        </Style>
+
+        <!-- Adaptive Glass Rank Card -->
         <Style Selector="Button.RankFeatureCard">
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
@@ -116,267 +279,721 @@
         <Style Selector="Button.RankFeatureCard:pressed">
             <Setter Property="RenderTransform" Value="scale(0.99)" />
         </Style>
+        <Style Selector="Button.RankFeatureCard:pointerover kc|KugouGlassCard.DiscoverRankGlassCard /template/ Border#PART_Surface">
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+        </Style>
+
+        <Style Selector="TextBlock.RankIndexNumber">
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextMutedBrush}" />
+        </Style>
+        <Style Selector="TextBlock.RankIndexNumber.top1">
+            <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+            <Setter Property="FontWeight" Value="Bold" />
+        </Style>
+
+        <Style Selector="vela|VelaSegmentedControl.PlaylistChannelSegment vela|VelaSegmentedItem">
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+        </Style>
     </UserControl.Styles>
 
     <Grid Margin="15">
         <Grid IsVisible="{Binding !IsShowingSongs}">
             <ScrollViewer HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto"
-                          Padding="0,0,0,90">
-                <StackPanel Spacing="26">
-                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,-4">
-                        <TextBlock Text="探索发现"
-                                   FontSize="{StaticResource VelaText2xl}"
-                                   FontWeight="Bold"
-                                   Foreground="{DynamicResource VelaForegroundBrush}" />
-                           
+                          Padding="4,2,8,96">
+                <StackPanel Spacing="28">
+                    <!-- ── Header & Quick Entry Bar ── -->
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <StackPanel Grid.Column="0" Spacing="3">
+                            <TextBlock Text="探索发现"
+                                       FontSize="{StaticResource VelaText2xl}"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource VelaForegroundBrush}" />
+                            <TextBlock Text="为你精选此刻值得一听的推荐频道、无损歌单与实时榜单"
+                                       FontSize="{StaticResource VelaTextXs}"
+                                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                        </StackPanel>
 
-                        <Button Grid.Column="1"
-                                Classes="Basic"
-                                Command="{Binding RefreshDiscoveryCommand}"
-                                Cursor="Hand"
-                                HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                ToolTip.Tip="刷新">
-                            <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
-                                      Foreground="{DynamicResource VelaTextSecondaryBrush}"
-                                      Width="18"
-                                      Height="18" />
-                        </Button>
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="8"
+                                    VerticalAlignment="Center">
+                            <vela:VelaButton Variant="Secondary"
+                                             Size="Small"
+                                             MinHeight="34"
+                                             Padding="12,0"
+                                             Command="{Binding OpenPlaylistTagsCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <PathIcon Data="{DynamicResource VelaIconTag}"
+                                              Width="13"
+                                              Height="13"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                    <TextBlock Text="歌单广场" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </vela:VelaButton>
+
+                            <vela:VelaButton Variant="Secondary"
+                                             Size="Small"
+                                             MinHeight="34"
+                                             Padding="12,0"
+                                             Command="{Binding OpenRanksPageCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <PathIcon Data="{DynamicResource VelaIconTrendingUp}"
+                                              Width="13"
+                                              Height="13"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                    <TextBlock Text="全部榜单" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </vela:VelaButton>
+
+                            <vela:VelaButton Variant="Secondary"
+                                             Size="Small"
+                                             MinHeight="34"
+                                             Width="34"
+                                             Padding="0"
+                                             Command="{Binding RefreshDiscoveryCommand}"
+                                             IsLoading="{Binding IsLoading}"
+                                             ToolTip.Tip="刷新探索发现">
+                                <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
+                                          Width="15"
+                                          Height="15"
+                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                            </vela:VelaButton>
+                        </StackPanel>
                     </Grid>
 
+                    <!-- ── Section 1: Featured Discovery Stage (Bento Spotlight + 6-Channel Selector) ── -->
                     <Grid RowDefinitions="Auto,Auto" RowSpacing="12">
                         <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                            <TextBlock Text="推荐歌曲"
-                                       FontSize="{StaticResource VelaTextLg}"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource VelaForegroundBrush}" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <Button Classes="DiscoverScrollButton"
-                                        Click="OnTopCardsScrollLeft">
-                                    <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
-                                              Foreground="{DynamicResource VelaForegroundBrush}" />
-                                </Button>
-                                <Button Classes="DiscoverScrollButton"
-                                        Click="OnTopCardsScrollRight">
-                                    <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
-                                              Foreground="{DynamicResource VelaForegroundBrush}" />
-                                </Button>
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="推荐频道"
+                                           FontSize="{StaticResource VelaTextLg}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource VelaForegroundBrush}" />
+                                <vela:VelaBadge Tone="Accent"
+                                                Size="Small"
+                                                IsPill="True"
+                                                Content="精选直听" />
                             </StackPanel>
                         </Grid>
 
-                        <Grid Grid.Row="1" MinHeight="184">
-                            <StackPanel Orientation="Horizontal"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
-                                        IsVisible="{Binding IsTopCardsLoading}">
-                                <kc:KugouLoading Width="26" Height="26" />
-                            </StackPanel>
+                        <Panel Grid.Row="1">
+                            <!-- Bento Skeleton Loading -->
+                            <Grid IsVisible="{Binding IsTopCardsLoading}"
+                                  ColumnDefinitions="1.35*,*"
+                                  ColumnSpacing="16"
+                                  Height="276">
+                                <vela:VelaSkeleton Grid.Column="0" CornerRadius="20" IsLoading="True" />
+                                <UniformGrid Grid.Column="1" Columns="2" Rows="3" ColumnSpacing="10" RowSpacing="10">
+                                    <vela:VelaSkeleton CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton CornerRadius="14" IsLoading="True" />
+                                </UniformGrid>
+                            </Grid>
 
-                            <ScrollViewer x:Name="TopCardsScrollViewer"
-                                          IsVisible="{Binding !IsTopCardsLoading}"
-                                          HorizontalScrollBarVisibility="Hidden"
-                                          VerticalScrollBarVisibility="Disabled">
-                                <ItemsRepeater ItemsSource="{Binding TopCards}">
+                            <!-- Empty / Error State -->
+                            <vela:VelaEmptyState IsVisible="{Binding ShowTopCardsEmpty}"
+                                                 Padding="24,28"
+                                                 Icon="{DynamicResource VelaIconCompass}"
+                                                 Title="暂时无法加载推荐频道"
+                                                 Description="请检查网络连接后重新尝试获取推荐内容。">
+                                <vela:VelaButton Variant="Secondary"
+                                                 Size="Small"
+                                                 Command="{Binding RetryTopCardsCommand}"
+                                                 Content="重新加载" />
+                            </vela:VelaEmptyState>
+
+                            <!-- Active Bento Stage -->
+                            <Grid IsVisible="{Binding ShowTopCardsContent}"
+                                  ColumnDefinitions="1.32*,*"
+                                  ColumnSpacing="16">
+                                <!-- Left: Atmospheric Featured Spotlight Hero -->
+                                <Border Grid.Column="0"
+                                        CornerRadius="20"
+                                        MinHeight="282"
+                                        BoxShadow="{DynamicResource DiscoverHeroShadow}"
+                                        IsVisible="{Binding HasActiveTopCard}">
+                                    <Border CornerRadius="20"
+                                            ClipToBounds="True"
+                                            Background="{DynamicResource VelaSurfaceMutedBrush}">
+                                        <Grid>
+                                            <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard.Cover}"
+                                                   behaviors:ImageRenderOptions.InterpolationSource="{Binding ActiveTopCard.Cover}"
+                                                   Stretch="UniformToFill" />
+
+                                            <!-- Contrast Scrims -->
+                                            <Border>
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                                        <GradientStop Color="{DynamicResource DiscoverHeroTopScrim}" Offset="0" />
+                                                        <GradientStop Color="{DynamicResource DiscoverHeroMidScrim}" Offset="0.48" />
+                                                        <GradientStop Color="{DynamicResource DiscoverHeroBottomScrim}" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+                                            <Border>
+                                                <Border.Background>
+                                                    <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                                                        <GradientStop Color="{DynamicResource DiscoverHeroLeftScrim}" Offset="0" />
+                                                        <GradientStop Color="{DynamicResource DiscoverHeroRightScrim}" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Border.Background>
+                                            </Border>
+
+                                            <!-- Crisp Inner Rim -->
+                                            <Border CornerRadius="20"
+                                                    BorderBrush="{DynamicResource DiscoverHeroRimBrush}"
+                                                    BorderThickness="1"
+                                                    IsHitTestVisible="False" />
+
+                                            <Grid RowDefinitions="Auto,*,Auto"
+                                                  RowSpacing="14"
+                                                  Margin="20,18">
+                                                <!-- Top Metadata Row -->
+                                                <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                                                    <Border Width="64"
+                                                            Height="64"
+                                                            CornerRadius="14"
+                                                            ClipToBounds="True"
+                                                            BorderBrush="#54FFFFFF"
+                                                            BorderThickness="1"
+                                                            Background="#26FFFFFF">
+                                                        <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard.Cover}"
+                                                               behaviors:ImageRenderOptions.InterpolationSource="{Binding ActiveTopCard.Cover}"
+                                                               Stretch="UniformToFill" />
+                                                    </Border>
+
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                            <Border Background="#30FFFFFF"
+                                                                    BorderBrush="#48FFFFFF"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="{StaticResource VelaRadiusPill}"
+                                                                    Padding="8,2">
+                                                                <TextBlock Text="{Binding ActiveTopCard.TagLabel}"
+                                                                           FontSize="10.5"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="White" />
+                                                            </Border>
+                                                            <TextBlock Text="{Binding ActiveTopCard.TrackCountText}"
+                                                                       FontSize="{StaticResource VelaTextXs}"
+                                                                       Foreground="#CCFFFFFF"
+                                                                       VerticalAlignment="Center" />
+                                                        </StackPanel>
+
+                                                        <TextBlock Text="{Binding ActiveTopCard.Title}"
+                                                                   FontSize="{StaticResource VelaTextXl}"
+                                                                   FontWeight="Bold"
+                                                                   Foreground="White"
+                                                                   TextTrimming="CharacterEllipsis" />
+
+                                                        <TextBlock Text="{Binding ActiveTopCard.Description}"
+                                                                   FontSize="{StaticResource VelaTextXs}"
+                                                                   Foreground="#D4FFFFFF"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   MaxLines="1" />
+                                                    </StackPanel>
+                                                </Grid>
+
+                                                <!-- Middle: Top 3 Direct-Play Preview Songs -->
+                                                <ItemsRepeater Grid.Row="1"
+                                                               ItemsSource="{Binding ActiveTopCard.PreviewSongs}"
+                                                               VerticalAlignment="Center">
+                                                    <ItemsRepeater.Layout>
+                                                        <StackLayout Orientation="Vertical" Spacing="6" />
+                                                    </ItemsRepeater.Layout>
+                                                    <ItemsRepeater.ItemTemplate>
+                                                        <DataTemplate DataType="vm:SongItem">
+                                                            <Button Classes="DiscoverPreviewTrackBtn"
+                                                                    Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).PlayTopCardSongCommand}"
+                                                                    CommandParameter="{Binding .}">
+                                                                <Grid ColumnDefinitions="30,*,Auto" ColumnSpacing="10">
+                                                                    <Border Width="30"
+                                                                            Height="30"
+                                                                            CornerRadius="7"
+                                                                            ClipToBounds="True"
+                                                                            Background="#24FFFFFF">
+                                                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                               behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
+                                                                               Stretch="UniformToFill" />
+                                                                    </Border>
+                                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                                                        <TextBlock Text="{Binding Name}"
+                                                                                   FontSize="{StaticResource VelaTextXs}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="White"
+                                                                                   TextTrimming="CharacterEllipsis"
+                                                                                   MaxLines="1" />
+                                                                        <TextBlock Text="{Binding Singer}"
+                                                                                   FontSize="11"
+                                                                                   Foreground="#BDFFFFFF"
+                                                                                   TextTrimming="CharacterEllipsis"
+                                                                                   MaxLines="1" />
+                                                                    </StackPanel>
+                                                                    <PathIcon Grid.Column="2"
+                                                                              Classes="TrackPlayHint"
+                                                                              Data="{x:Static kc:KugouIcons.Play}"
+                                                                              Width="12"
+                                                                              Height="12"
+                                                                              Margin="6,0,4,0"
+                                                                              Foreground="White"
+                                                                              VerticalAlignment="Center" />
+                                                                </Grid>
+                                                            </Button>
+                                                        </DataTemplate>
+                                                    </ItemsRepeater.ItemTemplate>
+                                                </ItemsRepeater>
+
+                                                <!-- Bottom Actions: Liquid Glass Primary Play + Open Full Detail -->
+                                                <StackPanel Grid.Row="2"
+                                                            Orientation="Horizontal"
+                                                            Spacing="10"
+                                                            VerticalAlignment="Center">
+                                                    <vela:VelaButton Variant="Ghost"
+                                                                     Classes="DiscoverHeroPrimaryBtn"
+                                                                     Command="{Binding PlayActiveTopCardCommand}">
+                                                        <vela:VelaLiquidGlass Classes="DiscoverHeroCtaGlass"
+                                                                              Height="36"
+                                                                              Padding="16,0"
+                                                                              CornerRadius="18"
+                                                                              BlurRadius="10"
+                                                                              BevelWidth="10"
+                                                                              Refraction="0.50"
+                                                                              Dispersion="0.28"
+                                                                              Specular="0.80">
+                                                            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                                                <PathIcon Data="{x:Static kc:KugouIcons.Play}"
+                                                                          Width="12"
+                                                                          Height="12"
+                                                                          Foreground="White"
+                                                                          VerticalAlignment="Center" />
+                                                                <TextBlock Text="立即播放"
+                                                                           Foreground="White"
+                                                                           VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </vela:VelaLiquidGlass>
+                                                    </vela:VelaButton>
+
+                                                    <vela:VelaButton Variant="Ghost"
+                                                                     Classes="DiscoverHeroGhostBtn"
+                                                                     Command="{Binding OpenActiveTopCardCommand}">
+                                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                            <TextBlock Text="查看全部歌曲" VerticalAlignment="Center" />
+                                                            <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
+                                                                      Width="13"
+                                                                      Height="13"
+                                                                      Foreground="White"
+                                                                      VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                    </vela:VelaButton>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+                                </Border>
+
+                                <!-- Right: 6-Channel Bento Grid -->
+                                <ItemsRepeater Grid.Column="1"
+                                               ItemsSource="{Binding TopCards}">
                                     <ItemsRepeater.Layout>
-                                        <StackLayout Orientation="Horizontal" Spacing="16" />
+                                        <UniformGridLayout MaximumRowsOrColumns="2"
+                                                           MinItemHeight="84"
+                                                           MinColumnSpacing="10"
+                                                           MinRowSpacing="10"
+                                                           ItemsStretch="Fill" />
                                     </ItemsRepeater.Layout>
                                     <ItemsRepeater.ItemTemplate>
                                         <DataTemplate DataType="vm:DiscoverTopCard">
-                                            <Button Classes="TopRecommendCard"
-                                                    Width="184"
-                                                    Height="184"
-                                                    Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).OpenTopCardCommand}"
+                                            <Button Classes="DiscoverChannelButton"
+                                                    Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).SelectTopCardCommand}"
                                                     CommandParameter="{Binding .}">
-                                                <Border CornerRadius="{StaticResource KaRadiusCard}"
-                                                        ClipToBounds="True"
-                                                        BorderBrush="{DynamicResource DiscoverTopCardBorderBrush}"
-                                                        BorderThickness="1">
-                                                    <Grid>
-                                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
-                                                               behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
-                                                               Stretch="UniformToFill" />
-                                                        <Border Background="{DynamicResource DiscoverTopCardOverlayBrush}" />
-                                                        <Border VerticalAlignment="Bottom" Height="106">
-                                                            <Border.Background>
-                                                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                                                                    <GradientStop Color="#00000000" Offset="0" />
-                                                                    <GradientStop Color="#CC000000" Offset="1" />
-                                                                </LinearGradientBrush>
-                                                            </Border.Background>
+                                                <Border Classes="DiscoverChannelSurface"
+                                                        Classes.active="{Binding IsActive}">
+                                                    <Grid ColumnDefinitions="52,*" ColumnSpacing="10">
+                                                        <Border Width="52"
+                                                                Height="52"
+                                                                CornerRadius="{StaticResource KaRadiusCompact}"
+                                                                ClipToBounds="True"
+                                                                VerticalAlignment="Center"
+                                                                BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}"
+                                                                BorderThickness="1"
+                                                                Background="{DynamicResource VelaSurfaceMutedBrush}">
+                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                   behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
+                                                                   Stretch="UniformToFill" />
                                                         </Border>
 
-                                                        <Grid RowDefinitions="Auto,*,Auto" Margin="12">
-                                                            <TextBlock Text="{Binding Title}"
-                                                                       FontSize="{StaticResource VelaTextLg}"
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                            <TextBlock Text="{Binding TagLabel}"
+                                                                       Classes="ChannelTagText"
+                                                                       FontSize="10.5"
                                                                        FontWeight="SemiBold"
-                                                                       Foreground="{DynamicResource DiscoverCardTextBrush}"
                                                                        TextTrimming="CharacterEllipsis" />
-
-                                                            <Border Grid.Row="2"
-                                                                    CornerRadius="{StaticResource KaRadiusSm}"
-                                                                    Background="#33000000"
-                                                                    Padding="8,6">
-                                                                <StackPanel Spacing="2">
-                                                                    <TextBlock Text="{Binding SongSummary}"
-                                                                               FontSize="{StaticResource VelaTextXs}"
-                                                                               FontWeight="SemiBold"
-                                                                               Foreground="{DynamicResource DiscoverCardMutedTextBrush}"
-                                                                               MaxWidth="140"
-                                                                               MaxLines="1"
-                                                                               TextWrapping="NoWrap"
-                                                                               TextTrimming="CharacterEllipsis" />
-                                                                    <TextBlock Text="{Binding Description}"
-                                                                               FontSize="{StaticResource VelaTextXs}"
-                                                                               Foreground="#B8FFFFFF"
-                                                                               MaxWidth="140"
-                                                                               MaxLines="1"
-                                                                               TextWrapping="NoWrap"
-                                                                               TextTrimming="CharacterEllipsis" />
-                                                                </StackPanel>
-                                                            </Border>
-                                                        </Grid>
+                                                            <TextBlock Text="{Binding Title}"
+                                                                       FontSize="{StaticResource KaTextBodySm}"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource VelaForegroundBrush}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       MaxLines="1" />
+                                                            <TextBlock Text="{Binding SongSummary}"
+                                                                       FontSize="11"
+                                                                       Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       MaxLines="1" />
+                                                        </StackPanel>
                                                     </Grid>
                                                 </Border>
                                             </Button>
                                         </DataTemplate>
                                     </ItemsRepeater.ItemTemplate>
                                 </ItemsRepeater>
-                            </ScrollViewer>
-                        </Grid>
+                            </Grid>
+                        </Panel>
                     </Grid>
-                    
+
+                    <!-- ── Section 2: Curated Playlists Shelf (with Quick Channel Switch) ── -->
                     <Grid RowDefinitions="Auto,Auto" RowSpacing="12">
-                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                            <Button Classes="Basic"
-                                    Padding="0"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    Cursor="Hand"
-                                    Command="{Binding OpenPlaylistTagsCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="推荐歌单"
-                                               FontSize="{StaticResource VelaTextLg}"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource VelaForegroundBrush}" />
-                                    <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
-                                              Foreground="{DynamicResource VelaTextSecondaryBrush}"
-                                              Width="15"
-                                              Height="15"
-                                              VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <Button Classes="DiscoverScrollButton"
-                                        Click="OnPlaylistsScrollLeft">
+                        <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14" VerticalAlignment="Center">
+                            <TextBlock Grid.Column="0"
+                                       Text="推荐歌单"
+                                       FontSize="{StaticResource VelaTextLg}"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource VelaForegroundBrush}" />
+
+                            <vela:VelaSegmentedControl Grid.Column="1"
+                                                       Classes="PlaylistChannelSegment"
+                                                       SelectedIndex="{Binding SelectedPlaylistChannelIndex, Mode=TwoWay}"
+                                                       VerticalAlignment="Center">
+                                <vela:VelaSegmentedItem Content="精选推荐" />
+                                <vela:VelaSegmentedItem Content="Hi-Res 无损" />
+                            </vela:VelaSegmentedControl>
+
+                            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <vela:VelaButton Variant="Ghost"
+                                                 Size="Small"
+                                                 MinHeight="32"
+                                                 Padding="10,0"
+                                                 Command="{Binding OpenPlaylistTagsCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                        <TextBlock Text="全部歌单"
+                                                   FontSize="{StaticResource VelaTextXs}"
+                                                   VerticalAlignment="Center" />
+                                        <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
+                                                  Width="13"
+                                                  Height="13"
+                                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                                  VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </vela:VelaButton>
+
+                                <vela:VelaButton Variant="Secondary"
+                                                 Classes="DiscoverScrollButton"
+                                                 Click="OnPlaylistsScrollLeft"
+                                                 ToolTip.Tip="向左滑动">
                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
-                                              Foreground="{DynamicResource VelaForegroundBrush}" />
-                                </Button>
-                                <Button Classes="DiscoverScrollButton"
-                                        Click="OnPlaylistsScrollRight">
+                                              Width="14"
+                                              Height="14"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                </vela:VelaButton>
+
+                                <vela:VelaButton Variant="Secondary"
+                                                 Classes="DiscoverScrollButton"
+                                                 Click="OnPlaylistsScrollRight"
+                                                 ToolTip.Tip="向右滑动">
                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
-                                              Foreground="{DynamicResource VelaForegroundBrush}" />
-                                </Button>
+                                              Width="14"
+                                              Height="14"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                </vela:VelaButton>
                             </StackPanel>
                         </Grid>
 
-                        <Grid Grid.Row="1" MinHeight="220">
+                        <Panel Grid.Row="1" MinHeight="228">
+                            <!-- Playlists Skeleton Loading -->
                             <StackPanel Orientation="Horizontal"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
+                                        Spacing="14"
                                         IsVisible="{Binding IsPlaylistsLoading}">
-                                <kc:KugouLoading Width="26" Height="26" />
+                                <StackPanel Spacing="9" Width="168">
+                                    <vela:VelaSkeleton Width="164" Height="164" CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="136" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="86" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                                </StackPanel>
+                                <StackPanel Spacing="9" Width="168">
+                                    <vela:VelaSkeleton Width="164" Height="164" CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="148" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="74" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                                </StackPanel>
+                                <StackPanel Spacing="9" Width="168">
+                                    <vela:VelaSkeleton Width="164" Height="164" CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="122" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="92" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                                </StackPanel>
+                                <StackPanel Spacing="9" Width="168">
+                                    <vela:VelaSkeleton Width="164" Height="164" CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="140" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="80" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                                </StackPanel>
+                                <StackPanel Spacing="9" Width="168">
+                                    <vela:VelaSkeleton Width="164" Height="164" CornerRadius="14" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="128" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                    <vela:VelaSkeleton Width="84" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                                </StackPanel>
                             </StackPanel>
 
+                            <!-- Playlists Empty State -->
+                            <vela:VelaEmptyState IsVisible="{Binding ShowPlaylistsEmpty}"
+                                                 Padding="24,28"
+                                                 Icon="{DynamicResource VelaIconTag}"
+                                                 Title="暂无推荐歌单"
+                                                 Description="当前分类暂时没有拉取到歌单内容，点击下方重试。">
+                                <vela:VelaButton Variant="Secondary"
+                                                 Size="Small"
+                                                 Command="{Binding RetryPlaylistsCommand}"
+                                                 Content="重新加载" />
+                            </vela:VelaEmptyState>
+
+                            <!-- Playlists Horizontal Scroll Gallery -->
                             <ScrollViewer x:Name="PlaylistsScrollViewer"
-                                          IsVisible="{Binding !IsPlaylistsLoading}"
+                                          IsVisible="{Binding ShowPlaylistsContent}"
                                           HorizontalScrollBarVisibility="Hidden"
                                           VerticalScrollBarVisibility="Disabled">
                                 <ItemsRepeater ItemsSource="{Binding Playlists}">
                                     <ItemsRepeater.Layout>
-                                        <StackLayout Orientation="Horizontal" Spacing="16" />
+                                        <StackLayout Orientation="Horizontal" Spacing="10" />
                                     </ItemsRepeater.Layout>
                                     <ItemsRepeater.ItemTemplate>
                                         <DataTemplate DataType="vm:DiscoverPlaylist">
-                                            <localControls:MediaCard Width="156"
-                                                                     Cover="{Binding Cover}"
-                                                                     Title="{Binding Name}"
-                                                                     Subtitle="{Binding PlayCountText}"
-                                                                     Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).OpenPlaylistCommand}"
-                                                                     CommandParameter="{Binding .}" />
+                                            <Border Classes="DiscoverPlaylistCard" Width="174">
+                                                <Grid RowDefinitions="162,*">
+                                                    <Panel Grid.Row="0">
+                                                        <Button Classes="DiscoverCardOpenButton"
+                                                                Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).OpenPlaylistCommand}"
+                                                                CommandParameter="{Binding .}">
+                                                            <Border CornerRadius="14"
+                                                                    ClipToBounds="True"
+                                                                    BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}"
+                                                                    BorderThickness="1"
+                                                                    Background="{DynamicResource VelaSurfaceMutedBrush}">
+                                                                <Panel>
+                                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                           behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
+                                                                           Stretch="UniformToFill" />
+
+                                                                    <!-- Bottom gradient for play count readability -->
+                                                                    <Border VerticalAlignment="Bottom"
+                                                                            Height="52"
+                                                                            IsHitTestVisible="False">
+                                                                        <Border.Background>
+                                                                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                                                                <GradientStop Color="#00000000" Offset="0" />
+                                                                                <GradientStop Color="#96000000" Offset="1" />
+                                                                            </LinearGradientBrush>
+                                                                        </Border.Background>
+                                                                    </Border>
+
+                                                                    <!-- Play count pill -->
+                                                                    <Border HorizontalAlignment="Left"
+                                                                            VerticalAlignment="Bottom"
+                                                                            Margin="8,0,0,8"
+                                                                            Padding="7,2.5"
+                                                                            CornerRadius="{StaticResource VelaRadiusPill}"
+                                                                            Background="#7A0C101B"
+                                                                            BorderBrush="#36FFFFFF"
+                                                                            BorderThickness="1"
+                                                                            IsVisible="{Binding HasPlayCount}">
+                                                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                                            <PathIcon Data="{x:Static kc:KugouIcons.Play}"
+                                                                                      Width="9"
+                                                                                      Height="9"
+                                                                                      Foreground="White"
+                                                                                      VerticalAlignment="Center" />
+                                                                            <TextBlock Text="{Binding PlayCountText}"
+                                                                                       FontSize="10.5"
+                                                                                       FontWeight="SemiBold"
+                                                                                       Foreground="White"
+                                                                                       VerticalAlignment="Center" />
+                                                                        </StackPanel>
+                                                                    </Border>
+                                                                </Panel>
+                                                            </Border>
+                                                        </Button>
+
+                                                        <!-- Hover Quick Play Liquid Glass FAB -->
+                                                        <Button Classes="DiscoverPlaylistPlayFab"
+                                                                HorizontalAlignment="Right"
+                                                                VerticalAlignment="Bottom"
+                                                                Margin="0,0,8,8"
+                                                                ToolTip.Tip="播放此歌单"
+                                                                Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).PlayPlaylistCommand}"
+                                                                CommandParameter="{Binding .}">
+                                                            <vela:VelaLiquidGlass Width="38"
+                                                                                  Height="38"
+                                                                                  CornerRadius="19"
+                                                                                  GlassTint="#A8101420"
+                                                                                  BorderBrush="#66FFFFFF"
+                                                                                  BorderThickness="1"
+                                                                                  BlurRadius="10"
+                                                                                  BevelWidth="8"
+                                                                                  Refraction="0.46"
+                                                                                  Specular="0.80">
+                                                                <PathIcon Data="{x:Static kc:KugouIcons.Play}"
+                                                                          Width="14"
+                                                                          Height="14"
+                                                                          Margin="2,0,0,0"
+                                                                          Foreground="White"
+                                                                          HorizontalAlignment="Center"
+                                                                          VerticalAlignment="Center" />
+                                                            </vela:VelaLiquidGlass>
+                                                        </Button>
+                                                    </Panel>
+
+                                                    <Button Grid.Row="1"
+                                                            Classes="DiscoverCardOpenButton"
+                                                            Padding="4,9,4,2"
+                                                            Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).OpenPlaylistCommand}"
+                                                            CommandParameter="{Binding .}">
+                                                        <StackPanel Spacing="3">
+                                                            <TextBlock Text="{Binding Name}"
+                                                                       FontSize="{StaticResource KaTextBodySm}"
+                                                                       FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource VelaForegroundBrush}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       MaxLines="1" />
+                                                            <TextBlock Text="{Binding CreatorName}"
+                                                                       FontSize="{StaticResource VelaTextXs}"
+                                                                       Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       MaxLines="1"
+                                                                       IsVisible="{Binding CreatorName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                                        </StackPanel>
+                                                    </Button>
+                                                </Grid>
+                                            </Border>
                                         </DataTemplate>
                                     </ItemsRepeater.ItemTemplate>
                                 </ItemsRepeater>
                             </ScrollViewer>
-                        </Grid>
+                        </Panel>
                     </Grid>
-                    
-                     <Grid RowDefinitions="Auto,Auto" RowSpacing="12">
-                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
-                            <Button Classes="Basic"
-                                    Padding="0"
-                                    HorizontalAlignment="Left"
-                                    VerticalAlignment="Center"
-                                    Cursor="Hand"
-                                    Command="{Binding OpenRanksPageCommand}">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <TextBlock Text="榜单精选"
-                                               FontSize="{StaticResource VelaTextLg}"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource VelaForegroundBrush}" />
-                                    <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
-                                              Foreground="{DynamicResource VelaTextSecondaryBrush}"
-                                              Width="15"
-                                              Height="15"
-                                              VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                        </Grid>
 
-                        <Grid Grid.Row="1" MinHeight="260">
-                            <StackPanel Orientation="Horizontal"
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
-                                        IsVisible="{Binding IsRanksLoading}">
-                                <kc:KugouLoading Width="26" Height="26" />
+                    <!-- ── Section 3: Adaptive Glass Rank Wall ── -->
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="12">
+                        <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                <TextBlock Text="榜单精选"
+                                           FontSize="{StaticResource VelaTextLg}"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource VelaForegroundBrush}" />
+                                <TextBlock Text="实时热歌风向标"
+                                           FontSize="{StaticResource VelaTextXs}"
+                                           Foreground="{DynamicResource VelaTextMutedBrush}"
+                                           VerticalAlignment="Center" />
                             </StackPanel>
 
-                            <ItemsRepeater IsVisible="{Binding !IsRanksLoading}"
+                            <vela:VelaButton Grid.Column="1"
+                                             Variant="Ghost"
+                                             Size="Small"
+                                             MinHeight="32"
+                                             Padding="10,0"
+                                             Command="{Binding OpenRanksPageCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <TextBlock Text="查看全部榜单"
+                                               FontSize="{StaticResource VelaTextXs}"
+                                               VerticalAlignment="Center" />
+                                    <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
+                                              Width="13"
+                                              Height="13"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                              VerticalAlignment="Center" />
+                                </StackPanel>
+                            </vela:VelaButton>
+                        </Grid>
+
+                        <Panel Grid.Row="1" MinHeight="220">
+                            <!-- Ranks Skeleton Loading -->
+                            <UniformGrid IsVisible="{Binding IsRanksLoading}"
+                                         Columns="2"
+                                         ColumnSpacing="14"
+                                         RowSpacing="14">
+                                <vela:VelaSkeleton Height="156" CornerRadius="16" IsLoading="True" />
+                                <vela:VelaSkeleton Height="156" CornerRadius="16" IsLoading="True" />
+                                <vela:VelaSkeleton Height="156" CornerRadius="16" IsLoading="True" />
+                                <vela:VelaSkeleton Height="156" CornerRadius="16" IsLoading="True" />
+                            </UniformGrid>
+
+                            <!-- Ranks Empty State -->
+                            <vela:VelaEmptyState IsVisible="{Binding ShowRanksEmpty}"
+                                                 Padding="24,28"
+                                                 Icon="{DynamicResource VelaIconTrendingUp}"
+                                                 Title="暂时无法加载榜单精选"
+                                                 Description="获取排行榜数据失败，点击下方重新尝试。">
+                                <vela:VelaButton Variant="Secondary"
+                                                 Size="Small"
+                                                 Command="{Binding RetryRanksCommand}"
+                                                 Content="重新加载" />
+                            </vela:VelaEmptyState>
+
+                            <!-- Responsive Rank Cards Grid (Adapts 2–3 Columns Automatically) -->
+                            <ItemsRepeater IsVisible="{Binding ShowRanksContent}"
                                            ItemsSource="{Binding RankCards}">
                                 <ItemsRepeater.Layout>
-                                    <UniformGridLayout MinItemWidth="412"
-                                                       MinItemHeight="184"
-                                                       MinColumnSpacing="16"
-                                                       MinRowSpacing="16" />
+                                    <UniformGridLayout MinItemWidth="320"
+                                                       MinItemHeight="156"
+                                                       MinColumnSpacing="14"
+                                                       MinRowSpacing="14"
+                                                       ItemsStretch="Fill" />
                                 </ItemsRepeater.Layout>
                                 <ItemsRepeater.ItemTemplate>
                                     <DataTemplate DataType="vm:DiscoverRankCard">
                                         <Button Classes="RankFeatureCard"
-                                                Width="396"
-                                                Height="176"
                                                 Command="{Binding #DiscoverRoot.((vm:DiscoverViewModel)DataContext).OpenRankCardCommand}"
                                                 CommandParameter="{Binding .}">
-                                            <Border Classes="DiscoverRankCardSurface"
-                                                    CornerRadius="{StaticResource KaRadiusCard}"
-                                                    BorderThickness="1"
-                                                    Width="396"
-                                                    Height="176"
-                                                    Padding="20,18">
-                                                <Grid RowDefinitions="Auto,100" RowSpacing="16">
-                                                    <TextBlock Text="{Binding Name}"
-                                                               FontSize="{StaticResource VelaTextLg}"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{DynamicResource VelaForegroundBrush}"
-                                                               Width="356"
-                                                               MaxLines="1"
-                                                               TextTrimming="CharacterEllipsis" />
+                                            <kc:KugouGlassCard Classes="SurfacePanel DiscoverRankGlassCard"
+                                                               CornerRadius="{StaticResource KaRadiusCard}"
+                                                               Padding="18,16">
+                                                <Grid RowDefinitions="Auto,*" RowSpacing="12">
+                                                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                                        <TextBlock Grid.Column="0"
+                                                                   Text="{Binding Name}"
+                                                                   FontSize="{StaticResource VelaTextMd}"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource VelaForegroundBrush}"
+                                                                   MaxLines="1"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center" />
 
-                                                    <Grid Grid.Row="1" ColumnDefinitions="96,220" ColumnSpacing="28">
-                                                        <Border Width="96"
-                                                                Height="96"
-                                                                CornerRadius="{StaticResource KaRadiusCompact}"
+                                                        <vela:VelaBadge Grid.Column="1"
+                                                                        Tone="Accent"
+                                                                        Size="Small"
+                                                                        IsPill="True"
+                                                                        Content="TOP 3"
+                                                                        VerticalAlignment="Center" />
+
+                                                        <PathIcon Grid.Column="2"
+                                                                  Data="{x:Static kc:KugouIcons.ChevronRight}"
+                                                                  Width="14"
+                                                                  Height="14"
+                                                                  Foreground="{DynamicResource VelaTextMutedBrush}"
+                                                                  VerticalAlignment="Center" />
+                                                    </Grid>
+
+                                                    <Grid Grid.Row="1" ColumnDefinitions="82,*" ColumnSpacing="16">
+                                                        <Border Width="82"
+                                                                Height="82"
+                                                                CornerRadius="12"
                                                                 ClipToBounds="True"
-                                                                VerticalAlignment="Center">
+                                                                VerticalAlignment="Center"
+                                                                BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}"
+                                                                BorderThickness="1"
+                                                                Background="{DynamicResource VelaSurfaceMutedBrush}">
                                                             <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
                                                                    behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                                                                    Stretch="UniformToFill" />
@@ -390,17 +1007,16 @@
                                                             </ItemsRepeater.Layout>
                                                             <ItemsRepeater.ItemTemplate>
                                                                 <DataTemplate DataType="vm:DiscoverRankSongPreview">
-                                                                    <Grid ColumnDefinitions="24,*">
+                                                                    <Grid ColumnDefinitions="22,*" ColumnSpacing="4">
                                                                         <TextBlock Text="{Binding Index}"
-                                                                                   FontSize="{StaticResource VelaTextSm}"
-                                                                                   Foreground="{DynamicResource VelaForegroundBrush}"
+                                                                                   Classes="RankIndexNumber"
+                                                                                   Classes.top1="{Binding IsFirst}"
                                                                                    VerticalAlignment="Center" />
                                                                         <TextBlock Grid.Column="1"
                                                                                    Text="{Binding Name}"
-                                                                                   FontSize="{StaticResource VelaTextSm}"
+                                                                                   FontSize="{StaticResource KaTextBodySm}"
                                                                                    Foreground="{DynamicResource VelaTextSecondaryBrush}"
                                                                                    VerticalAlignment="Center"
-                                                                                   Width="196"
                                                                                    MaxLines="1"
                                                                                    TextWrapping="NoWrap"
                                                                                    TextTrimming="CharacterEllipsis" />
@@ -410,12 +1026,12 @@
                                                         </ItemsRepeater>
                                                     </Grid>
                                                 </Grid>
-                                            </Border>
+                                            </kc:KugouGlassCard>
                                         </Button>
                                     </DataTemplate>
                                 </ItemsRepeater.ItemTemplate>
                             </ItemsRepeater>
-                        </Grid>
+                        </Panel>
                     </Grid>
                 </StackPanel>
             </ScrollViewer>

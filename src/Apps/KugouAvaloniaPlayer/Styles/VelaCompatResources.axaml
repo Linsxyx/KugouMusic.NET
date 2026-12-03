@@ -258,7 +258,9 @@
                      vela|VelaInput /template/ Border#PART_Border[IsVisible=True],
                      vela|VelaSwitch /template/ Border#PART_TrackOff[IsVisible=True],
                      vela|VelaCheckBox /template/ Border#PART_Box[IsVisible=True],
-                     vela|VelaButton /template/ Border#PART_Border[IsVisible=True]">
+                     vela|VelaButton /template/ Border#PART_Border[IsVisible=True],
+                     vela|VelaSplitButton /template/ Button#PART_PrimaryButton /template/ Border#PART_Bg[IsVisible=True],
+                     vela|VelaSplitButton /template/ Button#PART_MenuTrigger /template/ Border#PART_Bg[IsVisible=True]">
         <Setter Property="Transitions" Value="{x:Null}" />
     </Style>
 
@@ -432,6 +434,23 @@
     </Style>
     <Style Selector="Border#WindowHost vela|VelaColorPicker:open /template/ Button#PART_Trigger[IsVisible=True]">
         <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+    </Style>
+
+    <Style Selector="Border#WindowHost vela|VelaEmptyState /template/ Border">
+        <Setter Property="Background" Value="{DynamicResource KugouAmbientPanelSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+    </Style>
+    <Style Selector="Border#WindowHost vela|VelaEmptyState.SurfaceTransparent /template/ Border">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Border#WindowHost vela|VelaEmptyState /template/ Border#PART_IconBadge">
+        <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+    </Style>
+    <Style Selector="Border#WindowHost vela|VelaSkeleton">
+        <Setter Property="Background" Value="{DynamicResource KugouAmbientTrackBrush}" />
     </Style>
 
     <!-- Custom-background mode: 3-tier surface clarity (Clear / Mist / Frosted) -->

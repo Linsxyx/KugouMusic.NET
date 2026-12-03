@@ -7,124 +7,683 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:localControls="using:KugouAvaloniaPlayer.Controls"
              xmlns:behaviors="using:KugouAvaloniaPlayer.Behaviors"
-             mc:Ignorable="d" d:DesignWidth="800" d:DesignHeight="600"
+             xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
+             mc:Ignorable="d" d:DesignWidth="960" d:DesignHeight="680"
              x:Class="KugouAvaloniaPlayer.Views.LocalMusicLibraryView"
              x:Name="LocalMusicRoot"
              x:DataType="vm:LocalMusicLibraryViewModel">
 
+    <UserControl.Styles>
+        <!-- Summary pill in header -->
+        <Style Selector="Border.LibraryStatsPill">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Padding" Value="12,4" />
+        </Style>
+
+        <!-- Grid Playlist Card -->
+        <Style Selector="Border.LocalCardRoot">
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCard}" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+            <Setter Property="RenderTransform" Value="scale(1)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.LocalCardRoot:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientNavHoverPillBrush}" />
+            <Setter Property="RenderTransform" Value="scale(1.015)" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Border.LocalCardRoot:pointerover">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassNavHoverPillBrush}" />
+        </Style>
+
+        <Style Selector="Button.LocalCardSurfaceButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="VerticalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Stretch" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.LocalCardSurfaceButton /template/ Border#PART_StateLayer">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <!-- Hover Quick Play FAB on Grid Card -->
+        <Style Selector="Button.LocalCardPlayFab">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="40" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+            <Setter Property="RenderTransform" Value="translateY(6px) scale(0.92)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.16" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.18" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.LocalCardPlayFab /template/ Border#PART_StateLayer">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Border.LocalCardRoot:pointerover Button.LocalCardPlayFab">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="RenderTransform" Value="translateY(0px) scale(1)" />
+        </Style>
+        <Style Selector="Button.LocalCardPlayFab:pointerover">
+            <Setter Property="RenderTransform" Value="translateY(0px) scale(1.08)" />
+        </Style>
+        <Style Selector="Button.LocalCardPlayFab:pressed">
+            <Setter Property="RenderTransform" Value="translateY(0px) scale(0.95)" />
+        </Style>
+
+        <!-- Cover source pill badge -->
+        <Style Selector="Border.LocalCoverSourceBadge">
+            <Setter Property="Background" Value="#9E10121C" />
+            <Setter Property="BorderBrush" Value="#38FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Padding" Value="8,3" />
+        </Style>
+
+        <!-- Compact List View Row -->
+        <Style Selector="TextBlock.LibraryListHeading">
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+        </Style>
+
+        <Style Selector="vela|VelaListBox.LocalPlaylistList vela|VelaListBoxItem">
+            <Setter Property="Padding" Value="6,6" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        </Style>
+
+        <Style Selector="Button.LocalRowOpenButton">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.LocalRowOpenButton /template/ Border#PART_StateLayer">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+
+        <Style Selector="vela|VelaButton.LocalRowIconBtn">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+        </Style>
+
+        <!-- Compact view-mode segmented control -->
+        <Style Selector="vela|VelaSegmentedControl.ViewModeSwitch vela|VelaSegmentedItem">
+            <Setter Property="Padding" Value="9,0" />
+            <Setter Property="MinHeight" Value="30" />
+        </Style>
+        <Style Selector="vela|VelaSegmentedControl.SourceFilterSegment vela|VelaSegmentedItem">
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+        </Style>
+    </UserControl.Styles>
+
     <Grid Margin="15">
         <kc:KugouGlassCard Classes="SurfacePanel"
-                        Padding="24"
-                        IsVisible="{Binding IsLocalLibraryHome}">
-            <Grid RowDefinitions="Auto,*">
+                           Padding="24,22,24,0"
+                           IsVisible="{Binding IsLocalLibraryHome}">
+            <Grid RowDefinitions="Auto,Auto,*">
+                <!-- ── Row 0: Header, Animated Metrics & Primary Split Action ── -->
                 <Grid Grid.Row="0"
-                      ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto"
-                      ColumnSpacing="10"
+                      ColumnDefinitions="*,Auto"
+                      ColumnSpacing="16"
                       Margin="0,0,0,18">
-                    <StackPanel Spacing="4">
-                        <TextBlock Text="本地音乐库"
-                                   FontSize="{StaticResource VelaText2xl}"
-                                   FontWeight="Bold" />
+                    <StackPanel Grid.Column="0" Spacing="8" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <TextBlock Text="本地音乐库"
+                                       FontSize="{StaticResource VelaText2xl}"
+                                       FontWeight="Bold"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource VelaForegroundBrush}" />
+
+                            <Border Classes="LibraryStatsPill"
+                                    VerticalAlignment="Center"
+                                    IsVisible="{Binding HasAnyPlaylists}">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <vela:VelaAnimatedCounter Value="{Binding TotalPlaylistCount}"
+                                                              FontSize="{StaticResource VelaTextXs}"
+                                                              FontWeight="SemiBold"
+                                                              Foreground="{DynamicResource VelaForegroundBrush}" />
+                                    <TextBlock Text="个歌单"
+                                               FontSize="{StaticResource VelaTextXs}"
+                                               Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                    <TextBlock Text="·"
+                                               FontSize="{StaticResource VelaTextXs}"
+                                               Foreground="{DynamicResource VelaTextMutedBrush}" />
+                                    <vela:VelaAnimatedCounter Value="{Binding TotalTrackCount}"
+                                                              FontSize="{StaticResource VelaTextXs}"
+                                                              FontWeight="SemiBold"
+                                                              Foreground="{DynamicResource VelaForegroundBrush}" />
+                                    <TextBlock Text="首歌曲"
+                                               FontSize="{StaticResource VelaTextXs}"
+                                               Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Source breakdown badges -->
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="6"
+                                    IsVisible="{Binding HasAnyPlaylists}">
+                            <vela:VelaBadge Tone="Info"
+                                            Size="Small"
+                                            IsPill="True"
+                                            IsVisible="{Binding HasFolderPlaylists}">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="本地文件夹" />
+                                    <TextBlock Text="{Binding FolderPlaylistCount}" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </vela:VelaBadge>
+                            <vela:VelaBadge Tone="Accent"
+                                            Size="Small"
+                                            IsPill="True"
+                                            IsVisible="{Binding HasJellyfinPlaylists}">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="Jellyfin" />
+                                    <TextBlock Text="{Binding JellyfinPlaylistCount}" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </vela:VelaBadge>
+                            <vela:VelaBadge Tone="Neutral"
+                                            Size="Small"
+                                            IsPill="True"
+                                            IsVisible="{Binding HasManualPlaylists}">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <TextBlock Text="自建歌单" />
+                                    <TextBlock Text="{Binding ManualPlaylistCount}" FontWeight="SemiBold" />
+                                </StackPanel>
+                            </vela:VelaBadge>
+                        </StackPanel>
                     </StackPanel>
 
-                    <Button Grid.Column="1"
-                            Classes="Basic"
-                            MinHeight="36"
-                            Padding="14,0"
-                            Command="{Binding ShowLocalMusicSearchDialogCommand}"
-                            Cursor="Hand">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon Data="{x:Static kc:KugouIcons.Search}" />
-                            <TextBlock Text="搜索本地歌曲" />
-                        </StackPanel>
-                    </Button>
+                    <!-- Action Cluster -->
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center">
+                        <vela:VelaButton Variant="Secondary"
+                                         Size="Medium"
+                                         MinHeight="36"
+                                         Padding="13,0"
+                                         Command="{Binding ShowLocalMusicSearchDialogCommand}"
+                                         ToolTip.Tip="在所有本地歌单中搜索单曲">
+                            <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                <PathIcon Data="{x:Static kc:KugouIcons.Search}"
+                                          Width="14"
+                                          Height="14"
+                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                <TextBlock Text="搜索歌曲" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </vela:VelaButton>
 
-                    <Button Grid.Column="2"
-                            Classes="Basic"
-                            MinHeight="36"
-                            Padding="14,0"
-                            Command="{Binding RefreshLocalLibraryCommand}"
-                            IsEnabled="{Binding !IsRefreshingLocalLibrary}"
-                            Cursor="Hand">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <PathIcon  Data="{x:Static kc:KugouIcons.Refresh}" />
-                            <TextBlock Text="刷新" />
-                        </StackPanel>
-                    </Button>
+                        <vela:VelaButton Variant="Secondary"
+                                         Size="Medium"
+                                         MinHeight="36"
+                                         Width="36"
+                                         Padding="0"
+                                         Command="{Binding RefreshLocalLibraryCommand}"
+                                         IsLoading="{Binding IsRefreshingLocalLibrary}"
+                                         IsEnabled="{Binding !IsRefreshingLocalLibrary}"
+                                         ToolTip.Tip="重新扫描已导入的文件夹与 Jellyfin 媒体库">
+                            <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
+                                      Width="15"
+                                      Height="15"
+                                      Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                        </vela:VelaButton>
 
-                    <Button Grid.Column="3"
-                            Classes="Basic"
-                            MinHeight="36"
-                            Padding="14,0"
-                            Command="{Binding ImportLocalFolderCommand}"
-                            Cursor="Hand">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <kc:KugouIcon Classes="ThemeSvgIcon" Path="/Assets/music-folder-8-svgrepo-com.svg" Width="16" Height="16" />
-                            <TextBlock Text="导入文件夹" />
-                        </StackPanel>
-                    </Button>
-
-                    <Button Grid.Column="4"
-                            Classes="Basic"
-                            MinHeight="36"
-                            Padding="14,0"
-                            Command="{Binding ImportJellyfinLibraryCommand}"
-                            IsEnabled="{Binding !IsImportingJellyfinLibrary}"
-                            Cursor="Hand">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <kc:KugouIcon Classes="ThemeSvgIcon" Path="/Assets/music-folder-8-svgrepo-com.svg" Width="16" Height="16" />
-                            <TextBlock Text="导入 Jellyfin" />
-                        </StackPanel>
-                    </Button>
-
-                    <Button Grid.Column="5"
-                            Classes="Basic"
-                            MinHeight="36"
-                            Padding="14,0"
-                            Command="{Binding ShowCreateLocalPlaylistDialogCommand}"
-                            Cursor="Hand">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <kc:KugouIcon Classes="ThemeSvgIcon" Path="/Assets/PlaylistAdd.svg" Width="16" Height="16" />
-                            <TextBlock Text="新建本地歌单" />
-                        </StackPanel>
-                    </Button>
-
+                        <vela:VelaSplitButton Variant="Primary"
+                                              MinHeight="36"
+                                              CornerRadius="{StaticResource VelaRadiusControl}"
+                                              LeadingIcon="{DynamicResource VelaIconFolder}"
+                                              Content="导入文件夹"
+                                              Command="{Binding ImportLocalFolderCommand}"
+                                              MenuMinWidth="196">
+                            <vela:VelaMenuItem Header="导入 Jellyfin 媒体库"
+                                               Icon="{DynamicResource VelaIconGlobe}"
+                                               Command="{Binding ImportJellyfinLibraryCommand}"
+                                               IsEnabled="{Binding !IsImportingJellyfinLibrary}" />
+                            <vela:VelaMenuItem Header="新建本地歌单"
+                                               Icon="{DynamicResource VelaIconPlus}"
+                                               Command="{Binding ShowCreateLocalPlaylistDialogCommand}" />
+                            <vela:VelaMenuItem IsSeparator="True" />
+                            <vela:VelaMenuItem Header="添加音频文件..."
+                                               Icon="{DynamicResource VelaIconFile}"
+                                               Command="{Binding AddLocalFilesCommand}" />
+                        </vela:VelaSplitButton>
+                    </StackPanel>
                 </Grid>
 
-                <ScrollViewer Grid.Row="1" Padding="0,0,0,50">
-                    <ItemsRepeater ItemsSource="{Binding LocalLibraryPlaylists}">
-                        <ItemsRepeater.Layout>
-                            <UniformGridLayout MinItemWidth="184"
-                                               MinItemHeight="236"
-                                               MinColumnSpacing="15"
-                                               MinRowSpacing="15" />
-                        </ItemsRepeater.Layout>
-                        <ItemsRepeater.ItemTemplate>
-                            <DataTemplate DataType="vm:PlaylistItem">
-                                <localControls:MediaCard Cover="{Binding Cover}"
-                                                         Title="{Binding Name}"
-                                                         Subtitle="{Binding Subtitle}"
-                                                         Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).OpenPlaylistCommand}"
-                                                         CommandParameter="{Binding .}">
-                                    <vela:VelaContextMenu.Menu>
-                                        <vela:VelaContextMenu MenuMinWidth="168">
-                                            <vela:VelaMenuItem Header="编辑..."
-                                                               Icon="{x:Static localControls:KugouIcons.Edit}"
-                                                               Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).EditLocalPlaylistCommand}"
-                                                               CommandParameter="{Binding}" />
-                                            <vela:VelaMenuItem IsSeparator="True" />
-                                            <vela:VelaMenuItem Header="删除"
-                                                               Icon="{x:Static localControls:KugouIcons.Trash}"
-                                                               IsDestructive="True"
-                                                               Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).DeleteLocalPlaylistCommand}"
-                                                               CommandParameter="{Binding}" />
-                                        </vela:VelaContextMenu>
-                                    </vela:VelaContextMenu.Menu>
-                                </localControls:MediaCard>
-                            </DataTemplate>
-                        </ItemsRepeater.ItemTemplate>
-                    </ItemsRepeater>
-                </ScrollViewer>
+                <!-- ── Row 1: Filter, Instant Search, Sort & View Mode Bar ── -->
+                <Grid Grid.Row="1"
+                      ColumnDefinitions="Auto,*,Auto"
+                      ColumnSpacing="12"
+                      Margin="0,0,0,16"
+                      IsVisible="{Binding HasAnyPlaylists}">
+                    <vela:VelaSegmentedControl Grid.Column="0"
+                                               Classes="SourceFilterSegment"
+                                               SelectedIndex="{Binding SelectedSourceFilterIndex, Mode=TwoWay}"
+                                               VerticalAlignment="Center">
+                        <vela:VelaSegmentedItem Content="全部" />
+                        <vela:VelaSegmentedItem Content="本地文件夹" />
+                        <vela:VelaSegmentedItem Content="Jellyfin" />
+                        <vela:VelaSegmentedItem Content="自建" />
+                    </vela:VelaSegmentedControl>
+
+                    <StackPanel Grid.Column="2"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center">
+                        <vela:VelaInput Width="196"
+                                        Size="Small"
+                                        PlaceholderText="筛选歌单..."
+                                        Text="{Binding FilterText, Mode=TwoWay}"
+                                        LeadingIcon="{x:Static kc:KugouIcons.Search}"
+                                        IsClearable="True" />
+
+                        <vela:VelaSelect Size="Small"
+                                         MinWidth="112"
+                                         ItemsSource="{Binding LibrarySortOptions}"
+                                         SelectedItem="{Binding SelectedLibrarySort, Mode=TwoWay}" />
+
+                        <vela:VelaSegmentedControl Classes="ViewModeSwitch"
+                                                   SelectedIndex="{Binding SelectedViewModeIndex, Mode=TwoWay}"
+                                                   VerticalAlignment="Center">
+                            <vela:VelaSegmentedItem ToolTip.Tip="封面网格">
+                                <PathIcon Data="{DynamicResource VelaIconGrid}"
+                                          Width="14"
+                                          Height="14"
+                                          VerticalAlignment="Center" />
+                            </vela:VelaSegmentedItem>
+                            <vela:VelaSegmentedItem ToolTip.Tip="紧凑列表">
+                                <PathIcon Data="{DynamicResource VelaIconList}"
+                                          Width="14"
+                                          Height="14"
+                                          VerticalAlignment="Center" />
+                            </vela:VelaSegmentedItem>
+                        </vela:VelaSegmentedControl>
+                    </StackPanel>
+                </Grid>
+
+                <!-- ── Row 2: Collection Canvas (Skeleton / Grid / List / Empty States) ── -->
+                <Grid Grid.Row="2">
+                    <!-- Initial Skeleton Loading -->
+                    <ScrollViewer IsVisible="{Binding IsInitialLoading}"
+                                  Padding="0,4,0,90">
+                        <WrapPanel Orientation="Horizontal" ItemWidth="196" ItemHeight="252">
+                            <StackPanel Spacing="10" Margin="6">
+                                <vela:VelaSkeleton Width="176" Height="176" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="132" Height="14" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="88" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="10" Margin="6">
+                                <vela:VelaSkeleton Width="176" Height="176" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="144" Height="14" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="76" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="10" Margin="6">
+                                <vela:VelaSkeleton Width="176" Height="176" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="118" Height="14" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="92" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="10" Margin="6">
+                                <vela:VelaSkeleton Width="176" Height="176" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="150" Height="14" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="82" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="10" Margin="6">
+                                <vela:VelaSkeleton Width="176" Height="176" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="126" Height="14" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="90" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="10" Margin="6">
+                                <vela:VelaSkeleton Width="176" Height="176" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="138" Height="14" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="78" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                        </WrapPanel>
+                    </ScrollViewer>
+
+                    <!-- Content Area (Grid or List) -->
+                    <Panel IsVisible="{Binding ShowContentArea}">
+                        <!-- Grid View -->
+                        <ScrollViewer IsVisible="{Binding IsGridViewMode}"
+                                      Padding="0,2,0,96">
+                            <ItemsRepeater ItemsSource="{Binding FilteredPlaylists}">
+                                <ItemsRepeater.Layout>
+                                    <UniformGridLayout MinItemWidth="190"
+                                                       MinItemHeight="248"
+                                                       MinColumnSpacing="10"
+                                                       MinRowSpacing="10" />
+                                </ItemsRepeater.Layout>
+                                <ItemsRepeater.ItemTemplate>
+                                    <DataTemplate DataType="vm:PlaylistItem">
+                                        <Border Classes="LocalCardRoot"
+                                                Width="188"
+                                                Height="244">
+                                            <vela:VelaContextMenu.Menu>
+                                                <vela:VelaContextMenu MenuMinWidth="172">
+                                                    <vela:VelaMenuItem Header="播放歌单"
+                                                                       Icon="{x:Static localControls:KugouIcons.Play}"
+                                                                       Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}"
+                                                                       CommandParameter="{Binding}" />
+                                                    <vela:VelaMenuItem Header="编辑..."
+                                                                       Icon="{x:Static localControls:KugouIcons.Edit}"
+                                                                       Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).EditLocalPlaylistCommand}"
+                                                                       CommandParameter="{Binding}" />
+                                                    <vela:VelaMenuItem IsSeparator="True" />
+                                                    <vela:VelaMenuItem Header="删除"
+                                                                       Icon="{x:Static localControls:KugouIcons.Trash}"
+                                                                       IsDestructive="True"
+                                                                       Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).DeleteLocalPlaylistCommand}"
+                                                                       CommandParameter="{Binding}" />
+                                                </vela:VelaContextMenu>
+                                            </vela:VelaContextMenu.Menu>
+
+                                            <Grid RowDefinitions="172,*">
+                                                <!-- Cover Region with Sibling Play FAB (no nested buttons) -->
+                                                <Panel Grid.Row="0">
+                                                    <Button Classes="LocalCardSurfaceButton"
+                                                            Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).OpenPlaylistCommand}"
+                                                            CommandParameter="{Binding .}">
+                                                        <Border CornerRadius="14"
+                                                                ClipToBounds="True"
+                                                                BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}"
+                                                                BorderThickness="1"
+                                                                Background="{DynamicResource VelaSurfaceMutedBrush}">
+                                                            <Panel>
+                                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                       behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
+                                                                       Stretch="UniformToFill" />
+
+                                                                <!-- Subtle top-right source pill -->
+                                                                <Border Classes="LocalCoverSourceBadge"
+                                                                        HorizontalAlignment="Right"
+                                                                        VerticalAlignment="Top"
+                                                                        Margin="0,8,8,0">
+                                                                    <TextBlock Text="{Binding SourceBadgeText}"
+                                                                               FontSize="10.5"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="White" />
+                                                                </Border>
+                                                            </Panel>
+                                                        </Border>
+                                                    </Button>
+
+                                                    <!-- Hover Liquid Glass Quick Play Button -->
+                                                    <Button Classes="LocalCardPlayFab"
+                                                            HorizontalAlignment="Right"
+                                                            VerticalAlignment="Bottom"
+                                                            Margin="0,0,10,10"
+                                                            ToolTip.Tip="播放此歌单"
+                                                            Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}"
+                                                            CommandParameter="{Binding .}">
+                                                        <vela:VelaLiquidGlass Width="40"
+                                                                              Height="40"
+                                                                              CornerRadius="20"
+                                                                              GlassTint="#A8101420"
+                                                                              BorderBrush="#66FFFFFF"
+                                                                              BorderThickness="1"
+                                                                              BlurRadius="10"
+                                                                              BevelWidth="8"
+                                                                              Refraction="0.46"
+                                                                              Specular="0.82">
+                                                            <PathIcon Data="{x:Static kc:KugouIcons.Play}"
+                                                                      Width="15"
+                                                                      Height="15"
+                                                                      Margin="2,0,0,0"
+                                                                      Foreground="White"
+                                                                      HorizontalAlignment="Center"
+                                                                      VerticalAlignment="Center" />
+                                                        </vela:VelaLiquidGlass>
+                                                    </Button>
+                                                </Panel>
+
+                                                <!-- Card Info Footer -->
+                                                <Button Grid.Row="1"
+                                                        Classes="LocalCardSurfaceButton"
+                                                        Padding="4,10,4,0"
+                                                        Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).OpenPlaylistCommand}"
+                                                        CommandParameter="{Binding .}">
+                                                    <StackPanel Spacing="3">
+                                                        <TextBlock Text="{Binding Name}"
+                                                                   FontSize="{StaticResource KaTextBodySm}"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource VelaForegroundBrush}"
+                                                                   TextTrimming="CharacterEllipsis"
+                                                                   MaxLines="1" />
+                                                        <Grid ColumnDefinitions="Auto,*,Auto">
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding Subtitle}"
+                                                                       FontSize="{StaticResource VelaTextXs}"
+                                                                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                                            <TextBlock Grid.Column="2"
+                                                                       Text="{Binding UpdatedAtText}"
+                                                                       FontSize="11"
+                                                                       Foreground="{DynamicResource VelaTextMutedBrush}" />
+                                                        </Grid>
+                                                    </StackPanel>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsRepeater.ItemTemplate>
+                            </ItemsRepeater>
+                        </ScrollViewer>
+
+                        <!-- Compact List View -->
+                        <vela:VelaListBox Classes="LocalPlaylistList"
+                                          IsVisible="{Binding IsListViewMode}"
+                                          Variant="Plain"
+                                          ShowSelectionIndicator="False"
+                                          ShowDividers="True"
+                                          ItemsSource="{Binding FilteredPlaylists}"
+                                          Padding="0,0,0,96">
+                            <vela:VelaListBox.Header>
+                                <Border BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                                        BorderThickness="0,0,0,1"
+                                        Padding="10,4,10,10">
+                                    <Grid ColumnDefinitions="*,112,88,116,76">
+                                        <TextBlock Grid.Column="0" Classes="LibraryListHeading" Text="歌单名称" />
+                                        <TextBlock Grid.Column="1" Classes="LibraryListHeading" Text="来源" />
+                                        <TextBlock Grid.Column="2" Classes="LibraryListHeading" Text="曲目" />
+                                        <TextBlock Grid.Column="3" Classes="LibraryListHeading" Text="最近更新" />
+                                        <TextBlock Grid.Column="4" Classes="LibraryListHeading" Text="操作" HorizontalAlignment="Right" />
+                                    </Grid>
+                                </Border>
+                            </vela:VelaListBox.Header>
+                            <vela:VelaListBox.ItemTemplate>
+                                <DataTemplate DataType="vm:PlaylistItem">
+                                    <Grid ColumnDefinitions="*,112,88,116,76"
+                                          Margin="4,0">
+                                        <vela:VelaContextMenu.Menu>
+                                            <vela:VelaContextMenu MenuMinWidth="172">
+                                                <vela:VelaMenuItem Header="播放歌单"
+                                                                   Icon="{x:Static localControls:KugouIcons.Play}"
+                                                                   Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}"
+                                                                   CommandParameter="{Binding}" />
+                                                <vela:VelaMenuItem Header="编辑..."
+                                                                   Icon="{x:Static localControls:KugouIcons.Edit}"
+                                                                   Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).EditLocalPlaylistCommand}"
+                                                                   CommandParameter="{Binding}" />
+                                                <vela:VelaMenuItem IsSeparator="True" />
+                                                <vela:VelaMenuItem Header="删除"
+                                                                   Icon="{x:Static localControls:KugouIcons.Trash}"
+                                                                   IsDestructive="True"
+                                                                   Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).DeleteLocalPlaylistCommand}"
+                                                                   CommandParameter="{Binding}" />
+                                            </vela:VelaContextMenu>
+                                        </vela:VelaContextMenu.Menu>
+
+                                        <Button Grid.Column="0"
+                                                Classes="LocalRowOpenButton"
+                                                Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).OpenPlaylistCommand}"
+                                                CommandParameter="{Binding .}">
+                                            <Grid ColumnDefinitions="44,*" ColumnSpacing="12">
+                                                <Border Width="44"
+                                                        Height="44"
+                                                        CornerRadius="{StaticResource KaRadiusCompact}"
+                                                        ClipToBounds="True"
+                                                        BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}"
+                                                        BorderThickness="1"
+                                                        Background="{DynamicResource VelaSurfaceMutedBrush}">
+                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                           behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
+                                                           Stretch="UniformToFill" />
+                                                </Border>
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding Name}"
+                                                           FontSize="{StaticResource KaTextBodySm}"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource VelaForegroundBrush}"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,0,12,0" />
+                                            </Grid>
+                                        </Button>
+
+                                        <Panel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                            <vela:VelaBadge Tone="Info" Size="Small" IsPill="True"
+                                                            Content="本地文件夹"
+                                                            IsVisible="{Binding IsFolderSource}" />
+                                            <vela:VelaBadge Tone="Accent" Size="Small" IsPill="True"
+                                                            Content="Jellyfin"
+                                                            IsVisible="{Binding IsJellyfinSource}" />
+                                            <vela:VelaBadge Tone="Neutral" Size="Small" IsPill="True"
+                                                            Content="自建"
+                                                            IsVisible="{Binding IsManualSource}" />
+                                        </Panel>
+
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{Binding Subtitle}"
+                                                   FontSize="{StaticResource VelaTextXs}"
+                                                   Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                                                   VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Column="3"
+                                                   Text="{Binding UpdatedAtText}"
+                                                   FontSize="{StaticResource VelaTextXs}"
+                                                   Foreground="{DynamicResource VelaTextMutedBrush}"
+                                                   VerticalAlignment="Center" />
+
+                                        <StackPanel Grid.Column="4"
+                                                    Orientation="Horizontal"
+                                                    Spacing="4"
+                                                    HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center">
+                                            <vela:VelaButton Variant="Ghost"
+                                                             Classes="LocalRowIconBtn"
+                                                             ToolTip.Tip="播放歌单"
+                                                             Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}"
+                                                             CommandParameter="{Binding .}">
+                                                <PathIcon Data="{x:Static kc:KugouIcons.Play}"
+                                                          Width="13"
+                                                          Height="13"
+                                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                            </vela:VelaButton>
+                                            <vela:VelaButton Variant="Ghost"
+                                                             Classes="LocalRowIconBtn"
+                                                             ToolTip.Tip="编辑歌单"
+                                                             Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).EditLocalPlaylistCommand}"
+                                                             CommandParameter="{Binding .}">
+                                                <PathIcon Data="{x:Static kc:KugouIcons.Edit}"
+                                                          Width="13"
+                                                          Height="13"
+                                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                            </vela:VelaButton>
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </vela:VelaListBox.ItemTemplate>
+                        </vela:VelaListBox>
+                    </Panel>
+
+                    <!-- Empty Library Onboarding State -->
+                    <vela:VelaEmptyState Classes="SurfaceTransparent"
+                                         IsVisible="{Binding ShowEmptyLibraryState}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,0,0,64"
+                                         Icon="{DynamicResource VelaIconFolder}"
+                                         Title="开启你的本地音乐库"
+                                         Description="导入本地无损文件夹、同步 Jellyfin 媒体库，或新建专属本地歌单开始聆听。">
+                        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                            <vela:VelaButton Variant="Primary"
+                                             Size="Medium"
+                                             Command="{Binding ImportLocalFolderCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <PathIcon Data="{DynamicResource VelaIconFolder}"
+                                              Width="14"
+                                              Height="14"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                    <TextBlock Text="导入文件夹" />
+                                </StackPanel>
+                            </vela:VelaButton>
+                            <vela:VelaButton Variant="Secondary"
+                                             Size="Medium"
+                                             Command="{Binding ImportJellyfinLibraryCommand}"
+                                             IsEnabled="{Binding !IsImportingJellyfinLibrary}">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <PathIcon Data="{DynamicResource VelaIconGlobe}"
+                                              Width="14"
+                                              Height="14"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                    <TextBlock Text="导入 Jellyfin" />
+                                </StackPanel>
+                            </vela:VelaButton>
+                            <vela:VelaButton Variant="Secondary"
+                                             Size="Medium"
+                                             Command="{Binding ShowCreateLocalPlaylistDialogCommand}">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <PathIcon Data="{DynamicResource VelaIconPlus}"
+                                              Width="14"
+                                              Height="14"
+                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                    <TextBlock Text="新建歌单" />
+                                </StackPanel>
+                            </vela:VelaButton>
+                        </StackPanel>
+                    </vela:VelaEmptyState>
+
+                    <!-- Filtered Empty State -->
+                    <vela:VelaEmptyState Classes="SurfaceTransparent"
+                                         IsVisible="{Binding ShowEmptyFilterState}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,0,0,64"
+                                         Icon="{DynamicResource VelaIconSearch}"
+                                         Title="未找到匹配的本地歌单"
+                                         Description="当前来源分组或关键词下没有对应歌单，试试重置筛选条件。">
+                        <vela:VelaButton Variant="Secondary"
+                                         Size="Medium"
+                                         Command="{Binding ClearFilterCommand}"
+                                         Content="清除筛选" />
+                    </vela:VelaEmptyState>
+                </Grid>
             </Grid>
         </kc:KugouGlassCard>
 

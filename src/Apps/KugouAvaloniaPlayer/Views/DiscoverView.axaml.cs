@@ -27,16 +27,6 @@ public partial class DiscoverView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnTopCardsScrollLeft(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        ScrollHorizontal(TopCardsScrollViewer, -1);
-    }
-
-    private void OnTopCardsScrollRight(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        ScrollHorizontal(TopCardsScrollViewer, 1);
-    }
-
     private void OnPlaylistsScrollLeft(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         ScrollHorizontal(PlaylistsScrollViewer, -1);

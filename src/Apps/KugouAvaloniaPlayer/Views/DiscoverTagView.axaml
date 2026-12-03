@@ -4,90 +4,156 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:localControls="using:KugouAvaloniaPlayer.Controls"
-             xmlns:behaviors="using:KugouAvaloniaPlayer.Behaviors"
-             xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
              x:Class="KugouAvaloniaPlayer.Views.DiscoverTagView"
              x:Name="DiscoverTagRoot"
              x:DataType="vm:DiscoverTagViewModel">
 
+    <UserControl.Styles>
+        <Style Selector="vela|VelaButton.TagHeaderIconBtn">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+        </Style>
+        <Style Selector="vela|VelaSegmentedControl.TagCategoryBar vela|VelaSegmentedItem">
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+        </Style>
+    </UserControl.Styles>
+
     <Grid Margin="15">
-        <Grid IsVisible="{Binding !IsShowingSongs}" RowDefinitions="Auto,Auto,*">
-            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="12" Margin="0,0,0,12">
-                <Button Classes="Basic"
-                        Command="{Binding NavigateBackCommand}"
-                        Cursor="Hand"
-                        ToolTip.Tip="返回发现">
-                    <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
-                              Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                </Button>
-                <TextBlock Text="发现歌单"
-                           FontSize="{StaticResource VelaText2xl}"
-                           FontWeight="Bold"
-                           VerticalAlignment="Center" />
-                <Button Classes="Basic" Command="{Binding LoadTagsCommand}" Cursor="Hand">
-                    <PathIcon Data="{x:Static kc:KugouIcons.Refresh}" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                </Button>
-            </StackPanel>
+        <kc:KugouGlassCard Classes="SurfacePanel"
+                           Padding="24,20,24,0"
+                           IsVisible="{Binding !IsShowingSongs}">
+            <Grid RowDefinitions="Auto,Auto,*">
+                <!-- Header -->
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,0,0,16">
+                    <vela:VelaButton Grid.Column="0"
+                                     Variant="Secondary"
+                                     Classes="TagHeaderIconBtn EscapeBackButton"
+                                     Command="{Binding NavigateBackCommand}"
+                                     ToolTip.Tip="返回探索发现">
+                        <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
+                                  Width="16"
+                                  Height="16"
+                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                    </vela:VelaButton>
 
-            <StackPanel Grid.Row="1" Spacing="10" Margin="0,0,0,12">
-                <vela:VelaSegmentedControl ItemsSource="{Binding Categories}"
-                                           SelectedIndex="{Binding SelectedMainIndex, Mode=TwoWay}"
-                                           HorizontalAlignment="Stretch">
-                    <vela:VelaSegmentedControl.ItemTemplate>
-                        <DataTemplate DataType="vm:DiscoverPlaylistTagGroup">
-                            <TextBlock Text="{Binding TagName}" VerticalAlignment="Center" />
-                        </DataTemplate>
-                    </vela:VelaSegmentedControl.ItemTemplate>
-                </vela:VelaSegmentedControl>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                        <TextBlock Text="歌单广场"
+                                   FontSize="{StaticResource VelaText2xl}"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource VelaForegroundBrush}" />
+                        <TextBlock Text="按场景、语种与流派探索精选歌单"
+                                   FontSize="{StaticResource VelaTextXs}"
+                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                    </StackPanel>
 
-                <vela:VelaSegmentedControl ItemsSource="{Binding CurrentSubCategories}"
-                                           SelectedIndex="{Binding SelectedSubIndex, Mode=TwoWay}"
-                                           HorizontalAlignment="Stretch">
-                    <vela:VelaSegmentedControl.ItemTemplate>
-                        <DataTemplate DataType="vm:DiscoverPlaylistTag">
-                            <TextBlock Text="{Binding TagName}" VerticalAlignment="Center" />
-                        </DataTemplate>
-                    </vela:VelaSegmentedControl.ItemTemplate>
-                </vela:VelaSegmentedControl>
-            </StackPanel>
+                    <vela:VelaButton Grid.Column="2"
+                                     Variant="Secondary"
+                                     Classes="TagHeaderIconBtn"
+                                     Command="{Binding LoadTagsCommand}"
+                                     IsLoading="{Binding IsLoading}"
+                                     ToolTip.Tip="刷新分类歌单">
+                        <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
+                                  Width="15"
+                                  Height="15"
+                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                    </vela:VelaButton>
+                </Grid>
 
-            <Grid Grid.Row="2">
-                <StackPanel Orientation="Horizontal"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Margin="0,0,0,76"
-                            Spacing="10"
-                            IsHitTestVisible="False"
-                            IsVisible="{Binding IsLoading}">
-                    <kc:KugouLoading Width="24"
-                                     Height="24"
-                                     VerticalAlignment="Center" />
-                    <TextBlock Text="正在加载歌单..."
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                <!-- Horizontally Scrollable Category & Sub-category Segments -->
+                <StackPanel Grid.Row="1" Spacing="10" Margin="0,0,0,16">
+                    <ScrollViewer HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <vela:VelaSegmentedControl Classes="TagCategoryBar"
+                                                   ItemsSource="{Binding Categories}"
+                                                   SelectedIndex="{Binding SelectedMainIndex, Mode=TwoWay}"
+                                                   HorizontalAlignment="Left">
+                            <vela:VelaSegmentedControl.ItemTemplate>
+                                <DataTemplate DataType="vm:DiscoverPlaylistTagGroup">
+                                    <TextBlock Text="{Binding TagName}" VerticalAlignment="Center" />
+                                </DataTemplate>
+                            </vela:VelaSegmentedControl.ItemTemplate>
+                        </vela:VelaSegmentedControl>
+                    </ScrollViewer>
+
+                    <ScrollViewer HorizontalScrollBarVisibility="Hidden"
+                                  VerticalScrollBarVisibility="Disabled">
+                        <vela:VelaSegmentedControl Classes="TagCategoryBar"
+                                                   ItemsSource="{Binding CurrentSubCategories}"
+                                                   SelectedIndex="{Binding SelectedSubIndex, Mode=TwoWay}"
+                                                   HorizontalAlignment="Left">
+                            <vela:VelaSegmentedControl.ItemTemplate>
+                                <DataTemplate DataType="vm:DiscoverPlaylistTag">
+                                    <TextBlock Text="{Binding TagName}" VerticalAlignment="Center" />
+                                </DataTemplate>
+                            </vela:VelaSegmentedControl.ItemTemplate>
+                        </vela:VelaSegmentedControl>
+                    </ScrollViewer>
                 </StackPanel>
 
-                <ScrollViewer IsVisible="{Binding !IsLoading}" Padding="0,0,0,50">
-                    <ItemsRepeater ItemsSource="{Binding Playlists}">
-                        <ItemsRepeater.Layout>
-                            <UniformGridLayout MinItemWidth="184"
-                                               MinItemHeight="236"
-                                               MinColumnSpacing="0"
-                                               MinRowSpacing="0" />
-                        </ItemsRepeater.Layout>
-                        <ItemsRepeater.ItemTemplate>
-                            <DataTemplate DataType="vm:DiscoverPlaylist">
-                                <localControls:MediaCard Cover="{Binding Cover}"
-                                                         Title="{Binding Name}"
-                                                         Subtitle="{Binding PlayCountText}"
-                                                         Command="{Binding #DiscoverTagRoot.((vm:DiscoverTagViewModel)DataContext).OpenPlaylistCommand}"
-                                                         CommandParameter="{Binding .}" />
-                            </DataTemplate>
-                        </ItemsRepeater.ItemTemplate>
-                    </ItemsRepeater>
-                </ScrollViewer>
+                <!-- Playlist Grid & Skeleton Loading -->
+                <Grid Grid.Row="2">
+                    <ScrollViewer IsVisible="{Binding IsLoading}" Padding="0,4,0,90">
+                        <WrapPanel Orientation="Horizontal" ItemWidth="188" ItemHeight="242">
+                            <StackPanel Spacing="9" Margin="8">
+                                <vela:VelaSkeleton Width="168" Height="168" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="130" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="80" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="9" Margin="8">
+                                <vela:VelaSkeleton Width="168" Height="168" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="142" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="72" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="9" Margin="8">
+                                <vela:VelaSkeleton Width="168" Height="168" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="118" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="88" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="9" Margin="8">
+                                <vela:VelaSkeleton Width="168" Height="168" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="136" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="78" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="9" Margin="8">
+                                <vela:VelaSkeleton Width="168" Height="168" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="124" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="84" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                            <StackPanel Spacing="9" Margin="8">
+                                <vela:VelaSkeleton Width="168" Height="168" CornerRadius="14" IsLoading="True" />
+                                <vela:VelaSkeleton Width="146" Height="13" CornerRadius="6" HorizontalAlignment="Left" IsLoading="True" />
+                                <vela:VelaSkeleton Width="70" Height="11" CornerRadius="5" HorizontalAlignment="Left" IsLoading="True" />
+                            </StackPanel>
+                        </WrapPanel>
+                    </ScrollViewer>
+
+                    <ScrollViewer IsVisible="{Binding !IsLoading}" Padding="0,0,0,96">
+                        <ItemsRepeater ItemsSource="{Binding Playlists}">
+                            <ItemsRepeater.Layout>
+                                <UniformGridLayout MinItemWidth="184"
+                                                   MinItemHeight="236"
+                                                   MinColumnSpacing="6"
+                                                   MinRowSpacing="6" />
+                            </ItemsRepeater.Layout>
+                            <ItemsRepeater.ItemTemplate>
+                                <DataTemplate DataType="vm:DiscoverPlaylist">
+                                    <localControls:MediaCard Cover="{Binding Cover}"
+                                                             Title="{Binding Name}"
+                                                             Subtitle="{Binding PlayCountText}"
+                                                             Command="{Binding #DiscoverTagRoot.((vm:DiscoverTagViewModel)DataContext).OpenPlaylistCommand}"
+                                                             CommandParameter="{Binding .}" />
+                                </DataTemplate>
+                            </ItemsRepeater.ItemTemplate>
+                        </ItemsRepeater>
+                    </ScrollViewer>
+                </Grid>
             </Grid>
-        </Grid>
+        </kc:KugouGlassCard>
 
         <localControls:SongCollectionDetailView
             PlaybackCommands="{Binding $parent[localControls:KugouWindow].((vm:MainWindowViewModel)DataContext).Player}"

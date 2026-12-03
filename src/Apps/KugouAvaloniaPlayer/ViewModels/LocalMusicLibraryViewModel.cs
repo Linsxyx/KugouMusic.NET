@@ -22,6 +22,9 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     private const string DefaultSortText = "默认排序";
     private const string ArtistSortText = "按歌手排序";
     private const string AlbumSortText = "按专辑排序";
+    private const string LibrarySortUpdatedText = "最近更新";
+    private const string LibrarySortTracksText = "歌曲最多";
+    private const string LibrarySortNameText = "名称 A-Z";
     private const string DefaultCover = "avares://KugouAvaloniaPlayer/Assets/default_listcard.webp";
     private const string DefaultSongCover = "avares://KugouAvaloniaPlayer/Assets/default_song.webp";
 
@@ -30,6 +33,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     private readonly IJellyfinClient _jellyfinClient;
     private readonly ILocalMusicLibraryService _localMusicLibraryService;
     private readonly ILocalMusicSearchDialogService _localMusicSearchDialogService;
+    private readonly IPlaybackCommands _playbackCommands;
     private readonly ITrackPlaylistSearchDialogService _trackPlaylistSearchDialogService;
     private readonly ILogger<LocalMusicLibraryViewModel> _logger;
     private readonly IKugouToastManager _toastManager;
@@ -37,6 +41,12 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
 
     [ObservableProperty]
     public partial string CurrentSortText { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyLibraryState))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyFilterState))]
+    [NotifyPropertyChangedFor(nameof(ShowContentArea))]
+    public partial bool IsInitialLoading { get; set; } = true;
 
     [ObservableProperty]
     public partial bool IsImportingJellyfinLibrary { get; set; }
@@ -59,6 +69,48 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     [ObservableProperty]
     public partial SongLocateRequest? PendingSongLocateRequest { get; set; }
 
+    [ObservableProperty]
+    public partial int SelectedSourceFilterIndex { get; set; }
+
+    [ObservableProperty]
+    public partial string FilterText { get; set; } = "";
+
+    [ObservableProperty]
+    public partial string SelectedLibrarySort { get; set; } = LibrarySortUpdatedText;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsGridViewMode))]
+    [NotifyPropertyChangedFor(nameof(IsListViewMode))]
+    public partial int SelectedViewModeIndex { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAnyPlaylists))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyLibraryState))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyFilterState))]
+    [NotifyPropertyChangedFor(nameof(ShowContentArea))]
+    public partial int TotalPlaylistCount { get; set; }
+
+    [ObservableProperty]
+    public partial int TotalTrackCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFolderPlaylists))]
+    public partial int FolderPlaylistCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasJellyfinPlaylists))]
+    public partial int JellyfinPlaylistCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasManualPlaylists))]
+    public partial int ManualPlaylistCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFilteredPlaylists))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyFilterState))]
+    [NotifyPropertyChangedFor(nameof(ShowContentArea))]
+    public partial int FilteredPlaylistCount { get; set; }
+
     private long _songLocateSequence;
 
     public LocalMusicLibraryViewModel(
@@ -67,6 +119,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         IJellyfinClient jellyfinClient,
         ILocalMusicLibraryService localMusicLibraryService,
         ILocalMusicSearchDialogService localMusicSearchDialogService,
+        IPlaybackCommands playbackCommands,
         ITrackPlaylistSearchDialogService trackPlaylistSearchDialogService,
         IKugouToastManager toastManager,
         ILogger<LocalMusicLibraryViewModel> logger)
@@ -76,6 +129,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         _jellyfinClient = jellyfinClient;
         _localMusicLibraryService = localMusicLibraryService;
         _localMusicSearchDialogService = localMusicSearchDialogService;
+        _playbackCommands = playbackCommands;
         _trackPlaylistSearchDialogService = trackPlaylistSearchDialogService;
         _toastManager = toastManager;
         _logger = logger;
@@ -86,14 +140,47 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
 
     public bool IsLocalPlaylist => SelectedPlaylist?.Type == PlaylistType.Local;
     public bool IsLocalLibraryHome => !IsShowingSongs;
+    public bool IsGridViewMode => SelectedViewModeIndex == 0;
+    public bool IsListViewMode => SelectedViewModeIndex == 1;
+    public bool HasAnyPlaylists => TotalPlaylistCount > 0;
+    public bool HasFilteredPlaylists => FilteredPlaylistCount > 0;
+    public bool HasFolderPlaylists => FolderPlaylistCount > 0;
+    public bool HasJellyfinPlaylists => JellyfinPlaylistCount > 0;
+    public bool HasManualPlaylists => ManualPlaylistCount > 0;
+    public bool ShowEmptyLibraryState => !IsInitialLoading && !HasAnyPlaylists;
+    public bool ShowEmptyFilterState => !IsInitialLoading && HasAnyPlaylists && !HasFilteredPlaylists;
+    public bool ShowContentArea => !IsInitialLoading && HasFilteredPlaylists;
 
     public override string DisplayName => "本地音乐库";
     public override string Icon => "/Assets/music-folder-8-svgrepo-com.svg";
 
     public IReadOnlyList<string> SortOptions { get; } = [DefaultSortText, ArtistSortText, AlbumSortText];
+    public IReadOnlyList<string> LibrarySortOptions { get; } = [LibrarySortUpdatedText, LibrarySortTracksText, LibrarySortNameText];
 
     public AvaloniaList<PlaylistItem> LocalLibraryPlaylists { get; } = new();
+    public AvaloniaList<PlaylistItem> FilteredPlaylists { get; } = new();
     public AvaloniaList<SongItem> SelectedPlaylistSongs { get; } = new();
+
+    partial void OnSelectedSourceFilterIndexChanged(int value)
+    {
+        ApplyLibraryFilterAndSort();
+    }
+
+    partial void OnFilterTextChanged(string value)
+    {
+        ApplyLibraryFilterAndSort();
+    }
+
+    partial void OnSelectedLibrarySortChanged(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            SelectedLibrarySort = LibrarySortUpdatedText;
+            return;
+        }
+
+        ApplyLibraryFilterAndSort();
+    }
 
     partial void OnCurrentSortTextChanged(string value)
     {
@@ -197,8 +284,56 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     }
 
     [RelayCommand]
+    private void ClearFilter()
+    {
+        SelectedSourceFilterIndex = 0;
+        FilterText = "";
+    }
+
+    [RelayCommand]
+    private async Task PlayPlaylist(PlaylistItem? item)
+    {
+        if (item == null || item.Type != PlaylistType.Local || !long.TryParse(item.Id, out var playlistId))
+            return;
+
+        try
+        {
+            var tracks = await _localMusicLibraryService.GetPlaylistTracksAsync(playlistId);
+            if (tracks.Count == 0)
+            {
+                _toastManager.CreateToast()
+                    .OfType(NotificationType.Warning)
+                    .WithTitle("歌单为空")
+                    .WithContent($"「{item.Name}」中暂无可播放歌曲。")
+                    .Dismiss().After(TimeSpan.FromSeconds(3))
+                    .Dismiss().ByClicking()
+                    .Queue();
+                return;
+            }
+
+            var songs = tracks.AsValueEnumerable().Select(ToSongItem).ToArray();
+            await _playbackCommands.PlayAsync(songs[0], songs);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "直接播放本地歌单失败 playlistId={PlaylistId}", item.Id);
+            _toastManager.CreateToast()
+                .OfType(NotificationType.Error)
+                .WithTitle("播放失败")
+                .WithContent(ex.Message)
+                .Dismiss().After(TimeSpan.FromSeconds(4))
+                .Dismiss().ByClicking()
+                .Queue();
+        }
+    }
+
+    [RelayCommand]
     private async Task LoadLocalLibraryAsync()
     {
+        var isFirstLoad = LocalLibraryPlaylists.Count == 0;
+        if (isFirstLoad)
+            IsInitialLoading = true;
+
         LocalLibraryPlaylists.Clear();
 
         try
@@ -216,6 +351,11 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
                 .Dismiss().After(TimeSpan.FromSeconds(4))
                 .Dismiss().ByClicking()
                 .Queue();
+        }
+        finally
+        {
+            IsInitialLoading = false;
+            RefreshLibraryDerivedState();
         }
     }
 
@@ -247,6 +387,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             ApplySongSort();
             item.Count = tracks.Count;
             item.Subtitle = $"{tracks.Count} 首歌曲";
+            RefreshLibraryDerivedState();
         }
         catch (Exception ex)
         {
@@ -278,6 +419,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         {
             await _localMusicLibraryService.DeletePlaylistAsync(playlistId);
             LocalLibraryPlaylists.Remove(item);
+            RefreshLibraryDerivedState();
 
             if (SelectedPlaylist != null && SelectedPlaylist.Id == item.Id)
             {
@@ -324,6 +466,8 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         item.Name = result.Name;
         item.Cover = GetImageSourceOrDefault(result.CoverPath, DefaultCover);
         item.Subtitle = $"{item.Count} 首歌曲";
+        item.UpdatedAt = DateTime.UtcNow;
+        RefreshLibraryDerivedState();
 
         _toastManager.CreateToast()
             .OfType(NotificationType.Success)
@@ -380,6 +524,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             sidebarItem.Count = SelectedPlaylist.Count;
             sidebarItem.Subtitle = SelectedPlaylist.Subtitle;
         }
+        RefreshLibraryDerivedState();
 
         _toastManager.CreateToast()
             .OfType(NotificationType.Success)
@@ -682,6 +827,66 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         }
     }
 
+    private void RefreshLibraryDerivedState()
+    {
+        var folderCount = 0;
+        var jellyfinCount = 0;
+        var manualCount = 0;
+        var trackSum = 0;
+
+        foreach (var item in LocalLibraryPlaylists)
+        {
+            trackSum += Math.Max(0, item.Count);
+            if (item.IsFolderSource)
+                folderCount++;
+            else if (item.IsJellyfinSource)
+                jellyfinCount++;
+            else
+                manualCount++;
+        }
+
+        TotalPlaylistCount = LocalLibraryPlaylists.Count;
+        TotalTrackCount = trackSum;
+        FolderPlaylistCount = folderCount;
+        JellyfinPlaylistCount = jellyfinCount;
+        ManualPlaylistCount = manualCount;
+
+        ApplyLibraryFilterAndSort();
+    }
+
+    private void ApplyLibraryFilterAndSort()
+    {
+        var keyword = FilterText?.Trim() ?? "";
+        IEnumerable<PlaylistItem> query = LocalLibraryPlaylists;
+
+        query = SelectedSourceFilterIndex switch
+        {
+            1 => query.Where(item => item.IsFolderSource),
+            2 => query.Where(item => item.IsJellyfinSource),
+            3 => query.Where(item => item.IsManualSource),
+            _ => query
+        };
+
+        if (!string.IsNullOrEmpty(keyword))
+        {
+            query = query.Where(item =>
+                item.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                item.SourceBadgeText.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+        }
+
+        query = SelectedLibrarySort switch
+        {
+            LibrarySortTracksText => query.OrderByDescending(item => item.Count).ThenByDescending(item => item.UpdatedAt),
+            LibrarySortNameText => query.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
+            _ => query.OrderByDescending(item => item.UpdatedAt)
+        };
+
+        var result = query.ToArray();
+        FilteredPlaylists.Clear();
+        FilteredPlaylists.AddRange(result);
+        FilteredPlaylistCount = result.Length;
+    }
+
     private static PlaylistItem ToLocalPlaylistItem(LocalPlaylistSummary item)
     {
         return new PlaylistItem
@@ -690,6 +895,8 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             Id = item.Id.ToString(),
             Count = item.TrackCount,
             Type = PlaylistType.Local,
+            LocalKind = item.Kind,
+            UpdatedAt = item.UpdatedAt,
             Cover = GetImageSourceOrDefault(item.CoverPath, DefaultCover),
             Subtitle = $"{item.TrackCount} 首歌曲"
         };
