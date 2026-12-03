@@ -11,6 +11,47 @@
         <Setter Property="DividerBrush" Value="{DynamicResource KugouAmbientDividerBrush}" />
         <Setter Property="Margin" Value="0,0,0,22" />
     </Style>
+    <!-- Vertical settings rail: rounded rectangle matching SettingsCard (16px outer / 10px concentric indicator). -->
+    <Style Selector="vela|VelaDockBar#CategoryDock">
+        <Setter Property="Template">
+            <ControlTemplate>
+                <StackPanel x:Name="PART_RootStack"
+                            Orientation="Vertical"
+                            Spacing="10"
+                            VerticalAlignment="Center"
+                            ClipToBounds="False">
+                    <Border x:Name="PART_TabsShell"
+                            CornerRadius="{StaticResource KaRadiusCard}"
+                            BorderThickness="1"
+                            ClipToBounds="False">
+                        <Border CornerRadius="15" ClipToBounds="True">
+                            <Grid>
+                                <Border x:Name="PART_TabsBackdrop"
+                                        CornerRadius="15"
+                                        IsHitTestVisible="False" />
+                                <Border x:Name="PART_TabsSurface"
+                                        CornerRadius="15"
+                                        IsHitTestVisible="False" />
+                                <Grid x:Name="PART_TabsTrack" Margin="5">
+                                    <Canvas IsHitTestVisible="False">
+                                        <Border x:Name="PART_Indicator"
+                                                CornerRadius="{StaticResource KaRadiusCompact}"
+                                                Background="{DynamicResource VelaSurfaceMutedBrush}"
+                                                Opacity="0"
+                                                IsHitTestVisible="False" />
+                                    </Canvas>
+                                    <StackPanel x:Name="PART_TabsHost"
+                                                Orientation="Vertical"
+                                                Spacing="2"
+                                                VerticalAlignment="Top" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Border>
+                </StackPanel>
+            </ControlTemplate>
+        </Setter>
+    </Style>
     <Style Selector="vela|VelaDockBar#CategoryDock:solid /template/ Border#PART_TabsShell">
         <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientCardBorderBrush}" />
     </Style>
