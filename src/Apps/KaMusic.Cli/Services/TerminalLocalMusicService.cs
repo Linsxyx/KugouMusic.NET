@@ -66,6 +66,29 @@ internal sealed class TerminalLocalMusicService
         _databasePath = string.IsNullOrWhiteSpace(databasePath) ? DefaultDatabasePath : databasePath;
     }
 
+    // 同步打开共享 kugou-player.db 连接（供听歌记录等后台写入复用）；访问本静态成员会先触发上方的系统 SQLite 提供程序初始化。
+    public static SqliteConnection OpenSharedConnection(string? databasePath = null)
+    {
+        var path = string.IsNullOrWhiteSpace(databasePath) ? DefaultDatabasePath : databasePath;
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(directory) && !Directory.Exists(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var connection = new SqliteConnection($"Data Source={path};Default Timeout=5");
+        try
+        {
+            connection.Open();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
     // 初始化共享 SQLite 数据库表与索引，确保与桌面端 AppDatabase 结构完全一致。
     public Task InitializeAsync(CancellationToken cancellationToken = default) =>
         _initialized ? Task.CompletedTask : Task.Run(() => InitializeCoreAsync(cancellationToken), cancellationToken);
@@ -1206,7 +1229,8 @@ internal sealed class TerminalLocalMusicService
             LocalFilePath = string.Equals(sourceType, SourceTypeLocalFile, StringComparison.OrdinalIgnoreCase) ? localPath : null,
             RemoteUrl = remoteUrl,
             LocalSourceType = sourceType,
-            LocalTrackId = id
+            LocalTrackId = id,
+            LocalLibraryPath = localPath
         };
     }
 

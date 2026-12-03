@@ -3,6 +3,7 @@ using KaMusic.Cli.Models;
 using KaMusic.Cli.Services;
 using KaMusic.Cli.Tui;
 using KaMusic.Cli.Views;
+using KugouPlayer.ListeningHistory;
 
 namespace KaMusic.Cli;
 
@@ -65,6 +66,7 @@ internal sealed class TerminalApp : IAsyncDisposable
     private readonly TerminalVipEntitlementService _vipEntitlement;
     private readonly TerminalLyricsService _lyrics;
     private readonly TerminalPersonalFmService _personalFm;
+    private readonly ListeningRecorder _listeningRecorder;
     private readonly TerminalPlaybackService _playback;
     private readonly ImageCache _images;
     private readonly Canvas _canvas = new();
@@ -147,6 +149,12 @@ internal sealed class TerminalApp : IAsyncDisposable
 
             RequestRender();
         });
+        // 听歌记录与桌面端共用 kugou-player.db；按当前会话 UserId 隔离，未登录为 "0"（记录器内部归一化）。
+        _listeningRecorder = new ListeningRecorder(
+            new ListeningHistoryStore(static () => TerminalLocalMusicService.OpenSharedConnection()),
+            ListeningClients.Cli,
+            () => _clients.SessionManager.Session.UserId,
+            static ex => CliLog.Warn("ListeningHistory", "写入听歌记录失败", ex));
         _playback = new TerminalPlaybackService(
             _clients.Song,
             _lyrics,
@@ -154,7 +162,8 @@ internal sealed class TerminalApp : IAsyncDisposable
             _settings,
             _vipEntitlement,
             () => _clients.User.IsLoggedIn(),
-            _personalFm);
+            _personalFm,
+            _listeningRecorder);
         _playback.LoginRequired += OnPlaybackLoginRequired;
         _images = new ImageCache(RequestRender);
         _login = new LoginController(_clients, _images, RequestRender, OnLoginCompletedAsync);
@@ -3449,8 +3458,26 @@ internal sealed class TerminalApp : IAsyncDisposable
         _login.Dispose();
         _images.Dispose();
         _playback.Dispose();
+        await DisposeListeningRecorderAsync();
         _personalFm.Dispose();
         _renderer.Dispose();
         await Task.CompletedTask;
+    }
+
+    // 等待听歌记录最后一次结算落库；数据库被长时间锁住时最多等几秒，避免退出卡死。
+    private async Task DisposeListeningRecorderAsync()
+    {
+        try
+        {
+            await _listeningRecorder.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(8));
+        }
+        catch (TimeoutException)
+        {
+            CliLog.Warn("ListeningHistory", "退出时等待听歌记录写入超时，最后一次结算可能丢失");
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("ListeningHistory", "退出时关闭听歌记录失败", ex);
+        }
     }
 }

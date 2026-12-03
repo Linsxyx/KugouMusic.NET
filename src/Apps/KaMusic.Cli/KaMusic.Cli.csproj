@@ -27,6 +27,7 @@
         <PackageReference Include="z440.atl.core"/>
         <ProjectReference Include="..\..\Libraries\SimpleAudio\SimpleAudio.csproj"/>
         <ProjectReference Include="..\..\Libraries\KuGou.Net\KuGou.Net.csproj"/>
+        <ProjectReference Include="..\..\Libraries\KugouPlayer.ListeningHistory\KugouPlayer.ListeningHistory.csproj"/>
     </ItemGroup>
 
 

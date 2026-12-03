@@ -36,6 +36,10 @@ public partial class SongListItemControl : UserControl
     public static readonly StyledProperty<ICommand?> MatchLocalLyricsCommandProperty =
         AvaloniaProperty.Register<SongListItemControl, ICommand?>(nameof(MatchLocalLyricsCommand));
 
+    /// <summary>设置后菜单末尾显示「从播放历史删除」（仅播放历史页使用）。</summary>
+    public static readonly StyledProperty<ICommand?> RemoveFromHistoryCommandProperty =
+        AvaloniaProperty.Register<SongListItemControl, ICommand?>(nameof(RemoveFromHistoryCommand));
+
     private VelaContextMenu? _contextMenu;
     private VelaContextMenu? _moreMenu;
 
@@ -90,6 +94,12 @@ public partial class SongListItemControl : UserControl
     {
         get => GetValue(MatchLocalLyricsCommandProperty);
         set => SetValue(MatchLocalLyricsCommandProperty, value);
+    }
+
+    public ICommand? RemoveFromHistoryCommand
+    {
+        get => GetValue(RemoveFromHistoryCommandProperty);
+        set => SetValue(RemoveFromHistoryCommandProperty, value);
     }
 
     private void MoreButton_OnClick(object? sender, RoutedEventArgs e)
@@ -190,6 +200,20 @@ public partial class SongListItemControl : UserControl
 
         if (!includePlaylistSpecificItems)
             return;
+
+        if (RemoveFromHistoryCommand != null)
+        {
+            menu.Items.Add(new VelaMenuItem { IsSeparator = true });
+            menu.Items.Add(new VelaMenuItem
+            {
+                Header = "从播放历史删除",
+                Icon = KugouIcons.Trash,
+                IsDestructive = true,
+                Command = RemoveFromHistoryCommand,
+                CommandParameter = song
+            });
+            return;
+        }
 
         var playlistsViewModel = FindPlaylistsViewModel();
         var localMusicLibraryViewModel = FindLocalMusicLibraryViewModel();

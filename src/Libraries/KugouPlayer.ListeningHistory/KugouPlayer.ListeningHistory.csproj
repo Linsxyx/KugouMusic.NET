@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net10.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <IsAotCompatible>true</IsAotCompatible>
+        <IsTrimmable>true</IsTrimmable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- 只依赖 ADO.NET 核心；SQLite 原生提供程序（e_sqlite3 / 系统 libsqlite3）由宿主应用决定。 -->
+        <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="ListeningHistory.Tests" />
+    </ItemGroup>
+
+</Project>

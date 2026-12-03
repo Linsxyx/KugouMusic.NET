@@ -37,6 +37,12 @@ internal static class DebugSnapshot
         if (theme == "light") Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
         window.Width = 1100; window.Height = 760;
         await Task.Delay(2500);
+        if (Environment.GetEnvironmentVariable("KG_SNAPSHOT_PAGE") == "history")
+        {
+            await RunHistory(window, vm, dir);
+            return;
+        }
+
         vm.NavigateToUserCommand.Execute(null);
         await Task.Delay(800);
         var view = window.GetVisualDescendants().OfType<SettingView>().First();
@@ -63,6 +69,35 @@ internal static class DebugSnapshot
             await Task.Delay(700);
             Save(window, Path.Combine(dir, "narrow.png"));
         }
+    }
+
+    /// <summary>播放历史页：逐个时间范围截取窗口与完整滚动内容。</summary>
+    private static async Task RunHistory(Window window, MainWindowViewModel vm, string dir)
+    {
+        var historyVm = vm.Pages.OfType<HistoryViewModel>().First();
+        vm.SelectedMenuPage = historyVm;
+        await Task.Delay(1500);
+        var view = window.GetVisualDescendants().OfType<HistoryView>().First();
+        var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.Name == "PageScroll");
+        var log = new System.Text.StringBuilder();
+        for (var index = 0; index < 4; index++)
+        {
+            historyVm.SelectedRangeIndex = index;
+            await Task.Delay(1500);
+            log.AppendLine($"range={index} offset={scroll.Offset} extent={scroll.Extent} viewport={scroll.Viewport}");
+            Save(window, Path.Combine(dir, $"history-{index}.png"));
+            if (scroll.Content is Visual content) Save(content, Path.Combine(dir, $"history-{index}-full.png"));
+        }
+
+        scroll.Offset = new Vector(0, 900);
+        await Task.Delay(800);
+        Save(window, Path.Combine(dir, "history-3-lower.png"));
+        scroll.Offset = new Vector(0, 0);
+        window.Width = 820;
+        await Task.Delay(1000);
+        Save(window, Path.Combine(dir, "history-3-narrow.png"));
+
+        await File.WriteAllTextAsync(Path.Combine(dir, "history-scroll.txt"), log.ToString());
     }
 
     private static void Save(Visual visual, string path)

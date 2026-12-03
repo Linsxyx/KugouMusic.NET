@@ -19,7 +19,10 @@ public partial class PlayerViewModel
     private void OnPlaybackTimerTick(object? sender, EventArgs e)
     {
         if (IsDraggingProgress || HasPendingSeek())
+        {
+            _historyService.ResetListeningPosition();
             return;
+        }
 
         if (_player.IsStopped)
         {
@@ -33,6 +36,10 @@ public partial class PlayerViewModel
         var pos = _player.GetPosition();
         SetCurrentPositionSilently(pos.TotalSeconds);
         CheckPlaybackStallWatchdog(pos.TotalSeconds);
+        _historyService.Tick(
+            pos.TotalSeconds,
+            PlaybackSpeed,
+            IsPlayingAudio && !_player.IsPaused && !IsBuffering && !IsSwitchingQuality);
 
         // The FFT snapshot is only consumed by the visualizer and by transition
         // telemetry inside the analysis window; skip the BASS FFT otherwise.

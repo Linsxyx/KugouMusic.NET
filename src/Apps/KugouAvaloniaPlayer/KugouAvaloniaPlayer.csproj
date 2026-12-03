@@ -93,6 +93,7 @@
         <PackageReference Include="System.Security.Cryptography.ProtectedData"/>
         <PackageReference Include="Tmds.DBus.Protocol"/>
         <PackageReference Include="Vela.Avalonia" />
+        <PackageReference Include="Vela.Avalonia.Charts" />
         <PackageReference Include="Velopack" />
         <PackageReference Include="ZLinq" />
         <PackageReference Include="z440.atl.core" />
@@ -103,6 +104,7 @@
         <ProjectReference Include="..\..\Libraries\AvaloniaLyrics\AvaloniaLyrics.csproj"/>
         <ProjectReference Include="..\..\Libraries\SimpleAudio\SimpleAudio.csproj"/>
         <ProjectReference Include="..\..\Libraries\KuGou.Net\KuGou.Net.csproj"/>
+        <ProjectReference Include="..\..\Libraries\KugouPlayer.ListeningHistory\KugouPlayer.ListeningHistory.csproj"/>
     </ItemGroup>
     <ItemGroup Condition="$([System.String]::Copy('$(TargetFramework)').Contains('-windows')) Or $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">
         <Content Include="Assets\*.ico" Exclude="Assets\Test.ico" CopyToOutputDirectory="PreserveNewest" />

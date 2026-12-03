@@ -2,6 +2,7 @@ using KuGou.Net.Abstractions;
 using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
 using KaMusic.Cli.Models;
+using KugouPlayer.ListeningHistory;
 using SimpleAudio;
 
 namespace KaMusic.Cli.Services;
@@ -20,6 +21,7 @@ internal sealed class TerminalPlaybackService : IDisposable
     private readonly TerminalVipEntitlementService? _vipEntitlement;
     private readonly TerminalPersonalFmService? _personalFm;
     private readonly Func<bool> _isAuthenticated;
+    private readonly ListeningRecorder? _listeningRecorder;
     private readonly DualTrackAudioPlayer _player = new();
     private readonly ITransitionAnalysisService _transitionAnalysisService = new ManagedBassTransitionAnalysisService();
     private readonly HttpClient _remoteAudioClient = CreateRemoteAudioClient();
@@ -69,7 +71,8 @@ internal sealed class TerminalPlaybackService : IDisposable
         TerminalAppSettings settings,
         TerminalVipEntitlementService? vipEntitlement = null,
         Func<bool>? isAuthenticated = null,
-        TerminalPersonalFmService? personalFm = null)
+        TerminalPersonalFmService? personalFm = null,
+        ListeningRecorder? listeningRecorder = null)
     {
         _songClient = songClient;
         _lyricsService = lyricsService;
@@ -78,6 +81,7 @@ internal sealed class TerminalPlaybackService : IDisposable
         _vipEntitlement = vipEntitlement;
         _isAuthenticated = isAuthenticated ?? (() => true);
         _personalFm = personalFm;
+        _listeningRecorder = listeningRecorder;
         _player.PlaybackEnded += HandlePlaybackEnded;
         ApplySettings();
     }
@@ -333,6 +337,7 @@ internal sealed class TerminalPlaybackService : IDisposable
     public void Stop()
     {
         Interlocked.Increment(ref _playVersion);
+        StopListeningSession();
         CancelLoadWork();
         ResetTransitionStateOnly();
         ClearPendingSeek();
@@ -589,11 +594,13 @@ internal sealed class TerminalPlaybackService : IDisposable
 
         var analysis = _player.GetActiveAnalysisSnapshot();
         var position = _player.GetPosition();
+        var isPlaying = _player.IsPlaying;
+        TickListening(position, isPlaying);
         var snapshot = new PlaybackStateSnapshot
         {
             CurrentSong = CurrentSong,
             Queue = _queue,
-            IsPlaying = _player.IsPlaying,
+            IsPlaying = isPlaying,
             IsPaused = _player.IsPaused,
             IsShuffle = _settings.Shuffle,
             EnableSurround = _settings.EnableSurround,
@@ -684,7 +691,11 @@ internal sealed class TerminalPlaybackService : IDisposable
             LogIfSlowLoad(song.Name, loadStartTick);
             _activeSource = localPath;
             ApplySettings();
-            _player.Play();
+            if (_player.Play())
+            {
+                RecordTrackStarted(song);
+            }
+
             StatusMessage = $"播放中（本地）：{song.Name}";
             _ = _lyricsService.LoadSongLyricsAsync(song);
             return;
@@ -716,7 +727,11 @@ internal sealed class TerminalPlaybackService : IDisposable
             LogIfSlowLoad(song.Name, loadStartTick);
             _activeSource = _player.ActiveSource ?? song.RemoteUrl;
             ApplySettings();
-            _player.Play();
+            if (_player.Play())
+            {
+                RecordTrackStarted(song);
+            }
+
             StatusMessage = $"播放中：{song.Name}";
             _ = _lyricsService.LoadSongLyricsAsync(song);
             return;
@@ -753,7 +768,11 @@ internal sealed class TerminalPlaybackService : IDisposable
         LogIfSlowLoad(song.Name, loadStartTick);
         _activeSource = _player.ActiveSource ?? url;
         ApplySettings();
-        _player.Play();
+        if (_player.Play())
+        {
+            RecordTrackStarted(song);
+        }
+
         StatusMessage = $"播放中：{song.Name}";
         _ = _lyricsService.LoadSongLyricsAsync(song);
     }
@@ -1108,6 +1127,13 @@ internal sealed class TerminalPlaybackService : IDisposable
             _ = _lyricsService.LoadSongLyricsAsync(CurrentSong);
         }
 
+        // 智能过渡等同于上一首播完、下一首开始。
+        _listeningRecorder?.TrackCompleted();
+        if (CurrentSong != null)
+        {
+            RecordTrackStarted(CurrentSong);
+        }
+
         _autoTransitionStarted = true;
         _activeSource = _preparedNextSource;
         StatusMessage = $"智能过渡：{oldSong?.Name} -> {_preparedNextSong.Name}";
@@ -1304,6 +1330,7 @@ internal sealed class TerminalPlaybackService : IDisposable
                     _player.AbortCrossfade();
                     _player.CancelPrepared();
                     _player.SetPosition(target);
+                    _listeningRecorder?.ResetPosition();
                 }
             }
             catch (Exception ex)
@@ -1461,6 +1488,7 @@ internal sealed class TerminalPlaybackService : IDisposable
 
     private void HandlePlaybackEnded()
     {
+        _listeningRecorder?.TrackCompleted();
         _ = Task.Run(async () =>
         {
             try
@@ -1472,6 +1500,55 @@ internal sealed class TerminalPlaybackService : IDisposable
                 CliLog.Error("Playback", "曲目播完后自动切歌失败", ex);
             }
         });
+    }
+
+    // 播放真正开始后开启一次听歌记录（每次播放都算一次）；无法识别的歌曲只结束上一首的会话。
+    private void RecordTrackStarted(TerminalSongItem song)
+    {
+        if (_listeningRecorder == null)
+        {
+            return;
+        }
+
+        var track = TerminalListeningTrackMapper.ToTrack(song);
+        if (track != null)
+        {
+            _listeningRecorder.TrackStarted(track);
+        }
+        else
+        {
+            _listeningRecorder.Stop();
+        }
+    }
+
+    // 渲染循环里的进度采样：只做内存累加，暂停 / 缓冲 / 等待拖动完成时不计时。
+    private void TickListening(TimeSpan position, bool isPlaying)
+    {
+        if (_listeningRecorder == null)
+        {
+            return;
+        }
+
+        bool seeking;
+        lock (_seekGate)
+        {
+            seeking = _pendingSeekTarget.HasValue;
+        }
+
+        var counting = isPlaying && !seeking && !_player.IsStalled;
+        _listeningRecorder.Tick(position.TotalSeconds, _player.GetPlaybackSpeed(), counting);
+    }
+
+    // 停止 / 退出前用一次非计时采样结算未满评估窗口的尾巴，再结束会话。
+    private void StopListeningSession()
+    {
+        if (_listeningRecorder == null)
+        {
+            return;
+        }
+
+        _listeningRecorder.Tick(_player.GetPosition().TotalSeconds, _player.GetPlaybackSpeed(), counting: false);
+        _listeningRecorder.Stop();
     }
 
     private static bool SameSong(TerminalSongItem a, TerminalSongItem b)
@@ -1504,6 +1581,7 @@ internal sealed class TerminalPlaybackService : IDisposable
             RemoteUrl = song.RemoteUrl,
             LocalSourceType = song.LocalSourceType,
             LocalTrackId = song.LocalTrackId,
+            LocalLibraryPath = song.LocalLibraryPath,
             AuthorId = song.AuthorId,
             Singers = song.Singers,
             FileId = song.FileId,
@@ -1520,6 +1598,7 @@ internal sealed class TerminalPlaybackService : IDisposable
 
         Interlocked.Increment(ref _playVersion);
         _player.PlaybackEnded -= HandlePlaybackEnded;
+        StopListeningSession();
         CancelLoadWork();
         CancelTransitionWork();
         _remoteAudioClient.Dispose();

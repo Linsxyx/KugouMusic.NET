@@ -1,275 +1,143 @@
 using System;
-using System.Collections.Generic;
-using System.IO;
-using ZLinq;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Threading;
+using System.Collections.Concurrent;
 using System.Threading.Tasks;
-using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Protocol.Session;
-using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
+using KugouPlayer.ListeningHistory;
 using Microsoft.Extensions.Logging;
+
+// 桌面端听歌记录入口：把播放器事件转交给共享的 ListeningRecorder，并为历史页提供统计查询。
 
 namespace KugouAvaloniaPlayer.Services;
 
-public sealed class PlaybackHistoryService(
-    KgSessionManager sessionManager,
-    ILogger<PlaybackHistoryService> logger)
+public sealed class PlaybackHistoryService : IDisposable
 {
-    private const int CacheSchemaVersion = 1;
-    private const int MaxHistoryCount = 100;
-    private const string StoreScope = "playback_history";
-    private readonly SemaphoreSlim _historyLock = new(1, 1);
-    private PlaybackHistoryFileModel? _latestCache;
+    private readonly KgSessionManager _sessionManager;
+    private readonly ILogger<PlaybackHistoryService> _logger;
+    private readonly ListeningRecorder _recorder;
+    private readonly ListeningStatsQuery _query;
+    private readonly ConcurrentDictionary<string, Task> _legacyMigrations = new(StringComparer.Ordinal);
+    private int _disposed;
 
+    public PlaybackHistoryService(KgSessionManager sessionManager, ILogger<PlaybackHistoryService> logger)
+    {
+        _sessionManager = sessionManager;
+        _logger = logger;
+        AppDatabase.EnsureDatabaseCreated();
+        var store = new ListeningHistoryStore(AppDatabase.CreateConnection);
+        _query = new ListeningStatsQuery(store);
+        _recorder = new ListeningRecorder(
+            store,
+            ListeningClients.Desktop,
+            ResolveUserId,
+            ex => _logger.LogWarning(ex, "写入听歌记录失败。"));
+        _recorder.HistoryChanged += (_, _) => HistoryChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>历史数据变化（新播放 / 删除 / 导入），在后台线程触发。</summary>
     public event EventHandler? HistoryChanged;
 
-    public async Task<IReadOnlyList<SongItem>> LoadSongsAsync()
+    public string CurrentUserId => _recorder.CurrentUserId;
+
+    private string ResolveUserId()
     {
-        await _historyLock.WaitAsync();
-        try
-        {
-            var cache = EnsureCacheForCurrentUser();
-            return cache.Items.AsValueEnumerable().Select(ToSongItem).ToList();
-        }
-        finally
-        {
-            _historyLock.Release();
-        }
+#if DEBUG
+        // 调试截图用：把听歌记录切到独立测试用户，避免读写真实数据。
+        var overrideUser = Environment.GetEnvironmentVariable("KG_LISTENING_USER");
+        if (!string.IsNullOrWhiteSpace(overrideUser))
+            return overrideUser;
+#endif
+        return _sessionManager.Session.UserId;
     }
 
-    public async Task RecordPlayedAsync(SongItem song)
+    /// <summary>一首歌真正开始播放（音频启动成功或自动过渡切入）。</summary>
+    public void OnTrackStarted(SongItem song)
     {
-        if (string.IsNullOrWhiteSpace(song.Hash) &&
-            string.IsNullOrWhiteSpace(song.LocalFilePath) &&
-            string.IsNullOrWhiteSpace(song.Name))
+        var track = ListeningTrackMapper.ToTrack(song);
+        if (track is null)
             return;
 
-        await _historyLock.WaitAsync();
-        try
-        {
-            var cache = EnsureCacheForCurrentUser();
-            var item = ToHistoryItem(song);
-            var key = GetHistoryKey(item);
-
-            cache.Items = cache.Items
-                .AsValueEnumerable().Where(x => !string.Equals(GetHistoryKey(x), key, StringComparison.OrdinalIgnoreCase))
-                .Prepend(item)
-                .Take(MaxHistoryCount)
-                .ToList();
-
-            cache.UpdatedAt = DateTimeOffset.Now.ToString("O");
-            SaveHistoryToStore(cache);
-        }
-        finally
-        {
-            _historyLock.Release();
-        }
-
-        HistoryChanged?.Invoke(this, EventArgs.Empty);
+        // 旧数据导入与本次事件同在记录器的串行队列里，导入一定先于新事件落库。
+        _ = EnsureLegacyMigratedAsync(CurrentUserId);
+        _recorder.TrackStarted(track);
     }
 
-    public async Task ClearAsync()
-    {
-        await _historyLock.WaitAsync();
-        try
-        {
-            var cache = EnsureCacheForCurrentUser();
-            cache.Items.Clear();
-            cache.UpdatedAt = DateTimeOffset.Now.ToString("O");
-            SaveHistoryToStore(cache);
-        }
-        finally
-        {
-            _historyLock.Release();
-        }
+    /// <summary>播放进度采样，在 16ms 播放计时器里调用，只做内存累加。</summary>
+    public void Tick(double positionSeconds, double playbackRate, bool counting) =>
+        _recorder.Tick(positionSeconds, playbackRate, counting);
 
-        HistoryChanged?.Invoke(this, EventArgs.Empty);
+    /// <summary>拖动进度 / seek 后丢弃跨越的一段。</summary>
+    public void ResetListeningPosition() => _recorder.ResetPosition();
+
+    /// <summary>当前歌曲自然播完或自动过渡到下一首。</summary>
+    public void OnTrackCompleted() => _recorder.TrackCompleted();
+
+    /// <summary>暂停时把已累计的时长落库。</summary>
+    public void FlushListening() => _recorder.Flush();
+
+    /// <summary>停止播放。</summary>
+    public void OnPlaybackStopped() => _recorder.Stop();
+
+    public async Task<ListeningDashboard> GetDashboardAsync(ListeningRangeKind kind, DateOnly heatmapFrom)
+    {
+        var userId = CurrentUserId;
+        await EnsureLegacyMigratedAsync(userId);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        return await Task.Run(() => _query.GetDashboard(userId, kind, today, heatmapFrom));
     }
 
-    private PlaybackHistoryFileModel EnsureCacheForCurrentUser()
+    public async Task<TimelinePage> GetTimelinePageAsync(ListeningRange range, TimelineCursor? cursor, int pageSize = 60)
     {
-        var currentUserId = GetCurrentUserId();
-        if (_latestCache != null && string.Equals(_latestCache.UserId, currentUserId, StringComparison.Ordinal))
-            return _latestCache;
-
-        if (TryLoadHistoryFromStore(out var diskCache))
-            return _latestCache = diskCache!;
-
-        return _latestCache = new PlaybackHistoryFileModel
-        {
-            SchemaVersion = CacheSchemaVersion,
-            UserId = currentUserId,
-            UpdatedAt = DateTimeOffset.Now.ToString("O"),
-            Items = new List<PlaybackHistoryItem>()
-        };
+        var userId = CurrentUserId;
+        await EnsureLegacyMigratedAsync(userId);
+        return await Task.Run(() => _query.GetTimelinePage(userId, range, cursor, pageSize));
     }
 
-    private bool TryLoadHistoryFromStore(out PlaybackHistoryFileModel? cache)
+    public Task<int> DeleteSongAsync(string songKey) => _recorder.DeleteSongAsync(songKey);
+
+    /// <summary>清空范围内历史，null 表示全部。</summary>
+    public Task<int> ClearAsync(ListeningRange? range) => _recorder.DeleteRangeAsync(range);
+
+    private Task EnsureLegacyMigratedAsync(string userId)
     {
-        cache = null;
+        return _legacyMigrations.GetOrAdd(userId, id =>
+        {
+            var items = PlaybackHistoryLegacyMigration.Load(id, _logger);
+            if (items.Count == 0)
+                return Task.CompletedTask;
+
+            return MigrateAsync(id, items);
+        });
+    }
+
+    private async Task MigrateAsync(string userId, System.Collections.Generic.IReadOnlyList<(ListeningTrack, DateTimeOffset)> items)
+    {
         try
         {
-            var json = AppSqliteStore.LoadValue(StoreScope, GetCurrentUserId());
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                var filePath = GetHistoryFilePath();
-                if (!File.Exists(filePath))
-                    return false;
-
-                json = File.ReadAllText(filePath);
-                AppSqliteStore.SaveValue(StoreScope, GetCurrentUserId(), json);
-                AppSqliteStore.DeleteFileIfExists(filePath);
-            }
-
-            var model = JsonSerializer.Deserialize(json, PlaybackHistoryJsonContext.Default.PlaybackHistoryFileModel);
-            if (model?.Items == null)
-                return false;
-
-            model.SchemaVersion = model.SchemaVersion <= 0 ? CacheSchemaVersion : model.SchemaVersion;
-            model.UserId = string.IsNullOrWhiteSpace(model.UserId) ? GetCurrentUserId() : model.UserId;
-            model.UpdatedAt = string.IsNullOrWhiteSpace(model.UpdatedAt)
-                ? DateTimeOffset.Now.ToString("O")
-                : model.UpdatedAt;
-            model.Items = model.Items
-                .AsValueEnumerable().Where(x => !string.IsNullOrWhiteSpace(x.Hash) ||
-                                                !string.IsNullOrWhiteSpace(x.LocalFilePath) ||
-                                                !string.IsNullOrWhiteSpace(x.Name))
-                .Take(MaxHistoryCount)
-                .ToList();
-
-            cache = model;
-            return true;
+            var imported = await _recorder.ImportLegacyAsync(userId, items);
+            PlaybackHistoryLegacyMigration.Delete(userId, _logger);
+            _logger.LogInformation("已迁移旧版播放历史 {Count} 条。 userId={UserId}", imported, userId);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "读取 SQLite 播放历史失败。 userId={UserId}", GetCurrentUserId());
-            return false;
+            // 失败时保留旧数据，下次启动重试。
+            _logger.LogWarning(ex, "迁移旧版播放历史失败。 userId={UserId}", userId);
         }
     }
 
-    private void SaveHistoryToStore(PlaybackHistoryFileModel cache)
+    public void Dispose()
     {
+        if (System.Threading.Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
         try
         {
-            var json = JsonSerializer.Serialize(cache, PlaybackHistoryJsonContext.Default.PlaybackHistoryFileModel);
-            AppSqliteStore.SaveValue(StoreScope, GetCurrentUserId(), json);
-            AppSqliteStore.DeleteFileIfExists(GetHistoryFilePath());
+            // 退出时尽量把最后一段时长写完，最多等 2 秒。
+            _recorder.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "写入 SQLite 播放历史失败。 userId={UserId}", GetCurrentUserId());
+            _logger.LogWarning(ex, "关闭听歌记录器失败。");
         }
     }
-
-    private string GetHistoryFilePath()
-    {
-        return Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "kugou",
-            $"playback_history_{GetCurrentUserId()}.json");
-    }
-
-    private string GetCurrentUserId()
-    {
-        var uid = sessionManager.Session.UserId;
-        return string.IsNullOrWhiteSpace(uid) ? "0" : uid;
-    }
-
-    private static PlaybackHistoryItem ToHistoryItem(SongItem song)
-    {
-        return new PlaybackHistoryItem
-        {
-            Hash = song.Hash,
-            FileId = song.FileId,
-            Name = song.Name,
-            Singer = song.Singer,
-            Singers = song.Singers?.AsValueEnumerable().ToList() ?? new List<SingerLite>(),
-            AlbumId = song.AlbumId,
-            AlbumAudioId = song.AlbumAudioId,
-            AlbumName = song.AlbumName,
-            AudioId = song.AudioId,
-            Cover = song.Cover,
-            DurationSeconds = song.DurationSeconds,
-            LocalFilePath = song.LocalFilePath,
-            LocalSourceType = song.LocalSourceType,
-            RemoteUrl = song.RemoteUrl,
-            PlaybackSource = song.PlaybackSource,
-            PlayedAt = DateTimeOffset.Now.ToString("O")
-        };
-    }
-
-    private static SongItem ToSongItem(PlaybackHistoryItem item)
-    {
-        return new SongItem
-        {
-            Name = string.IsNullOrWhiteSpace(item.Name) ? "未知" : item.Name,
-            Singer = string.IsNullOrWhiteSpace(item.Singer) ? "未知" : item.Singer,
-            Hash = item.Hash,
-            AlbumId = item.AlbumId,
-            AlbumAudioId = item.AlbumAudioId,
-            AlbumName = item.AlbumName,
-            AudioId = item.AudioId,
-            FileId = item.FileId,
-            Singers = item.Singers ?? new List<SingerLite>(),
-            Cover = string.IsNullOrWhiteSpace(item.Cover)
-                ? "avares://KugouAvaloniaPlayer/Assets/default_song.webp"
-                : item.Cover,
-            DurationSeconds = item.DurationSeconds,
-            LocalFilePath = item.LocalFilePath,
-            LocalSourceType = item.LocalSourceType,
-            RemoteUrl = item.RemoteUrl,
-            PlaybackSource = item.PlaybackSource
-        };
-    }
-
-    private static string GetHistoryKey(PlaybackHistoryItem item)
-    {
-        if (!string.IsNullOrWhiteSpace(item.Hash))
-            return $"hash:{item.Hash.Trim().ToLowerInvariant()}";
-
-        if (!string.IsNullOrWhiteSpace(item.LocalFilePath))
-            return $"local:{Path.GetFullPath(item.LocalFilePath).ToLowerInvariant()}";
-
-        return $"song:{item.Name.Trim().ToLowerInvariant()}:{item.Singer.Trim().ToLowerInvariant()}";
-    }
-}
-
-public sealed class PlaybackHistoryFileModel
-{
-    public int SchemaVersion { get; set; } = 1;
-    public string UserId { get; set; } = "";
-    public string UpdatedAt { get; set; } = "";
-    public List<PlaybackHistoryItem> Items { get; set; } = new();
-}
-
-public sealed class PlaybackHistoryItem
-{
-    public string Hash { get; set; } = "";
-    public long FileId { get; set; }
-    public string Name { get; set; } = "";
-    public string Singer { get; set; } = "";
-    public List<SingerLite> Singers { get; set; } = new();
-    public string AlbumId { get; set; } = "";
-    public long AlbumAudioId { get; set; }
-    public string AlbumName { get; set; } = "";
-    public long AudioId { get; set; }
-    public string? Cover { get; set; }
-    public double DurationSeconds { get; set; }
-    public string? LocalFilePath { get; set; }
-    public string? LocalSourceType { get; set; }
-    public string? RemoteUrl { get; set; }
-    public SongPlaybackSource PlaybackSource { get; set; } = SongPlaybackSource.Default;
-    public string PlayedAt { get; set; } = "";
-}
-
-[JsonSourceGenerationOptions(
-    WriteIndented = true,
-    PropertyNameCaseInsensitive = true
-)]
-[JsonSerializable(typeof(PlaybackHistoryFileModel))]
-internal partial class PlaybackHistoryJsonContext : JsonSerializerContext
-{
 }

@@ -177,6 +177,7 @@ public partial class PlayerViewModel
             _player.Pause();
             IsPlayingAudio = false;
             _playbackTimer.Stop();
+            _historyService.FlushListening();
             ResetPlaybackWatchdog();
             ResetVisualizerBars();
         }
@@ -378,6 +379,7 @@ public partial class PlayerViewModel
         _playbackTimer.Stop();
         _playbackCoordinator.InvalidatePendingLoads();
         _player.Stop();
+        _historyService.OnPlaybackStopped();
         IsPlayingAudio = false;
         CurrentLyricLine = null;
         CurrentLyricIndex = -1;
@@ -503,6 +505,8 @@ public partial class PlayerViewModel
 
     private void OnPlaybackEnded()
     {
+        _historyService.OnTrackCompleted();
+
         if (IsPersonalFmSessionActive)
         {
             Dispatcher.UIThread.Post(async () => await PlayNextPersonalFmAsync(true));

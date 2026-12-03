@@ -74,6 +74,9 @@ internal sealed class TerminalSongItem
     public string? RemoteUrl { get; set; }
     public string? LocalSourceType { get; set; }
     public long LocalTrackId { get; set; }
+
+    // 本地库 local_path 原值：本地文件为真实路径，Jellyfin 为 jellyfin:// 伪路径；听歌记录靠它与桌面端生成相同的歌曲键。
+    public string? LocalLibraryPath { get; set; }
     public bool IsPlaying { get; set; }
     public long AuthorId { get; set; }
     public List<SingerLite> Singers { get; set; } = [];

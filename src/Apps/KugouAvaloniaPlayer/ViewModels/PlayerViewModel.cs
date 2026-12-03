@@ -383,7 +383,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                 TotalDurationSeconds =
                     song.DurationSeconds > 0 ? song.DurationSeconds : _player.GetDuration().TotalSeconds;
                 _playbackTimer.Start();
-                _ = _historyService.RecordPlayedAsync(song);
+                _historyService.OnTrackStarted(song);
 
                 if (!hasCachedGain && !_player.IsActiveLiveStream)
                 {
