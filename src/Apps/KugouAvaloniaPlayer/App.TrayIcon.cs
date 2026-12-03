@@ -34,6 +34,7 @@ partial class App
         _trayMainWindowService = mainWindowService;
         var playbackCommands = (IPlaybackCommands)player;
         var isLinux = OperatingSystem.IsLinux();
+        var useNativeMenu = isLinux || OperatingSystem.IsMacOS();
 
         var showItem = new VelaMenuItem
         {
@@ -74,7 +75,7 @@ partial class App
             TargetWindow = desktop.MainWindow,
             CloseToTray = false,
             MinimizeToTray = false,
-            Presentation = isLinux ? VelaTrayPresentation.Native : VelaTrayPresentation.VelaMenu,
+            Presentation = useNativeMenu ? VelaTrayPresentation.Native : VelaTrayPresentation.VelaMenu,
             SurfaceMaterial = VelaSurfaceMaterial.Solid,
             FlyoutMinWidth = 280,
             FlyoutMaxWidth = 304,
@@ -88,7 +89,17 @@ partial class App
             using var iconStream = AssetLoader.Open(iconUri);
             _trayIcon.Icon = new WindowIcon(iconStream);
             _trayIcon.Command = new RelayCommand(mainWindowService.ShowMainWindow);
+        }
+        else
+        {
+            var logoUri = new Uri("avares://KugouAvaloniaPlayer/Assets/ka-logo.png");
+            using var logoStream = AssetLoader.Open(logoUri);
+            _trayIconBitmap = new Bitmap(logoStream);
+            _trayIcon.IconBitmap = _trayIconBitmap;
+        }
 
+        if (useNativeMenu)
+        {
             var prevItem = new VelaMenuItem
             {
                 Header = "上一首",
@@ -121,11 +132,6 @@ partial class App
         }
         else
         {
-            var logoUri = new Uri("avares://KugouAvaloniaPlayer/Assets/ka-logo.png");
-            using var logoStream = AssetLoader.Open(logoUri);
-            _trayIconBitmap = new Bitmap(logoStream);
-            _trayIcon.IconBitmap = _trayIconBitmap;
-
             _trayIcon.FlyoutOpening += OnTrayFlyoutOpening;
             _trayIcon.FlyoutClosed += OnTrayFlyoutClosed;
             _trayIcon.MenuItems.Add(showItem);
