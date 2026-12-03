@@ -33,7 +33,8 @@
             Margin="6,2"
             Padding="12,7"
             ContextRequested="ItemShell_OnContextRequested">
-        <Grid ColumnDefinitions="56, *, 160, 76, 88"
+        <Grid x:Name="RowGrid"
+              ColumnDefinitions="56, *, 160, 76, 88"
               Background="Transparent"
               behaviors:InteractionBehaviors.DoubleTappedCommand="{Binding #Root.PlayCommand}"
               behaviors:InteractionBehaviors.DoubleTappedCommandParameter="{Binding .}">
@@ -69,7 +70,8 @@
                            TextTrimming="CharacterEllipsis" />
             </StackPanel>
 
-            <TextBlock Grid.Column="2"
+            <TextBlock x:Name="AlbumText"
+                       Grid.Column="2"
                        Text="{Binding AlbumName}"
                        FontSize="{StaticResource VelaTextXs}"
                        Margin="0,0,12,0"

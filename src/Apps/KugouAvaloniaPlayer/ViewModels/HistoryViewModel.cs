@@ -5,19 +5,22 @@ using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouPlayer.ListeningHistory;
 using Microsoft.Extensions.Logging;
 using Vela.Avalonia.Charts;
 using Vela.Avalonia.Controls;
 
-// 播放历史页：顶部听歌统计仪表盘（指标卡、热力图、排行、时段分布），数据全部来自本地听歌记录。
+// 播放历史页：分「播放记录」与「听歌统计」双视图，数据全部来自本地听歌记录。
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class HistoryViewModel : PageViewModelBase
 {
     private const int TimelinePageSize = 60;
+    private const int RankPreviewCount = 5;
+    private const int TopAlbumCount = 4;
 
     private static readonly ListeningRangeKind[] RangeKinds =
     [
@@ -62,6 +65,18 @@ public partial class HistoryViewModel : PageViewModelBase
     public override string Icon => "/Assets/history-svgrepo-com.svg";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsTimelineTab))]
+    [NotifyPropertyChangedFor(nameof(IsStatsTab))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineContent))]
+    [NotifyPropertyChangedFor(nameof(ShowStatsContent))]
+    public partial int SelectedTabIndex { get; set; }
+
+    public bool IsTimelineTab => SelectedTabIndex == 0;
+    public bool IsStatsTab => SelectedTabIndex == 1;
+    public bool ShowTimelineContent => HasData && IsTimelineTab;
+    public bool ShowStatsContent => HasData && IsStatsTab;
+
+    [ObservableProperty]
     public partial int SelectedRangeIndex { get; set; } = 1;
 
     [ObservableProperty]
@@ -69,6 +84,8 @@ public partial class HistoryViewModel : PageViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineContent))]
+    [NotifyPropertyChangedFor(nameof(ShowStatsContent))]
     public partial bool HasData { get; set; }
 
     [ObservableProperty]
@@ -123,7 +140,25 @@ public partial class HistoryViewModel : PageViewModelBase
     public partial IReadOnlyList<HistoryTopSongRow> TopSongs { get; set; } = [];
 
     [ObservableProperty]
-    public partial HistoryAlbumCard? TopAlbum { get; set; }
+    public partial IReadOnlyList<HistoryArtistRow> VisibleTopArtists { get; set; } = [];
+
+    [ObservableProperty]
+    public partial IReadOnlyList<HistoryTopSongRow> VisibleTopSongs { get; set; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ExpandRanksLabel))]
+    public partial bool ShowAllRanks { get; set; }
+
+    [ObservableProperty]
+    public partial bool CanExpandRanks { get; set; }
+
+    public string ExpandRanksLabel => ShowAllRanks ? "收起" : "展开 Top 10";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTopAlbums))]
+    public partial IReadOnlyList<HistoryAlbumCard> TopAlbums { get; set; } = [];
+
+    public bool HasTopAlbums => TopAlbums.Count > 0;
 
     /// <summary>热力图按周一开头，行标签只标一 / 三 / 五 / 日。</summary>
     public IReadOnlyList<string> HeatmapDayLabels { get; } = ["周一", "", "周三", "", "周五", "", "周日"];
@@ -186,7 +221,7 @@ public partial class HistoryViewModel : PageViewModelBase
         IsLoading = true;
         try
         {
-            var dashboardTask = _historyService.GetDashboardAsync(kind, heatmapFrom);
+            var dashboardTask = _historyService.GetDashboardAsync(kind, heatmapFrom, TopAlbumCount);
             var pageTask = _historyService.GetTimelinePageAsync(range, null, TimelinePageSize);
             await Task.WhenAll(dashboardTask, pageTask);
             if (version != _loadVersion)
@@ -237,14 +272,17 @@ public partial class HistoryViewModel : PageViewModelBase
 
         HeatmapWeeks = weeks;
         // 53 周时缩小格子，保证常见窗口宽度下能完整显示到今天。
-        HeatmapCellSize = weeks > 26 ? 10 : 16;
+        HeatmapCellSize = weeks > 26 ? 10 : 15;
         HeatmapCellGap = weeks > 26 ? 3 : 3.5;
         HeatmapEntries = dashboard.Daily
             .Select(static daily => new VelaHeatmapEntry(daily.Day.ToDateTime(TimeOnly.MinValue),
                 ListeningFormat.HeatmapValue(daily)))
             .ToList();
         var activeDays = dashboard.Daily.Count(static d => d.Plays > 0);
-        HeatmapCaption = $"近 {weeks} 周 · {activeDays} 天有听歌";
+        var activeListenedMs = dashboard.Daily.Sum(static d => d.ListenedMs);
+        HeatmapCaption = activeDays > 0 && activeListenedMs > 0
+            ? $"近 {weeks} 周 · {activeDays} 天活跃 · 日均 {ListeningFormat.DurationText(activeListenedMs / activeDays)}"
+            : $"近 {weeks} 周 · {activeDays} 天有听歌";
 
         ApplyHourly(dashboard.Hourly);
         ApplyRanks(dashboard);
@@ -277,6 +315,7 @@ public partial class HistoryViewModel : PageViewModelBase
         TopArtists = dashboard.TopArtists
             .Select((artist, index) => new HistoryArtistRow(
                 index + 1,
+                artist.SingerId,
                 artist.Name,
                 artist.Avatar ?? artist.FallbackCover,
                 $"{artist.Plays} 次 · {artist.Songs} 首",
@@ -289,18 +328,49 @@ public partial class HistoryViewModel : PageViewModelBase
             {
                 var song = ListeningTrackMapper.ToSongItem(rank.Song);
                 song.IsPlaying = current != null && song == current;
-                return new HistoryTopSongRow(index + 1, song,
-                    $"{rank.Plays} 次 · {ListeningFormat.DurationText(rank.ListenedMs)}");
+                var detail = rank.ListenedMs > 0
+                    ? $"{rank.Plays} 次 · {ListeningFormat.DurationText(rank.ListenedMs)}"
+                    : $"{rank.Plays} 次";
+                return new HistoryTopSongRow(index + 1, song, detail);
             })
             .ToList();
 
-        TopAlbum = dashboard.TopAlbums.Count > 0
-            ? new HistoryAlbumCard(
-                dashboard.TopAlbums[0].Name,
-                dashboard.TopAlbums[0].ArtistText,
-                dashboard.TopAlbums[0].Cover,
-                $"{dashboard.TopAlbums[0].Plays} 次播放 · {dashboard.TopAlbums[0].Songs} 首歌")
-            : null;
+        CanExpandRanks = TopArtists.Count > RankPreviewCount || TopSongs.Count > RankPreviewCount;
+        if (!CanExpandRanks && ShowAllRanks)
+            ShowAllRanks = false;
+        UpdateVisibleRanks();
+
+        TopAlbums = dashboard.TopAlbums
+            .Select((album, index) => new HistoryAlbumCard(
+                index + 1,
+                album.Name,
+                album.ArtistText,
+                album.Cover,
+                $"{album.Plays} 次 · {album.Songs} 首"))
+            .ToList();
+    }
+
+    partial void OnShowAllRanksChanged(bool value)
+    {
+        UpdateVisibleRanks();
+    }
+
+    private void UpdateVisibleRanks()
+    {
+        VisibleTopArtists = ShowAllRanks ? TopArtists : TopArtists.Take(RankPreviewCount).ToList();
+        VisibleTopSongs = ShowAllRanks ? TopSongs : TopSongs.Take(RankPreviewCount).ToList();
+    }
+
+    [RelayCommand]
+    private void OpenStatsTab()
+    {
+        SelectedTabIndex = 1;
+    }
+
+    [RelayCommand]
+    private void ToggleExpandRanks()
+    {
+        ShowAllRanks = !ShowAllRanks;
     }
 
     [RelayCommand]
@@ -310,6 +380,20 @@ public partial class HistoryViewModel : PageViewModelBase
             return;
 
         await _playback.PlayAsync(row.Song, TopSongs.Select(static r => r.Song).ToList());
+    }
+
+    [RelayCommand]
+    private void OpenTopArtist(HistoryArtistRow? row)
+    {
+        if (row is null || !row.CanNavigate)
+            return;
+
+        _songInteractions.NavigateToSinger(new SingerLite
+        {
+            Id = row.SingerId,
+            Name = row.Name,
+            SingerPic = row.Cover ?? ""
+        });
     }
 
     /// <summary>清空当前时间范围内的记录（由页面上的长按确认触发）。</summary>

@@ -78,12 +78,15 @@ public sealed class PlaybackHistoryService : IDisposable
     /// <summary>停止播放。</summary>
     public void OnPlaybackStopped() => _recorder.Stop();
 
-    public async Task<ListeningDashboard> GetDashboardAsync(ListeningRangeKind kind, DateOnly heatmapFrom)
+    public async Task<ListeningDashboard> GetDashboardAsync(
+        ListeningRangeKind kind,
+        DateOnly heatmapFrom,
+        int topAlbumLimit = 4)
     {
         var userId = CurrentUserId;
         await EnsureLegacyMigratedAsync(userId);
         var today = DateOnly.FromDateTime(DateTime.Now);
-        return await Task.Run(() => _query.GetDashboard(userId, kind, today, heatmapFrom));
+        return await Task.Run(() => _query.GetDashboard(userId, kind, today, heatmapFrom, topAlbumLimit: topAlbumLimit));
     }
 
     public async Task<TimelinePage> GetTimelinePageAsync(ListeningRange range, TimelineCursor? cursor, int pageSize = 60)

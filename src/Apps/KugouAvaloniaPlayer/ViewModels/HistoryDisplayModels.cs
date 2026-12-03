@@ -16,15 +16,32 @@ public sealed record HistoryMetric(
     int Decimals,
     string? Delta,
     VelaBadgeTone DeltaTone,
-    string Caption);
+    string Caption)
+{
+    public string DisplayValue => Value.ToString(Decimals == 0 ? "0" : "0.0", CultureInfo.InvariantCulture) + Suffix;
 
-public sealed record HistoryArtistRow(int Rank, string Name, string? Cover, string Detail, double Ratio);
+    public bool HasDelta => !string.IsNullOrWhiteSpace(Delta);
+}
+
+public sealed record HistoryArtistRow(
+    int Rank,
+    long SingerId,
+    string Name,
+    string? Cover,
+    string Detail,
+    double Ratio)
+{
+    public bool CanNavigate => SingerId > 0;
+    public bool HasCover => !string.IsNullOrWhiteSpace(Cover);
+}
 
 public sealed record HistoryTopSongRow(int Rank, SongItem Song, string Detail);
 
-public sealed record HistoryAlbumCard(string Name, string Artist, string? Cover, string Detail)
+public sealed record HistoryAlbumCard(int Rank, string Name, string Artist, string? Cover, string Detail)
 {
     public bool HasCover => !string.IsNullOrWhiteSpace(Cover);
+
+    public string Subtitle => string.IsNullOrWhiteSpace(Artist) ? Detail : $"{Artist} · {Detail}";
 }
 
 /// <summary>时间线分组头（今天 / 昨天 / 12月1日 周一）。</summary>

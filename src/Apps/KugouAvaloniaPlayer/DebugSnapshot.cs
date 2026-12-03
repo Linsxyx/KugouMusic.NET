@@ -71,31 +71,44 @@ internal static class DebugSnapshot
         }
     }
 
-    /// <summary>播放历史页：逐个时间范围截取窗口与完整滚动内容。</summary>
+    /// <summary>播放历史页：截取播放记录与听歌统计两个视图及窄窗效果。</summary>
     private static async Task RunHistory(Window window, MainWindowViewModel vm, string dir)
     {
         var historyVm = vm.Pages.OfType<HistoryViewModel>().First();
         vm.SelectedMenuPage = historyVm;
         await Task.Delay(1500);
         var view = window.GetVisualDescendants().OfType<HistoryView>().First();
-        var scroll = view.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.Name == "PageScroll");
+        var statsScroll = view.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault(s => s.Name == "StatsScroll");
         var log = new System.Text.StringBuilder();
-        for (var index = 0; index < 4; index++)
+
+        historyVm.SelectedRangeIndex = 1;
+        historyVm.SelectedTabIndex = 0;
+        await Task.Delay(1200);
+        Save(window, Path.Combine(dir, "history-timeline.png"));
+
+        historyVm.SelectedTabIndex = 1;
+        await Task.Delay(1200);
+        Save(window, Path.Combine(dir, "history-stats-30d.png"));
+        if (statsScroll?.Content is Visual statsContent)
         {
-            historyVm.SelectedRangeIndex = index;
-            await Task.Delay(1500);
-            log.AppendLine($"range={index} offset={scroll.Offset} extent={scroll.Extent} viewport={scroll.Viewport}");
-            Save(window, Path.Combine(dir, $"history-{index}.png"));
-            if (scroll.Content is Visual content) Save(content, Path.Combine(dir, $"history-{index}-full.png"));
+            log.AppendLine($"stats-30d extent={statsScroll.Extent} viewport={statsScroll.Viewport}");
+            Save(statsContent, Path.Combine(dir, "history-stats-30d-full.png"));
         }
 
-        scroll.Offset = new Vector(0, 900);
-        await Task.Delay(800);
-        Save(window, Path.Combine(dir, "history-3-lower.png"));
-        scroll.Offset = new Vector(0, 0);
+        historyVm.SelectedRangeIndex = 3;
+        await Task.Delay(1200);
+        Save(window, Path.Combine(dir, "history-stats-all.png"));
+        if (statsScroll?.Content is Visual allContent)
+            Save(allContent, Path.Combine(dir, "history-stats-all-full.png"));
+
         window.Width = 820;
+        historyVm.SelectedTabIndex = 0;
         await Task.Delay(1000);
-        Save(window, Path.Combine(dir, "history-3-narrow.png"));
+        Save(window, Path.Combine(dir, "history-timeline-narrow.png"));
+
+        historyVm.SelectedTabIndex = 1;
+        await Task.Delay(1000);
+        Save(window, Path.Combine(dir, "history-stats-narrow.png"));
 
         await File.WriteAllTextAsync(Path.Combine(dir, "history-scroll.txt"), log.ToString());
     }

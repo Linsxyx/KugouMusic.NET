@@ -40,12 +40,27 @@ public partial class SongListItemControl : UserControl
     public static readonly StyledProperty<ICommand?> RemoveFromHistoryCommandProperty =
         AvaloniaProperty.Register<SongListItemControl, ICommand?>(nameof(RemoveFromHistoryCommand));
 
+    private const double AlbumColumnMinWidth = 560;
+
     private VelaContextMenu? _contextMenu;
     private VelaContextMenu? _moreMenu;
+    private bool _albumVisible = true;
 
     public SongListItemControl()
     {
         InitializeComponent();
+        SizeChanged += OnControlSizeChanged;
+    }
+
+    private void OnControlSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        var showAlbum = e.NewSize.Width >= AlbumColumnMinWidth;
+        if (showAlbum == _albumVisible)
+            return;
+
+        _albumVisible = showAlbum;
+        RowGrid.ColumnDefinitions[2].Width = showAlbum ? new GridLength(160) : new GridLength(0);
+        AlbumText.IsVisible = showAlbum;
     }
 
     public ICommand? PlayCommand

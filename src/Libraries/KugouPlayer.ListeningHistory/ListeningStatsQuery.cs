@@ -23,12 +23,14 @@ public sealed class ListeningStatsQuery
     /// <param name="today">本地「今天」。</param>
     /// <param name="heatmapFrom">热力图起始日（含），到 today 为止。</param>
     /// <param name="topLimit">歌手 / 歌曲排行条数。</param>
+    /// <param name="topAlbumLimit">专辑排行条数。</param>
     public ListeningDashboard GetDashboard(
         string userId,
         ListeningRangeKind kind,
         DateOnly today,
         DateOnly heatmapFrom,
-        int topLimit = 10)
+        int topLimit = 10,
+        int topAlbumLimit = 1)
     {
         var range = ListeningRange.Create(kind, today);
         var previousRange = ListeningRange.CreatePrevious(kind, today);
@@ -40,7 +42,7 @@ public sealed class ListeningStatsQuery
         var hourly = QueryHourly(connection, userId, range);
         var artists = QueryTopArtists(connection, userId, range, topLimit);
         var songs = QueryTopSongs(connection, userId, range, topLimit);
-        var albums = QueryTopAlbums(connection, userId, range, 1);
+        var albums = QueryTopAlbums(connection, userId, range, topAlbumLimit);
         return new ListeningDashboard(summary, previous, daily, hourly, artists, songs, albums);
     }
 

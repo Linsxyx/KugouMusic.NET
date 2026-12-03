@@ -70,9 +70,12 @@ public partial class HistoryViewModel
 
     private string BuildDayCaption(DateOnly day)
     {
-        return _dailyLookup.TryGetValue(day, out var daily)
+        if (!_dailyLookup.TryGetValue(day, out var daily))
+            return "";
+
+        return daily.ListenedMs > 0
             ? $"{daily.Plays} 次播放 · {ListeningFormat.DurationText(daily.ListenedMs)}"
-            : "";
+            : $"{daily.Plays} 次播放";
     }
 
     private List<SongItem> TimelineSongs()

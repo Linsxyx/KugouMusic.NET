@@ -115,6 +115,9 @@ public sealed class ListeningStoreTests : IDisposable
         Assert.Equal("专辑一", album.Name);
         Assert.Equal("100", album.AlbumId);
         Assert.Equal("a.jpg", album.Cover);
+
+        var multiAlbumDashboard = _query.GetDashboard("u1", ListeningRangeKind.Last30Days, Today, Today, topAlbumLimit: 4);
+        Assert.Equal(["专辑一", "专辑二"], multiAlbumDashboard.TopAlbums.Select(x => x.Name));
     }
 
     [Fact]
