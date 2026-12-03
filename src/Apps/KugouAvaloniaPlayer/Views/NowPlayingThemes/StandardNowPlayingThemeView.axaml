@@ -484,8 +484,7 @@
                                 MenuWidth="236"
                                 MenuCornerRadius="18"
                                 BlurRadius="44"
-                                TintLevel="Standard"
-                                ToolTip.Tip="更多操作" />
+                                TintLevel="Standard"/>
         </Grid>
     </ThemeVariantScope>
 </UserControl>

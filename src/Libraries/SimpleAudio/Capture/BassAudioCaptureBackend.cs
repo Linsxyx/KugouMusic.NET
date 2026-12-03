@@ -325,11 +325,14 @@ public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
         throw new InvalidOperationException("未找到可用的 BASS 录音输入设备。");
     }
 
-    private static string? TryGetDefaultOutputDriver()
+    internal static string? TryGetDefaultOutputDriver()
     {
         for (var i = 1; Bass.GetDeviceInfo(i, out var info); i++)
         {
-            if (info.IsEnabled && info.IsDefault && !info.IsLoopback)
+            // Default 虚拟设备与真实默认输出都带默认标记，但虚拟设备没有 Driver。
+            // 必须继续枚举真实输出，才能匹配它对应的 Loopback 录音设备。
+            if (info.IsEnabled && info.IsDefault && !info.IsLoopback &&
+                !string.IsNullOrWhiteSpace(info.Driver))
             {
                 return info.Driver;
             }
