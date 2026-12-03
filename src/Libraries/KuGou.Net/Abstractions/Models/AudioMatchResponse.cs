@@ -83,7 +83,9 @@ public record AudioMatchItem
 
     [property: JsonPropertyName("lyric_id")] public long? LyricId { get; set; }
 
-    [property: JsonPropertyName("authors")] public List<AudioMatchAuthor> Authors { get; set; } = [];
+    [property: JsonPropertyName("authors")]
+    [property: JsonConverter(typeof(AudioMatchAuthorListJsonConverter))]
+    public List<AudioMatchAuthor> Authors { get; set; } = [];
 
     [property: JsonPropertyName("album")]
     [property: JsonConverter(typeof(AudioMatchAlbumListJsonConverter))]
@@ -182,5 +184,43 @@ public sealed class AudioMatchAlbumListJsonConverter : JsonConverter<List<AudioM
     public override void Write(Utf8JsonWriter writer, List<AudioMatchAlbum> value, JsonSerializerOptions options)
     {
         JsonSerializer.Serialize(writer, value, AppJsonContext.Default.ListAudioMatchAlbum);
+    }
+}
+
+/// <summary>
+///     兼容 authors 的数组、单对象以及空字符串 / 空对象 / null，避免缺少作者信息导致整条识曲结果解析失败。
+/// </summary>
+public sealed class AudioMatchAuthorListJsonConverter : JsonConverter<List<AudioMatchAuthor>>
+{
+    public override bool HandleNull => true;
+
+    public override List<AudioMatchAuthor> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.Null:
+                return [];
+            case JsonTokenType.String when reader.GetString() == string.Empty:
+                return [];
+            case JsonTokenType.StartArray:
+                return JsonSerializer.Deserialize(ref reader, AppJsonContext.Default.ListAudioMatchAuthor) ?? [];
+            case JsonTokenType.StartObject:
+            {
+                using var document = JsonDocument.ParseValue(ref reader);
+                var root = document.RootElement;
+                if (!root.EnumerateObject().Any())
+                    return [];
+
+                var author = root.Deserialize(AppJsonContext.Default.AudioMatchAuthor);
+                return author is null ? [] : [author];
+            }
+            default:
+                throw new JsonException($"Unexpected token {reader.TokenType} when parsing audio match author list.");
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<AudioMatchAuthor> value, JsonSerializerOptions options)
+    {
+        JsonSerializer.Serialize(writer, value, AppJsonContext.Default.ListAudioMatchAuthor);
     }
 }
