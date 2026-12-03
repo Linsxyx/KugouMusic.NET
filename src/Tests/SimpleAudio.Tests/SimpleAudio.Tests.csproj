@@ -14,5 +14,6 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <ProjectReference Include="../../Libraries/SimpleAudio/SimpleAudio.csproj" />
+    <ProjectReference Include="../../Libraries/KuGou.Net/KuGou.Net.csproj" />
   </ItemGroup>
 </Project>

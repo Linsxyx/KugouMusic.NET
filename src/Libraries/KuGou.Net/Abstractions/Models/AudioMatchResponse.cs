@@ -15,7 +15,9 @@ public record AudioMatchResponse : KgBaseModel
 
     [property: JsonPropertyName("process")] public JsonElement? Process { get; set; }
 
-    [property: JsonPropertyName("data")] public List<AudioMatchItem> Data { get; set; } = [];
+    [property: JsonPropertyName("data")]
+    [property: JsonConverter(typeof(AudioMatchItemListJsonConverter))]
+    public List<AudioMatchItem> Data { get; set; } = [];
 }
 
 /// <summary>
@@ -111,6 +113,41 @@ public record AudioMatchAlbum
     [property: JsonPropertyName("scid")] public string ScId { get; set; } = string.Empty;
 
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extras { get; set; }
+}
+
+/// <summary>
+///     兼容 data 字段在未识别到歌曲时返回 "" / {} / null，或在命中时返回数组/单对象。
+/// </summary>
+public sealed class AudioMatchItemListJsonConverter : JsonConverter<List<AudioMatchItem>>
+{
+    public override List<AudioMatchItem> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        switch (reader.TokenType)
+        {
+            case JsonTokenType.Null:
+            case JsonTokenType.String:
+                return [];
+            case JsonTokenType.StartArray:
+                return JsonSerializer.Deserialize(ref reader, AppJsonContext.Default.ListAudioMatchItem) ?? [];
+            case JsonTokenType.StartObject:
+            {
+                using var document = JsonDocument.ParseValue(ref reader);
+                var root = document.RootElement;
+                if (!root.EnumerateObject().Any())
+                    return [];
+
+                var item = root.Deserialize(AppJsonContext.Default.AudioMatchItem);
+                return item is null ? [] : [item];
+            }
+            default:
+                throw new JsonException($"Unexpected token {reader.TokenType} when parsing audio match data list.");
+        }
+    }
+
+    public override void Write(Utf8JsonWriter writer, List<AudioMatchItem> value, JsonSerializerOptions options)
+    {
+        JsonSerializer.Serialize(writer, value, AppJsonContext.Default.ListAudioMatchItem);
+    }
 }
 
 /// <summary>

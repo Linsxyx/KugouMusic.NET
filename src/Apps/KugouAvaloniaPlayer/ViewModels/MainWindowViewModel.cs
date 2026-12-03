@@ -33,6 +33,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private const int MaxCustomBackgroundDecodeWidth = 2560;
 
     private readonly IAppUpdateService _appUpdateService;
+    private readonly IAudioMatchDialogService _audioMatchDialogService;
     private readonly IDesktopLyricWindowService _desktopLyricWindowService;
     private readonly DailyRecommendViewModel _dailyRecommendViewModel;
     private readonly ILogger<MainWindowViewModel> _logger;
@@ -153,6 +154,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         KgSessionManager sessionManager,
         ISongInteractionService songInteractionService,
         IAppUpdateService appUpdateService,
+        IAudioMatchDialogService audioMatchDialogService,
         IDesktopLyricWindowService desktopLyricWindowService,
         ILoginDialogService loginDialogService,
         ILoginInitializationService loginInitializationService,
@@ -178,6 +180,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _sessionManager = sessionManager;
         _dailyRecommendViewModel = dailyRecommendViewModel;
         _appUpdateService = appUpdateService;
+        _audioMatchDialogService = audioMatchDialogService;
         _desktopLyricWindowService = desktopLyricWindowService;
         _loginDialogService = loginDialogService;
         _loginInitializationService = loginInitializationService;
@@ -725,6 +728,12 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private void OpenSearch()
     {
         Search.IsOpen = true;
+    }
+
+    [RelayCommand]
+    private void OpenAudioMatch()
+    {
+        _audioMatchDialogService.ShowAudioMatchDialog();
     }
 
     [RelayCommand]

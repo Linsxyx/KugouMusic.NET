@@ -436,6 +436,21 @@
                                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                                     </Button>
                                 </Border>
+                                <Border Classes="TopBarGlassPill SingleButton"
+                                        chrome:WindowDecorationProperties.ElementRole="User">
+                                    <Button Name="AudioMatchButton"
+                                            Classes="WindowControlsButton"
+                                            Width="30"
+                                            Height="30"
+                                            ToolTip.Tip="听歌识曲"
+                                            Command="{Binding OpenAudioMatchCommand}"
+                                            chrome:WindowDecorationProperties.ElementRole="User">
+                                        <PathIcon Width="15"
+                                                  Height="15"
+                                                  Data="{x:Static localControls:KugouIcons.Microphone}"
+                                                  Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                    </Button>
+                                </Border>
                             </StackPanel>
 
                             <Border Grid.Column="1"

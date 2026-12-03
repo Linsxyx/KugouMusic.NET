@@ -1,0 +1,213 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:vela="using:Vela.Avalonia.Controls"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:localControls="using:KugouAvaloniaPlayer.Controls"
+             xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
+             x:Class="KugouAvaloniaPlayer.Controls.AudioMatchDialog"
+             x:DataType="vm:AudioMatchDialogViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="vela|VelaListBox.AudioMatchList">
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
+        </Style>
+
+        <Style Selector="vela|VelaListBox.AudioMatchList vela|VelaListBoxItem">
+            <Setter Property="Padding" Value="12,8" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto"
+          MinWidth="460"
+          MaxWidth="580">
+
+        <!-- 标题栏与采集源切换 -->
+        <Grid Grid.Row="0"
+              ColumnDefinitions="*,Auto"
+              Margin="0,0,0,14">
+            <StackPanel Grid.Column="0"
+                        Orientation="Horizontal"
+                        Spacing="8"
+                        VerticalAlignment="Center">
+                <Border Width="28"
+                        Height="28"
+                        CornerRadius="{StaticResource VelaRadiusPill}"
+                        Background="{DynamicResource VelaAccentSubtleBrush}">
+                    <PathIcon Width="14"
+                              Height="14"
+                              Data="{x:Static localControls:KugouIcons.Microphone}"
+                              Foreground="{DynamicResource VelaAccentBrush}" />
+                </Border>
+                <TextBlock Text="听歌识曲"
+                           FontSize="{StaticResource VelaTextXl}"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+
+            <vela:VelaSegmentedControl Grid.Column="1"
+                                       VerticalAlignment="Center"
+                                       IsEnabled="{Binding IsIdle}"
+                                       SelectedIndex="{Binding CaptureModeIndex, Mode=TwoWay}">
+                <vela:VelaSegmentedItem Content="系统内录" />
+                <vela:VelaSegmentedItem Content="麦克风" />
+            </vela:VelaSegmentedControl>
+        </Grid>
+
+        <!-- 状态提示与进度 -->
+        <Border Grid.Row="1"
+                Padding="14,12"
+                Margin="0,0,0,12"
+                CornerRadius="{StaticResource KaRadiusCompact}"
+                Background="{DynamicResource VelaSurfaceMutedBrush}"
+                BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                BorderThickness="1">
+            <StackPanel Spacing="8">
+                <TextBlock Text="{Binding StatusText}"
+                           FontSize="{StaticResource VelaTextSm}"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource VelaForegroundBrush}" />
+
+                <ProgressBar Minimum="0"
+                             Maximum="100"
+                             Height="4"
+                             Value="{Binding CaptureProgress}"
+                             IsIndeterminate="{Binding IsMatching}"
+                             IsVisible="{Binding !IsIdle}" />
+
+                <TextBlock Text="{Binding DetailHint}"
+                           FontSize="{StaticResource VelaTextXs}"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                           IsVisible="{Binding DetailHint, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 识别候选列表 -->
+        <Panel Grid.Row="2"
+               MinHeight="120"
+               MaxHeight="360">
+            <vela:VelaListBox Classes="AudioMatchList"
+                              Variant="Card"
+                              ShowSelectionIndicator="False"
+                              ShowCheckmarks="False"
+                              SelectionMode="Single"
+                              ItemsSource="{Binding Results}"
+                              IsVisible="{Binding HasResults}">
+                <vela:VelaListBox.ItemTemplate>
+                    <DataTemplate DataType="vm:SongItem">
+                        <Grid ColumnDefinitions="Auto,*,Auto"
+                              ColumnSpacing="12">
+                            <Border Grid.Column="0"
+                                    Width="44"
+                                    Height="44"
+                                    CornerRadius="{StaticResource KaRadiusSm}"
+                                    ClipToBounds="True"
+                                    BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    Background="{DynamicResource VelaSurfaceMutedBrush}"
+                                    VerticalAlignment="Center">
+                                <Image Width="44"
+                                       Height="44"
+                                       Stretch="UniformToFill"
+                                       asyncImageLoader:ImageLoader.Source="{Binding Cover}" />
+                            </Border>
+
+                            <StackPanel Grid.Column="1"
+                                        Spacing="2"
+                                        VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name}"
+                                           FontSize="{StaticResource VelaTextSm}"
+                                           FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Singer}"
+                                           FontSize="{StaticResource VelaTextXs}"
+                                           Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding AlbumName}"
+                                           FontSize="{StaticResource VelaTextXs}"
+                                           Foreground="{DynamicResource VelaTextMutedBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           IsVisible="{Binding AlbumName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2"
+                                        Orientation="Horizontal"
+                                        Spacing="4"
+                                        VerticalAlignment="Center">
+                                <Button Classes="Basic"
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Cursor="Hand"
+                                        ToolTip.Tip="立即播放"
+                                        Command="{Binding $parent[UserControl].((vm:AudioMatchDialogViewModel)DataContext).PlaySongCommand}"
+                                        CommandParameter="{Binding}">
+                                    <PathIcon Width="13"
+                                              Height="13"
+                                              Data="{x:Static localControls:KugouIcons.Play}"
+                                              Foreground="{DynamicResource VelaAccentBrush}" />
+                                </Button>
+                                <Button Classes="Basic"
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Cursor="Hand"
+                                        ToolTip.Tip="下一首播放"
+                                        Command="{Binding $parent[UserControl].((vm:AudioMatchDialogViewModel)DataContext).AddToNextCommand}"
+                                        CommandParameter="{Binding}">
+                                    <PathIcon Width="14"
+                                              Height="14"
+                                              Data="{x:Static localControls:KugouIcons.QueueNext}"
+                                              Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                </Button>
+                                <Button Classes="Basic"
+                                        Width="30"
+                                        Height="30"
+                                        Padding="0"
+                                        Cursor="Hand"
+                                        ToolTip.Tip="在搜索中查看"
+                                        Command="{Binding $parent[UserControl].((vm:AudioMatchDialogViewModel)DataContext).SearchSongCommand}"
+                                        CommandParameter="{Binding}">
+                                    <PathIcon Width="13"
+                                              Height="13"
+                                              Data="{x:Static localControls:KugouIcons.Search}"
+                                              Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </DataTemplate>
+                </vela:VelaListBox.ItemTemplate>
+            </vela:VelaListBox>
+
+            <StackPanel VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Spacing="6"
+                        IsVisible="{Binding ShowEmptyHint}">
+                <TextBlock Text="暂无匹配结果"
+                           HorizontalAlignment="Center"
+                           FontSize="{StaticResource VelaTextSm}"
+                           FontWeight="Medium"
+                           Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+            </StackPanel>
+        </Panel>
+
+        <!-- 底部操作按钮 -->
+        <StackPanel Grid.Row="3"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Spacing="10"
+                    Margin="0,16,0,0">
+            <vela:VelaButton Variant="Ghost"
+                             Classes="EscapeDialogCancelButton"
+                             Command="{Binding CloseCommand}"
+                             Content="关闭" />
+            <vela:VelaButton Variant="Primary"
+                             Command="{Binding StartRecognizeCommand}"
+                             Content="重新识别" />
+        </StackPanel>
+    </Grid>
+</UserControl>

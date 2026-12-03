@@ -15,6 +15,7 @@ using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging;
 using Pure.DI;
 using SimpleAudio;
+using SimpleAudio.Capture;
 using static Pure.DI.Lifetime;
 using GlobalShortcutServiceImpl = KugouAvaloniaPlayer.Services.GlobalShortcutService.GlobalShortcutService;
 using SystemMediaSessionServiceImpl = KugouAvaloniaPlayer.Services.SystemMediaSession.SystemMediaSessionService;
@@ -76,6 +77,8 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<ITrackPlaylistSearchDialogService>().As(Singleton).To<TrackPlaylistSearchDialogService>()
         .Bind<ILocalSingerMatchService>().As(Singleton).To<LocalSingerMatchService>()
         .Bind<ILocalLyricMatchService>().As(Singleton).To<LocalLyricMatchService>()
+        .Bind<SystemAudioCapture>().As(Singleton).To<SystemAudioCapture>()
+        .Bind<IAudioMatchDialogService>().As(Singleton).To<AudioMatchDialogService>()
         .Bind<IGitHubReleaseService>().As(Singleton).To<GitHubReleaseService>()
         .Bind<IAppUpdateService>().As(Singleton).To<AppUpdateService>()
         .Bind<ISingerViewModelFactory>().To<SingerViewModelFactory>()
