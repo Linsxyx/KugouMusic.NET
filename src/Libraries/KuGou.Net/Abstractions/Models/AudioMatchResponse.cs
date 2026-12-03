@@ -66,13 +66,14 @@ public record AudioMatchItem
 
     [property: JsonPropertyName("dist_nomelody")] public double? DistanceNoMelody { get; set; }
 
-    [property: JsonPropertyName("timeoffset")] public int? TimeOffset { get; set; }
+    // 服务端对候选结果的偏移/时长字段类型不稳定，可能返回小数（如 12.48），统一按 double 解析避免 FormatInt32 异常。
+    [property: JsonPropertyName("timeoffset")] public double? TimeOffset { get; set; }
 
-    [property: JsonPropertyName("timelength_128")] public long? TimeLength128 { get; set; }
+    [property: JsonPropertyName("timelength_128")] public double? TimeLength128 { get; set; }
 
-    [property: JsonPropertyName("timelength_320")] public long? TimeLength320 { get; set; }
+    [property: JsonPropertyName("timelength_320")] public double? TimeLength320 { get; set; }
 
-    [property: JsonPropertyName("timelength_flac")] public long? TimeLengthFlac { get; set; }
+    [property: JsonPropertyName("timelength_flac")] public double? TimeLengthFlac { get; set; }
 
     [property: JsonPropertyName("privilege")] public int? Privilege { get; set; }
 
