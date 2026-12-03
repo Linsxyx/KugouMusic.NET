@@ -139,6 +139,11 @@ namespace KuGou.Net.util;
 [JsonSerializable(typeof(List<PrivilegeLiteData>))]
 [JsonSerializable(typeof(RankListSongPreview))]
 [JsonSerializable(typeof(List<RankListSongPreview>))]
+[JsonSerializable(typeof(GradeInfoModel))]
+[JsonSerializable(typeof(CloudPlayHistoryResponse))]
+[JsonSerializable(typeof(CloudPlayHistoryItem))]
+[JsonSerializable(typeof(CloudPlayHistorySongInfo))]
+[JsonSerializable(typeof(List<CloudPlayHistoryItem>))]
 internal partial class AppJsonContext : JsonSerializerContext
 {
 }

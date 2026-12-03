@@ -91,6 +91,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<PlaybackQueueCacheService>().As(Singleton).To<PlaybackQueueCacheService>()
         .Bind<LyricsService>().As(Singleton).To<LyricsService>()
         .Bind<FavoritePlaylistService>().As(Singleton).To<FavoritePlaylistService>()
+        .Bind<CloudListeningSyncService>().As(Singleton).To<CloudListeningSyncService>()
         .Bind<PlaybackHistoryService>().As(Singleton).To<PlaybackHistoryService>()
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
         .Bind<PlaybackAudioEffectsService>().As(Singleton).To<PlaybackAudioEffectsService>()

@@ -373,6 +373,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
                 Singer = s.Singers.Count > 0 ? string.Join("、", s.Singers.AsValueEnumerable().Select(x => x.Name).ToArray()) : "未知",
                 Hash = s.Hash,
                 AlbumId = s.AlbumId,
+                AlbumAudioId = s.MixSongId,
                 AlbumName = s.Album?.Name ?? "",
                 FileId = s.FileId,
                 Singers = s.Singers,

@@ -10,6 +10,7 @@
                     <TextBlock Text="{Binding UserName}" FontSize="{StaticResource VelaTextLg}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <WrapPanel>
                         <Border Classes="Pill" Margin="0,0,8,0"><TextBlock Text="{Binding VipStatus}" /></Border>
+                        <Border Classes="Pill" Margin="0,0,8,0" IsVisible="{Binding HasGradeStatus}"><TextBlock Text="{Binding GradeStatus}" /></Border>
                         <TextBlock Text="{Binding UserId, StringFormat='ID: {0}'}" FontSize="{StaticResource VelaTextXs}" VerticalAlignment="Center" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </WrapPanel>
                 </StackPanel>

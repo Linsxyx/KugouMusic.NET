@@ -72,6 +72,7 @@ public partial class SettingViewModel : PageViewModelBase
     private readonly ITaskbarLyricsService _taskbarLyricsService;
     private readonly IUiPreferencesState _uiPreferencesState;
     private readonly UserClient _userClient;
+    private readonly CloudListeningSyncService _cloudListeningSyncService;
 
     private bool _isApplyingSettingsSnapshot;
     private int _lastAppliedOutputDeviceId = AppSettings.SystemDefaultAudioOutputDeviceId;
@@ -214,15 +215,23 @@ public partial class SettingViewModel : PageViewModelBase
 
     [ObservableProperty] public partial string VipStatus { get; set; } = "未开通";
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGradeStatus))]
+    public partial string GradeStatus { get; set; } = "";
+
+    public bool HasGradeStatus => !string.IsNullOrWhiteSpace(GradeStatus);
+
     public SettingViewModel(PlayerViewModel player, UserClient userClient, LoginClient authClient,
         IKugouDialogManager dialogManager, EqSettingsViewModel eqSettingsViewModel, KgSessionManager sessionManager,
         IGlobalShortcutService globalShortcutService, IGitHubReleaseService releaseService,
         IFolderPickerService folderPickerService, IUiPreferencesState uiPreferencesState,
         IMainWindowService mainWindowService, IMessenger messenger, ITaskbarLyricsService taskbarLyricsService,
-        IDesktopLyricWindowService desktopLyricWindowService, INavigationService navigation)
+        IDesktopLyricWindowService desktopLyricWindowService, INavigationService navigation,
+        CloudListeningSyncService cloudListeningSyncService)
     {
         _navigation = navigation;
         _userClient = userClient;
+        _cloudListeningSyncService = cloudListeningSyncService;
         _authClient = authClient;
         _dialogManager = dialogManager;
         _eqSettingsViewModel = eqSettingsViewModel;
@@ -433,6 +442,24 @@ public partial class SettingViewModel : PageViewModelBase
 
             var vipInfo = await _userClient.GetVipInfoAsync();
             if (vipInfo != null) VipStatus = vipInfo.IsVip is 1 ? "VIP会员" : "普通用户";
+
+            var grade = await _cloudListeningSyncService.RefreshGradeInfoAsync();
+            if (grade is { IsSuccess: true })
+            {
+                var totalSeconds = grade.TotalListenSeconds ?? grade.DurationSeconds ?? 0;
+                var duration = totalSeconds > 0 ? ListeningFormat.DurationText(totalSeconds * 1000L) : "";
+                GradeStatus = (grade.Grade, duration) switch
+                {
+                    (> 0 and var level, { Length: > 0 }) => $"Lv.{level} · 云端 {duration}",
+                    (> 0 and var level, _) => $"Lv.{level}",
+                    (_, { Length: > 0 }) => $"云端 {duration}",
+                    _ => ""
+                };
+            }
+            else
+            {
+                GradeStatus = "";
+            }
         }
         catch
         {

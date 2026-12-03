@@ -58,6 +58,9 @@ public sealed class ListeningRecorder : IAsyncDisposable
     /// <summary>历史数据发生变化（新增播放 / 删除 / 导入）后触发，在后台线程回调。</summary>
     public event EventHandler? HistoryChanged;
 
+    /// <summary>每当实听计时器确认一段有效收听时长（毫秒）时触发，供云端等级同步复用。</summary>
+    public event Action<ListeningTrack, double>? ListenTimeCredited;
+
     public ListeningHistoryStore Store => _store;
 
     /// <summary>当前用户 ID（未登录为 "0"）。</summary>
@@ -73,7 +76,7 @@ public sealed class ListeningRecorder : IAsyncDisposable
         {
             FlushLocked();
             _tracker.Reset();
-            session = new Session(userId);
+            session = new Session(userId, track);
             _session = session;
             _lastFlushAt = _clock();
         }
@@ -93,19 +96,31 @@ public sealed class ListeningRecorder : IAsyncDisposable
     /// <param name="counting">是否处于可计时状态：播放中且非缓冲、非拖动。</param>
     public void Tick(double positionSeconds, double playbackRate, bool counting)
     {
+        ListeningTrack? creditedTrack = null;
+        double credited = 0;
+
         lock (_gate)
         {
             if (_session is null)
                 return;
 
             var now = _clock();
-            _session.PendingMs += _tracker.Sample(now, positionSeconds, playbackRate, counting);
+            credited = _tracker.Sample(now, positionSeconds, playbackRate, counting);
+            if (credited > 0)
+            {
+                _session.PendingMs += credited;
+                creditedTrack = _session.Track;
+            }
+
             if (now - _lastFlushAt >= _flushIntervalSec)
             {
                 _lastFlushAt = now;
                 FlushLocked();
             }
         }
+
+        if (creditedTrack is not null && credited > 0)
+            ListenTimeCredited?.Invoke(creditedTrack, credited);
     }
 
     /// <summary>拖动进度完成后调用，丢弃跨越拖动的那一段。</summary>
@@ -158,6 +173,10 @@ public sealed class ListeningRecorder : IAsyncDisposable
     /// <summary>导入旧版历史。</summary>
     public Task<int> ImportLegacyAsync(string userId, IReadOnlyList<(ListeningTrack Track, DateTimeOffset PlayedAt)> items) =>
         EnqueueWithResult(() => _store.ImportLegacy(NormalizeUserId(userId), items), notify: items.Count > 0);
+
+    /// <summary>回填历史歌曲缺失的 mix_song_id。</summary>
+    public Task<int> UpdateMixSongIdsAsync(IReadOnlyList<(string SongKey, long MixSongId)> updates) =>
+        EnqueueWithResult(() => _store.UpdateMixSongIds(CurrentUserId, updates), notify: false);
 
     /// <summary>等待已排队的写入全部完成。</summary>
     public Task DrainAsync() => EnqueueWithResult(static () => 0, notify: false);
@@ -233,9 +252,11 @@ public sealed class ListeningRecorder : IAsyncDisposable
         }
     }
 
-    private sealed class Session(string userId)
+    private sealed class Session(string userId, ListeningTrack track)
     {
         public string UserId { get; } = userId;
+
+        public ListeningTrack Track { get; } = track;
 
         /// <summary>由后台写入线程在 BeginPlay 完成后赋值；后续写入同在该线程按序执行，因此无需同步。</summary>
         public long EventId { get; set; }

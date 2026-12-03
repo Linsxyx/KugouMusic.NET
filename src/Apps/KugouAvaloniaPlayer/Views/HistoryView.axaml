@@ -153,7 +153,7 @@
                       ColumnSpacing="14">
                     <StackPanel Grid.Column="0"
                                 Orientation="Horizontal"
-                                Spacing="12"
+                                Spacing="10"
                                 VerticalAlignment="Center">
                         <TextBlock Classes="HistoryPageTitle" Text="播放历史" />
                         <Border Classes="HistoryHeaderPill"
@@ -161,6 +161,16 @@
                                 IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                             <TextBlock Classes="HistoryCaption"
                                        Text="{Binding Subtitle}"
+                                       TextTrimming="CharacterEllipsis" />
+                        </Border>
+                        <Border Classes="HistoryHeaderPill"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding HasCloudGrade}"
+                                ToolTip.Tip="{Binding CloudGradeTooltip}">
+                            <TextBlock Classes="HistoryCaption"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource VelaAccentBrush}"
+                                       Text="{Binding CloudGradeBadgeText}"
                                        TextTrimming="CharacterEllipsis" />
                         </Border>
                     </StackPanel>
@@ -172,14 +182,32 @@
                         <vela:VelaButton Variant="Primary"
                                          Size="Small"
                                          VerticalAlignment="Center"
-                                         IsEnabled="{Binding HasData}"
+                                         IsEnabled="{Binding CanPlayAll}"
                                          Command="{Binding PlayAllCommand}"
                                          Content="播放全部" />
+
+                        <vela:VelaButton Variant="Secondary"
+                                         Size="Small"
+                                         VerticalAlignment="Center"
+                                         IsVisible="{Binding CanRefreshCloud}"
+                                         IsEnabled="{Binding !IsUploadingLocalToCloud}"
+                                         Command="{Binding UploadLocalHistoryToCloudCommand}"
+                                         ToolTip.Tip="将本地酷狗在线记录按每批 30 首分批同步到酷狗云端"
+                                         Content="{Binding CloudUploadButtonText}" />
+
+                        <vela:VelaButton Variant="Ghost"
+                                         Size="Small"
+                                         VerticalAlignment="Center"
+                                         IsVisible="{Binding CanRefreshCloud}"
+                                         IsEnabled="{Binding !IsCloudLoading}"
+                                         Command="{Binding RefreshCloudHistoryCommand}"
+                                         Content="刷新云端" />
 
                         <vela:VelaButton x:Name="ClearButton"
                                          Variant="Ghost"
                                          Size="Small"
                                          VerticalAlignment="Center"
+                                         IsVisible="{Binding IsLocalTab}"
                                          IsEnabled="{Binding HasData}"
                                          ToolTip.Tip="清空播放历史">
                             <kc:KugouIcon Path="/Assets/trash-svgrepo-com.svg"
@@ -209,7 +237,7 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- ── Row 1: 视图切换（播放记录 / 听歌统计） + 时间范围 ── -->
+                <!-- ── Row 1: 视图切换（播放记录 / 听歌统计 / 云端记录） + 时间范围 ── -->
                 <Grid Grid.Row="1"
                       ColumnDefinitions="Auto,*,Auto"
                       ColumnSpacing="12"
@@ -220,11 +248,13 @@
                                                SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
                         <vela:VelaSegmentedItem Content="播放记录" />
                         <vela:VelaSegmentedItem Content="听歌统计" />
+                        <vela:VelaSegmentedItem Content="云端记录" />
                     </vela:VelaSegmentedControl>
 
                     <vela:VelaSegmentedControl Grid.Column="2"
                                                Classes="HistorySegment"
                                                VerticalAlignment="Center"
+                                               IsVisible="{Binding IsLocalTab}"
                                                SelectedIndex="{Binding SelectedRangeIndex, Mode=TwoWay}">
                         <vela:VelaSegmentedItem Content="近 7 天" />
                         <vela:VelaSegmentedItem Content="近 30 天" />
@@ -233,7 +263,7 @@
                     </vela:VelaSegmentedControl>
                 </Grid>
 
-                <!-- ── Row 2: 主内容区（首次加载 / 空状态 / 视图 1 时间线 / 视图 2 统计） ── -->
+                <!-- ── Row 2: 主内容区（首次加载 / 空状态 / 视图 1 时间线 / 视图 2 统计 / 视图 3 云端） ── -->
                 <Grid Grid.Row="2">
 
                     <!-- 首次加载 -->
@@ -241,7 +271,7 @@
                                 VerticalAlignment="Center"
                                 Margin="0,0,0,80"
                                 Spacing="10"
-                                IsVisible="{Binding !HasLoadedOnce}">
+                                IsVisible="{Binding ShowLocalInitialLoading}">
                         <kc:KugouLoading Width="40" Height="40" HorizontalAlignment="Center" />
                         <TextBlock Classes="HistoryCaption" HorizontalAlignment="Center" Text="正在整理听歌记录…" />
                     </StackPanel>
@@ -683,6 +713,107 @@
 
                         </StackPanel>
                     </ScrollViewer>
+
+                    <!-- ══════════════════════════════════════════════ -->
+                    <!-- 视图 3：云端记录（酷狗云端历史分页 + 等级同步） -->
+                    <!-- ══════════════════════════════════════════════ -->
+                    <vela:VelaEmptyState IsVisible="{Binding ShowCloudNeedLogin}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,0,0,80"
+                                         Padding="24,32"
+                                         Icon="{DynamicResource VelaIconChart}"
+                                         Title="登录后查看酷狗云端记录"
+                                         Description="登录酷狗账号后，这里会展示云端播放历史并自动同步听歌等级与累计时长。" />
+
+                    <StackPanel HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Margin="0,0,0,80"
+                                Spacing="10"
+                                IsVisible="{Binding ShowCloudLoading}">
+                        <kc:KugouLoading Width="40" Height="40" HorizontalAlignment="Center" />
+                        <TextBlock Classes="HistoryCaption" HorizontalAlignment="Center" Text="正在获取酷狗云端播放记录…" />
+                    </StackPanel>
+
+                    <vela:VelaEmptyState IsVisible="{Binding ShowCloudEmpty}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,0,0,80"
+                                         Padding="24,32"
+                                         Icon="{DynamicResource VelaIconChart}"
+                                         Title="{Binding CloudEmptyTitle}"
+                                         Description="{Binding CloudEmptyDescription}" />
+
+                    <Grid RowDefinitions="Auto,*" IsVisible="{Binding ShowCloudList}">
+                        <Border Grid.Row="0"
+                                Classes="HistorySummaryStrip"
+                                Margin="0,0,0,10">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <TextBlock Grid.Column="0"
+                                           Classes="HistoryCaption"
+                                           Text="{Binding CloudStatusText}"
+                                           TextTrimming="CharacterEllipsis" />
+                                <Button Grid.Column="1"
+                                        Classes="HistoryLinkButton"
+                                        IsEnabled="{Binding !IsCloudLoading}"
+                                        Command="{Binding RefreshCloudHistoryCommand}"
+                                        Content="重新同步" />
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Row="1">
+                            <vela:VelaListBox x:Name="CloudHistoryList"
+                                              Classes="SongList HistoryTimelineList"
+                                              Variant="Plain"
+                                              ShowSelectionIndicator="False"
+                                              ShowDividers="False"
+                                              Padding="0,0,0,96"
+                                              ItemsSource="{Binding CloudHistoryItems}"
+                                              behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding LoadMoreCloudHistoryCommand}"
+                                              behaviors:InteractionBehaviors.ScrollNearBottomThreshold="400">
+                                <vela:VelaListBox.ItemTemplate>
+                                    <DataTemplate DataType="vm:HistorySongRowItem">
+                                        <Grid ColumnDefinitions="56,*">
+                                            <StackPanel Grid.Column="0"
+                                                        VerticalAlignment="Center"
+                                                        HorizontalAlignment="Right"
+                                                        Margin="0,0,2,0"
+                                                        Spacing="1">
+                                                <TextBlock Classes="HistoryCaption"
+                                                           FontFeatures="+tnum"
+                                                           HorizontalAlignment="Right"
+                                                           Text="{Binding TimeText}" />
+                                                <TextBlock Classes="HistoryCaption"
+                                                           FontWeight="SemiBold"
+                                                           FontFeatures="+tnum"
+                                                           HorizontalAlignment="Right"
+                                                           Foreground="{DynamicResource VelaAccentBrush}"
+                                                           IsVisible="{Binding PlaysText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                           Text="{Binding PlaysText}" />
+                                            </StackPanel>
+                                            <localControls:SongListItemControl
+                                                Grid.Column="1"
+                                                DataContext="{Binding Song}"
+                                                PlayCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).PlayCloudSongCommand}"
+                                                AddToNextCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).AddToNextCommand}"
+                                                ShowPlaylistDialogCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ShowPlaylistDialogCommand}"
+                                                ViewSingerCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ViewSingerCommand}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </vela:VelaListBox.ItemTemplate>
+                            </vela:VelaListBox>
+
+                            <Border Classes="HistoryLoadingMorePill"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Bottom"
+                                    Margin="0,0,0,104"
+                                    IsHitTestVisible="False"
+                                    IsVisible="{Binding IsCloudLoadingMore}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <kc:KugouLoading Width="16" Height="16" VerticalAlignment="Center" />
+                                    <TextBlock Classes="HistoryCaption" Text="正在加载更多云端记录…" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
                 </Grid>
             </Grid>
         </kc:KugouGlassCard>

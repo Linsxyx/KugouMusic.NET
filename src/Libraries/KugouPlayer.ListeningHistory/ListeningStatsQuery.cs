@@ -448,6 +448,79 @@ public sealed class ListeningStatsQuery
         return result;
     }
 
+    /// <summary>查询当前用户可补传到酷狗云端的在线曲目（含需按 Hash 反查 mix_song_id 的历史曲目）及需跳过的曲目数。</summary>
+    public CloudUploadSnapshot GetCloudUploadSnapshot(string userId)
+    {
+        var normalizedUser = ListeningRecorder.NormalizeUserId(userId);
+        using var connection = _store.Open();
+
+        var uploadable = new List<CloudUploadCandidate>();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText =
+                """
+                SELECT s.mix_song_id, MAX(e.started_at) AS last_played_ms, COUNT(*) AS plays
+                FROM listening_songs s
+                INNER JOIN play_events e ON e.user_id = s.user_id AND e.song_key = s.song_key
+                WHERE s.user_id = $user AND s.source = 'online' AND s.mix_song_id > 0
+                GROUP BY s.mix_song_id
+                ORDER BY last_played_ms DESC;
+                """;
+            command.Parameters.AddWithValue("$user", normalizedUser);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var mixSongId = reader.GetInt64(0);
+                var lastPlayedMs = reader.GetInt64(1);
+                var plays = Math.Max(1, reader.GetInt32(2));
+                var lastPlayedSeconds = lastPlayedMs > 0 ? lastPlayedMs / 1000L : 0L;
+                uploadable.Add(new CloudUploadCandidate(mixSongId, lastPlayedSeconds, plays));
+            }
+        }
+
+        var resolvable = new List<CloudUploadHashCandidate>();
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText =
+                """
+                SELECT s.song_key, s.hash, s.album_id, MAX(e.started_at) AS last_played_ms, COUNT(*) AS plays
+                FROM listening_songs s
+                INNER JOIN play_events e ON e.user_id = s.user_id AND e.song_key = s.song_key
+                WHERE s.user_id = $user AND s.source = 'online' AND s.mix_song_id <= 0 AND s.hash <> ''
+                GROUP BY s.song_key, s.hash, s.album_id
+                ORDER BY last_played_ms DESC;
+                """;
+            command.Parameters.AddWithValue("$user", normalizedUser);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var songKey = reader.GetString(0);
+                var hash = reader.GetString(1);
+                var albumId = reader.GetString(2);
+                var lastPlayedMs = reader.GetInt64(3);
+                var plays = Math.Max(1, reader.GetInt32(4));
+                var lastPlayedSeconds = lastPlayedMs > 0 ? lastPlayedMs / 1000L : 0L;
+                resolvable.Add(new CloudUploadHashCandidate(songKey, hash, albumId, lastPlayedSeconds, plays));
+            }
+        }
+
+        int skipped;
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText =
+                """
+                SELECT COUNT(DISTINCT s.song_key)
+                FROM listening_songs s
+                INNER JOIN play_events e ON e.user_id = s.user_id AND e.song_key = s.song_key
+                WHERE s.user_id = $user AND (s.source <> 'online' OR (s.mix_song_id <= 0 AND s.hash = ''));
+                """;
+            command.Parameters.AddWithValue("$user", normalizedUser);
+            skipped = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+
+        return new CloudUploadSnapshot(uploadable, resolvable, skipped);
+    }
+
     private static string BuildInList(SqliteCommand command, IReadOnlyList<string> values)
     {
         var builder = new StringBuilder();

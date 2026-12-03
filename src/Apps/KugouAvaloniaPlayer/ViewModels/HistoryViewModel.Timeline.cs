@@ -118,7 +118,7 @@ public partial class HistoryViewModel
     [RelayCommand]
     private async Task PlayAll()
     {
-        var songs = TimelineSongs();
+        var songs = IsCloudTab ? CloudSongs() : TimelineSongs();
         if (songs.Count > 0)
             await _playback.PlayAsync(songs[0], songs);
     }

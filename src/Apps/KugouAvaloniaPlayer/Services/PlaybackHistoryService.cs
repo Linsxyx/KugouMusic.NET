@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.ViewModels;
@@ -13,15 +14,20 @@ namespace KugouAvaloniaPlayer.Services;
 public sealed class PlaybackHistoryService : IDisposable
 {
     private readonly KgSessionManager _sessionManager;
+    private readonly CloudListeningSyncService _cloudSync;
     private readonly ILogger<PlaybackHistoryService> _logger;
     private readonly ListeningRecorder _recorder;
     private readonly ListeningStatsQuery _query;
     private readonly ConcurrentDictionary<string, Task> _legacyMigrations = new(StringComparer.Ordinal);
     private int _disposed;
 
-    public PlaybackHistoryService(KgSessionManager sessionManager, ILogger<PlaybackHistoryService> logger)
+    public PlaybackHistoryService(
+        KgSessionManager sessionManager,
+        CloudListeningSyncService cloudSync,
+        ILogger<PlaybackHistoryService> logger)
     {
         _sessionManager = sessionManager;
+        _cloudSync = cloudSync;
         _logger = logger;
         AppDatabase.EnsureDatabaseCreated();
         var store = new ListeningHistoryStore(AppDatabase.CreateConnection);
@@ -32,6 +38,7 @@ public sealed class PlaybackHistoryService : IDisposable
             ResolveUserId,
             ex => _logger.LogWarning(ex, "写入听歌记录失败。"));
         _recorder.HistoryChanged += (_, _) => HistoryChanged?.Invoke(this, EventArgs.Empty);
+        _recorder.ListenTimeCredited += (track, deltaMs) => _cloudSync.OnListenTimeCredited(track, deltaMs);
     }
 
     /// <summary>历史数据变化（新播放 / 删除 / 导入），在后台线程触发。</summary>
@@ -53,6 +60,8 @@ public sealed class PlaybackHistoryService : IDisposable
     /// <summary>一首歌真正开始播放（音频启动成功或自动过渡切入）。</summary>
     public void OnTrackStarted(SongItem song)
     {
+        _cloudSync.OnTrackStarted(song);
+
         var track = ListeningTrackMapper.ToTrack(song);
         if (track is null)
             return;
@@ -63,8 +72,12 @@ public sealed class PlaybackHistoryService : IDisposable
     }
 
     /// <summary>播放进度采样，在 16ms 播放计时器里调用，只做内存累加。</summary>
-    public void Tick(double positionSeconds, double playbackRate, bool counting) =>
+    public void Tick(double positionSeconds, double playbackRate, bool counting)
+    {
         _recorder.Tick(positionSeconds, playbackRate, counting);
+        if (counting)
+            _cloudSync.OnPlaybackProgress(positionSeconds);
+    }
 
     /// <summary>拖动进度 / seek 后丢弃跨越的一段。</summary>
     public void ResetListeningPosition() => _recorder.ResetPosition();
@@ -76,7 +89,11 @@ public sealed class PlaybackHistoryService : IDisposable
     public void FlushListening() => _recorder.Flush();
 
     /// <summary>停止播放。</summary>
-    public void OnPlaybackStopped() => _recorder.Stop();
+    public void OnPlaybackStopped()
+    {
+        _cloudSync.OnPlaybackStopped();
+        _recorder.Stop();
+    }
 
     public async Task<ListeningDashboard> GetDashboardAsync(
         ListeningRangeKind kind,
@@ -95,6 +112,18 @@ public sealed class PlaybackHistoryService : IDisposable
         await EnsureLegacyMigratedAsync(userId);
         return await Task.Run(() => _query.GetTimelinePage(userId, range, cursor, pageSize));
     }
+
+    /// <summary>查询当前账号本地可补传到酷狗云端的在线曲目快照。</summary>
+    public async Task<CloudUploadSnapshot> GetCloudUploadSnapshotAsync()
+    {
+        var userId = CurrentUserId;
+        await EnsureLegacyMigratedAsync(userId);
+        return await Task.Run(() => _query.GetCloudUploadSnapshot(userId));
+    }
+
+    /// <summary>把通过 Hash 反查得到的 mix_song_id 回填到本地历史库。</summary>
+    public Task<int> BackfillMixSongIdsAsync(IReadOnlyList<(string SongKey, long MixSongId)> updates) =>
+        _recorder.UpdateMixSongIdsAsync(updates);
 
     public Task<int> DeleteSongAsync(string songKey) => _recorder.DeleteSongAsync(songKey);
 

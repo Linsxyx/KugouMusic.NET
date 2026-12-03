@@ -69,3 +69,23 @@ public sealed record ListeningDashboard(
     IReadOnlyList<ArtistRank> TopArtists,
     IReadOnlyList<SongRank> TopSongs,
     IReadOnlyList<AlbumRank> TopAlbums);
+
+/// <summary>可补传到酷狗云端的单首在线曲目聚合记录（LastPlayedAtUnixSeconds 为秒级时间戳）。</summary>
+public readonly record struct CloudUploadCandidate(
+    long MixSongId,
+    long LastPlayedAtUnixSeconds,
+    int PlayCount);
+
+/// <summary>缺少 mix_song_id 但具备 Hash、可通过酷狗权限接口反查 album_audio_id 的本地在线曲目。</summary>
+public readonly record struct CloudUploadHashCandidate(
+    string SongKey,
+    string Hash,
+    string AlbumId,
+    long LastPlayedAtUnixSeconds,
+    int PlayCount);
+
+/// <summary>本地历史准备补传到云端前的快照。</summary>
+public sealed record CloudUploadSnapshot(
+    IReadOnlyList<CloudUploadCandidate> Uploadable,
+    IReadOnlyList<CloudUploadHashCandidate> ResolvableByHash,
+    int SkippedSongCount);

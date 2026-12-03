@@ -124,12 +124,12 @@ public class KgHttpTransport(HttpClient client) : IKgTransport
         }
         else if (!string.IsNullOrEmpty(request.RawBody))
         {
-            msg.Content = new StringContent(request.RawBody, Encoding.UTF8, request.ContentType);
+            msg.Content = Handlers.KgSignatureHandler.CreateStringContent(request.RawBody, request.ContentType);
         }
         else if (request.Body != null)
         {
             var jsonBody = RequestBodyJsonSerializer.Serialize(request.Body, request.BodyTypeInfo);
-            msg.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+            msg.Content = Handlers.KgSignatureHandler.CreateStringContent(jsonBody, request.ContentType);
         }
 
         return msg;

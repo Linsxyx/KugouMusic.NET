@@ -106,6 +106,13 @@ public sealed class PlaybackSourceResolver(
         if (privileges == null || privileges.Count == 0)
             return requestedQuality;
 
+        if (song.AlbumAudioId <= 0)
+        {
+            var resolvedAlbumAudioId = ResolveAlbumAudioId(privileges);
+            if (resolvedAlbumAudioId > 0)
+                song.AlbumAudioId = resolvedAlbumAudioId;
+        }
+
         var highestSupportedQualityRank = EnumerateSupportedQualities(privileges)
             .AsValueEnumerable().Select(AudioQuality.GetRank)
             .Where(rank => rank >= 0)
@@ -124,6 +131,25 @@ public sealed class PlaybackSourceResolver(
             effectiveQuality);
 
         return effectiveQuality;
+    }
+
+    private static long ResolveAlbumAudioId(IEnumerable<PrivilegeLiteData> privileges)
+    {
+        var stack = new Stack<PrivilegeLiteData>(privileges);
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (current.AlbumAudioId > 0)
+                return current.AlbumAudioId;
+
+            if (current.RelateGoods.Count > 0)
+            {
+                foreach (var relateGood in current.RelateGoods)
+                    stack.Push(relateGood);
+            }
+        }
+
+        return 0;
     }
 
     private static IEnumerable<string> EnumerateSupportedQualities(IEnumerable<PrivilegeLiteData> privileges)

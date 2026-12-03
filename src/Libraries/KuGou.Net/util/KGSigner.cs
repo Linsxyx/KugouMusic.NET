@@ -81,10 +81,11 @@ public static class KgSigner
         return Convert.ToHexStringLower(hash[..bytesWritten]);
     }
 
-    public static string CalcLoginKey(long clienttimeMs)
+    public static string CalcLoginKey(long clienttimeMs, string? clientVer = null)
     {
         var salt = KuGouConfig.LiteSalt;
-        var raw = $"{KuGouConfig.AppId}{salt}{KuGouConfig.ClientVer}{clienttimeMs}";
+        var ver = string.IsNullOrWhiteSpace(clientVer) ? KuGouConfig.ClientVer : clientVer;
+        var raw = $"{KuGouConfig.AppId}{salt}{ver}{clienttimeMs}";
         return KgUtils.Md5(raw);
     }
 

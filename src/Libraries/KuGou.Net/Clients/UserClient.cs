@@ -80,6 +80,16 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     }
 
     /// <summary>
+    ///     获取云端播放历史分页数据（容错解析，兼容数字/字符串混用字段）。
+    /// </summary>
+    public async Task<CloudPlayHistoryResponse?> GetPlayHistoryPageAsync(string? bp = null)
+    {
+        var json = await GetPlayHistoryAsync(bp);
+        if (!json.HasValue) return null;
+        return CloudPlayHistoryParser.Parse(json.Value);
+    }
+
+    /// <summary>
     ///     获取听歌排行
     /// </summary>
     public async Task<JsonElement?> GetListenRankAsync(int type = 0)

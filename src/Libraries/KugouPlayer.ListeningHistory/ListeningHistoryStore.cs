@@ -274,6 +274,38 @@ public sealed class ListeningHistoryStore
         }
     }
 
+    /// <summary>回填历史歌曲缺失的 mix_song_id，避免后续同步重复反查。</summary>
+    public int UpdateMixSongIds(string userId, IReadOnlyList<(string SongKey, long MixSongId)> updates)
+    {
+        if (updates.Count == 0)
+            return 0;
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            "UPDATE listening_songs SET mix_song_id = $mxid WHERE user_id = $user AND song_key = $song AND mix_song_id <= 0;";
+        var pMxid = command.Parameters.Add("$mxid", SqliteType.Integer);
+        var pUser = command.Parameters.Add("$user", SqliteType.Text);
+        var pSong = command.Parameters.Add("$song", SqliteType.Text);
+        pUser.Value = userId;
+
+        var updated = 0;
+        foreach (var (songKey, mixSongId) in updates)
+        {
+            if (string.IsNullOrWhiteSpace(songKey) || mixSongId <= 0)
+                continue;
+
+            pMxid.Value = mixSongId;
+            pSong.Value = songKey;
+            updated += command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return updated;
+    }
+
     private static void PruneOrphans(SqliteConnection connection, SqliteTransaction transaction, string userId)
     {
         using var command = connection.CreateCommand();

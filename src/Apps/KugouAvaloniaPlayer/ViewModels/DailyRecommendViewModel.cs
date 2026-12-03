@@ -351,6 +351,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
                     Singer = item.SingerName,
                     Hash = item.Hash,
                     AlbumId = item.AlbumId,
+                    AlbumAudioId = item.MixSongId,
                     AlbumName = item.AlbumName,
                     AudioId = item.AudioId,
                     Singers = item.Singers,

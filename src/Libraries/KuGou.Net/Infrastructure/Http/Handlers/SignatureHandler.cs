@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using KuGou.Net.Protocol.Session;
@@ -56,7 +57,7 @@ public class KgSignatureHandler(KgSessionManager sessionManager) : DelegatingHan
         {
             jsonBody = RequestBodyJsonSerializer.Serialize(kgReq.Body, kgReq.BodyTypeInfo);
 
-            request.Content = new StringContent(jsonBody, Encoding.UTF8, kgReq.ContentType);
+            request.Content = CreateStringContent(jsonBody, kgReq.ContentType);
         }
         else if (request.Method == HttpMethod.Post && !string.IsNullOrEmpty(kgReq.RawBody))
         {
@@ -96,16 +97,37 @@ public class KgSignatureHandler(KgSessionManager sessionManager) : DelegatingHan
 
         if (!request.Headers.Contains("User-Agent"))
             request.Headers.TryAddWithoutValidation("User-Agent", KuGouConfig.UserAgent);
-        request.Headers.TryAddWithoutValidation("dfid", currentDfid);
-        request.Headers.TryAddWithoutValidation("mid", currentMid);
-        if (mergedParams.TryGetValue("clienttime", out var clientTime))
+        if (!request.Headers.Contains("dfid"))
+            request.Headers.TryAddWithoutValidation("dfid", currentDfid);
+        if (!request.Headers.Contains("mid"))
+            request.Headers.TryAddWithoutValidation("mid", currentMid);
+        if (mergedParams.TryGetValue("clienttime", out var clientTime) && !request.Headers.Contains("clienttime"))
             request.Headers.TryAddWithoutValidation("clienttime", clientTime);
 
-        request.Headers.TryAddWithoutValidation("kg-rc", "1");
-        request.Headers.TryAddWithoutValidation("kg-thash", "5d816a0");
-        request.Headers.TryAddWithoutValidation("kg-rec", "1");
-        request.Headers.TryAddWithoutValidation("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F");
+        if (!request.Headers.Contains("kg-rc"))
+            request.Headers.TryAddWithoutValidation("kg-rc", "1");
+        if (!request.Headers.Contains("kg-thash"))
+            request.Headers.TryAddWithoutValidation("kg-thash", "5d816a0");
+        if (!request.Headers.Contains("kg-rec"))
+            request.Headers.TryAddWithoutValidation("kg-rec", "1");
+        if (!request.Headers.Contains("kg-rf"))
+            request.Headers.TryAddWithoutValidation("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F");
 
         return await base.SendAsync(request, cancellationToken);
+    }
+
+    /// <summary>按请求的 ContentType（允许携带 charset 参数）构造字符串内容。</summary>
+    internal static StringContent CreateStringContent(string body, string contentType)
+    {
+        var parsed = MediaTypeHeaderValue.TryParse(contentType, out var header) ? header : null;
+        var mediaType = parsed?.MediaType ?? "application/json";
+        var encoding = string.Equals(parsed?.CharSet, "ISO-8859-1", StringComparison.OrdinalIgnoreCase)
+                       || string.Equals(parsed?.CharSet, "latin1", StringComparison.OrdinalIgnoreCase)
+            ? Encoding.Latin1
+            : Encoding.UTF8;
+        var content = new StringContent(body, encoding, mediaType);
+        if (!string.IsNullOrWhiteSpace(parsed?.CharSet) && content.Headers.ContentType != null)
+            content.Headers.ContentType.CharSet = parsed.CharSet;
+        return content;
     }
 }

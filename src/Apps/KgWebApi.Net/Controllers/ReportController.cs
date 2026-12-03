@@ -36,13 +36,15 @@ public class ReportController(ReportClient reportClient) : ControllerBase
     }
 
     /// <summary>
-    ///     累加听歌时长。
+    ///     查询或同步听歌等级时长（传 d_sec 和 diff_sec 时为上报模式）。
     /// </summary>
-    /// <returns>听歌时长累加结果。</returns>
+    /// <returns>听歌等级信息或上报结果。</returns>
     [HttpPost("listen/timeadd")]
-    public async Task<IActionResult> ListenTimeAdd()
+    public async Task<IActionResult> ListenTimeAdd(
+        [FromQuery(Name = "d_sec")] long? dSec = null,
+        [FromQuery(Name = "diff_sec")] int? diffSec = null)
     {
-        var result = await reportClient.AddListenTimeAsync();
+        var result = await reportClient.AddListenTimeAsync(dSec, diffSec);
         return Ok(result);
     }
 }

@@ -317,12 +317,15 @@ public sealed class PersonalFmService(
 
     private static SongItem MapPersonalFmSong(PersonalFmSong song)
     {
+        _ = long.TryParse(song.MixSongId, System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var mixSongId);
         return new SongItem
         {
             Name = song.Name,
             Singer = song.SingerName,
             Hash = song.Hash,
             AlbumId = song.AlbumId,
+            AlbumAudioId = mixSongId,
             AudioId = song.AudioId,
             Singers = song.Singers,
             Cover = ResolvePersonalFmCover(song),

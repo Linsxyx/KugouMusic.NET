@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging;
 using Vela.Avalonia.Charts;
 using Vela.Avalonia.Controls;
 
-// 播放历史页：分「播放记录」与「听歌统计」双视图，数据全部来自本地听歌记录。
+// 播放历史页：分「播放记录」「听歌统计」「云端记录」三视图，本地记录与酷狗云端同步互补展示。
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
@@ -33,8 +33,10 @@ public partial class HistoryViewModel : PageViewModelBase
     private static readonly string[] RangeCaptions = ["近 7 天", "近 30 天", "今年", "全部时间"];
 
     private readonly PlaybackHistoryService _historyService;
+    private readonly CloudListeningSyncService _cloudSync;
     private readonly IPlaybackCommands _playback;
     private readonly ISongInteractionService _songInteractions;
+    private readonly IKugouToastManager _toastManager;
     private readonly ILogger<HistoryViewModel> _logger;
     private readonly DispatcherTimer _refreshDebounce;
     private bool _isActive;
@@ -44,13 +46,17 @@ public partial class HistoryViewModel : PageViewModelBase
 
     public HistoryViewModel(
         PlaybackHistoryService historyService,
+        CloudListeningSyncService cloudSync,
         IPlaybackCommands playback,
         ISongInteractionService songInteractions,
+        IKugouToastManager toastManager,
         ILogger<HistoryViewModel> logger)
     {
         _historyService = historyService;
+        _cloudSync = cloudSync;
         _playback = playback;
         _songInteractions = songInteractions;
+        _toastManager = toastManager;
         _logger = logger;
         _refreshDebounce = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _refreshDebounce.Tick += (_, _) =>
@@ -59,6 +65,7 @@ public partial class HistoryViewModel : PageViewModelBase
             _ = RefreshAsync();
         };
         _historyService.HistoryChanged += OnHistoryChanged;
+        InitializeCloudSyncBindings();
     }
 
     public override string DisplayName => "播放历史";
@@ -67,14 +74,28 @@ public partial class HistoryViewModel : PageViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTimelineTab))]
     [NotifyPropertyChangedFor(nameof(IsStatsTab))]
+    [NotifyPropertyChangedFor(nameof(IsCloudTab))]
+    [NotifyPropertyChangedFor(nameof(IsLocalTab))]
+    [NotifyPropertyChangedFor(nameof(ShowLocalInitialLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowEmpty))]
     [NotifyPropertyChangedFor(nameof(ShowTimelineContent))]
     [NotifyPropertyChangedFor(nameof(ShowStatsContent))]
+    [NotifyPropertyChangedFor(nameof(CanPlayAll))]
+    [NotifyPropertyChangedFor(nameof(CanRefreshCloud))]
+    [NotifyPropertyChangedFor(nameof(ShowCloudNeedLogin))]
+    [NotifyPropertyChangedFor(nameof(ShowCloudLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowCloudEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowCloudList))]
     public partial int SelectedTabIndex { get; set; }
 
     public bool IsTimelineTab => SelectedTabIndex == 0;
     public bool IsStatsTab => SelectedTabIndex == 1;
+    public bool IsCloudTab => SelectedTabIndex == 2;
+    public bool IsLocalTab => !IsCloudTab;
+    public bool ShowLocalInitialLoading => IsLocalTab && !HasLoadedOnce;
     public bool ShowTimelineContent => HasData && IsTimelineTab;
     public bool ShowStatsContent => HasData && IsStatsTab;
+    public bool CanPlayAll => IsCloudTab ? HasCloudData : HasData;
 
     [ObservableProperty]
     public partial int SelectedRangeIndex { get; set; } = 1;
@@ -86,13 +107,15 @@ public partial class HistoryViewModel : PageViewModelBase
     [NotifyPropertyChangedFor(nameof(ShowEmpty))]
     [NotifyPropertyChangedFor(nameof(ShowTimelineContent))]
     [NotifyPropertyChangedFor(nameof(ShowStatsContent))]
+    [NotifyPropertyChangedFor(nameof(CanPlayAll))]
     public partial bool HasData { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowLocalInitialLoading))]
     [NotifyPropertyChangedFor(nameof(ShowEmpty))]
     public partial bool HasLoadedOnce { get; set; }
 
-    public bool ShowEmpty => HasLoadedOnce && !HasData;
+    public bool ShowEmpty => IsLocalTab && HasLoadedOnce && !HasData;
 
     [ObservableProperty]
     public partial string Subtitle { get; set; } = "";
@@ -181,6 +204,7 @@ public partial class HistoryViewModel : PageViewModelBase
         _isActive = true;
         if (_isDirty || !string.Equals(_loadedUserId, _historyService.CurrentUserId, StringComparison.Ordinal))
             _ = RefreshAsync();
+        ActivateCloudSync();
     }
 
     public void Deactivate()

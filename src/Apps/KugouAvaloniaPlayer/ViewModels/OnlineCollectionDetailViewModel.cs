@@ -210,6 +210,7 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
                         Singer = singerName,
                         Hash = s.Hash,
                         AlbumId = s.AlbumId,
+                        AlbumAudioId = s.MixSongId,
                         AlbumName = s.Album?.Name ?? "",
                         Singers = s.Singers,
                         Cover = string.IsNullOrWhiteSpace(s.Cover) ? DefaultSongCover : s.Cover,
