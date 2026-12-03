@@ -469,6 +469,10 @@ jobs:
             <true/>
             <key>NSPrincipalClass</key>
             <string>NSApplication</string>
+            <key>NSAudioCaptureUsageDescription</key>
+            <string>KA Music 需要采集系统正在播放的音频，用于听歌识曲。</string>
+            <key>NSMicrophoneUsageDescription</key>
+            <string>KA Music 需要访问音频输入设备，用于听歌识曲。</string>
           </dict>
           </plist>
           EOF
@@ -515,10 +519,12 @@ jobs:
       - name: Pack with Velopack (macOS, full only, no delta)
         shell: bash
         run: |
+          # 直接使用上面构建好的 .app（含自定义 Info.plist 与系统录音权限说明），
+          # 否则 vpk 会自动生成缺少 NSAudioCaptureUsageDescription 的 Info.plist，导致听歌识曲无法申请录音权限。
           vpk pack \
             -u KugouAvaloniaPlayer \
             -v "$VERSION" \
-            -p ./publish/macos \
+            -p "./dist/${APP_NAME}.app" \
             -e "$APP_NAME" \
             -i ./dist/KugouAvaloniaPlayer.icns \
             -c "$RID" \
