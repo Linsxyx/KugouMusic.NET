@@ -6,7 +6,7 @@ namespace SimpleAudio.Capture;
 /// <summary>
 /// 基于 ManagedBass 的跨平台音频采集后端：
 /// - Windows：通过 BASS 内置 WASAPI Loopback（IsLoopback）直接内录系统音频；
-/// - Linux：通过 PulseAudio / PipeWire Monitor 源内录系统音频；
+/// - Linux：使用 ALSA 录音设备；系统内录要求 Monitor 源已通过 ALSA 暴露给 BASS；
 /// - 全平台：支持麦克风或虚拟声卡（如 macOS BlackHole）采集。
 /// </summary>
 public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
@@ -136,8 +136,10 @@ public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
                 };
 
                 // 先以暂停状态打开，避免在拿到真实采样率/声道数前进入回调
-                var startFreq = 0;
-                var startChannels = 0;
+                // Linux 的 RecordGetInfo 不提供采样率/声道数，传 0 会导致 SampleFormat。
+                // 使用明确的采集格式，再由 PcmResampler 转换为识曲所需的目标格式。
+                var startFreq = 44100;
+                var startChannels = 2;
                 if (Bass.RecordGetInfo(out var recInfo))
                 {
                     if (recInfo.Frequency > 0)
@@ -180,14 +182,14 @@ public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
 
                 if (Bass.ChannelGetInfo(recordHandle, out var channelInfo))
                 {
-                    sourceSampleRate = channelInfo.Frequency > 0 ? channelInfo.Frequency : Math.Max(startFreq, 44100);
-                    sourceChannels = channelInfo.Channels > 0 ? channelInfo.Channels : Math.Max(startChannels, 2);
+                    sourceSampleRate = channelInfo.Frequency > 0 ? channelInfo.Frequency : startFreq;
+                    sourceChannels = channelInfo.Channels > 0 ? channelInfo.Channels : startChannels;
                     isFloatStream = channelInfo.Flags.HasFlag(BassFlags.Float);
                 }
                 else
                 {
-                    sourceSampleRate = startFreq > 0 ? startFreq : 44100;
-                    sourceChannels = startChannels > 0 ? startChannels : 2;
+                    sourceSampleRate = startFreq;
+                    sourceChannels = startChannels;
                 }
 
                 lock (sync)
@@ -307,6 +309,9 @@ public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
                 "当前系统未通过 BASS 暴露可用的系统内录（Loopback / Monitor）设备。" +
                 (OperatingSystem.IsMacOS()
                     ? " macOS 上请使用 CoreAudio Process Tap 后端或安装虚拟声卡（如 BlackHole）。"
+                    : OperatingSystem.IsLinux()
+                        ? " Linux 的 BASS 后端使用 ALSA，无法保证枚举出 PulseAudio / PipeWire Monitor。" +
+                          " 请安装 parec（Arch Linux：libpulse）以启用 PulseAudio / PipeWire 系统内录后端。"
                     : string.Empty));
         }
 

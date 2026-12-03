@@ -4,16 +4,18 @@ namespace SimpleAudio.Capture;
 
 /// <summary>
 /// 统一的系统音频内录与 PCM 转换入口。
-/// - Windows / Linux：基于 ManagedBass 进行 Loopback / Monitor 内录；
+/// - Windows：基于 ManagedBass 进行 Loopback 内录；Linux 优先通过 parec 采集 PulseAudio / PipeWire Monitor；
 /// - macOS 14.2+：系统内录优先走 CoreAudio Process Tap，常规输入或指定 BASS 设备走 ManagedBass。
 /// </summary>
 public sealed class SystemAudioCapture
 {
     private readonly BassAudioCaptureBackend _bassBackend = new();
+    private readonly LinuxPulseAudioCaptureBackend _linuxBackend = new();
 
     public IReadOnlyList<AudioCaptureDevice> GetCaptureDevices()
     {
         var list = new List<AudioCaptureDevice>();
+        list.AddRange(_linuxBackend.GetDevices());
         if (OperatingSystem.IsMacOS() && MacOsCoreAudioTapCaptureBackend.IsSupported)
         {
             var tapBackend = new MacOsCoreAudioTapCaptureBackend();
@@ -30,6 +32,13 @@ public sealed class SystemAudioCapture
         CancellationToken cancellationToken = default)
     {
         options ??= new AudioCaptureOptions();
+
+        if (_linuxBackend.IsSupported && options.PreferLoopback &&
+            (options.PreferredDeviceId is null ||
+             options.PreferredDeviceId == LinuxPulseAudioCaptureBackend.SystemMonitorDeviceId))
+        {
+            return _linuxBackend.CaptureAsync(duration, options, cancellationToken);
+        }
 
         if (OperatingSystem.IsMacOS() &&
             MacOsCoreAudioTapCaptureBackend.IsSupported &&

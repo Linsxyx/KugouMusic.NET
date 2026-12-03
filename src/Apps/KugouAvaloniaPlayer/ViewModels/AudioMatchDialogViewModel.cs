@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -43,6 +44,7 @@ public sealed partial class AudioMatchDialogViewModel : ObservableObject, IDispo
         _searchViewModel = searchViewModel;
         _closeDialog = closeDialog;
         _logger = logger;
+        Results.CollectionChanged += OnResultsCollectionChanged;
     }
 
     public AvaloniaList<SongItem> Results { get; } = [];
@@ -78,13 +80,18 @@ public sealed partial class AudioMatchDialogViewModel : ObservableObject, IDispo
     public partial string? DetailHint { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasResults))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyHint))]
     public partial bool HasCompletedOnce { get; set; }
 
     public bool IsIdle => !IsListening && !IsMatching;
     public bool HasResults => Results.Count > 0;
     public bool ShowEmptyHint => HasCompletedOnce && IsIdle && Results.Count == 0;
+
+    private void OnResultsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(HasResults));
+        OnPropertyChanged(nameof(ShowEmptyHint));
+    }
 
     partial void OnCaptureModeIndexChanged(int value)
     {
@@ -106,7 +113,6 @@ public sealed partial class AudioMatchDialogViewModel : ObservableObject, IDispo
         var ct = cts.Token;
 
         Results.Clear();
-        OnPropertyChanged(nameof(HasResults));
         HasCompletedOnce = false;
         DetailHint = null;
         CaptureProgress = 0;
@@ -172,9 +178,6 @@ public sealed partial class AudioMatchDialogViewModel : ObservableObject, IDispo
             var response = await _songClient.GetAudioMatchAsync(captureResult.PcmData);
             ct.ThrowIfCancellationRequested();
 
-            IsMatching = false;
-            HasCompletedOnce = true;
-
             if (response?.Data is { Count: > 0 })
             {
                 foreach (var item in response.Data)
@@ -186,7 +189,6 @@ public sealed partial class AudioMatchDialogViewModel : ObservableObject, IDispo
                     }
                 }
 
-                OnPropertyChanged(nameof(HasResults));
                 StatusText = Results.Count > 0
                     ? $"识别到 {Results.Count} 首候选歌曲"
                     : "未能识别到匹配的歌曲";
@@ -200,6 +202,9 @@ public sealed partial class AudioMatchDialogViewModel : ObservableObject, IDispo
                 StatusText = "未能识别到匹配的歌曲";
                 DetailHint = "建议在副歌或人声较清晰处重新尝试识别。";
             }
+
+            IsMatching = false;
+            HasCompletedOnce = true;
         }
         catch (OperationCanceledException)
         {
@@ -294,6 +299,7 @@ public sealed partial class AudioMatchDialogViewModel : ObservableObject, IDispo
             return;
 
         _disposed = true;
+        Results.CollectionChanged -= OnResultsCollectionChanged;
         CancelCurrentOperation();
     }
 
