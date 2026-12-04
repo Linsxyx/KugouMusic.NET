@@ -148,19 +148,23 @@ public partial class SongListItemControl : UserControl
 
     private VelaContextMenu EnsureMoreMenu()
     {
-        return _moreMenu ??= new VelaContextMenu
+        _moreMenu?.Close();
+        _moreMenu = new VelaContextMenu
         {
             Placement = PlacementMode.BottomEdgeAlignedRight,
             MenuMinWidth = 196
         };
+        return _moreMenu;
     }
 
     private VelaContextMenu EnsureContextMenu()
     {
-        return _contextMenu ??= new VelaContextMenu
+        _contextMenu?.Close();
+        _contextMenu = new VelaContextMenu
         {
             MenuMinWidth = 196
         };
+        return _contextMenu;
     }
 
     private void PopulateMenu(VelaContextMenu menu, bool includePlaylistSpecificItems)

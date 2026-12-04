@@ -218,23 +218,33 @@ partial class App
         if (_trayIcon is null || _trayMainViewModel is null)
             return;
 
-        if (_trayPlaybackPanel is null)
-        {
-            _trayPlaybackPanel = new TrayPlaybackPanel();
-            _trayPlaybackPanel.ShowMainWindowRequested += OnTrayShowMainWindowRequested;
-        }
+        DetachTrayPlaybackPanel();
 
-        _trayPlaybackPanel.DataContext = _trayMainViewModel;
-        _trayIcon.FlyoutHeader = _trayPlaybackPanel;
+        var panel = new TrayPlaybackPanel
+        {
+            DataContext = _trayMainViewModel
+        };
+        panel.ShowMainWindowRequested += OnTrayShowMainWindowRequested;
+        _trayPlaybackPanel = panel;
+        _trayIcon.FlyoutHeader = panel;
     }
 
     private void OnTrayFlyoutClosed(object? sender, EventArgs e)
     {
-        if (_trayPlaybackPanel is not null)
-            _trayPlaybackPanel.DataContext = null;
-
         if (_trayIcon is not null)
             _trayIcon.FlyoutHeader = null;
+
+        DetachTrayPlaybackPanel();
+    }
+
+    private void DetachTrayPlaybackPanel()
+    {
+        if (_trayPlaybackPanel is null)
+            return;
+
+        _trayPlaybackPanel.ShowMainWindowRequested -= OnTrayShowMainWindowRequested;
+        _trayPlaybackPanel.DataContext = null;
+        _trayPlaybackPanel = null;
     }
 
     private void OnTrayShowMainWindowRequested(object? sender, EventArgs e)
@@ -257,12 +267,7 @@ partial class App
             _trayMainViewModel = null;
         }
 
-        if (_trayPlaybackPanel is not null)
-        {
-            _trayPlaybackPanel.ShowMainWindowRequested -= OnTrayShowMainWindowRequested;
-            _trayPlaybackPanel.DataContext = null;
-            _trayPlaybackPanel = null;
-        }
+        DetachTrayPlaybackPanel();
 
         if (_trayIcon is not null)
         {

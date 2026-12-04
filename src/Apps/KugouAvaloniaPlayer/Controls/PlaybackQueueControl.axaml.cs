@@ -94,10 +94,11 @@ public partial class PlaybackQueueControl : UserControl
         if (sender is not Control target || target.DataContext is not SongItem song)
             return;
 
-        _queueItemMenu ??= new VelaContextMenu { MenuMinWidth = 188 };
-        _queueItemMenu.Items.Clear();
+        _queueItemMenu?.Close();
+        var queueItemMenu = new VelaContextMenu { MenuMinWidth = 188 };
+        _queueItemMenu = queueItemMenu;
 
-        _queueItemMenu.Items.Add(new VelaMenuItem
+        queueItemMenu.Items.Add(new VelaMenuItem
         {
             Header = "下一首播放",
             Icon = KugouIcons.QueueNext,
@@ -109,7 +110,7 @@ public partial class PlaybackQueueControl : UserControl
         {
             var only = song.Singers[0];
             var name = string.IsNullOrWhiteSpace(only.Name) ? "未知歌手" : only.Name;
-            _queueItemMenu.Items.Add(new VelaMenuItem
+            queueItemMenu.Items.Add(new VelaMenuItem
             {
                 Header = $"查看歌手：{name}",
                 Icon = KugouIcons.Singer,
@@ -134,10 +135,10 @@ public partial class PlaybackQueueControl : UserControl
                     CommandParameter = singer
                 });
             }
-            _queueItemMenu.Items.Add(singerParent);
+            queueItemMenu.Items.Add(singerParent);
         }
 
-        _queueItemMenu.Items.Add(new VelaMenuItem
+        queueItemMenu.Items.Add(new VelaMenuItem
         {
             Header = "添加到歌单",
             Icon = KugouIcons.PlaylistAdd,
@@ -145,8 +146,8 @@ public partial class PlaybackQueueControl : UserControl
             CommandParameter = song
         });
 
-        _queueItemMenu.Items.Add(new VelaMenuItem { IsSeparator = true });
-        _queueItemMenu.Items.Add(new VelaMenuItem
+        queueItemMenu.Items.Add(new VelaMenuItem { IsSeparator = true });
+        queueItemMenu.Items.Add(new VelaMenuItem
         {
             Header = "从队列移除",
             Icon = KugouIcons.Trash,
@@ -155,7 +156,7 @@ public partial class PlaybackQueueControl : UserControl
             CommandParameter = song
         });
 
-        _queueItemMenu.ShowAt(target, showAtPointer: e.TryGetPosition(target, out _));
+        queueItemMenu.ShowAt(target, showAtPointer: e.TryGetPosition(target, out _));
         e.Handled = true;
     }
 

@@ -213,6 +213,9 @@ public partial class MainWindow : KugouWindow
         _taskbarToolbar = null;
 #endif
 
+        _newPlaylistMenu?.Close();
+        _newPlaylistMenu = null;
+
         base.OnClosed(e);
     }
 
@@ -265,28 +268,29 @@ public partial class MainWindow : KugouWindow
         if (sender is not Control button || DataContext is not MainWindowViewModel vm)
             return;
 
-        _newPlaylistMenu ??= new VelaContextMenu
+        _newPlaylistMenu?.Close();
+        var menu = new VelaContextMenu
         {
             Placement = PlacementMode.TopEdgeAlignedLeft,
             VerticalOffset = -6,
             MenuMinWidth = 212
         };
+        _newPlaylistMenu = menu;
 
-        _newPlaylistMenu.Items.Clear();
-        _newPlaylistMenu.Items.Add(new VelaMenuItem
+        menu.Items.Add(new VelaMenuItem
         {
             Header = "新建歌单...",
             Icon = KugouIcons.PlaylistAdd,
             Command = vm.PlaylistsViewModel.ShowCreatePlaylistDialogCommand
         });
-        _newPlaylistMenu.Items.Add(new VelaMenuItem
+        menu.Items.Add(new VelaMenuItem
         {
             Header = "导入其他平台歌单链接...",
             Icon = KugouIcons.Link,
             Command = vm.PlaylistsViewModel.ImportExternalPlaylistCommand
         });
 
-        _newPlaylistMenu.ShowAt(button, showAtPointer: false);
+        menu.ShowAt(button, showAtPointer: false);
     }
 
     private void PopulateNavigationItems(MainWindowViewModel vm)

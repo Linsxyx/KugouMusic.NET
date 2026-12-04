@@ -79,10 +79,12 @@ public partial class SidebarPlaylistItemControl : UserControl
 
     private VelaContextMenu EnsureContextMenu()
     {
-        return _contextMenu ??= new VelaContextMenu
+        _contextMenu?.Close();
+        _contextMenu = new VelaContextMenu
         {
             MenuMinWidth = 176
         };
+        return _contextMenu;
     }
 
     private void PopulateMenu(VelaContextMenu menu, PlaylistItem item)

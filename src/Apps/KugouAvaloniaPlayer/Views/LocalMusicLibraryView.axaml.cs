@@ -41,10 +41,12 @@ public partial class LocalMusicLibraryView : UserControl
 
     private VelaContextMenu EnsurePlaylistContextMenu()
     {
-        return _playlistContextMenu ??= new VelaContextMenu
+        _playlistContextMenu?.Close();
+        _playlistContextMenu = new VelaContextMenu
         {
             MenuMinWidth = 172
         };
+        return _playlistContextMenu;
     }
 
     private static void PopulatePlaylistContextMenu(

@@ -19,7 +19,6 @@ public partial class BottomPlaybackControl : UserControl
     private static readonly TimeSpan MiniPlayerHideDelay = TimeSpan.FromMilliseconds(220);
 
     private VelaContextMenu? _speedMenu;
-    private PlaybackQueueControl? _queueControl;
     private MainWindowViewModel? _mainWindowVm;
     private NowPlayingViewModel? _nowPlayingVm;
     private VelaSurfaceMaterial? _appliedMaterial;
@@ -203,10 +202,12 @@ public partial class BottomPlaybackControl : UserControl
             return;
         }
 
-        _queueControl ??= new PlaybackQueueControl();
-        _queueControl.DataContext = vm;
+        var queueControl = new PlaybackQueueControl
+        {
+            DataContext = vm
+        };
 
-        _ = drawerHost.ShowAsync(_queueControl, new VelaDrawerOptions
+        _ = drawerHost.ShowAsync(queueControl, new VelaDrawerOptions
         {
             Title = "播放列表",
             Side = VelaDrawerSide.Right,
@@ -232,11 +233,6 @@ public partial class BottomPlaybackControl : UserControl
             _nowPlayingVm.PropertyChanged -= OnNowPlayingPropertyChanged;
             _nowPlayingVm = null;
         }
-        if (_queueControl is not null)
-        {
-            _queueControl.DataContext = null;
-            _queueControl = null;
-        }
         _speedMenu?.Close();
         _speedMenu = null;
         base.OnDetachedFromVisualTree(e);
@@ -247,18 +243,19 @@ public partial class BottomPlaybackControl : UserControl
         if (sender is not Control button || DataContext is not MainWindowViewModel vm)
             return;
 
-        _speedMenu ??= new VelaContextMenu
+        _speedMenu?.Close();
+        var speedMenu = new VelaContextMenu
         {
             Placement = PlacementMode.Top,
             VerticalOffset = -8,
             MenuMinWidth = 124
         };
+        _speedMenu = speedMenu;
 
-        _speedMenu.Items.Clear();
         var currentSpeed = vm.Player.PlaybackSpeedSelection;
         foreach (var option in PlaybackSpeedOptions)
         {
-            _speedMenu.Items.Add(new VelaMenuItem
+            speedMenu.Items.Add(new VelaMenuItem
             {
                 Header = option,
                 IsChecked = string.Equals(currentSpeed, option, StringComparison.OrdinalIgnoreCase),
@@ -267,7 +264,7 @@ public partial class BottomPlaybackControl : UserControl
             });
         }
 
-        _speedMenu.ShowAt(button, showAtPointer: false);
+        speedMenu.ShowAt(button, showAtPointer: false);
     }
 
     private void VolumeButton_OnMuteToggled(object? sender, EventArgs e)
