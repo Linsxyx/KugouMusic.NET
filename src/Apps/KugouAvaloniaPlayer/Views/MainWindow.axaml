@@ -83,19 +83,28 @@
         <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource KugouNavSelectedPillBrush}" />
         </Style>
-        <Style Selector="localControls|KugouWindow[WindowState=Maximized] PathIcon#MaximizeIcon">
+        <Style Selector="PathIcon#MaximizeIcon">
+            <Setter Property="Data" Value="{x:Static localControls:KugouIcons.WindowMaximize}" />
+        </Style>
+        <Style Selector="Window#RootWindow[WindowState=Maximized] PathIcon#MaximizeIcon">
             <Setter Property="Data" Value="{x:Static localControls:KugouIcons.WindowRestore}" />
         </Style>
-        <Style Selector="localControls|KugouWindow[WindowState=FullScreen] Button#MaximizeButton">
+        <Style Selector="Window#RootWindow[WindowState=FullScreen] Button#MaximizeButton">
             <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="localControls|KugouWindow[WindowState=FullScreen] PathIcon#FullScreenIcon">
+        <Style Selector="PathIcon#FullScreenIcon">
+            <Setter Property="Data" Value="{x:Static localControls:KugouIcons.WindowFullScreen}" />
+        </Style>
+        <Style Selector="Window#RootWindow[WindowState=FullScreen] PathIcon#FullScreenIcon">
             <Setter Property="Data" Value="{x:Static localControls:KugouIcons.WindowFullScreenOff}" />
         </Style>
-        <Style Selector="localControls|KugouWindow[WindowState=Maximized] Border#WindowHost">
+        <Style Selector="Border#WindowHost">
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusItem}" />
+        </Style>
+        <Style Selector="Window#RootWindow[WindowState=Maximized] Border#WindowHost">
             <Setter Property="CornerRadius" Value="0" />
         </Style>
-        <Style Selector="localControls|KugouWindow[WindowState=FullScreen] Border#WindowHost">
+        <Style Selector="Window#RootWindow[WindowState=FullScreen] Border#WindowHost">
             <Setter Property="CornerRadius" Value="0" />
         </Style>
         <!-- 弹出层继承界面缩放，与主界面保持同一尺寸。 -->
@@ -235,7 +244,6 @@
             Classes.custom-bg-clear="{Binding IsCustomBackgroundClear}"
             Classes.custom-bg-mist="{Binding IsCustomBackgroundMist}"
             Classes.custom-bg-frosted="{Binding IsCustomBackgroundFrosted}"
-            CornerRadius="{StaticResource VelaRadiusItem}"
             ClipToBounds="True"
             Background="{DynamicResource VelaBackgroundBrush}">
         <Grid>
@@ -519,7 +527,6 @@
                                                 ToolTip.Tip="全屏"
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                             <PathIcon Name="FullScreenIcon"
-                                                      Data="{x:Static localControls:KugouIcons.WindowFullScreen}"
                                                       Width="12"
                                                       Height="12" />
                                         </Button>
@@ -538,7 +545,6 @@
                                                 ToolTip.Tip="最大化/还原"
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                             <PathIcon Name="MaximizeIcon"
-                                                      Data="{x:Static localControls:KugouIcons.WindowMaximize}"
                                                       Width="12"
                                                       Height="12" />
                                         </Button>
