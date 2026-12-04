@@ -198,6 +198,8 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates \
+            curl \
+            git \
             clang \
             zlib1g-dev \
             libicu-dev \
