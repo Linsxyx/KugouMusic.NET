@@ -267,15 +267,15 @@
                                               MenuMinWidth="196">
                             <vela:VelaMenuItem Header="导入 Jellyfin 媒体库"
                                                Icon="{DynamicResource VelaIconGlobe}"
-                                               Command="{Binding ImportJellyfinLibraryCommand}"
-                                               IsEnabled="{Binding !IsImportingJellyfinLibrary}" />
+                                               Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).ImportJellyfinLibraryCommand}"
+                                               IsEnabled="{Binding !#LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).IsImportingJellyfinLibrary}" />
                             <vela:VelaMenuItem Header="新建本地歌单"
                                                Icon="{DynamicResource VelaIconPlus}"
-                                               Command="{Binding ShowCreateLocalPlaylistDialogCommand}" />
+                                               Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).ShowCreateLocalPlaylistDialogCommand}" />
                             <vela:VelaMenuItem IsSeparator="True" />
                             <vela:VelaMenuItem Header="添加音频文件..."
                                                Icon="{DynamicResource VelaIconFile}"
-                                               Command="{Binding AddLocalFilesCommand}" />
+                                               Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).AddLocalFilesCommand}" />
                         </vela:VelaSplitButton>
                     </StackPanel>
                 </Grid>
@@ -386,25 +386,8 @@
                                     <DataTemplate DataType="vm:PlaylistItem">
                                         <Border Classes="LocalCardRoot"
                                                 Width="188"
-                                                Height="244">
-                                            <vela:VelaContextMenu.Menu>
-                                                <vela:VelaContextMenu MenuMinWidth="172">
-                                                    <vela:VelaMenuItem Header="播放歌单"
-                                                                       Icon="{x:Static localControls:KugouIcons.Play}"
-                                                                       Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}"
-                                                                       CommandParameter="{Binding}" />
-                                                    <vela:VelaMenuItem Header="编辑..."
-                                                                       Icon="{x:Static localControls:KugouIcons.Edit}"
-                                                                       Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).EditLocalPlaylistCommand}"
-                                                                       CommandParameter="{Binding}" />
-                                                    <vela:VelaMenuItem IsSeparator="True" />
-                                                    <vela:VelaMenuItem Header="删除"
-                                                                       Icon="{x:Static localControls:KugouIcons.Trash}"
-                                                                       IsDestructive="True"
-                                                                       Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).DeleteLocalPlaylistCommand}"
-                                                                       CommandParameter="{Binding}" />
-                                                </vela:VelaContextMenu>
-                                            </vela:VelaContextMenu.Menu>
+                                                Height="244"
+                                                ContextRequested="PlaylistItem_OnContextRequested">
 
                                             <Grid RowDefinitions="172,*">
                                                 <!-- Cover Region with Sibling Play FAB (no nested buttons) -->
@@ -521,25 +504,9 @@
                             <vela:VelaListBox.ItemTemplate>
                                 <DataTemplate DataType="vm:PlaylistItem">
                                     <Grid ColumnDefinitions="*,112,88,116,76"
-                                          Margin="4,0">
-                                        <vela:VelaContextMenu.Menu>
-                                            <vela:VelaContextMenu MenuMinWidth="172">
-                                                <vela:VelaMenuItem Header="播放歌单"
-                                                                   Icon="{x:Static localControls:KugouIcons.Play}"
-                                                                   Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}"
-                                                                   CommandParameter="{Binding}" />
-                                                <vela:VelaMenuItem Header="编辑..."
-                                                                   Icon="{x:Static localControls:KugouIcons.Edit}"
-                                                                   Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).EditLocalPlaylistCommand}"
-                                                                   CommandParameter="{Binding}" />
-                                                <vela:VelaMenuItem IsSeparator="True" />
-                                                <vela:VelaMenuItem Header="删除"
-                                                                   Icon="{x:Static localControls:KugouIcons.Trash}"
-                                                                   IsDestructive="True"
-                                                                   Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).DeleteLocalPlaylistCommand}"
-                                                                   CommandParameter="{Binding}" />
-                                            </vela:VelaContextMenu>
-                                        </vela:VelaContextMenu.Menu>
+                                          Margin="4,0"
+                                          Background="Transparent"
+                                          ContextRequested="PlaylistItem_OnContextRequested">
 
                                         <Button Grid.Column="0"
                                                 Classes="LocalRowOpenButton"
