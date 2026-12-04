@@ -67,9 +67,27 @@ public partial class MainWindow : KugouWindow
     {
         base.OnKeyDown(e);
 
-        // Let focused controls handle Escape first.
-        if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None ||
+        // Let focused controls handle shortcuts first.
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None ||
             DataContext is not MainWindowViewModel vm)
+            return;
+
+        if (e.Key == Key.I)
+        {
+            if (!_isDialogOpen &&
+                !SearchPalette.IsPaletteOpen &&
+                vm.NowPlaying.IsOpen &&
+                !IsTextInputFocused() &&
+                vm.NowPlaying.ToggleImmersiveModeCommand.CanExecute(null))
+            {
+                vm.NowPlaying.ToggleImmersiveModeCommand.Execute(null);
+                e.Handled = true;
+            }
+
+            return;
+        }
+
+        if (e.Key != Key.Escape)
             return;
 
         if (_isDialogOpen)
@@ -121,6 +139,11 @@ public partial class MainWindow : KugouWindow
                 return;
             }
         }
+    }
+
+    private bool IsTextInputFocused()
+    {
+        return FocusManager?.GetFocusedElement() is TextBox;
     }
 
     private void ApplyLinuxSystemWindowDecorationsFallback()

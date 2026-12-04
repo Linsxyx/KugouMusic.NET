@@ -15,12 +15,14 @@ namespace KugouAvaloniaPlayer.Views.NowPlayingThemes;
 
 public partial class StandardNowPlayingThemeView : UserControl
 {
+    private readonly NowPlayingImmersiveFlyoutGuard _volumeFlyoutGuard;
     private NowPlayingViewModel? _nowPlayingViewModel;
     private PlayerViewModel? _playerViewModel;
 
     public StandardNowPlayingThemeView()
     {
         InitializeComponent();
+        _volumeFlyoutGuard = new NowPlayingImmersiveFlyoutGuard(VolumeTriggerButton);
         DataContextChanged += OnDataContextChanged;
     }
 
@@ -36,6 +38,7 @@ public partial class StandardNowPlayingThemeView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         CloseMoreGlassMenu();
+        _volumeFlyoutGuard.Detach();
         UnhookViewModel();
         base.OnDetachedFromVisualTree(e);
     }
@@ -50,7 +53,10 @@ public partial class StandardNowPlayingThemeView : UserControl
     {
         var viewModel = DataContext as NowPlayingViewModel;
         if (ReferenceEquals(_nowPlayingViewModel, viewModel))
+        {
+            _volumeFlyoutGuard.Attach(viewModel);
             return;
+        }
 
         UnhookViewModel();
         _nowPlayingViewModel = viewModel;
@@ -62,10 +68,12 @@ public partial class StandardNowPlayingThemeView : UserControl
             _playerViewModel.PropertyChanged += OnPlayerPropertyChanged;
             _playerViewModel.RenderLyricLines.CollectionChanged += OnLyricLinesChanged;
         }
+        _volumeFlyoutGuard.Attach(viewModel);
     }
 
     private void UnhookViewModel()
     {
+        _volumeFlyoutGuard.Detach();
         if (_playerViewModel != null)
         {
             _playerViewModel.PropertyChanged -= OnPlayerPropertyChanged;
@@ -89,6 +97,17 @@ public partial class StandardNowPlayingThemeView : UserControl
 
             RebuildMoreGlassMenu();
             Dispatcher.Post(() => LyricScrollView.ForceSecondPassLayout(), DispatcherPriority.Render);
+            return;
+        }
+
+        if (e.PropertyName == nameof(NowPlayingViewModel.IsImmersiveModeEnabled))
+        {
+            if (_nowPlayingViewModel?.IsImmersiveModeEnabled == true)
+                CloseMoreGlassMenu();
+
+            RebuildMoreGlassMenu();
+            if (_nowPlayingViewModel?.IsOpen == true)
+                Dispatcher.Post(() => LyricScrollView.ForceSecondPassLayout(), DispatcherPriority.Render);
             return;
         }
 
@@ -192,7 +211,17 @@ public partial class StandardNowPlayingThemeView : UserControl
 
         MoreGlassMenu.Items.Add(new VelaMenuItem { IsSeparator = true });
 
-        // 3. 写真模式切换
+        // 3. 沉浸模式切换
+        MoreGlassMenu.Items.Add(new VelaMenuItem
+        {
+            Header = "沉浸模式",
+            Icon = KugouIcons.Immersive,
+            Shortcut = "I",
+            IsChecked = vm.IsImmersiveModeEnabled,
+            Command = vm.ToggleImmersiveModeCommand
+        });
+
+        // 4. 写真模式切换
         MoreGlassMenu.Items.Add(new VelaMenuItem
         {
             Header = "写真模式",
@@ -201,7 +230,7 @@ public partial class StandardNowPlayingThemeView : UserControl
             Command = vm.TogglePortraitModeCommand
         });
 
-        // 4. 添加到歌单
+        // 5. 添加到歌单
         if (vm.CanAddCurrentSongToPlaylist)
         {
             MoreGlassMenu.Items.Add(new VelaMenuItem

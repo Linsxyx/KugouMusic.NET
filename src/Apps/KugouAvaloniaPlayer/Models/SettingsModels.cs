@@ -298,6 +298,8 @@ public class AppSettings
     public NowPlayingThemePreset NowPlayingThemePreset { get; set; } =
         NowPlayingThemePreset.Standard;
 
+    public bool NowPlayingImmersiveMode { get; set; }
+
     public FoliaVisualizerBackgroundMode FoliaVisualizerBackgroundMode { get; set; } =
         FoliaVisualizerBackgroundMode.LatentMaterial;
 

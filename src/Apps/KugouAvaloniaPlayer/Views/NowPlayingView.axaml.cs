@@ -149,6 +149,13 @@ public partial class NowPlayingView : UserControl
             return;
         }
 
+        if (e.PropertyName == nameof(NowPlayingViewModel.IsImmersiveModeEnabled))
+        {
+            if (_nowPlayingViewModel is { IsOpen: true, IsImmersiveModeEnabled: true })
+                RequestSurfaceFocus();
+            return;
+        }
+
         if (e.PropertyName == nameof(NowPlayingViewModel.SelectedThemePreset) &&
             _nowPlayingViewModel?.IsOpen == true)
             LoadThemeContent();
@@ -264,6 +271,7 @@ public partial class NowPlayingView : UserControl
             Root.IsVisible = true;
             LoadThemeContent();
             UpdateSharedBackgroundFrame();
+            RequestSurfaceFocus();
             return;
         }
 
@@ -348,6 +356,15 @@ public partial class NowPlayingView : UserControl
         var cancellation = _themeUnloadCancellation;
         _themeUnloadCancellation = null;
         cancellation?.Cancel();
+    }
+
+    private void RequestSurfaceFocus()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (_nowPlayingViewModel?.IsOpen == true && IsEffectivelyVisible)
+                Focus();
+        }, Avalonia.Threading.DispatcherPriority.Input);
     }
 
     private void ClearThemeContent()

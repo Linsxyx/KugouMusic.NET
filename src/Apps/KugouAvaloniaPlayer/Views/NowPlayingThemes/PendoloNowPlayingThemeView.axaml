@@ -25,13 +25,22 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsEnabled" Value="True" />
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
                 <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
                     <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
                 </Transitions>
             </Setter>
+        </Style>
+        <Style Selector="Button.ThemeGearTrigger.immersive">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsEnabled" Value="False" />
         </Style>
         <Style Selector="Button.ThemeGearTrigger /template/ Border#PART_StateLayer">
             <Setter Property="IsVisible" Value="False" />
@@ -41,6 +50,25 @@
         </Style>
         <Style Selector="Button.ThemeGearTrigger:pressed">
             <Setter Property="RenderTransform" Value="scale(0.95)" />
+        </Style>
+
+        <Style Selector="controls|FloatingPlayerBar#ControlBar">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsEnabled" Value="True" />
+            <Setter Property="RenderTransform" Value="translateY(0)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar#ControlBar.immersive">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsEnabled" Value="False" />
+            <Setter Property="RenderTransform" Value="translateY(18px)" />
         </Style>
     </UserControl.Styles>
 
@@ -60,16 +88,20 @@
                 ParallaxOriginX="{Binding PendoloParallaxTuning.OriginX}"
                 ParallaxOriginY="{Binding PendoloParallaxTuning.OriginY}" />
 
-            <controls:FloatingPlayerBar Classes="Pendolo"
+            <controls:FloatingPlayerBar x:Name="ControlBar"
+                                        Classes="Pendolo"
+                                        Classes.immersive="{Binding IsImmersiveModeEnabled}"
                                         Margin="0,0,0,26"
                                         HorizontalAlignment="Center"
                                         VerticalAlignment="Bottom" />
 
-            <Button Classes="ThemeGearTrigger"
+            <Button x:Name="SettingsButton"
+                    Classes="ThemeGearTrigger"
+                    Classes.immersive="{Binding IsImmersiveModeEnabled}"
                     Margin="0,0,28,26"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Bottom"
-                    ToolTip.Tip="Pendolo 视差参数">
+                    ToolTip.Tip="Pendolo 设置">
                 <Button.Flyout>
                     <Flyout Placement="TopEdgeAlignedRight"
                             VerticalOffset="-10"
@@ -167,6 +199,20 @@
                                             </StackPanel>
                                         </StackPanel>
                                     </Border>
+
+                                    <Border Height="1" Background="{DynamicResource VelaGlassDividerBrush}" Margin="0,2" />
+
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Classes="PendoloSettingsLabel" Text="沉浸模式" />
+                                            <TextBlock Text="隐藏播放页界面，按 I 快速切换"
+                                                       FontSize="11"
+                                                       Foreground="#8FE6F5FF" />
+                                        </StackPanel>
+                                        <vela:VelaSwitch Grid.Column="1"
+                                                         VerticalAlignment="Center"
+                                                         IsChecked="{Binding IsImmersiveModeEnabled, Mode=TwoWay}" />
+                                    </Grid>
                                 </StackPanel>
                             </vela:VelaGlassCard>
                         </ThemeVariantScope>

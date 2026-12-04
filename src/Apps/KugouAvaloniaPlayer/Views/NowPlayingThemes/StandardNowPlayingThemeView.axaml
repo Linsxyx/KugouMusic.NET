@@ -82,13 +82,22 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsEnabled" Value="True" />
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
                 <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
                     <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
                 </Transitions>
             </Setter>
+        </Style>
+        <Style Selector="Button.NowPlayingPortraitBtn.immersive">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsEnabled" Value="False" />
         </Style>
         <Style Selector="Button.NowPlayingPortraitBtn /template/ Border#PART_StateLayer">
             <Setter Property="IsVisible" Value="False" />
@@ -109,6 +118,77 @@
         </Style>
         <Style Selector="Border.PortraitActiveRing.active">
             <Setter Property="Opacity" Value="1" />
+        </Style>
+
+        <Style Selector="Grid#StandardContentGrid">
+            <Setter Property="Margin" Value="40,120,40,68" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <ThicknessTransition Property="Margin" Duration="0:0:0.28" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Grid#StandardContentGrid.immersive">
+            <Setter Property="Margin" Value="40,68,40,68" />
+        </Style>
+
+        <Style Selector="vela|VelaGlassCard#AlbumCoverCard">
+            <Setter Property="Width" Value="320" />
+            <Setter Property="Height" Value="320" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Width" Duration="0:0:0.28" Easing="CubicEaseOut" />
+                    <DoubleTransition Property="Height" Duration="0:0:0.28" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="vela|VelaGlassCard#AlbumCoverCard.immersive">
+            <Setter Property="Width" Value="360" />
+            <Setter Property="Height" Value="360" />
+        </Style>
+
+        <Style Selector="Border#AlbumControlsHost">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="MaxHeight" Value="240" />
+            <Setter Property="Margin" Value="-16,28,-16,0" />
+            <Setter Property="Padding" Value="16,0,16,8" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsEnabled" Value="True" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.2" Easing="CubicEaseOut" />
+                    <DoubleTransition Property="MaxHeight" Duration="0:0:0.28" Easing="CubicEaseOut" />
+                    <ThicknessTransition Property="Margin" Duration="0:0:0.28" Easing="CubicEaseOut" />
+                    <ThicknessTransition Property="Padding" Duration="0:0:0.28" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border#AlbumControlsHost.immersive">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="MaxHeight" Value="0" />
+            <Setter Property="Margin" Value="-16,0,-16,0" />
+            <Setter Property="Padding" Value="16,0,16,0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsEnabled" Value="False" />
+        </Style>
+
+        <Style Selector="vela|VelaGlassMenu#MoreGlassMenu">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsEnabled" Value="True" />
+            <Setter Property="RenderTransform" Value="translateY(0)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="vela|VelaGlassMenu#MoreGlassMenu.immersive">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsEnabled" Value="False" />
+            <Setter Property="RenderTransform" Value="translateY(14px)" />
         </Style>
     </UserControl.Styles>
 
@@ -165,8 +245,10 @@
             </Grid>
 
             <!-- 写真模式按钮：38x38 GPU 毛玻璃圆形按钮，对齐左上角收起按钮正下方 -->
-            <Button Command="{Binding TogglePortraitModeCommand}"
+            <Button x:Name="PortraitModeButton"
+                    Command="{Binding TogglePortraitModeCommand}"
                     Classes="NowPlayingPortraitBtn"
+                    Classes.immersive="{Binding IsImmersiveModeEnabled}"
                     ToolTip.Tip="写真模式"
                     HorizontalAlignment="Left"
                     VerticalAlignment="Top"
@@ -196,13 +278,14 @@
                 </Panel>
             </Button>
 
-            <Grid ColumnDefinitions="4*, 6*"
-                  Margin="40,120,40,68">
+            <Grid x:Name="StandardContentGrid"
+                  Classes.immersive="{Binding IsImmersiveModeEnabled}"
+                  ColumnDefinitions="4*, 6*">
                 <StackPanel Grid.Column="0"
                             x:Name="AlbumMotionContainer"
                             VerticalAlignment="Center"
                             HorizontalAlignment="Center"
-                            Spacing="28"
+                            Spacing="0"
                             IsVisible="{Binding IsStandardLayoutVisible}"
                             Opacity="{Binding Player.NowPlayingArtworkOpacity}">
                     <StackPanel.RenderTransform>
@@ -216,15 +299,15 @@
                     </StackPanel.RenderTransform>
 
                     <!-- 封面玻璃相框 -->
-                    <vela:VelaGlassCard CornerRadius="22"
+                    <vela:VelaGlassCard x:Name="AlbumCoverCard"
+                                        Classes.immersive="{Binding IsImmersiveModeEnabled}"
+                                        CornerRadius="22"
                                         Padding="0"
                                         BlurBackground="False"
-                                        Width="320"
-                                        Height="320"
                                         MinWidth="220"
                                         MinHeight="220"
-                                        MaxWidth="350"
-                                        MaxHeight="350">
+                                        MaxWidth="380"
+                                        MaxHeight="380">
                         <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
                                behaviors:LocalArtworkImageBehavior.DecodePixelWidth="512"
                                behaviors:LocalArtworkImageBehavior.DecodeInterpolationMode="HighQuality"
@@ -236,9 +319,12 @@
                     </vela:VelaGlassCard>
 
                     <!-- 歌曲信息 + 弹性进度条 + 玻璃播控区 -->
-                    <StackPanel Spacing="14"
-                                Width="320"
-                                HorizontalAlignment="Center">
+                    <Border x:Name="AlbumControlsHost"
+                            Classes.immersive="{Binding IsImmersiveModeEnabled}"
+                            ClipToBounds="True">
+                        <StackPanel Spacing="14"
+                                    Width="320"
+                                    HorizontalAlignment="Center">
                         <StackPanel Spacing="4">
                             <TextBlock Text="{Binding Player.DisplayedPlayingSong.Name}"
                                        FontSize="26"
@@ -425,7 +511,8 @@
                                 </Panel>
                             </Button>
                         </Grid>
-                    </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
 
                 <lyrics:LyricView x:Name="LyricScrollView"
@@ -475,8 +562,9 @@
                            VerticalAlignment="Center" />
             </Grid>
 
-            <!-- 右下角 VelaGlassMenu：原位毛玻璃形变菜单（歌词模式子菜单 / 歌手跳转子菜单 / 写真模式 / 添加到歌单） -->
+            <!-- 右下角 VelaGlassMenu：原位毛玻璃形变菜单（歌词模式子菜单 / 歌手跳转子菜单 / 沉浸模式 / 写真模式 / 添加到歌单） -->
             <vela:VelaGlassMenu x:Name="MoreGlassMenu"
+                                Classes.immersive="{Binding IsImmersiveModeEnabled}"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Bottom"
                                 Margin="0,0,28,26"

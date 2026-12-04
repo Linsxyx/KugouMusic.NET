@@ -57,6 +57,14 @@ public partial class FloatingPlayerBar : UserControl
             var expanded = change.GetNewValue<bool>();
             PseudoClasses.Set(":expanded", expanded);
         }
+        else if ((change.Property == IsEnabledProperty || change.Property == IsHitTestVisibleProperty) &&
+                 !change.GetNewValue<bool>())
+        {
+            _collapseTimer.Stop();
+            _isPointerInside = false;
+            _isDraggingSlider = false;
+            IsExpanded = false;
+        }
     }
 
     protected override void OnPointerEntered(PointerEventArgs e)

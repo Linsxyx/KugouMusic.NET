@@ -23,6 +23,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     private static readonly TimeSpan PortraitCycleInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PortraitFadeDuration = TimeSpan.FromMilliseconds(700);
     private static readonly TimeSpan PortraitPrepareDelay = TimeSpan.FromMilliseconds(80);
+    private static readonly TimeSpan ImmersiveHintDuration = TimeSpan.FromMilliseconds(2200);
     private static readonly IBrush DefaultLyricBrush = new SolidColorBrush(Colors.White);
     private static readonly IBrush DefaultTranslationLineBrush = new SolidColorBrush(Color.Parse("#CCFFFFFF"));
     private static readonly IBrush DefaultTranslationWordBrush = new SolidColorBrush(Colors.White);
@@ -32,10 +33,12 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     private readonly ArtistClient _artistClient;
     private readonly IUiPreferencesState _uiPreferencesState;
     private CancellationTokenSource? _portraitCancellation;
+    private CancellationTokenSource? _immersiveHintCancellation;
     private List<List<string>> _portraitGroups = [];
     private bool _isPortraitLayerAActive = true;
     private int[] _portraitGroupIndices = [];
     private int _currentPortraitGroup;
+    private bool _isInitializing;
     private bool _disposed;
 
     public NowPlayingViewModel(
@@ -59,12 +62,22 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
             SettingsManager.Settings.FumeMouseParallax ??= new MouseParallaxSettings());
 
         Player.PropertyChanged += OnPlayerPropertyChanged;
-        NowPlayingLyricDisplayMode = SettingsManager.Settings.PlayPageLyricDisplayMode;
-        FoliaBackgroundMode = Enum.IsDefined(SettingsManager.Settings.FoliaVisualizerBackgroundMode)
-            ? SettingsManager.Settings.FoliaVisualizerBackgroundMode
-            : FoliaVisualizerBackgroundMode.LatentMaterial;
-        SelectedThemePreset = NowPlayingThemePresetRegistry.Normalize(
-            SettingsManager.Settings.NowPlayingThemePreset);
+        _isInitializing = true;
+        try
+        {
+            NowPlayingLyricDisplayMode = SettingsManager.Settings.PlayPageLyricDisplayMode;
+            FoliaBackgroundMode = Enum.IsDefined(SettingsManager.Settings.FoliaVisualizerBackgroundMode)
+                ? SettingsManager.Settings.FoliaVisualizerBackgroundMode
+                : FoliaVisualizerBackgroundMode.LatentMaterial;
+            SelectedThemePreset = NowPlayingThemePresetRegistry.Normalize(
+                SettingsManager.Settings.NowPlayingThemePreset);
+            IsImmersiveModeEnabled = SettingsManager.Settings.NowPlayingImmersiveMode;
+        }
+        finally
+        {
+            _isInitializing = false;
+        }
+
         ApplyUiPreferences(_uiPreferencesState.Current);
         _uiPreferencesState.PropertyChanged += OnUiPreferencesChanged;
     }
@@ -81,7 +94,15 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsFoliaThemeActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaLatentMaterialActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaBlurredCoverActive))]
+    [NotifyPropertyChangedFor(nameof(IsThemePickerEnabled))]
     public partial bool IsOpen { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsThemePickerEnabled))]
+    public partial bool IsImmersiveModeEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsImmersiveHintVisible { get; set; }
 
     [ObservableProperty]
     public partial bool IsVolumeVisible { get; set; }
@@ -283,6 +304,8 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
 
     public int LyricsGridColumnSpan => IsPortraitModeEnabled ? 2 : 1;
 
+    public bool IsThemePickerEnabled => IsOpen && !IsImmersiveModeEnabled;
+
     public Thickness LyricsMargin => IsPortraitModeEnabled
         ? new Thickness(96, 0)
         : new Thickness(60, 0, 0, 0);
@@ -294,6 +317,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
 
         _disposed = true;
         CancelPortraitWork();
+        CancelImmersiveHint();
         FumeTuning.Dispose();
         Player.PropertyChanged -= OnPlayerPropertyChanged;
         _uiPreferencesState.PropertyChanged -= OnUiPreferencesChanged;
@@ -372,6 +396,12 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     private void TogglePortraitMode()
     {
         IsPortraitModeEnabled = !IsPortraitModeEnabled;
+    }
+
+    [RelayCommand]
+    private void ToggleImmersiveMode()
+    {
+        IsImmersiveModeEnabled = !IsImmersiveModeEnabled;
     }
 
     [RelayCommand]
@@ -454,8 +484,44 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
         NotifyPortraitLayoutProperties();
     }
 
+    partial void OnIsOpenChanged(bool value)
+    {
+        if (value)
+        {
+            if (IsImmersiveModeEnabled)
+                ShowImmersiveHint();
+        }
+        else
+        {
+            HideImmersiveHint();
+        }
+    }
+
+    partial void OnIsImmersiveModeEnabledChanged(bool value)
+    {
+        if (value)
+        {
+            IsVolumeVisible = false;
+            IsSingerMenuExpanded = false;
+        }
+
+        if (!_isInitializing)
+        {
+            SettingsManager.Settings.NowPlayingImmersiveMode = value;
+            SettingsManager.Save();
+        }
+
+        if (value && IsOpen)
+            ShowImmersiveHint();
+        else
+            HideImmersiveHint();
+    }
+
     partial void OnNowPlayingLyricDisplayModeChanged(NowPlayingLyricDisplayMode value)
     {
+        if (_isInitializing)
+            return;
+
         SettingsManager.Settings.PlayPageLyricDisplayMode = value;
         SettingsManager.Save();
     }
@@ -470,6 +536,9 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
             FoliaBackgroundMode = normalized;
             return;
         }
+
+        if (_isInitializing)
+            return;
 
         SettingsManager.Settings.FoliaVisualizerBackgroundMode = normalized;
         SettingsManager.Save();
@@ -495,8 +564,67 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
         if (value is NowPlayingThemePreset.Pendolo or NowPlayingThemePreset.Fume or NowPlayingThemePreset.Sonnet or NowPlayingThemePreset.Lumiere or NowPlayingThemePreset.Tempera)
             IsPortraitModeEnabled = false;
 
+        if (_isInitializing)
+            return;
+
         SettingsManager.Settings.NowPlayingThemePreset = value;
         SettingsManager.Save();
+    }
+
+    private void ShowImmersiveHint()
+    {
+        CancelImmersiveHint();
+        if (_disposed || !IsOpen || !IsImmersiveModeEnabled)
+            return;
+
+        var cancellation = new CancellationTokenSource();
+        _immersiveHintCancellation = cancellation;
+        IsImmersiveHintVisible = true;
+        _ = AutoHideImmersiveHintAsync(cancellation);
+    }
+
+    private async Task AutoHideImmersiveHintAsync(CancellationTokenSource cancellation)
+    {
+        try
+        {
+            await Task.Delay(ImmersiveHintDuration, cancellation.Token);
+            if (cancellation.IsCancellationRequested)
+                return;
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!cancellation.IsCancellationRequested &&
+                    ReferenceEquals(_immersiveHintCancellation, cancellation))
+                {
+                    IsImmersiveHintVisible = false;
+                }
+            });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_immersiveHintCancellation, cancellation))
+                _immersiveHintCancellation = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private void HideImmersiveHint()
+    {
+        CancelImmersiveHint();
+        IsImmersiveHintVisible = false;
+    }
+
+    private void CancelImmersiveHint()
+    {
+        var cancellation = _immersiveHintCancellation;
+        if (cancellation == null)
+            return;
+
+        _immersiveHintCancellation = null;
+        cancellation.Cancel();
     }
 
     private async Task RefreshPortraitsAsync()

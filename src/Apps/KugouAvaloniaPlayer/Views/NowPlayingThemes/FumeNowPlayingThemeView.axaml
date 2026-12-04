@@ -25,13 +25,22 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsEnabled" Value="True" />
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
                 <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
                     <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
                 </Transitions>
             </Setter>
+        </Style>
+        <Style Selector="Button.ThemeGearTrigger.immersive">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsEnabled" Value="False" />
         </Style>
         <Style Selector="Button.ThemeGearTrigger /template/ Border#PART_StateLayer">
             <Setter Property="IsVisible" Value="False" />
@@ -41,6 +50,29 @@
         </Style>
         <Style Selector="Button.ThemeGearTrigger:pressed">
             <Setter Property="RenderTransform" Value="scale(0.95)" />
+        </Style>
+
+        <Style Selector="Grid#BottomChromeOverlay">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="IsEnabled" Value="True" />
+            <Setter Property="RenderTransform" Value="translateY(0)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" Easing="CubicEaseOut" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.24" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Grid#BottomChromeOverlay.immersive">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsEnabled" Value="False" />
+            <Setter Property="RenderTransform" Value="translateY(18px)" />
+        </Style>
+        <Style Selector="Grid#BottomChromeOverlay.immersive controls|FloatingPlayerBar">
+            <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsEnabled" Value="False" />
         </Style>
     </UserControl.Styles>
 
@@ -87,7 +119,9 @@
 
             <!-- Fume keeps the article itself non-interactive; translation stays in a quiet subtitle rail.
                  Auto rows keep the subtitle 10 px above the bar throughout its height animation. -->
-            <Grid RowDefinitions="Auto,Auto"
+            <Grid x:Name="BottomChromeOverlay"
+                  Classes.immersive="{Binding IsImmersiveModeEnabled}"
+                  RowDefinitions="Auto,Auto"
                   Margin="0,0,0,26"
                   HorizontalAlignment="Center"
                   VerticalAlignment="Bottom">
@@ -129,11 +163,13 @@
                                             VerticalAlignment="Bottom" />
             </Grid>
 
-            <Button Classes="ThemeGearTrigger"
+            <Button x:Name="SettingsButton"
+                    Classes="ThemeGearTrigger"
+                    Classes.immersive="{Binding IsImmersiveModeEnabled}"
                     Margin="0,0,28,26"
                     HorizontalAlignment="Right"
                     VerticalAlignment="Bottom"
-                    ToolTip.Tip="Fume 参数">
+                    ToolTip.Tip="Fume 设置">
                 <Button.Flyout>
                     <Flyout Placement="TopEdgeAlignedRight"
                             VerticalOffset="-10"
@@ -172,6 +208,20 @@
                                                 <vela:VelaSegmentedItem Content="模糊封面" />
                                             </vela:VelaSegmentedControl>
                                         </StackPanel>
+
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                            <StackPanel Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Classes="FumeSettingsLabel" Text="沉浸模式" />
+                                                <TextBlock Text="隐藏播放页界面，按 I 快速切换"
+                                                           FontSize="11"
+                                                           Foreground="#8FF2EBDD" />
+                                            </StackPanel>
+                                            <vela:VelaSwitch Grid.Column="1"
+                                                             VerticalAlignment="Center"
+                                                             IsChecked="{Binding IsImmersiveModeEnabled, Mode=TwoWay}" />
+                                        </Grid>
+
+                                        <Border Height="1" Background="{DynamicResource VelaGlassDividerBrush}" Margin="0,2" />
 
                                         <StackPanel Spacing="4">
                                             <Grid ColumnDefinitions="*,Auto">

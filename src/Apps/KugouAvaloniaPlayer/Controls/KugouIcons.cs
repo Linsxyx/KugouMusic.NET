@@ -100,6 +100,9 @@ public static class KugouIcons
     public static Geometry Image { get; } = StreamGeometry.Parse(
         "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z");
 
+    public static Geometry Immersive { get; } = StreamGeometry.Parse(
+        "M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm-7 7H3v4c0 1.1.9 2 2 2h4v-2H5v-4zM5 5h4V3H5c-1.1 0-2 .9-2 2v4h2V5zm14-2h-4v2h4v4h2V5c0-1.1-.9-2-2-2zm0 16h-4v2h4c1.1 0 2-.9 2-2v-4h-2v4z");
+
     public static Geometry Lyrics { get; } = StreamGeometry.Parse(
         "M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z");
 
