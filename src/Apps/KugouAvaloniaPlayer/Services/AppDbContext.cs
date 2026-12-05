@@ -105,6 +105,19 @@ public static class AppDatabase
         command.ExecuteNonQuery();
     }
 
+    /// <summary>主动释放所有 SQLite 连接池，避免进程退出阶段在 ProcessExit 中执行阻塞式 WAL checkpoint。</summary>
+    public static void CloseAllPools()
+    {
+        try
+        {
+            SqliteConnection.ClearAllPools();
+        }
+        catch
+        {
+            // Best-effort cleanup during shutdown.
+        }
+    }
+
     public static string FormatDateTime(DateTime value)
     {
         return value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);

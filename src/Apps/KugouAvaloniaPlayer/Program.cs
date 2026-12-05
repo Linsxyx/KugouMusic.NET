@@ -1,5 +1,6 @@
 using System;
 using Avalonia;
+using KugouAvaloniaPlayer.Services;
 #if KUGOU_WINDOWS
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
 #endif
@@ -44,6 +45,7 @@ internal sealed class Program
         }
         finally
         {
+            AppDatabase.CloseAllPools();
             Log.CloseAndFlush();
         }
     }

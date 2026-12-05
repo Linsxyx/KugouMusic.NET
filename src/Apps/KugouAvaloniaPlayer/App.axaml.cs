@@ -112,6 +112,7 @@ public partial class App : Application
                     ownedRoot.Dispose();
                     _serviceProvider?.Dispose();
                     SimpleAudioPlayer.Free();
+                    AppDatabase.CloseAllPools();
                     Program.ShutdownStartupCoordinator();
                     _loggerFactory?.Dispose();
                     Log.CloseAndFlush();

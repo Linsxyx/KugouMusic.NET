@@ -1,15 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using ZLinq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Notifications;
 using Avalonia.Layout;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
 using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Views;
 using Velopack;
 using Velopack.Sources;
 
@@ -26,6 +29,7 @@ public sealed class AppUpdateService(
 {
     private const string GitHubRepositoryUrl = "https://github.com/Linsxyx/KugouMusic.NET";
     private const string GiteeReleaseBaseUrl = "https://gitee.com/Linsxyx/KAMusic/releases/download/v1.0.0/";
+    private int _isRestartingForUpdate;
 
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(bool showNoUpdateToast = false)
     {
@@ -368,8 +372,56 @@ public sealed class AppUpdateService(
             .WithTitle("更新就绪")
             .WithContent("新版本已下载完毕，重启软件即可应用更新。")
             .WithActionButton(CreateStandardToastActionButton("稍后"), _ => { }, true)
-            .WithActionButton(CreateStandardToastActionButton("立即重启"), _ => { updateManager.ApplyUpdatesAndRestart(newVersion); }, true)
+            .WithActionButton(
+                CreateStandardToastActionButton("立即重启"),
+                _ => RestartToApplyUpdate(updateManager, newVersion),
+                true)
             .Queue();
+    }
+
+    /// <summary>通知 Velopack 等待当前进程优雅退出后再安装并重启，避免直接 Environment.Exit 触发 macOS 原生渲染退出竞态。</summary>
+    private void RestartToApplyUpdate(UpdateManager updateManager, UpdateInfo newVersion)
+    {
+        if (Interlocked.Exchange(ref _isRestartingForUpdate, 1) != 0)
+            return;
+
+        try
+        {
+            logger.LogInformation("准备通过优雅退出应用更新 {Version}。", newVersion.TargetFullRelease.Version);
+            updateManager.WaitExitThenApplyUpdates(newVersion, silent: false, restart: true);
+        }
+        catch (Exception ex)
+        {
+            Interlocked.Exchange(ref _isRestartingForUpdate, 0);
+            logger.LogError(ex, "启动更新安装程序失败。更新包信息: {UpdateInfo}", DescribeUpdateInfo(newVersion));
+            Dispatcher.UIThread.Post(() =>
+            {
+                toastManager.CreateToast()
+                    .OfType(NotificationType.Error)
+                    .WithTitle("启动更新失败")
+                    .WithContent(ex.Message)
+                    .Dismiss().After(TimeSpan.FromSeconds(4))
+                    .Queue();
+            });
+            return;
+        }
+
+        Dispatcher.UIThread.Post(ShutdownForUpdate);
+    }
+
+    /// <summary>走 Avalonia 桌面生命周期优雅关闭应用，确保窗口、OpenGL 渲染会话与 SQLite 连接池在 ProcessExit 前完成释放。</summary>
+    private static void ShutdownForUpdate()
+    {
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            if (desktop.MainWindow is MainWindow mainWindow)
+                mainWindow.CanClose = true;
+            desktop.Shutdown();
+            return;
+        }
+
+        AppDatabase.CloseAllPools();
+        Environment.Exit(0);
     }
 
     private static Button CreateStandardToastActionButton(object content)
