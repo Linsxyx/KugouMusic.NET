@@ -212,7 +212,7 @@
                                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                             <StackPanel Spacing="2" VerticalAlignment="Center">
                                                 <TextBlock Classes="FumeSettingsLabel" Text="沉浸模式" />
-                                                <TextBlock Text="隐藏播放页界面，按 I 快速切换"
+                                                <TextBlock Text="隐藏播放页界面，按 i 快速切换"
                                                            FontSize="11"
                                                            Foreground="#8FF2EBDD" />
                                             </StackPanel>

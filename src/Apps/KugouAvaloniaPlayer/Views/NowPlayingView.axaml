@@ -377,7 +377,7 @@
                                   Width="14"
                                   Height="14"
                                   VerticalAlignment="Center" />
-                        <TextBlock Text="沉浸模式 · 按 I 退出 · Esc 返回"
+                        <TextBlock Text="沉浸模式 · 按 i 退出 · Esc 返回"
                                    FontSize="12.5"
                                    FontWeight="Medium"
                                    Foreground="#F0FFFFFF"
