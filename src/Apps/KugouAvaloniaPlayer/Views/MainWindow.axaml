@@ -527,8 +527,7 @@
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                             <PathIcon Data="{x:Static localControls:KugouIcons.WindowMinimize}"
                                                       Width="12"
-                                                      Height="12"
-                                                      Margin="0,0,0,-6.5" />
+                                                      Height="12" />
                                         </Button>
                                         <Button Name="MaximizeButton"
                                                 Classes="WindowControlsButton"

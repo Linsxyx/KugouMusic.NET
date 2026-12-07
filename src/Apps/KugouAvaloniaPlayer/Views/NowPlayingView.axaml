@@ -320,8 +320,7 @@
                                         <PathIcon Data="{x:Static kc:KugouIcons.WindowMinimize}"
                                                   Foreground="White"
                                                   Width="12"
-                                                  Height="12"
-                                                  Margin="0,0,0,4" />
+                                                  Height="12" />
                                     </Button>
                                     <Button Classes="NowPlayingWinBtn"
                                             ToolTip.Tip="最大化"
