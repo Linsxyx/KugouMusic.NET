@@ -34,7 +34,8 @@ partial class App
         _trayMainWindowService = mainWindowService;
         var playbackCommands = (IPlaybackCommands)player;
         var isLinux = OperatingSystem.IsLinux();
-        var useNativeMenu = isLinux || OperatingSystem.IsMacOS();
+        var isMacOS = OperatingSystem.IsMacOS();
+        var useNativeMenu = isLinux || isMacOS;
 
         var showItem = new VelaMenuItem
         {
@@ -80,7 +81,7 @@ partial class App
             FlyoutMinWidth = 280,
             FlyoutMaxWidth = 304,
             FlyoutPadding = new Thickness(8),
-            IconThemeMode = VelaTrayIconThemeMode.Original
+            IconThemeMode = isMacOS ? VelaTrayIconThemeMode.Template : VelaTrayIconThemeMode.Original
         };
 
         if (isLinux)
@@ -89,6 +90,10 @@ partial class App
             using var iconStream = AssetLoader.Open(iconUri);
             _trayIcon.Icon = new WindowIcon(iconStream);
             _trayIcon.Command = new RelayCommand(mainWindowService.ShowMainWindow);
+        }
+        else if (isMacOS)
+        {
+            _trayIcon.IconPathData = KugouIcons.MacTrayCatHeadphonesPathData;
         }
         else
         {
@@ -181,7 +186,7 @@ partial class App
                 _playPauseTrayItem.Icon = isPlaying ? KugouIcons.Pause : KugouIcons.Play;
             }
 
-            if (!OperatingSystem.IsLinux())
+            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
             {
                 _trayIcon.BadgeVariant = isPlaying ? VelaTrayBadgeVariant.Dot : VelaTrayBadgeVariant.None;
                 _trayIcon.BadgeTone = VelaTrayBadgeTone.Success;
