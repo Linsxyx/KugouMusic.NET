@@ -98,15 +98,6 @@
         <Style Selector="Window#RootWindow[WindowState=FullScreen] PathIcon#FullScreenIcon">
             <Setter Property="Data" Value="{x:Static localControls:KugouIcons.WindowFullScreenOff}" />
         </Style>
-        <Style Selector="Border#WindowHost">
-            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusItem}" />
-        </Style>
-        <Style Selector="Window#RootWindow[WindowState=Maximized] Border#WindowHost">
-            <Setter Property="CornerRadius" Value="0" />
-        </Style>
-        <Style Selector="Window#RootWindow[WindowState=FullScreen] Border#WindowHost">
-            <Setter Property="CornerRadius" Value="0" />
-        </Style>
         <!-- 弹出层继承界面缩放，与主界面保持同一尺寸。 -->
         <Style Selector="Popup">
             <Setter Property="InheritsTransform" Value="True" />
