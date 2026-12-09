@@ -32,6 +32,7 @@ public partial class SimpleAudioPlayer
         public float StereoWidth { get; set; }
         public int StereoDspHandle { get; set; }
         public int Stream { get; set; }
+        public AsioOutput? AsioOutput { get; set; }
         public int SourceStream { get; set; }
         public IDisposable? StreamSourceOwner { get; set; }
         public IAbortableStreamSource? PendingAbortableSource { get; set; }

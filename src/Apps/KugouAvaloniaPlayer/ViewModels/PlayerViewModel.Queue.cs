@@ -183,7 +183,7 @@ public partial class PlayerViewModel
         }
         else
         {
-            if (_player.IsStopped && CurrentPlayingSong != null)
+            if (_player.IsStopped && !_resumeLoadedOutputTrack && CurrentPlayingSong != null)
             {
                 _ = PlaySongAsync(CurrentPlayingSong);
                 return;
@@ -199,6 +199,7 @@ public partial class PlayerViewModel
                 return;
             }
 
+            _resumeLoadedOutputTrack = false;
             ResetPlaybackWatchdog();
             IsPlayingAudio = true;
             _playbackTimer.Start();
@@ -371,6 +372,7 @@ public partial class PlayerViewModel
 
     private void StopAndReset()
     {
+        _resumeLoadedOutputTrack = false;
         CancelAndDisposeDelayedVisualSwitchCancellation();
         ResetTransitionPipeline(true);
         ClearPendingSeeks();

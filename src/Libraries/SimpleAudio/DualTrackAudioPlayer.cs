@@ -62,6 +62,8 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public string? ActiveSource => _activeSource;
 
+    public float ActiveNormalizationGain => GetStoredNormalizationGain(_activeDeck);
+
     public string? PreparedSource => _preparedSource;
 
     public bool IsActiveLiveStream => _activeIsLiveStream;
@@ -229,6 +231,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
     public bool Play()
     {
         var played = _activeDeck.Play();
+        LastErrorDetail = _activeDeck.LastErrorDetail;
         _fadingDeck?.Play();
         return played;
     }

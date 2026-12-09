@@ -101,13 +101,22 @@ public partial class SimpleAudioPlayer
 
     public AudioAnalysisSnapshot GetRealtimeAnalysisSnapshot()
     {
-        if (Stream == 0)
+        int stream;
+        bool usesAsio;
+        lock (BassDeviceGate)
+        {
+            stream = Stream;
+            usesAsio = _state.AsioOutput != null;
+        }
+
+        if (stream == 0)
         {
             return AudioAnalysisSnapshot.Empty;
         }
 
         var fft = _state.RealtimeFftBuffer;
-        var fftRead = Bass.ChannelGetData(Stream, fft, (int)(DataFlags.FFT2048 | DataFlags.FFTNoWindow | DataFlags.FFTRemoveDC));
+        const int fftFlags = (int)(DataFlags.FFT2048 | DataFlags.FFTNoWindow | DataFlags.FFTRemoveDC);
+        var fftRead = usesAsio ? AsioOutput.GetData(stream, fft, fftFlags) : Bass.ChannelGetData(stream, fft, fftFlags);
         if (fftRead < 0)
         {
             return AudioAnalysisSnapshot.Empty with
@@ -117,7 +126,7 @@ public partial class SimpleAudioPlayer
             };
         }
 
-        var channelInfo = Bass.ChannelGetInfo(Stream);
+        var channelInfo = Bass.ChannelGetInfo(stream);
         var sampleRate = channelInfo.Frequency > 0 ? channelInfo.Frequency : 44100;
         var totalEnergy = 0d;
         var highEnergy = 0d;

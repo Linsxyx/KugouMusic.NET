@@ -289,14 +289,14 @@ public partial class SimpleAudioPlayer
         }
     }
 
-    public bool IsPlaying => Stream != 0 && Bass.ChannelIsActive(Stream) == PlaybackState.Playing;
+    public bool IsPlaying => GetPlaybackState() == PlaybackState.Playing;
 
-    public bool IsPaused => Stream != 0 && Bass.ChannelIsActive(Stream) == PlaybackState.Paused;
+    public bool IsPaused => GetPlaybackState() == PlaybackState.Paused;
 
-    public bool IsStopped => Stream == 0 || Bass.ChannelIsActive(Stream) == PlaybackState.Stopped;
+    public bool IsStopped => GetPlaybackState() == PlaybackState.Stopped;
 
     public bool IsStalled =>
-        (Stream != 0 && Bass.ChannelIsActive(Stream) == PlaybackState.Stalled) ||
+        GetPlaybackState() == PlaybackState.Stalled ||
         (SourceStream != 0 && SourceStream != Stream && Bass.ChannelIsActive(SourceStream) == PlaybackState.Stalled);
 
     public AudioChannelMode ChannelMode => _state.ChannelMode;
@@ -313,6 +313,9 @@ public partial class SimpleAudioPlayer
     {
         lock (BassDeviceGate)
         {
+            if (_selectedAsioOutput != null)
+                return AsioOutput.OutputChannels;
+
             if (Bass.GetInfo(out var info) && info.SpeakerCount > 0)
             {
                 return info.SpeakerCount;

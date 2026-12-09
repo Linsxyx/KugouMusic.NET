@@ -253,6 +253,10 @@ public class AppSettings
 
     public int AudioOutputDeviceId { get; set; } = SystemDefaultAudioOutputDeviceId;
 
+    public bool EnableAsioOutput { get; set; }
+
+    public string? AsioOutputDeviceKey { get; set; }
+
     public AudioChannelMode AudioChannelMode { get; set; } = AudioChannelMode.Auto;
 
     public float MusicVolume { get; set; } = 0.8f;

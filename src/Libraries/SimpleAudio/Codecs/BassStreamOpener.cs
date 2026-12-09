@@ -98,6 +98,7 @@ internal static class BassStreamOpener
 
         if (source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         {
+            sourceFlags &= ~BassFlags.AsyncFile;
             var remoteFlags = RemoteAudioCache.IsKnownLiveStream(source)
                 ? sourceFlags | BassFlags.StreamDownloadBlocks
                 : sourceFlags;
@@ -171,6 +172,9 @@ internal static class BassStreamOpener
         // 2. 普通格式交由 BASS 原生解码。
         var managedSource = new ManagedStreamSource(inputStream, contentLength, externalOwner);
         var streamSystem = useUnbuffered ? StreamSystem.NoBuffer : StreamSystem.Buffer;
+        if (!useUnbuffered)
+            sourceFlags &= ~BassFlags.AsyncFile;
+
         var extraFlags = !useUnbuffered && contentLength <= 0
             ? BassFlags.StreamDownloadBlocks
             : BassFlags.Default;

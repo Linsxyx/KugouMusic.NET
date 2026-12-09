@@ -280,6 +280,8 @@ public partial class SettingViewModel : PageViewModelBase
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
             UseLightweightNowPlayingLyricScroll = SettingsManager.Settings.UseLightweightNowPlayingLyricScroll;
             RefreshOutputDeviceOptions(SettingsManager.Settings.AudioOutputDeviceId);
+            if (IsAsioOutputVisible)
+                RefreshAsioDevices();
             SelectedAudioChannelMode = AudioChannelModeOption.Find(SettingsManager.Settings.AudioChannelMode);
             RefreshDeviceChannelSummary();
             DesktopLyricDoubleLineEnabled = SettingsManager.Settings.DesktopLyricDoubleLineEnabled;
@@ -338,7 +340,7 @@ public partial class SettingViewModel : PageViewModelBase
 
     public string[] EQPresetOptions { get; }
 
-    public bool IsOutputDeviceSelectionVisible => !OperatingSystem.IsLinux();
+    public bool IsOutputDeviceSelectionVisible => !OperatingSystem.IsLinux() && !EnableAsioOutput;
 
     public bool IsTaskbarLyricsSupported => _taskbarLyricsService.IsSupported;
 
@@ -776,6 +778,12 @@ public partial class SettingViewModel : PageViewModelBase
     {
         var speakers = SimpleAudioPlayer.GetCurrentOutputDeviceSpeakerCount();
         var mode = SelectedAudioChannelMode?.Mode ?? SettingsManager.Settings.AudioChannelMode;
+        if (EnableAsioOutput && mode == AudioChannelMode.Passthrough)
+        {
+            CurrentDeviceChannelSummary = "当前使用 ASIO 立体声输出，多声道曲目将混音为立体声。";
+            return;
+        }
+
         CurrentDeviceChannelSummary = mode switch
         {
             AudioChannelMode.HeadphoneSpatial => $"当前输出设备支持 {speakers} 声道，多声道曲目将通过双耳 HRTF 虚拟环绕渲染出 3D 方位感。",
@@ -1187,10 +1195,12 @@ public partial class SettingViewModel : PageViewModelBase
     [RelayCommand]
     private void ResetAllSettings()
     {
-        ShowSettingsConfirmation("恢复默认设置？", "将恢复外观、歌词、快捷键和播放设置。本地音乐记录、歌单资料和 Jellyfin 服务器配置会保留。", "恢复默认设置", () =>
+        ShowSettingsConfirmation("恢复默认设置？", "将恢复外观、歌词、快捷键和播放设置。本地音乐记录、歌单资料和 Jellyfin 服务器配置会保留。", "恢复默认设置", async () =>
         {
             SettingsManager.ResetSettings();
             ApplySettingsSnapshot();
+            if (IsAsioOutputVisible)
+                await ApplyAsioOutputAsync(null);
             UpdateStatus = "设置已恢复默认。";
         });
     }
