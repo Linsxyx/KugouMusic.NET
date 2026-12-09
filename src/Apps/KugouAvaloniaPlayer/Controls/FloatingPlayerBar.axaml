@@ -135,6 +135,30 @@
             <Setter Property="Foreground" Value="#D6A91F" />
         </Style>
 
+        <!-- Koma 主题色彩适配 (版画高对比浮窗，纸白与暗墨下皆清晰) -->
+        <Style Selector="controls|FloatingPlayerBar.Koma Border#BarBorder">
+            <Setter Property="Background" Value="#EB111216" />
+            <Setter Property="BorderBrush" Value="#40FFFFFF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Koma TextBlock.BarTime">
+            <Setter Property="Foreground" Value="#CCF4F4F0" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Koma TextBlock.BarTitle">
+            <Setter Property="Foreground" Value="#FFF8F8F4" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Koma TextBlock.BarSinger">
+            <Setter Property="Foreground" Value="#B0D4D4D8" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Koma Button.BarPlayBtn">
+            <Setter Property="Background" Value="#28FFFFFF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Koma Button.BarPlayBtn:pointerover">
+            <Setter Property="Background" Value="#42FFFFFF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Koma kc|KugouIcon.BarIcon">
+            <Setter Property="Foreground" Value="#FFF8F8F4" />
+        </Style>
+
         <!-- Tempera 主题色彩适配 (午夜墨染) -->
         <Style Selector="controls|FloatingPlayerBar.Tempera Border#BarBorder">
             <Setter Property="Background" Value="#E509090B" />

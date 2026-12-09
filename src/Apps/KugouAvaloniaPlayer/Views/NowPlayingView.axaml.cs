@@ -308,6 +308,7 @@ public partial class NowPlayingView : UserControl
             NowPlayingThemePreset.Sonnet => new SonnetNowPlayingThemeView(),
             NowPlayingThemePreset.Lumiere => new LumiereNowPlayingThemeView(),
             NowPlayingThemePreset.Tempera => new TemperaNowPlayingThemeView(),
+            NowPlayingThemePreset.Koma => new KomaNowPlayingThemeView(),
             _ => new StandardNowPlayingThemeView()
         };
 

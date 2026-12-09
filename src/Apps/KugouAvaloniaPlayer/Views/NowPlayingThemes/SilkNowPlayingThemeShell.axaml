@@ -134,11 +134,11 @@
                                     </StackPanel>
 
                                     <StackPanel Spacing="6">
-                                        <TextBlock Classes="SilkThemeSettingsLabel" Text="背景材质" />
+                                        <TextBlock x:Name="BackgroundModeLabel" Classes="SilkThemeSettingsLabel" Text="背景材质" />
                                         <vela:VelaSegmentedControl HorizontalAlignment="Stretch"
                                                                    SelectedIndex="{Binding FoliaBackgroundModeIndex, Mode=TwoWay}">
-                                            <vela:VelaSegmentedItem Content="动态材质" />
-                                            <vela:VelaSegmentedItem Content="模糊封面" />
+                                            <vela:VelaSegmentedItem x:Name="BackgroundModeOption0" Content="动态材质" />
+                                            <vela:VelaSegmentedItem x:Name="BackgroundModeOption1" Content="模糊封面" />
                                         </vela:VelaSegmentedControl>
                                     </StackPanel>
 

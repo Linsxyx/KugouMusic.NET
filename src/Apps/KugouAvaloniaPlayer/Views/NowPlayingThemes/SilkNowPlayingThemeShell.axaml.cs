@@ -64,13 +64,28 @@ public partial class SilkNowPlayingThemeShell : UserControl
         {
             NowPlayingThemePreset.Lumiere => ("Lumiere", "绘光 设置"),
             NowPlayingThemePreset.Tempera => ("Tempera", "凝彩 设置"),
+            NowPlayingThemePreset.Koma => ("Koma", "帧画 设置"),
             _ => ("Sonnet", "Sonnet 设置"),
         };
         ControlBar.Classes.Remove("Lumiere");
         ControlBar.Classes.Remove("Tempera");
         ControlBar.Classes.Remove("Sonnet");
+        ControlBar.Classes.Remove("Koma");
         ControlBar.Classes.Add(style);
         SettingsTitle.Text = title;
         ToolTip.SetTip(SettingsButton, title);
+
+        if (Preset == NowPlayingThemePreset.Koma)
+        {
+            BackgroundModeLabel.Text = "版画基调";
+            BackgroundModeOption0.Content = "纸白版画";
+            BackgroundModeOption1.Content = "暗墨版画";
+        }
+        else
+        {
+            BackgroundModeLabel.Text = "背景材质";
+            BackgroundModeOption0.Content = "动态材质";
+            BackgroundModeOption1.Content = "模糊封面";
+        }
     }
 }

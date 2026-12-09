@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using AvaloniaLyrics;
+using AvaloniaSilkEffects.Koma;
 using AvaloniaSilkEffects.Lumiere;
 using AvaloniaSilkEffects.Sonnet;
 
@@ -11,6 +12,11 @@ internal sealed class NowPlayingLyricSnapshot(IReadOnlyList<LyricLine> lines, do
 {
     private IReadOnlyList<LumiereLine>? _lumiere;
     private IReadOnlyList<SonnetLine>? _sonnet;
+    private IReadOnlyList<KomaLine>? _koma;
+
+    public IReadOnlyList<KomaLine> KomaLines => _koma ??= Project(
+        static (text, start, end) => new KomaWord(text, start, end),
+        static (text, start, end, words) => new KomaLine(text, start, end, words));
 
     public IReadOnlyList<LumiereLine> LumiereLines => _lumiere ??= Project(
         static (text, start, end) => new LumiereWord(text, start, end),

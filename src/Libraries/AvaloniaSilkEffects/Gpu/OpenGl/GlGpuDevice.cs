@@ -57,6 +57,18 @@ internal sealed class GlGpuDevice : GpuDevice
         return GlTexture.Create(Gl, width, height, rgba, filter);
     }
 
+    public override unsafe void UpdateTextureRegion(GpuTexture texture, int x, int y, int width, int height, ReadOnlySpan<byte> rgba)
+    {
+        if (width <= 0 || height <= 0 || rgba.IsEmpty) return;
+        InvalidateUnit();
+        Gl.BindTexture(TextureTarget.Texture2D, ((GlTexture)texture).Handle);
+        Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
+        fixed (byte* pixels = rgba)
+            Gl.TexSubImage2D(TextureTarget.Texture2D, 0, x, y, (uint)width, (uint)height,
+                PixelFormat.Rgba, PixelType.UnsignedByte, pixels);
+        Resources.Uploaded(rgba.Length);
+    }
+
     public override unsafe GpuBuffer CreateBuffer(ReadOnlySpan<byte> data, bool index)
     {
         var buffer = new GlBuffer(this, data.Length, index);
@@ -355,6 +367,11 @@ internal sealed class GlGpuDevice : GpuDevice
             case GpuStencil.EqualOne:
                 Gl.Enable(EnableCap.StencilTest);
                 Gl.StencilFunc(StencilFunction.Equal, 1, 0xFF);
+                Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
+                break;
+            case GpuStencil.NotEqualOne:
+                Gl.Enable(EnableCap.StencilTest);
+                Gl.StencilFunc(StencilFunction.Notequal, 1, 0xFF);
                 Gl.StencilOp(StencilOp.Keep, StencilOp.Keep, StencilOp.Keep);
                 break;
             default:

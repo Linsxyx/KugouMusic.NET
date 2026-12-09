@@ -10,7 +10,8 @@ public enum NowPlayingThemePreset
     Fume,
     Sonnet,
     Lumiere,
-    Tempera
+    Tempera,
+    Koma
 }
 
 public sealed record NowPlayingThemePresetOption(
@@ -21,6 +22,9 @@ public static class NowPlayingThemePresetRegistry
 {
     public static IReadOnlyList<NowPlayingThemePresetOption> Presets { get; } =
     [
+        new(
+            NowPlayingThemePreset.Koma,
+            "帧画"),
         new(
             NowPlayingThemePreset.Tempera,
             "凝彩"),
@@ -48,7 +52,8 @@ public static class NowPlayingThemePresetRegistry
             NowPlayingThemePreset.Fume or
             NowPlayingThemePreset.Sonnet or
             NowPlayingThemePreset.Lumiere or
-            NowPlayingThemePreset.Tempera
+            NowPlayingThemePreset.Tempera or
+            NowPlayingThemePreset.Koma
             ? preset
             : NowPlayingThemePreset.Standard;
     }

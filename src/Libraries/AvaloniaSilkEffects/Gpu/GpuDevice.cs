@@ -20,6 +20,8 @@ internal enum GpuStencil
     WriteOne,
     /// <summary>Passes where the stencil is 1 and keeps it.</summary>
     EqualOne,
+    /// <summary>Passes where the stencil is not 1 and keeps it.</summary>
+    NotEqualOne,
 }
 
 internal enum GpuFilter
@@ -80,6 +82,7 @@ internal abstract class GpuDevice : IDisposable
     public GpuStencil Stencil { get; private set; }
 
     public abstract GpuTexture CreateTexture(int width, int height, ReadOnlySpan<byte> rgba, GpuFilter filter);
+    public abstract void UpdateTextureRegion(GpuTexture texture, int x, int y, int width, int height, ReadOnlySpan<byte> rgba);
     public abstract GpuBuffer CreateBuffer(ReadOnlySpan<byte> data, bool index);
     public abstract GpuShader CreateShader(string vertexSource, string fragmentSource, string name);
     /// <summary>Requests stencil-mask storage when true. Effects never test or write depth.</summary>
