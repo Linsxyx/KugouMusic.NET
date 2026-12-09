@@ -128,21 +128,24 @@
                                                    FontSize="15.5"
                                                    FontWeight="SemiBold"
                                                    Foreground="#FFE8ECF3" />
-                                        <TextBlock Text="背景材质与沉浸模式"
+                                        <TextBlock x:Name="SettingsSubtitle"
+                                                   Text="背景材质与沉浸模式"
                                                    FontSize="11.5"
                                                    Foreground="#8FE8ECF3" />
                                     </StackPanel>
 
-                                    <StackPanel Spacing="6">
-                                        <TextBlock Classes="SilkThemeSettingsLabel" Text="背景材质" />
-                                        <vela:VelaSegmentedControl HorizontalAlignment="Stretch"
-                                                                   SelectedIndex="{Binding FoliaBackgroundModeIndex, Mode=TwoWay}">
-                                            <vela:VelaSegmentedItem Content="动态材质" />
-                                            <vela:VelaSegmentedItem Content="模糊封面" />
-                                        </vela:VelaSegmentedControl>
-                                    </StackPanel>
+                                    <StackPanel x:Name="FoliaBackgroundSection" Spacing="14">
+                                        <StackPanel Spacing="6">
+                                            <TextBlock Classes="SilkThemeSettingsLabel" Text="背景材质" />
+                                            <vela:VelaSegmentedControl HorizontalAlignment="Stretch"
+                                                                       SelectedIndex="{Binding FoliaBackgroundModeIndex, Mode=TwoWay}">
+                                                <vela:VelaSegmentedItem Content="动态材质" />
+                                                <vela:VelaSegmentedItem Content="模糊封面" />
+                                            </vela:VelaSegmentedControl>
+                                        </StackPanel>
 
-                                    <Border Height="1" Background="{DynamicResource VelaGlassDividerBrush}" Margin="0,2" />
+                                        <Border Height="1" Background="{DynamicResource VelaGlassDividerBrush}" Margin="0,2" />
+                                    </StackPanel>
 
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                         <StackPanel Spacing="2" VerticalAlignment="Center">

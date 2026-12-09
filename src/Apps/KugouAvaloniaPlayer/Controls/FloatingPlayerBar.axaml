@@ -135,6 +135,30 @@
             <Setter Property="Foreground" Value="#D6A91F" />
         </Style>
 
+        <!-- Neon 主题色彩适配 (日系电音霓虹青蓝) -->
+        <Style Selector="controls|FloatingPlayerBar.Neon Border#BarBorder">
+            <Setter Property="Background" Value="#DD090D1E" />
+            <Setter Property="BorderBrush" Value="#4820E6FF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Neon TextBlock.BarTime">
+            <Setter Property="Foreground" Value="#CCF0FBFF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Neon TextBlock.BarTitle">
+            <Setter Property="Foreground" Value="#FFFFFFFF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Neon TextBlock.BarSinger">
+            <Setter Property="Foreground" Value="#B89AEBFF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Neon Button.BarPlayBtn">
+            <Setter Property="Background" Value="#2C20E6FF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Neon Button.BarPlayBtn:pointerover">
+            <Setter Property="Background" Value="#4620E6FF" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Neon kc|KugouIcon.BarIcon">
+            <Setter Property="Foreground" Value="#E8F9FF" />
+        </Style>
+
         <!-- Tempera 主题色彩适配 (午夜墨染) -->
         <Style Selector="controls|FloatingPlayerBar.Tempera Border#BarBorder">
             <Setter Property="Background" Value="#E509090B" />

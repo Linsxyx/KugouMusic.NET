@@ -60,17 +60,21 @@ public partial class SilkNowPlayingThemeShell : UserControl
 
     private void ApplyPreset()
     {
-        var (style, title) = Preset switch
+        var (style, title, subtitle, showFoliaBackground) = Preset switch
         {
-            NowPlayingThemePreset.Lumiere => ("Lumiere", "绘光 设置"),
-            NowPlayingThemePreset.Tempera => ("Tempera", "凝彩 设置"),
-            _ => ("Sonnet", "Sonnet 设置"),
+            NowPlayingThemePreset.Neon => ("Neon", "霓虹 设置", "3D 霓虹透视舞台与沉浸模式", false),
+            NowPlayingThemePreset.Lumiere => ("Lumiere", "绘光 设置", "背景材质与沉浸模式", true),
+            NowPlayingThemePreset.Tempera => ("Tempera", "凝彩 设置", "背景材质与沉浸模式", true),
+            _ => ("Sonnet", "Sonnet 设置", "背景材质与沉浸模式", true),
         };
+        ControlBar.Classes.Remove("Neon");
         ControlBar.Classes.Remove("Lumiere");
         ControlBar.Classes.Remove("Tempera");
         ControlBar.Classes.Remove("Sonnet");
         ControlBar.Classes.Add(style);
         SettingsTitle.Text = title;
+        SettingsSubtitle.Text = subtitle;
+        FoliaBackgroundSection.IsVisible = showFoliaBackground;
         ToolTip.SetTip(SettingsButton, title);
     }
 }

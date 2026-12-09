@@ -172,6 +172,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsSonnetTheme))]
     [NotifyPropertyChangedFor(nameof(IsLumiereTheme))]
     [NotifyPropertyChangedFor(nameof(IsTemperaTheme))]
+    [NotifyPropertyChangedFor(nameof(IsNeonTheme))]
     [NotifyPropertyChangedFor(nameof(IsFoliaThemeActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaLatentMaterialActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaBlurredCoverActive))]
@@ -264,6 +265,8 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     public bool IsLumiereTheme => SelectedThemePreset == NowPlayingThemePreset.Lumiere;
 
     public bool IsTemperaTheme => SelectedThemePreset == NowPlayingThemePreset.Tempera;
+
+    public bool IsNeonTheme => SelectedThemePreset == NowPlayingThemePreset.Neon;
 
     public bool IsFoliaThemeActive => IsOpen && (IsFumeTheme || IsSonnetTheme || IsLumiereTheme || IsTemperaTheme);
 
@@ -561,7 +564,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        if (value is NowPlayingThemePreset.Pendolo or NowPlayingThemePreset.Fume or NowPlayingThemePreset.Sonnet or NowPlayingThemePreset.Lumiere or NowPlayingThemePreset.Tempera)
+        if (value is NowPlayingThemePreset.Pendolo or NowPlayingThemePreset.Fume or NowPlayingThemePreset.Sonnet or NowPlayingThemePreset.Lumiere or NowPlayingThemePreset.Tempera or NowPlayingThemePreset.Neon)
             IsPortraitModeEnabled = false;
 
         if (_isInitializing)

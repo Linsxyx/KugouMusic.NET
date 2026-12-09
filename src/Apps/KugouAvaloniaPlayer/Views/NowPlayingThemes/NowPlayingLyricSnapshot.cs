@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using AvaloniaLyrics;
 using AvaloniaSilkEffects.Lumiere;
+using AvaloniaSilkEffects.Neon;
 using AvaloniaSilkEffects.Sonnet;
 
 namespace KugouAvaloniaPlayer.Views.NowPlayingThemes;
@@ -11,10 +12,15 @@ internal sealed class NowPlayingLyricSnapshot(IReadOnlyList<LyricLine> lines, do
 {
     private IReadOnlyList<LumiereLine>? _lumiere;
     private IReadOnlyList<SonnetLine>? _sonnet;
+    private IReadOnlyList<NeonLine>? _neon;
 
     public IReadOnlyList<LumiereLine> LumiereLines => _lumiere ??= Project(
         static (text, start, end) => new LumiereWord(text, start, end),
         static (text, start, end, words) => new LumiereLine(text, start, end, words));
+
+    public IReadOnlyList<NeonLine> NeonLines => _neon ??= Project(
+        static (text, start, end) => new NeonWord(text, start, end),
+        static (text, start, end, words) => new NeonLine(text, start, end, words));
 
     public IReadOnlyList<SonnetLine> SonnetLines => _sonnet ??= BuildSonnet();
 

@@ -14,6 +14,10 @@ internal sealed class GlGpuDevice : GpuDevice
     private readonly Dictionary<GpuVertexLayout, uint> _streamVaos = [];
     private nuint _streamCapacity;
     private readonly GlGpuResource _streamLedger = new();
+    private readonly uint _instanceVbo;
+    private readonly Dictionary<GpuVertexLayout, uint> _instanceVaos = [];
+    private nuint _instanceCapacity;
+    private readonly GlGpuResource _instanceLedger = new();
 
     // Applied-state cache; null / -1 means unknown.
     private uint? _boundFramebuffer;
@@ -42,6 +46,7 @@ internal sealed class GlGpuDevice : GpuDevice
         MaxSamples = Math.Max(1, maxSamples);
         _emptyVao = gl.GenVertexArray();
         _streamVbo = gl.GenBuffer();
+        _instanceVbo = gl.GenBuffer();
     }
 
     public GL Gl { get; }
@@ -55,6 +60,19 @@ internal sealed class GlGpuDevice : GpuDevice
     {
         InvalidateUnit();
         return GlTexture.Create(Gl, width, height, rgba, filter);
+    }
+
+    public override unsafe void UpdateTextureRegion(GpuTexture texture, int x, int y, int width, int height, ReadOnlySpan<byte> rgba)
+    {
+        if (width <= 0 || height <= 0 || rgba.IsEmpty) return;
+        InvalidateUnit();
+        var glTex = (GlTexture)texture;
+        Gl.BindTexture(TextureTarget.Texture2D, glTex.Handle);
+        Gl.PixelStore(PixelStoreParameter.UnpackAlignment, 4);
+        fixed (byte* pixels = rgba)
+            Gl.TexSubImage2D(TextureTarget.Texture2D, 0, x, y, (uint)width, (uint)height,
+                PixelFormat.Rgba, PixelType.UnsignedByte, pixels);
+        Resources.Uploaded(rgba.Length);
     }
 
     public override unsafe GpuBuffer CreateBuffer(ReadOnlySpan<byte> data, bool index)
@@ -175,6 +193,35 @@ internal sealed class GlGpuDevice : GpuDevice
             (void*)(firstIndex * sizeof(uint)));
     }
 
+    public override unsafe void DrawInstanced(GpuShader shader, GpuTopology topology, int vertexCount,
+        GpuVertexLayout instanceLayout, ReadOnlySpan<byte> instances, int instanceCount)
+    {
+        if (vertexCount <= 0 || instanceCount <= 0 || instances.IsEmpty) return;
+        Prepare((GlShader)shader);
+        if (!_instanceVaos.TryGetValue(instanceLayout, out var vao))
+        {
+            vao = Gl.GenVertexArray();
+            Gl.BindVertexArray(vao);
+            Gl.BindBuffer(BufferTargetARB.ArrayBuffer, _instanceVbo);
+            ConfigureAttributes(instanceLayout, divisor: 1);
+            _instanceVaos.Add(instanceLayout, vao);
+            _vao = vao;
+        }
+        BindVao(vao);
+        Gl.BindBuffer(BufferTargetARB.ArrayBuffer, _instanceVbo);
+        var bytes = (nuint)instances.Length;
+        if (bytes > _instanceCapacity)
+        {
+            _instanceCapacity = EffectPrimitiveRenderer.GrowCapacity(bytes);
+            Gl.BufferData(BufferTargetARB.ArrayBuffer, _instanceCapacity, null, BufferUsageARB.StreamDraw);
+            Resources.Buffer(_instanceLedger.Id, (long)_instanceCapacity);
+        }
+        fixed (byte* data = instances)
+            Gl.BufferSubData(BufferTargetARB.ArrayBuffer, 0, bytes, data);
+        Resources.Uploaded(instances.Length);
+        Gl.DrawArraysInstanced(Primitive(topology), 0, (uint)vertexCount, (uint)instanceCount);
+    }
+
     public override void Resolve(GpuRenderTarget source, GpuRenderTarget destination)
     {
         var from = (GlRenderTarget)source;
@@ -193,7 +240,7 @@ internal sealed class GlGpuDevice : GpuDevice
         SetTarget(destination);
     }
 
-    internal void ConfigureAttributes(GpuVertexLayout layout)
+    internal void ConfigureAttributes(GpuVertexLayout layout, uint divisor = 0)
     {
         foreach (var attribute in layout.Attributes)
         {
@@ -203,6 +250,8 @@ internal sealed class GlGpuDevice : GpuDevice
                     (uint)layout.Stride, (void*)attribute.Offset);
             }
             Gl.EnableVertexAttribArray((uint)attribute.Location);
+            if (divisor > 0)
+                Gl.VertexAttribDivisor((uint)attribute.Location, divisor);
         }
     }
 
@@ -391,9 +440,13 @@ internal sealed class GlGpuDevice : GpuDevice
     {
         foreach (var vao in _streamVaos.Values) Gl.DeleteVertexArray(vao);
         _streamVaos.Clear();
+        foreach (var vao in _instanceVaos.Values) Gl.DeleteVertexArray(vao);
+        _instanceVaos.Clear();
         Gl.DeleteVertexArray(_emptyVao);
         Gl.DeleteBuffer(_streamVbo);
+        Gl.DeleteBuffer(_instanceVbo);
         Resources.ReleaseBuffer(_streamLedger.Id);
+        Resources.ReleaseBuffer(_instanceLedger.Id);
     }
 
     /// <summary>A ledger identity for storage the device owns directly.</summary>

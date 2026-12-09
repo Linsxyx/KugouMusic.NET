@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:behaviors="using:KugouAvaloniaPlayer.Behaviors"
+             xmlns:themes="using:KugouAvaloniaPlayer.Views.NowPlayingThemes"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             x:Class="KugouAvaloniaPlayer.Views.NowPlayingThemes.NeonNowPlayingThemeView"
+             x:DataType="vm:NowPlayingViewModel"
+             ClipToBounds="True">
+    <Grid>
+        <Image x:Name="CoverSamplerImage"
+               Width="1"
+               Height="1"
+               Opacity="0"
+               IsHitTestVisible="False"
+               behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
+               behaviors:LocalArtworkImageBehavior.DecodePixelWidth="50"
+               behaviors:LocalArtworkImageBehavior.UseDefaultFallback="False"
+               behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsNeonTheme}"
+               behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
+               behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsNeonTheme}" />
+        <themes:SilkNowPlayingThemeShell x:Name="ThemeShell" Preset="Neon" />
+    </Grid>
+</UserControl>

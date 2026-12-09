@@ -80,6 +80,7 @@ internal abstract class GpuDevice : IDisposable
     public GpuStencil Stencil { get; private set; }
 
     public abstract GpuTexture CreateTexture(int width, int height, ReadOnlySpan<byte> rgba, GpuFilter filter);
+    public abstract void UpdateTextureRegion(GpuTexture texture, int x, int y, int width, int height, ReadOnlySpan<byte> rgba);
     public abstract GpuBuffer CreateBuffer(ReadOnlySpan<byte> data, bool index);
     public abstract GpuShader CreateShader(string vertexSource, string fragmentSource, string name);
     /// <summary>Requests stencil-mask storage when true. Effects never test or write depth.</summary>
@@ -115,9 +116,16 @@ internal abstract class GpuDevice : IDisposable
     public abstract void Draw(GpuShader shader, GpuVertexLayout layout, GpuBuffer vertices, int firstVertex, int vertexCount);
     public abstract void DrawIndexed(GpuShader shader, GpuVertexLayout layout, GpuBuffer vertices, GpuBuffer indices,
         int firstIndex, int indexCount);
+    /// <summary>Draws <paramref name="instanceCount"/> procedural primitives with per-instance attributes (divisor = 1).</summary>
+    public abstract void DrawInstanced(GpuShader shader, GpuTopology topology, int vertexCount,
+        GpuVertexLayout instanceLayout, ReadOnlySpan<byte> instances, int instanceCount);
 
     public void Draw<T>(GpuShader shader, GpuVertexLayout layout, ReadOnlySpan<T> vertices) where T : unmanaged =>
         Draw(shader, layout, MemoryMarshal.AsBytes(vertices), vertices.Length);
+
+    public void DrawInstanced<T>(GpuShader shader, GpuTopology topology, int vertexCount,
+        GpuVertexLayout instanceLayout, ReadOnlySpan<T> instances) where T : unmanaged =>
+        DrawInstanced(shader, topology, vertexCount, instanceLayout, MemoryMarshal.AsBytes(instances), instances.Length);
 
     /// <summary>
     /// Copies <paramref name="source"/>'s color into an equally sized single-sample target, resolving it when
@@ -241,6 +249,17 @@ internal abstract class GpuShader : GpuResource
     /// <summary>A 2D affine transform as a column-major mat3.</summary>
     public void SetMatrix(string name, Matrix3x2 m) =>
         SetFloats(name, [m.M11, m.M12, 0, m.M21, m.M22, 0, m.M31, m.M32, 1], 9);
+
+    /// <summary>Uploads a System.Numerics row-vector <see cref="Matrix4x4"/> so GLSL <c>uMatrix * v</c> matches <see cref="Vector4.Transform(Vector4, Matrix4x4)"/>.</summary>
+    public void SetMatrix(string name, Matrix4x4 m)
+    {
+        var s = _scratch;
+        s[0] = m.M11; s[1] = m.M12; s[2] = m.M13; s[3] = m.M14;
+        s[4] = m.M21; s[5] = m.M22; s[6] = m.M23; s[7] = m.M24;
+        s[8] = m.M31; s[9] = m.M32; s[10] = m.M33; s[11] = m.M34;
+        s[12] = m.M41; s[13] = m.M42; s[14] = m.M43; s[15] = m.M44;
+        SetFloats(name, s, 16);
+    }
 
     /// <summary>Uploads <paramref name="m"/>'s rows as the matrix columns (glUniformMatrix4fv with transpose).</summary>
     public void SetMatrixTransposed(string name, Matrix4x4 m)
