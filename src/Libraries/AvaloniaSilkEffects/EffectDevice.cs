@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using AvaloniaSilkEffects.Engine;
 using AvaloniaSilkEffects.Gpu;
 using AvaloniaSilkEffects.Gpu.OpenGl;
 using Silk.NET.OpenGL;
@@ -35,10 +36,11 @@ public sealed class EffectDevice : IDisposable
         in EffectFrame frame,
         int targetFramebuffer,
         EffectColor clearColor,
-        double prepareMilliseconds = 0, long prepareAllocatedBytes = 0)
+        double prepareMilliseconds = 0, long prepareAllocatedBytes = 0,
+        IBackdropPass? backdrop = null)
     {
         Render(scene, frame, Gpu.WrapFramebuffer(targetFramebuffer, frame.PixelSize.Width, frame.PixelSize.Height),
-            clearColor, prepareMilliseconds, prepareAllocatedBytes);
+            clearColor, prepareMilliseconds, prepareAllocatedBytes, backdrop);
     }
 
     internal void Render(
@@ -46,7 +48,8 @@ public sealed class EffectDevice : IDisposable
         in EffectFrame frame,
         GpuRenderTarget output,
         EffectColor clearColor,
-        double prepareMilliseconds = 0, long prepareAllocatedBytes = 0)
+        double prepareMilliseconds = 0, long prepareAllocatedBytes = 0,
+        IBackdropPass? backdrop = null)
     {
         ThrowIfDisposed();
         var started = Stopwatch.GetTimestamp();
@@ -56,18 +59,34 @@ public sealed class EffectDevice : IDisposable
         Textures.BeginFrame();
         try
         {
+            backdrop?.Update(frame);
             scene.Update(frame);
             var updated = Stopwatch.GetTimestamp();
+
+            Primitives.Begin(frame.PixelSize.Width, frame.PixelSize.Height);
+            _renderContext.PixelSize = frame.PixelSize;
+
+            // 单上下文背景通道：先在输出帧缓冲上绘制背景，再把前景（及其独立后处理）无缝预乘合成叠加其上
+            if (backdrop is not null)
+            {
+                Gpu.SetTarget(output);
+                Gpu.SetBlend(GpuBlend.None);
+                Gpu.Clear(clearColor.Premultiplied(), stencil: true);
+                backdrop.Render(_renderContext);
+                Primitives.Flush();
+                Gpu.SetBlend(GpuBlend.Alpha);
+            }
+
             var postProcessingEnabled = PostProcess.IsEnabled;
             _postProcessPipeline.Begin(
                 frame.PixelSize.Width, frame.PixelSize.Height,
-                clearColor, postProcessingEnabled, PostProcess.ResolutionScale, PostProcess.MultisampleCount);
-            Primitives.Begin(frame.PixelSize.Width, frame.PixelSize.Height);
-            _renderContext.PixelSize = frame.PixelSize;
+                backdrop is not null ? EffectColor.Transparent : clearColor,
+                postProcessingEnabled, PostProcess.ResolutionScale, PostProcess.MultisampleCount,
+                clearColorAttachment: backdrop is null);
             scene.Render(_renderContext);
             Primitives.Flush();
             var drawn = Stopwatch.GetTimestamp();
-            _postProcessPipeline.End(output, PostProcess);
+            _postProcessPipeline.End(output, PostProcess, blendOverOutput: backdrop is not null);
             var postProcessed = Stopwatch.GetTimestamp();
             Textures.Collect();
             var collected = Stopwatch.GetTimestamp();

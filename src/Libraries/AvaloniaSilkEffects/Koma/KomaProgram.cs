@@ -18,7 +18,9 @@ public sealed record KomaTheme(
     string FontFamily,
     KomaColorMode ColorMode = KomaColorMode.PaperWhite,
     EffectColor? AccentColor = null,
-    bool EnablePolarityFlips = true)
+    bool EnablePolarityFlips = true,
+    float CameraIntensity = 1.0f,
+    bool EnableKineticFx = true)
 {
     public KomaPalette ResolvePalette() => KomaPalette.Create(ColorMode, AccentColor);
 }

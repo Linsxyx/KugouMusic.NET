@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Avalonia;
+using AvaloniaSilkEffects.Engine;
 using AvaloniaSilkEffects.Gpu;
 
 // Koma（帧画）MAD 特效场景：5 种华丽 3D 入场 + 5 种炸裂退场 + 残影重影 + 主角冲击波 + 3D 速度线隧道 + 全屏斜切刀光
@@ -47,12 +48,15 @@ public sealed class KomaEffectScene : EffectScene
 
     private KomaSongContext _song;
     private KomaSongContext? _pendingSong;
-    private KomaSdfAtlas? _atlas;
+    private VectorGlyphAtlas? _atlas;
+    private AudioSpectrumTexture? _spectrumTexture;
+    private InstancedPrimitives3D? _instanced3D;
     private GpuShader? _backdropShader;
     private GpuShader? _glyphShader;
     private GpuShader? _vectorShader;
 
-    private AudioBeatDetector _beat;
+    private readonly MusicFeatureAnalyzer _audioAnalyzer = new();
+    private MusicVisualState _musicState;
     private KomaCameraState _camera;
     private PixelSize _pixelSize = new(1280, 720);
     private double _time;
@@ -66,15 +70,30 @@ public sealed class KomaEffectScene : EffectScene
 
     public KomaSongContext Song => _song;
     public int ActiveShotIndex => _activeShotIndex;
-    public KomaAudioFrame Audio { get; set; }
+    public MusicVisualInput AudioInput { get; set; }
+    public KomaAudioFrame Audio
+    {
+        get => new(AudioInput.Energy, AudioInput.Bass, AudioInput.Vocal);
+        set => AudioInput = new MusicVisualInput(value.Energy, value.Bass, value.Vocal);
+    }
 
     public void SetSong(KomaSongContext next) => _pendingSong = next;
+
+    /// <summary>实时更新主题视觉参数（基调/运镜烈度/反相/空间粒子），不清空排版缓存、不中断当前动画。</summary>
+    public void UpdateTheme(KomaTheme nextTheme)
+    {
+        if (_pendingSong is not null)
+            _pendingSong = _pendingSong with { Theme = nextTheme };
+        _song = _song with { Theme = nextTheme };
+    }
 
     public override void Initialize(EffectDevice device)
     {
         base.Initialize(device);
         var gpu = device.Gpu;
-        _atlas = new KomaSdfAtlas(gpu);
+        _atlas = new VectorGlyphAtlas(gpu);
+        _spectrumTexture = new AudioSpectrumTexture(gpu);
+        _instanced3D = new InstancedPrimitives3D(gpu);
         _backdropShader = gpu.CreateShader(KomaShaders.FullscreenVertex, KomaShaders.BackdropFragment, "koma-backdrop");
         _glyphShader = gpu.CreateShader(KomaShaders.GlyphVertex, KomaShaders.GlyphFragment, "koma-sdf-glyph");
         _vectorShader = gpu.CreateShader(KomaShaders.Vector3DVertex, KomaShaders.Vector3DFragment, "koma-vector-3d");
@@ -92,21 +111,24 @@ public sealed class KomaEffectScene : EffectScene
             _song = next;
             _pendingSong = null;
             _layoutCache.Clear();
-            _beat.Reset();
+            _audioAnalyzer.Reset();
+            _musicState = default;
             _activeShotIndex = -1;
         }
 
         _time = frame.Elapsed.TotalSeconds;
         var dt = (float)Math.Clamp(frame.Delta.TotalSeconds, 0.0, 0.08);
-        _beat.Update(Audio, dt);
+        _musicState = _audioAnalyzer.Update(AudioInput, dt);
+        _spectrumTexture?.Upload(_audioAnalyzer);
 
         var program = _song.Program;
         _activeShotIndex = program.ShotIndexAt(_time);
 
         var aspect = _pixelSize.Width / (float)Math.Max(1, _pixelSize.Height);
-        _camera = KomaCamera.Evaluate(program, _activeShotIndex, _time, aspect, _beat.BeatImpulse, _beat.Energy);
+        var camIntensity = Math.Clamp(_song.Theme.CameraIntensity, 0.25f, 1.6f);
+        _camera = KomaCamera.Evaluate(program, _activeShotIndex, _time, aspect, _musicState.BeatImpulse, _musicState.Energy, camIntensity);
 
-        // 强化后处理：甩镜时大力拉高径向模糊、广角桶形畸变与棱镜色散，给足 AE 级冲击感
+        // 强化后处理：甩镜时按运镜烈度联动径向模糊、广角桶形畸变与棱镜色散
         var post = Device.PostProcess;
         post.Reset();
         post.MultisampleCount = 4;
@@ -116,12 +138,12 @@ public sealed class KomaEffectScene : EffectScene
         post.Time = (float)_time;
         post.Seed = MathF.Floor((float)(_time * 24.0)) * 0.37f;
 
-        var rush = _camera.TransitionVelocity;
-        var heroPulse = _camera.HeroShake;
-        if (rush > 0.02f || heroPulse > 0.05f || _beat.BeatImpulse > 0.35f)
+        var rush = _camera.TransitionVelocity * camIntensity;
+        var heroPulse = _camera.HeroPulse;
+        if (rush > 0.02f || heroPulse > 0.05f || _musicState.BeatImpulse > 0.35f)
         {
             post.ZoomBlur = MathF.Min(0.48f, rush * 0.44f);
-            post.RgbSplit = MathF.Min(0.65f, rush * 0.52f + heroPulse * 0.18f + _beat.BeatImpulse * 0.16f);
+            post.RgbSplit = MathF.Min(0.65f, rush * 0.52f + heroPulse * 0.18f + _musicState.BeatImpulse * 0.16f);
             post.LensDistortion = MathF.Min(0.38f, rush * 0.34f);
             post.LensDispersion = MathF.Min(0.45f, rush * 0.38f + heroPulse * 0.12f);
         }
@@ -145,7 +167,7 @@ public sealed class KomaEffectScene : EffectScene
         var activePalette = ResolveActivePalette();
         if (activePalette.IsDark)
         {
-            post.Bloom = 0.22f + _beat.BeatImpulse * 0.16f + heroPulse * 0.10f;
+            post.Bloom = 0.22f + _musicState.BeatImpulse * 0.16f + heroPulse * 0.10f;
             post.BloomThreshold = 0.68f;
             post.BloomRadius = 0.60f;
             post.BloomStreak = 0.12f + heroPulse * 0.08f;
@@ -163,8 +185,9 @@ public sealed class KomaEffectScene : EffectScene
         // 1. 全屏纸面 / 炭墨背景
         DrawBackdrop(gpu, palette, context.PixelSize);
 
-        // 2. 3D 动感背景层：飘浮 3D 几何碎片 + 高速径向速度线隧道
-        DrawKineticBackground3D(gpu, palette);
+        // 2. 3D 动感背景层：飘浮 3D 几何碎片 + 高速径向速度线隧道（受主题开关控制）
+        if (_song.Theme.EnableKineticFx)
+            DrawKineticBackground3D(gpu, palette);
 
         // 3. 渲染可见窗口内的镜头：下一句远景预告 -> 当前句（含主角冲击波）-> 退场句（炸裂/斜斩/穿镜/撕裂）
         var program = _song.Program;
@@ -239,24 +262,26 @@ public sealed class KomaEffectScene : EffectScene
         s.Set("uResolution", size.Width, size.Height);
         s.Set("uCameraShift", _camera.BackdropShift);
         s.Set("uTime", (float)_time);
-        s.Set("uBass", _beat.Bass);
-        s.Set("uBeat", MathF.Max(_beat.BeatImpulse, _camera.HeroShake));
+        s.Set("uBass", _musicState.Bass);
+        s.Set("uBeat", MathF.Max(_musicState.BeatImpulse, _camera.HeroPulse));
         s.Set("uIsDark", palette.IsDark ? 1f : 0f);
+        s.SetTexture("uSpectrum", _spectrumTexture?.Texture);
         gpu.DrawFullscreen(s);
         Device.Primitives.RecordExternalDrawCalls(1);
     }
 
     /// <summary>
-    /// 3D 动感空间层：在摄影机走廊里漂浮的旋转几何纸片/三角碎屑 + 切镜/重拍瞬间爆发的 3D 径向速度线隧道。
+    /// 3D 动感空间层：通过 Engine.InstancedPrimitives3D 硬件实例化单批渲染空间悬浮碎片 + 3D 径向速度线隧道。
     /// </summary>
     private void DrawKineticBackground3D(GpuDevice gpu, in KomaPalette palette)
     {
         _vectorVertices.Clear();
+        _instanced3D?.Clear();
         var basePos = _camera.Target;
         var anchorIdx = Math.Max(0, _activeShotIndex);
 
-        // A. 3D 空间悬浮旋转碎片（分布在深景与前景，镜头甩动时产生极强立体视差）
-        for (var i = 0; i < 20; i++)
+        // A. 3D 空间悬浮旋转碎片（通过 OpenGL 3.3 glDrawArraysInstanced 硬件实例化单批提交）
+        for (var i = 0; i < 24; i++)
         {
             var r = new DeterministicRandom((uint)((anchorIdx * 131 + i) * 7919 + 17));
             var rx = r.NextSingle() * 1600f - 800f;
@@ -272,14 +297,18 @@ public sealed class KomaEffectScene : EffectScene
             var isAccent = (i % 4 == 0);
             var col = WithAlpha(isAccent ? palette.Accent : palette.Ink, isAccent ? 0.52f : 0.14f);
             var spin = Quaternion.CreateFromYawPitchRoll(drift * 1.1f, drift * 0.7f, drift * 0.9f);
-            if ((i & 1) == 0)
-                AddWorldTriangle3D(center, sz, spin, col);
-            else
-                AddWorldQuad3D(center, new Vector2(sz * 1.6f, sz * 0.45f), spin, col);
+            if (_instanced3D is not null)
+            {
+                if ((i & 1) == 0) _instanced3D.AddTriangle(center, sz, spin, col);
+                else _instanced3D.AddQuad(center, new Vector2(sz * 1.6f, sz * 0.45f), spin, col);
+            }
         }
 
-        // B. 高速 3D 速度线隧道（甩镜、穿镜、主角砸屏或强鼓点时瞬间炸出！）
-        var speedEnergy = MathF.Max(_camera.TransitionVelocity, MathF.Max(_camera.HeroShake * 0.95f, _beat.BeatImpulse * 0.75f));
+        if (_instanced3D is not null)
+            Device.Primitives.RecordExternalDrawCalls(_instanced3D.Flush(_camera.ViewProj));
+
+        // B. 高速 3D 速度线隧道（甩镜、穿镜、主角脉动或强鼓点时爆发）
+        var speedEnergy = MathF.Max(_camera.TransitionVelocity, MathF.Max(_camera.HeroPulse * 0.75f, _musicState.BeatImpulse * 0.75f));
         if (speedEnergy > 0.08f)
         {
             const int streakCount = 34;
@@ -480,7 +509,7 @@ public sealed class KomaEffectScene : EffectScene
 
             EmitGlyph3D(
                 shot,
-                ghost with { Position = ghost.Position + stageShift2D, FontSize = ghost.FontSize * (ghostScale + _camera.HeroShake * 0.04f), DepthOffset = ghost.DepthOffset + explodePush },
+                ghost with { Position = ghost.Position + stageShift2D, FontSize = ghost.FontSize * (ghostScale + _camera.HeroPulse * 0.04f), DepthOffset = ghost.DepthOffset + explodePush },
                 localRotation3D: gRot,
                 mode: 2f,
                 strokeWidth: 0.036f,
@@ -729,7 +758,7 @@ public sealed class KomaEffectScene : EffectScene
                 // 延音柔和呼吸
                 if (elapsed > enterDur && elapsed < dur)
                 {
-                    var breathScale = 1f + MathF.Sin((float)((elapsed - enterDur) * 5.2)) * 0.018f * (0.4f + _beat.Vocal);
+                    var breathScale = 1f + MathF.Sin((float)((elapsed - enterDur) * 5.2)) * 0.018f * (0.4f + _musicState.Vocal);
                     scaleX *= breathScale;
                     scaleY *= breathScale;
                 }
@@ -896,13 +925,14 @@ public sealed class KomaEffectScene : EffectScene
         FlushVectors(gpu);
     }
 
-    /// <summary>退场炸裂时向四面八方飞溅的 3D 翻滚碎片与灰烬粒子。</summary>
+    /// <summary>退场炸裂时通过 Engine.InstancedPrimitives3D 硬件实例化单批发射的 3D 翻滚碎片与灰烬粒子。</summary>
     private void DrawExitShards3D(GpuDevice gpu, KomaShot shot, KomaShotLayout layout, in KomaPalette palette, float exitProgress)
     {
-        _vectorVertices.Clear();
+        if (_instanced3D is null) return;
+        _instanced3D.Clear();
         var fade = 1f - exitProgress;
         var isBurn = shot.Exit == KomaExitKind.InkBurnDissolve;
-        const int count = 28;
+        const int count = 36;
         for (var i = 0; i < count; i++)
         {
             var r = new DeterministicRandom((uint)(shot.Index * 311 + i * 977 + 5));
@@ -918,12 +948,10 @@ public sealed class KomaEffectScene : EffectScene
             var sz = (isBurn ? 8f + r.NextSingle() * 12f : 14f + r.NextSingle() * 28f) * (0.35f + fade * 0.65f);
             var isAcc = isBurn ? (i % 2 == 0) : (i % 3 == 0);
             var col = WithAlpha(isAcc ? palette.Accent : palette.Ink, fade * 0.92f);
-            if ((i & 1) == 0)
-                AddWorldTriangle3D(world, sz, spin, col);
-            else
-                AddWorldQuad3D(world, new Vector2(sz * 1.5f, sz * 0.45f), spin, col);
+            if ((i & 1) == 0) _instanced3D.AddTriangle(world, sz, spin, col);
+            else _instanced3D.AddQuad(world, new Vector2(sz * 1.5f, sz * 0.45f), spin, col);
         }
-        FlushVectors(gpu);
+        Device.Primitives.RecordExternalDrawCalls(_instanced3D.Flush(_camera.ViewProj));
     }
 
     /// <summary>全屏斜切几何刀光快门（BladeSlashCut 切镜瞬间横扫视口的华丽黑/点睛色幕布）。</summary>
@@ -966,12 +994,10 @@ public sealed class KomaEffectScene : EffectScene
             label = label[..26];
 
         _glyphVertices.Clear();
-        // 动态按当前窗口宽高比计算焦平面可视半宽/半高，确保在 16:10 / 4:3 等任意窗口下页码永不裁出左边！
-        var aspect = _pixelSize.Width / (float)Math.Max(1, _pixelSize.Height);
-        var halfH = _camera.FocusDistance * MathF.Tan(_camera.FovRadians * 0.5f);
-        var halfW = halfH * aspect;
-        var cursorX = -halfW + 34f;
-        var y = halfH - 34f;
+        // 直接复用 Engine.Camera3D 的焦平面可视半宽/半高，确保在 16:10 / 4:3 等任意窗口下页码永不裁边
+        var extents = _camera.Frame.FocusHalfExtents;
+        var cursorX = -extents.X + 34f;
+        var y = extents.Y - 34f;
         var fontSize = 15f;
         var stampColor = WithAlpha(palette.MutedInk, 0.58f);
 
@@ -990,7 +1016,7 @@ public sealed class KomaEffectScene : EffectScene
         FlushGlyphs(gpu, palette);
     }
 
-    private void EmitScreenPinnedGlyph(KomaGlyphPlacement g, KomaGlyphMetrics m, EffectColor fill, EffectColor paper)
+    private void EmitScreenPinnedGlyph(KomaGlyphPlacement g, VectorGlyphMetrics m, EffectColor fill, EffectColor paper)
     {
         var center = _camera.Eye + _camera.Forward * _camera.FocusDistance
                    + _camera.Right * g.Position.X
@@ -1443,10 +1469,14 @@ public sealed class KomaEffectScene : EffectScene
         _disposed = true;
         _layoutCache.Clear();
         _atlas?.Dispose();
+        _spectrumTexture?.Dispose();
+        _instanced3D?.Dispose();
         _backdropShader?.Dispose();
         _glyphShader?.Dispose();
         _vectorShader?.Dispose();
         _atlas = null;
+        _spectrumTexture = null;
+        _instanced3D = null;
         _backdropShader = null;
         _glyphShader = null;
         _vectorShader = null;

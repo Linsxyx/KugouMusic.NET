@@ -305,6 +305,9 @@ public class AppSettings
 
     public FumeThemeSettings FumeTheme { get; set; } = new();
 
+    /// <summary>各原生播放主题的声明式专属配置键值表（按主题 ID 分组，AOT 序列化安全）。</summary>
+    public Dictionary<string, Dictionary<string, string>> ThemeOptions { get; set; } = new();
+
     public MouseParallaxSettings PendoloMouseParallax { get; set; } = new() { MaxTilt = 16, OriginX = 0.3 };
 
     public MouseParallaxSettings FumeMouseParallax { get; set; } = new();

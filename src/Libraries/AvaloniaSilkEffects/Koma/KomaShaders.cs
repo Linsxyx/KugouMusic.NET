@@ -30,6 +30,7 @@ internal static class KomaShaders
         uniform float uBass;
         uniform float uBeat;
         uniform float uIsDark;
+        uniform sampler2D uSpectrum;
         out vec4 finalColor;
 
         float hash21(vec2 p) {
@@ -54,9 +55,12 @@ internal static class KomaShaders
             float gridAlpha = (uIsDark > 0.5 ? 0.045 : 0.032) * (1.0 - smoothstep(0.25, 0.92, radial));
             col = mix(col, uInkColor.rgb, line * gridAlpha);
 
+            // 采样实时 64-bin FFT 频谱纹理：在底边极克制地映出一道呼吸频谱微光
+            float spec = texture(uSpectrum, vec2(uv.x, 0.5)).g;
+            float specBand = smoothstep(0.18, 0.0, uv.y) * spec * (uIsDark > 0.5 ? 0.16 : 0.09);
             // 节拍瞬态在边缘极轻地呼吸出一丝点睛色
-            float beatHalo = smoothstep(0.32, 1.05, radial) * (uBeat * 0.09 + uBass * 0.03);
-            col = mix(col, uAccentColor.rgb, clamp(beatHalo, 0.0, 0.14));
+            float beatHalo = smoothstep(0.32, 1.05, radial) * (uBeat * 0.09 + uBass * 0.03) + specBand;
+            col = mix(col, uAccentColor.rgb, clamp(beatHalo, 0.0, 0.18));
 
             // 细微印刷纸纤维颗粒
             float grain = (hash21(gl_FragCoord.xy * 0.75 + floor(uTime * 12.0)) - 0.5);

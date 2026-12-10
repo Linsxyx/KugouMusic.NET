@@ -1,13 +1,13 @@
 using System;
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using AvaloniaSilkEffects;
+using AvaloniaSilkEffects.Engine;
 using AvaloniaSilkEffects.Koma;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
 
-// 帧画 (Koma) 主题视图：原生 C# + OpenGL 3.3 非直条平面排版 MAD 场景宿主
+// 帧画 (Koma) 主题视图：原生 C# + OpenGL 3.3 非直条平面排版 MAD 场景宿主，直连 ThemeSettingsStore 实时响应主题专属参数
 
 namespace KugouAvaloniaPlayer.Views.NowPlayingThemes;
 
@@ -15,7 +15,7 @@ public partial class KomaNowPlayingThemeView : UserControl
 {
     private readonly SilkThemePlaybackCoordinator _coordinator;
     private KomaEffectScene? _scene;
-    private NowPlayingViewModel? _hookedVm;
+    private float[] _spectrumBuffer = [];
 
     public KomaNowPlayingThemeView()
     {
@@ -33,47 +33,47 @@ public partial class KomaNowPlayingThemeView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        HookModeToggle();
+        ThemeSettingsStore.OptionChanged += OnThemeOptionChanged;
         _coordinator.OnAttachedToVisualTree();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        UnhookModeToggle();
+        ThemeSettingsStore.OptionChanged -= OnThemeOptionChanged;
         _coordinator.OnDetachedFromVisualTree();
         _scene = null;
         base.OnDetachedFromVisualTree(e);
     }
 
-    protected override void OnDataContextChanged(EventArgs e)
+    private void OnThemeOptionChanged(string themeId, string key)
     {
-        base.OnDataContextChanged(e);
-        UnhookModeToggle();
-        HookModeToggle();
-    }
+        if (!string.Equals(themeId, NowPlayingThemeCatalog.KomaThemeId, StringComparison.Ordinal))
+            return;
 
-    private void HookModeToggle()
-    {
-        if (DataContext is NowPlayingViewModel vm && !ReferenceEquals(_hookedVm, vm))
+        if (_scene is not null && _coordinator.ViewModel is { } vm)
         {
-            _hookedVm = vm;
-            _hookedVm.PropertyChanged += OnViewModelModeChanged;
+            _scene.UpdateTheme(BuildKomaTheme(vm));
+            ThemeShell.Surface.RenderOnce();
         }
     }
 
-    private void UnhookModeToggle()
+    private static KomaTheme BuildKomaTheme(NowPlayingViewModel viewModel)
     {
-        if (_hookedVm is not null)
-        {
-            _hookedVm.PropertyChanged -= OnViewModelModeChanged;
-            _hookedVm = null;
-        }
-    }
+        var lyricColor = viewModel.LyricColor;
+        var accent = new EffectColor(lyricColor.R / 255f, lyricColor.G / 255f, lyricColor.B / 255f, 1f);
+        var colorIdx = ThemeSettingsStore.GetInt(NowPlayingThemeCatalog.KomaThemeId, NowPlayingThemeCatalog.KomaColorModeKey, 0, 0, 1);
+        var colorMode = colorIdx == 1 ? KomaColorMode.CharcoalInk : KomaColorMode.PaperWhite;
+        var cameraIntensity = (float)ThemeSettingsStore.GetDouble(NowPlayingThemeCatalog.KomaThemeId, NowPlayingThemeCatalog.KomaCameraIntensityKey, 1.0, 0.3, 1.5);
+        var polarityFlip = ThemeSettingsStore.GetBool(NowPlayingThemeCatalog.KomaThemeId, NowPlayingThemeCatalog.KomaPolarityFlipKey, true);
+        var kineticFx = ThemeSettingsStore.GetBool(NowPlayingThemeCatalog.KomaThemeId, NowPlayingThemeCatalog.KomaKineticFxKey, true);
 
-    private void OnViewModelModeChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(NowPlayingViewModel.FoliaBackgroundMode))
-            _coordinator.QueueSceneBuild();
+        return new KomaTheme(
+            FontFamily: NowPlayingThemeHelper.ResolveFontFamily(),
+            ColorMode: colorMode,
+            AccentColor: accent,
+            EnablePolarityFlips: polarityFlip,
+            CameraIntensity: cameraIntensity,
+            EnableKineticFx: kineticFx);
     }
 
     private void RebuildScene(PlayerViewModel player, NowPlayingViewModel viewModel)
@@ -86,19 +86,7 @@ public partial class KomaNowPlayingThemeView : UserControl
             lines.Count > 0 ? lines : KomaProgramCompiler.InstrumentalLines(metadata),
             identity);
 
-        var lyricColor = viewModel.LyricColor;
-        var accent = new EffectColor(lyricColor.R / 255f, lyricColor.G / 255f, lyricColor.B / 255f, 1f);
-        var colorMode = viewModel.FoliaBackgroundMode == FoliaVisualizerBackgroundMode.BlurredCover
-            ? KomaColorMode.CharcoalInk
-            : KomaColorMode.PaperWhite;
-
-        var theme = new KomaTheme(
-            FontFamily: NowPlayingThemeHelper.ResolveFontFamily(),
-            ColorMode: colorMode,
-            AccentColor: accent,
-            EnablePolarityFlips: true);
-
-        var context = new KomaSongContext(identity, program, theme, metadata);
+        var context = new KomaSongContext(identity, program, BuildKomaTheme(viewModel), metadata);
 
         if (_scene is null)
         {
@@ -123,17 +111,24 @@ public partial class KomaNowPlayingThemeView : UserControl
         var bars = player.NowPlayingVisualizerBars;
         if (bars.Length == 0)
         {
-            _scene.Audio = default;
+            _scene.AudioInput = default;
             return;
         }
+
+        if (_spectrumBuffer.Length != bars.Length)
+            _spectrumBuffer = new float[bars.Length];
+
+        for (var i = 0; i < bars.Length; i++)
+            _spectrumBuffer[i] = (float)NowPlayingThemeHelper.NormalizeBarHeight(bars[i].Height);
 
         var bassEnd = Math.Max(1, bars.Length / 4);
         var vocalStart = Math.Min(bars.Length - 1, bars.Length / 4);
         var vocalEnd = Math.Max(vocalStart + 1, (bars.Length * 3) / 4);
 
-        _scene.Audio = new KomaAudioFrame(
+        _scene.AudioInput = new MusicVisualInput(
             Energy: (float)NowPlayingThemeHelper.AverageBandEnergy(bars, 0, bars.Length),
             Bass: (float)NowPlayingThemeHelper.AverageBandEnergy(bars, 0, bassEnd),
-            Vocal: (float)NowPlayingThemeHelper.AverageBandEnergy(bars, vocalStart, vocalEnd));
+            Vocal: (float)NowPlayingThemeHelper.AverageBandEnergy(bars, vocalStart, vocalEnd),
+            SpectrumBins: _spectrumBuffer);
     }
 }

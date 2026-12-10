@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:behaviors="using:KugouAvaloniaPlayer.Behaviors"
              xmlns:controls="using:KugouAvaloniaPlayer.Controls"
              xmlns:effects="using:AvaloniaSilkEffects"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
@@ -70,6 +71,15 @@
 
     <ThemeVariantScope RequestedThemeVariant="Dark">
         <Grid x:Name="EffectViewport" ClipToBounds="True">
+            <!-- 单上下文内联动态背景的轻量化封面采样节点（仅在当前主题使用内置动态材质背景时激活） -->
+            <Image x:Name="BackdropCoverProbe"
+                   Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
+                   behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
+                   behaviors:LocalArtworkImageBehavior.DecodePixelWidth="50"
+                   behaviors:LocalArtworkImageBehavior.UseDefaultFallback="False"
+                   behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsFoliaLatentMaterialActive}"
+                   behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
+                   behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsFoliaLatentMaterialActive}" />
             <controls:NativeResolutionHost>
                 <effects:SilkEffectControl x:Name="EffectSurface"
                                            HorizontalAlignment="Stretch"
@@ -124,23 +134,17 @@
                                 <StackPanel Spacing="14">
                                     <StackPanel Spacing="3">
                                         <TextBlock x:Name="SettingsTitle"
-                                                   Text="绘光 设置"
+                                                   Text="主题 设置"
                                                    FontSize="15.5"
                                                    FontWeight="SemiBold"
                                                    Foreground="#FFE8ECF3" />
-                                        <TextBlock Text="背景材质与沉浸模式"
+                                        <TextBlock x:Name="SettingsSubtitle"
+                                                   Text="背景材质与沉浸模式"
                                                    FontSize="11.5"
                                                    Foreground="#8FE8ECF3" />
                                     </StackPanel>
 
-                                    <StackPanel Spacing="6">
-                                        <TextBlock x:Name="BackgroundModeLabel" Classes="SilkThemeSettingsLabel" Text="背景材质" />
-                                        <vela:VelaSegmentedControl HorizontalAlignment="Stretch"
-                                                                   SelectedIndex="{Binding FoliaBackgroundModeIndex, Mode=TwoWay}">
-                                            <vela:VelaSegmentedItem x:Name="BackgroundModeOption0" Content="动态材质" />
-                                            <vela:VelaSegmentedItem x:Name="BackgroundModeOption1" Content="模糊封面" />
-                                        </vela:VelaSegmentedControl>
-                                    </StackPanel>
+                                    <StackPanel x:Name="ThemeOptionsHost" Spacing="12" />
 
                                     <Border Height="1" Background="{DynamicResource VelaGlassDividerBrush}" Margin="0,2" />
 

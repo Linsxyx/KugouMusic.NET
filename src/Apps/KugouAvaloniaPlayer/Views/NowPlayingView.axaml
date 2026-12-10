@@ -228,23 +228,23 @@
                behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
                behaviors:LocalArtworkImageBehavior.DecodePixelWidth="50"
                behaviors:LocalArtworkImageBehavior.UseDefaultFallback="False"
-               behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsFoliaLatentMaterialActive}"
+               behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsExternalLatentBackdropActive}"
                behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
-               behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsFoliaLatentMaterialActive}" />
+               behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsExternalLatentBackdropActive}" />
         <controls:NativeResolutionHost IsHitTestVisible="False">
             <controls:LatentBackgroundControl x:Name="FoliaBackground"
                    Player="{Binding Player}"
                    Cover="{Binding #FoliaCoverImage.Source}"
                    IsSonnet="{Binding IsSonnetTheme}"
-                   IsActive="{Binding IsFoliaLatentMaterialActive}"
-                   IsVisible="{Binding IsFoliaLatentMaterialActive}" />
+                   IsActive="{Binding IsExternalLatentBackdropActive}"
+                   IsVisible="{Binding IsExternalLatentBackdropActive}" />
         </controls:NativeResolutionHost>
         <Grid x:Name="ThemeContentHost" />
         <TextBlock Text="{Binding #FoliaBackground.LastError}"
                    Foreground="#FFFFD4C4" Background="#E0201010"
                    MaxWidth="720" TextWrapping="Wrap" Margin="24,80,24,24"
                    HorizontalAlignment="Center" VerticalAlignment="Top"
-                   IsVisible="{Binding IsFoliaLatentMaterialActive}" IsHitTestVisible="False" />
+                   IsVisible="{Binding IsExternalLatentBackdropActive}" IsHitTestVisible="False" />
 
         <Border x:Name="TitleBarDragRegion"
                 Classes.immersive="{Binding IsImmersiveModeEnabled}"

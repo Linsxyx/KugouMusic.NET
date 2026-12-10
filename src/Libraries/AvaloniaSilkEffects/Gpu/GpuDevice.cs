@@ -41,7 +41,7 @@ internal enum GpuTopology
 /// <summary>A rectangle in target pixels with OpenGL's bottom-left origin.</summary>
 internal readonly record struct GpuRect(int X, int Y, int Width, int Height);
 
-internal readonly record struct GpuVertexAttribute(int Location, int Components, int Offset);
+internal readonly record struct GpuVertexAttribute(int Location, int Components, int Offset, int Divisor = 0);
 
 /// <summary>Interleaved float vertex attributes. Instances are shared and compared by reference.</summary>
 internal sealed class GpuVertexLayout(int stride, params GpuVertexAttribute[] attributes)
@@ -118,9 +118,15 @@ internal abstract class GpuDevice : IDisposable
     public abstract void Draw(GpuShader shader, GpuVertexLayout layout, GpuBuffer vertices, int firstVertex, int vertexCount);
     public abstract void DrawIndexed(GpuShader shader, GpuVertexLayout layout, GpuBuffer vertices, GpuBuffer indices,
         int firstIndex, int indexCount);
+    public abstract void DrawInstanced(GpuShader shader, GpuVertexLayout vertexLayout, GpuBuffer vertices, int vertexCount,
+        GpuVertexLayout instanceLayout, ReadOnlySpan<byte> instances, int instanceCount, GpuTopology topology = GpuTopology.Triangles);
 
     public void Draw<T>(GpuShader shader, GpuVertexLayout layout, ReadOnlySpan<T> vertices) where T : unmanaged =>
         Draw(shader, layout, MemoryMarshal.AsBytes(vertices), vertices.Length);
+
+    public void DrawInstanced<TInstance>(GpuShader shader, GpuVertexLayout vertexLayout, GpuBuffer vertices, int vertexCount,
+        GpuVertexLayout instanceLayout, ReadOnlySpan<TInstance> instances, GpuTopology topology = GpuTopology.Triangles) where TInstance : unmanaged =>
+        DrawInstanced(shader, vertexLayout, vertices, vertexCount, instanceLayout, MemoryMarshal.AsBytes(instances), instances.Length, topology);
 
     /// <summary>
     /// Copies <paramref name="source"/>'s color into an equally sized single-sample target, resolving it when

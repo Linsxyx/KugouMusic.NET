@@ -93,6 +93,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFoliaThemeActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaLatentMaterialActive))]
+    [NotifyPropertyChangedFor(nameof(IsExternalLatentBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaBlurredCoverActive))]
     [NotifyPropertyChangedFor(nameof(IsThemePickerEnabled))]
     public partial bool IsOpen { get; set; }
@@ -158,6 +159,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsFoliaLatentMaterialActive))]
+    [NotifyPropertyChangedFor(nameof(IsExternalLatentBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaBlurredCoverActive))]
     [NotifyPropertyChangedFor(nameof(IsLatentMaterialBackground))]
     [NotifyPropertyChangedFor(nameof(IsBlurredCoverBackground))]
@@ -175,6 +177,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsKomaTheme))]
     [NotifyPropertyChangedFor(nameof(IsFoliaThemeActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaLatentMaterialActive))]
+    [NotifyPropertyChangedFor(nameof(IsExternalLatentBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaBlurredCoverActive))]
     [NotifyPropertyChangedFor(nameof(IsStandardLayoutVisible))]
     [NotifyPropertyChangedFor(nameof(CurrentThemePresetName))]
@@ -268,10 +271,14 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
 
     public bool IsKomaTheme => SelectedThemePreset == NowPlayingThemePreset.Koma;
 
-    public bool IsFoliaThemeActive => IsOpen && (IsFumeTheme || IsSonnetTheme || IsLumiereTheme || IsTemperaTheme);
+    public bool IsFoliaThemeActive => IsOpen && KugouAvaloniaPlayer.Views.NowPlayingThemes.NowPlayingThemeCatalog.Get(SelectedThemePreset).UsesFoliaBackdrop;
 
     public bool IsFoliaLatentMaterialActive =>
         IsFoliaThemeActive && FoliaBackgroundMode == FoliaVisualizerBackgroundMode.LatentMaterial;
+
+    /// <summary>仅非 SilkShell 承载的传统 Folia 主题（如浮名 Fume）才需要外部第二套 OpenGL 背景控件；凝彩/绘光/十四行诗已全部合并进单 OpenGL 上下文。</summary>
+    public bool IsExternalLatentBackdropActive =>
+        IsOpen && IsFumeTheme && FoliaBackgroundMode == FoliaVisualizerBackgroundMode.LatentMaterial;
 
     public bool IsFoliaBlurredCoverActive =>
         IsFoliaThemeActive && FoliaBackgroundMode == FoliaVisualizerBackgroundMode.BlurredCover;
@@ -564,7 +571,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        if (value is NowPlayingThemePreset.Pendolo or NowPlayingThemePreset.Fume or NowPlayingThemePreset.Sonnet or NowPlayingThemePreset.Lumiere or NowPlayingThemePreset.Tempera or NowPlayingThemePreset.Koma)
+        if (!KugouAvaloniaPlayer.Views.NowPlayingThemes.NowPlayingThemeCatalog.Get(value).SupportsPortraitMode)
             IsPortraitModeEnabled = false;
 
         if (_isInitializing)

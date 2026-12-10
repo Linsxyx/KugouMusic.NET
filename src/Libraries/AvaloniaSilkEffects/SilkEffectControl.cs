@@ -5,6 +5,7 @@ using Avalonia.OpenGL;
 using Avalonia.OpenGL.Controls;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using AvaloniaSilkEffects.Engine;
 using Silk.NET.OpenGL;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -24,6 +25,9 @@ public class SilkEffectControl : OpenGlControlBase
 {
     public static readonly StyledProperty<IEffectScene?> SceneProperty =
         AvaloniaProperty.Register<SilkEffectControl, IEffectScene?>(nameof(Scene));
+
+    public static readonly StyledProperty<IBackdropPass?> BackdropPassProperty =
+        AvaloniaProperty.Register<SilkEffectControl, IBackdropPass?>(nameof(BackdropPass));
 
     public static readonly StyledProperty<bool> IsPausedProperty =
         AvaloniaProperty.Register<SilkEffectControl, bool>(nameof(IsPaused));
@@ -57,6 +61,7 @@ public class SilkEffectControl : OpenGlControlBase
     private GL? _gl;
     private EffectDevice? _device;
     private IEffectScene? _activeScene;
+    private IBackdropPass? _activeBackdrop;
     private PixelSize _lastPixelSize;
     private double _lastRenderScaling;
     private TimeSpan _lastPresentationTimestamp;
@@ -73,6 +78,12 @@ public class SilkEffectControl : OpenGlControlBase
     {
         get => GetValue(SceneProperty);
         set => SetValue(SceneProperty, value);
+    }
+
+    public IBackdropPass? BackdropPass
+    {
+        get => GetValue(BackdropPassProperty);
+        set => SetValue(BackdropPassProperty, value);
     }
 
     public bool IsPaused
@@ -169,7 +180,8 @@ public class SilkEffectControl : OpenGlControlBase
             Performance.Reset();
         if (change.Property == SceneProperty || change.Property == IsPausedProperty)
             _lastPresentationTimestamp = default;
-        if (change.Property == SceneProperty || change.Property == IsPausedProperty ||
+        if (change.Property == SceneProperty || change.Property == BackdropPassProperty ||
+            change.Property == IsPausedProperty ||
             change.Property == RenderModeProperty || change.Property == ClearColorProperty ||
             change.Property == TargetFrameRateProperty || change.Property == ContentScaleProperty)
             RenderOnce();
@@ -217,6 +229,7 @@ public class SilkEffectControl : OpenGlControlBase
             InitializeDevice(avaloniaGl);
 
         SwapSceneIfNeeded();
+        SwapBackdropIfNeeded();
         if (_activeScene is null)
             return;
 
@@ -230,6 +243,7 @@ public class SilkEffectControl : OpenGlControlBase
         {
             _lastPixelSize = pixelSize;
             _lastRenderScaling = scaling;
+            _activeBackdrop?.Resize(pixelSize, scaling);
             _activeScene.Resize(pixelSize, scaling);
         }
 
@@ -246,7 +260,7 @@ public class SilkEffectControl : OpenGlControlBase
         var interval = _lastPresentationTimestamp == default || IsPaused
             ? 0 : (presentationTimestamp - _lastPresentationTimestamp).TotalMilliseconds;
         _device.Render(_activeScene, frame, framebuffer, EffectColor.FromAvalonia(ClearColor),
-            prepareMilliseconds, prepareBytes);
+            prepareMilliseconds, prepareBytes, _activeBackdrop);
         _submittedFrames++;
         _lastPresentationTimestamp = presentationTimestamp;
         var fps = interval > 0 ? 1000d / interval : 0;
@@ -354,9 +368,11 @@ public class SilkEffectControl : OpenGlControlBase
     private void ReleaseDevice()
     {
         var scene = _activeScene;
+        var backdrop = _activeBackdrop;
         var device = _device;
         var gl = _gl;
         _activeScene = null;
+        _activeBackdrop = null;
         _device = null;
         _gl = null;
         _lastPixelSize = default;
@@ -364,8 +380,12 @@ public class SilkEffectControl : OpenGlControlBase
         try { scene?.DisposeGpuResources(); }
         finally
         {
-            try { device?.Dispose(); }
-            finally { gl?.Dispose(); }
+            try { backdrop?.DisposeGpuResources(); }
+            finally
+            {
+                try { device?.Dispose(); }
+                finally { gl?.Dispose(); }
+            }
         }
     }
 
@@ -374,6 +394,7 @@ public class SilkEffectControl : OpenGlControlBase
         CancelNextFrameRequest();
         _device?.Abandon();
         _activeScene = null;
+        _activeBackdrop = null;
         _device = null;
         _gl = null;
         _pacer.Reset();
@@ -389,6 +410,17 @@ public class SilkEffectControl : OpenGlControlBase
         _lastPixelSize = default;
         if (_activeScene is not null)
             _activeScene.Initialize(_device!);
+    }
+
+    private void SwapBackdropIfNeeded()
+    {
+        if (ReferenceEquals(_activeBackdrop, BackdropPass))
+            return;
+        _activeBackdrop?.DisposeGpuResources();
+        _activeBackdrop = BackdropPass;
+        _lastPixelSize = default;
+        if (_activeBackdrop is not null)
+            _activeBackdrop.Initialize(_device!);
     }
 
     private void SetError(string? message, Exception? exception = null)

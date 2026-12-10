@@ -39,6 +39,17 @@ public sealed class KomaEffectSceneOpenGlTests
             Assert.NotEqual(program.Shots[i - 1].Composition, program.Shots[i].Composition);
     }
 
+    [Fact]
+    public void KomaCameraRespectsCameraIntensityTuningOption()
+    {
+        var lines = BuildShowcaseLines();
+        var program = KomaProgramCompiler.Compile(lines, "koma-intensity-test");
+        var calm = KomaCamera.Evaluate(program, 1, 3.30, 16f / 9f, 0.8f, 0.6f, cameraIntensity: 0.35f);
+        var wild = KomaCamera.Evaluate(program, 1, 3.30, 16f / 9f, 0.8f, 0.6f, cameraIntensity: 1.45f);
+        Assert.True(wild.FovRadians >= calm.FovRadians);
+        Assert.NotEqual(calm.ViewProj, wild.ViewProj);
+    }
+
     [MacOpenGlFact]
     public unsafe void KomaSceneRendersCleanlyAndRestoresOnSeek()
     {

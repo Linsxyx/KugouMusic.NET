@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
+using AvaloniaSilkEffects.Engine;
 
 // Koma 非直条平面排版导演引擎：将视觉词组编排为 6 套日系文字 PV 构图，并自动挂载贴字微装饰件、纸卡线框与大底字
 
@@ -100,7 +101,7 @@ internal static class KomaLayoutEngine
         public bool IsValid => Max.X > Min.X && Max.Y > Min.Y;
     }
 
-    public static KomaShotLayout Build(KomaShot shot, KomaSdfAtlas atlas, string fontFamily)
+    public static KomaShotLayout Build(KomaShot shot, VectorGlyphAtlas atlas, string fontFamily)
     {
         var rng = new DeterministicRandom(shot.VariantSeed);
         var glyphs = new List<KomaGlyphPlacement>(32);
@@ -169,7 +170,7 @@ internal static class KomaLayoutEngine
     /// </summary>
     private static void BuildStaircasePivot(
         KomaShot shot,
-        KomaSdfAtlas atlas,
+        VectorGlyphAtlas atlas,
         string fontFamily,
         DeterministicRandom rng,
         List<KomaGlyphPlacement> glyphs,
@@ -368,7 +369,7 @@ internal static class KomaLayoutEngine
     /// <summary>主角大字居中偏侧锚定 + 上下紧凑环绕副词组 + 裁切参考线。</summary>
     private static void BuildHeroOrbital(
         KomaShot shot,
-        KomaSdfAtlas atlas,
+        VectorGlyphAtlas atlas,
         string fontFamily,
         DeterministicRandom rng,
         List<KomaGlyphPlacement> glyphs,
@@ -490,7 +491,7 @@ internal static class KomaLayoutEngine
     /// <summary>杂志剪贴卡叠层：白卡黑字与黑卡白字交错拼接，带软投影与交错波浪线。</summary>
     private static void BuildEditorialCardStack(
         KomaShot shot,
-        KomaSdfAtlas atlas,
+        VectorGlyphAtlas atlas,
         string fontFamily,
         DeterministicRandom rng,
         List<KomaGlyphPlacement> glyphs,
@@ -568,7 +569,7 @@ internal static class KomaLayoutEngine
     /// <summary>多层错落阶梯构图：沿陡峭对角轴分 2~3 层阶梯咬合（绝不拉成长条横幅出屏），虚实混排 + 字脚排线 + 导轨虚线。</summary>
     private static void BuildDiagonalStagger(
         KomaShot shot,
-        KomaSdfAtlas atlas,
+        VectorGlyphAtlas atlas,
         string fontFamily,
         DeterministicRandom rng,
         List<KomaGlyphPlacement> glyphs,
@@ -666,7 +667,7 @@ internal static class KomaLayoutEngine
     /// <summary>巨弧依附构图：大半径弧带切过画面边缘，词组沿弧线切线方向展开。</summary>
     private static void BuildArcSpine(
         KomaShot shot,
-        KomaSdfAtlas atlas,
+        VectorGlyphAtlas atlas,
         string fontFamily,
         DeterministicRandom rng,
         List<KomaGlyphPlacement> glyphs,
@@ -743,7 +744,7 @@ internal static class KomaLayoutEngine
     /// <summary>硬件模板斜切反相构图：大斜角分割线横贯中央，词组跨线呈现黑底白字与白底黑字的极致平面张力。</summary>
     private static void BuildStencilSlash(
         KomaShot shot,
-        KomaSdfAtlas atlas,
+        VectorGlyphAtlas atlas,
         string fontFamily,
         DeterministicRandom rng,
         List<KomaGlyphPlacement> glyphs,
@@ -812,7 +813,7 @@ internal static class KomaLayoutEngine
     private static BoxBounds PlaceCluster(
         KomaClusterSpec cluster,
         int clusterIndex,
-        KomaSdfAtlas atlas,
+        VectorGlyphAtlas atlas,
         string fontFamily,
         Vector2 origin,
         float fontSize,
