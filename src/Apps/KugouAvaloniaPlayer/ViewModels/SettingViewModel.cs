@@ -73,6 +73,7 @@ public partial class SettingViewModel : PageViewModelBase
     private readonly IUiPreferencesState _uiPreferencesState;
     private readonly UserClient _userClient;
     private readonly CloudListeningSyncService _cloudListeningSyncService;
+    private readonly CustomDailyRecommendClient _customDailyRecommendClient;
 
     private bool _isApplyingSettingsSnapshot;
     private int _lastAppliedOutputDeviceId = AppSettings.SystemDefaultAudioOutputDeviceId;
@@ -221,17 +222,32 @@ public partial class SettingViewModel : PageViewModelBase
 
     public bool HasGradeStatus => !string.IsNullOrWhiteSpace(GradeStatus);
 
+    [ObservableProperty] public partial bool CustomDailyRecommendEnabled { get; set; }
+    [ObservableProperty] public partial string CustomDailyRecommendUrl { get; set; } = string.Empty;
+    [ObservableProperty] public partial string CustomDailyRecommendToken { get; set; } = string.Empty;
+    [ObservableProperty] public partial DailyRecommendSourceOption SelectedCustomDailyRecommendSource { get; set; } = DailyRecommendSourceOption.All[0];
+    [ObservableProperty] public partial bool IsTestingCustomDailyRecommend { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCustomDailyRecommendStatus))]
+    public partial string CustomDailyRecommendStatus { get; set; } = string.Empty;
+
+    public bool HasCustomDailyRecommendStatus => !string.IsNullOrWhiteSpace(CustomDailyRecommendStatus);
+    public DailyRecommendSourceOption[] AvailableCustomDailyRecommendSources => DailyRecommendSourceOption.All;
+
     public SettingViewModel(PlayerViewModel player, UserClient userClient, LoginClient authClient,
         IKugouDialogManager dialogManager, EqSettingsViewModel eqSettingsViewModel, KgSessionManager sessionManager,
         IGlobalShortcutService globalShortcutService, IGitHubReleaseService releaseService,
         IFolderPickerService folderPickerService, IUiPreferencesState uiPreferencesState,
         IMainWindowService mainWindowService, IMessenger messenger, ITaskbarLyricsService taskbarLyricsService,
         IDesktopLyricWindowService desktopLyricWindowService, INavigationService navigation,
-        CloudListeningSyncService cloudListeningSyncService)
+        CloudListeningSyncService cloudListeningSyncService,
+        CustomDailyRecommendClient customDailyRecommendClient)
     {
         _navigation = navigation;
         _userClient = userClient;
         _cloudListeningSyncService = cloudListeningSyncService;
+        _customDailyRecommendClient = customDailyRecommendClient;
         _authClient = authClient;
         _dialogManager = dialogManager;
         _eqSettingsViewModel = eqSettingsViewModel;
@@ -315,6 +331,7 @@ public partial class SettingViewModel : PageViewModelBase
             NowPlayingBackgroundBlurRadius =
                 Math.Clamp(SettingsManager.Settings.NowPlayingBackgroundBlurRadius, 0.0, 80.0);
             SelectedNowPlayingBackgroundSource = SettingsManager.Settings.NowPlayingBackgroundSource;
+            LoadCustomDailyRecommendFromSettings();
         }
         finally
         {
@@ -1270,6 +1287,7 @@ public partial class SettingViewModel : PageViewModelBase
             NowPlayingBackgroundBlurRadius =
                 Math.Clamp(SettingsManager.Settings.NowPlayingBackgroundBlurRadius, 0.0, 80.0);
             SelectedNowPlayingBackgroundSource = SettingsManager.Settings.NowPlayingBackgroundSource;
+            LoadCustomDailyRecommendFromSettings();
         }
         finally
         {
@@ -1832,6 +1850,113 @@ public partial class SettingViewModel : PageViewModelBase
         var snapshot = SettingsManager.Settings.GlobalShortcuts.Clone();
         snapshot.EnableGlobalShortcuts = EnableGlobalShortcuts;
         return snapshot;
+    }
+
+    private void LoadCustomDailyRecommendFromSettings()
+    {
+        var cfg = SettingsManager.Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        CustomDailyRecommendEnabled = cfg.Enabled;
+        CustomDailyRecommendUrl = cfg.Url ?? string.Empty;
+        CustomDailyRecommendToken = cfg.BearerToken ?? string.Empty;
+        SelectedCustomDailyRecommendSource = DailyRecommendSourceOption.Find(cfg.DefaultSource);
+    }
+
+    partial void OnCustomDailyRecommendEnabledChanged(bool value)
+    {
+        if (_isApplyingSettingsSnapshot)
+            return;
+
+        SettingsManager.Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        SettingsManager.Settings.CustomDailyRecommend.Enabled = value;
+        SettingsManager.Save();
+        _messenger.Send(new CustomDailyRecommendSettingsChangedEvent());
+    }
+
+    partial void OnSelectedCustomDailyRecommendSourceChanged(DailyRecommendSourceOption value)
+    {
+        if (_isApplyingSettingsSnapshot || value is null)
+            return;
+
+        SettingsManager.Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        SettingsManager.Settings.CustomDailyRecommend.DefaultSource = CustomDailyRecommendClient.NormalizeSource(value.Key);
+        SettingsManager.Save();
+        _messenger.Send(new CustomDailyRecommendSettingsChangedEvent());
+    }
+
+    [RelayCommand]
+    private void SaveCustomDailyRecommendSettings()
+    {
+        var url = CustomDailyRecommendUrl?.Trim() ?? string.Empty;
+        var token = CustomDailyRecommendToken?.Trim() ?? string.Empty;
+        var sourceKey = CustomDailyRecommendClient.NormalizeSource(SelectedCustomDailyRecommendSource?.Key);
+
+        if (CustomDailyRecommendEnabled && !string.IsNullOrWhiteSpace(url))
+        {
+            try
+            {
+                _ = CustomDailyRecommendClient.BuildRequestUri(url, sourceKey);
+            }
+            catch (ArgumentException ex)
+            {
+                CustomDailyRecommendStatus = ex.Message;
+                return;
+            }
+        }
+
+        CustomDailyRecommendUrl = url;
+        CustomDailyRecommendToken = token;
+
+        var cfg = SettingsManager.Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        cfg.Enabled = CustomDailyRecommendEnabled;
+        cfg.Url = url;
+        cfg.BearerToken = token;
+        cfg.DefaultSource = sourceKey;
+        SettingsManager.Save();
+        _messenger.Send(new CustomDailyRecommendSettingsChangedEvent());
+        CustomDailyRecommendStatus = "已保存并应用到每日推荐。";
+    }
+
+    [RelayCommand]
+    private async Task TestCustomDailyRecommendAsync()
+    {
+        if (IsTestingCustomDailyRecommend)
+            return;
+
+        var url = CustomDailyRecommendUrl?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            CustomDailyRecommendStatus = "请先填写自定义日推服务地址。";
+            return;
+        }
+
+        IsTestingCustomDailyRecommend = true;
+        CustomDailyRecommendStatus = "正在测试连接...";
+        try
+        {
+            var sourceKey = CustomDailyRecommendClient.NormalizeSource(SelectedCustomDailyRecommendSource?.Key);
+            var probeSource = sourceKey == "kugou" ? "all" : sourceKey;
+            var response = await _customDailyRecommendClient.FetchAsync(
+                new CustomDailyRecommendOptions(url, CustomDailyRecommendToken?.Trim(), probeSource, TimeSpan.FromSeconds(10)));
+
+            var count = response?.Songs.Count ?? 0;
+            if (count == 0)
+            {
+                CustomDailyRecommendStatus = $"连接成功，但返回歌曲数为 0（{response?.SubTitle ?? "请先在服务端控制台同步数据"}）。";
+            }
+            else
+            {
+                var subtitle = string.IsNullOrWhiteSpace(response?.SubTitle) ? string.Empty : $"（{response.SubTitle}）";
+                CustomDailyRecommendStatus = $"连接成功：获取到 {count} 首推荐歌曲{subtitle}";
+            }
+        }
+        catch (Exception ex)
+        {
+            CustomDailyRecommendStatus = $"连接失败：{ex.Message}";
+        }
+        finally
+        {
+            IsTestingCustomDailyRecommend = false;
+        }
     }
 }
 

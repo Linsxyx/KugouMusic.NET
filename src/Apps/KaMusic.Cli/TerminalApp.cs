@@ -135,7 +135,7 @@ internal sealed class TerminalApp : IAsyncDisposable
     {
         _settings = _settingsStore.Load();
         _clients = TerminalKugouClientFactory.Create();
-        _data = new TerminalDataService(_clients);
+        _data = new TerminalDataService(_clients, settingsProvider: () => _settings);
         _vipEntitlement = new TerminalVipEntitlementService(_clients);
         _lyrics = new TerminalLyricsService(_clients.Lyric);
         _personalFm = new TerminalPersonalFmService(_clients, _data.IsLiked);
@@ -1852,7 +1852,7 @@ internal sealed class TerminalApp : IAsyncDisposable
             switch (page)
             {
                 case TerminalPage.Daily:
-                    _songs.AddRange(await _data.GetDailySongsAsync());
+                    _songs.AddRange(await _data.GetDailySongsAsync(force));
                     break;
                 case TerminalPage.Discover:
                     var topCardsTask = _data.GetTopCardsAsync();

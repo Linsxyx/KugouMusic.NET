@@ -198,6 +198,10 @@ internal sealed class TerminalAppSettings
     public TerminalImageMode ImageMode { get; set; } = TerminalImageMode.Auto;
     public TerminalThemeMode ThemeMode { get; set; } = TerminalThemeMode.Auto;
     public float[] CustomEqGains { get; set; } = new float[10];
+    public bool CustomDailyRecommendEnabled { get; set; }
+    public string CustomDailyRecommendUrl { get; set; } = string.Empty;
+    public string CustomDailyRecommendToken { get; set; } = string.Empty;
+    public string CustomDailyRecommendSource { get; set; } = "all";
 }
 
 internal enum TerminalSingerTab

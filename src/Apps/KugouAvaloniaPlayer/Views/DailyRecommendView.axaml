@@ -201,6 +201,44 @@
                          Button.fm-inline-icon /template/ Border#PART_StateLayer">
             <Setter Property="IsVisible" Value="False" />
         </Style>
+        <Style Selector="vela|VelaSegmentedControl.DailySourceSegment">
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Background" Value="#2C000000" />
+            <Setter Property="BorderBrush" Value="#3CFFFFFF" />
+        </Style>
+        <Style Selector="vela|VelaSegmentedControl.DailySourceSegment /template/ Border#PART_Indicator[IsVisible=True]">
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Background" Value="#ECFFFFFF" />
+            <Setter Property="BorderBrush" Value="#FFFFFFFF" />
+        </Style>
+        <Style Selector="vela|VelaSegmentedControl.DailySourceSegment vela|VelaSegmentedItem">
+            <Setter Property="MinHeight" Value="28" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+            <Setter Property="Foreground" Value="#E6FFFFFF" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+        </Style>
+        <Style Selector="vela|VelaSegmentedControl.DailySourceSegment vela|VelaSegmentedItem:pointerover">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="vela|VelaSegmentedControl.DailySourceSegment vela|VelaSegmentedItem:selected">
+            <Setter Property="Foreground" Value="#FF141414" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaSegmentedControl.DailySourceSegment">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaSegmentedControl.DailySourceSegment /template/ Border#PART_Indicator[IsVisible=True]">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSelectedBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaSegmentedControl.DailySourceSegment vela|VelaSegmentedItem">
+            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg vela|VelaSegmentedControl.DailySourceSegment vela|VelaSegmentedItem:selected">
+            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
     </UserControl.Styles>
 
     <Grid Margin="15">
@@ -249,7 +287,7 @@
                       Margin="30,20,28,18">
                     <StackPanel Grid.Column="0"
                                 VerticalAlignment="Center"
-                                Spacing="10">
+                                Spacing="7">
                         <Border Classes="daily-badge"
                                 HorizontalAlignment="Left">
                             <TextBlock Text="DAILY RECOMMENDATION"
@@ -268,6 +306,32 @@
                                    FontSize="{StaticResource VelaTextSm}"
                                    TextTrimming="CharacterEllipsis"
                                    MaxWidth="520" />
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="8"
+                                    Margin="0,2,0,0"
+                                    VerticalAlignment="Center"
+                                    IsVisible="{Binding IsCustomDailySourceEnabled}">
+                            <vela:VelaSegmentedControl Classes="DailySourceSegment"
+                                                       SelectedIndex="{Binding SelectedDailySourceIndex, Mode=TwoWay}"
+                                                       VerticalAlignment="Center">
+                                <vela:VelaSegmentedItem Content="全部聚合" />
+                                <vela:VelaSegmentedItem Content="YTMusic" />
+                                <vela:VelaSegmentedItem Content="网易云" />
+                                <vela:VelaSegmentedItem Content="酷狗原生" />
+                            </vela:VelaSegmentedControl>
+                            <Button Classes="fm-inline-icon"
+                                    Width="34"
+                                    Height="34"
+                                    VerticalAlignment="Center"
+                                    ToolTip.Tip="刷新每日推荐"
+                                    IsEnabled="{Binding !IsDailyRecommendationsLoading}"
+                                    Command="{Binding RefreshDailyRecommendationsCommand}">
+                                <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
+                                          Foreground="{Binding $parent[Button].Foreground}"
+                                          Width="14"
+                                          Height="14" />
+                            </Button>
+                        </StackPanel>
                     </StackPanel>
 
                     <vela:VelaLiquidGlass Grid.Column="1"

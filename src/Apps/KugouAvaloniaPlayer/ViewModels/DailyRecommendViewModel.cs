@@ -8,6 +8,8 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
@@ -19,7 +21,12 @@ namespace KugouAvaloniaPlayer.ViewModels;
 public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
 {
     private const string DefaultCover = "avares://KugouAvaloniaPlayer/Assets/Default.webp";
+    private const string DefaultDailySubtitle = "今天为你精选的好音乐";
+    private static readonly string[] DailySourceOrder = ["all", "ytmusic", "netease", "kugou"];
     private readonly RecommendClient _discoveryClient;
+    private readonly CustomDailyRecommendClient _customDailyRecommendClient;
+    private readonly DailyRecommendCacheService _dailyCache;
+    private readonly IMessenger _messenger;
     private readonly ILogger<DailyRecommendViewModel> _logger;
     private readonly PlayerViewModel _player;
     private readonly ISongInteractionService _songInteractions;
@@ -27,13 +34,27 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     private readonly IKugouToastManager _toastManager;
     private CancellationTokenSource? _fmPreviewLoadCancellation;
     private bool _isDisposed;
+    private bool _isSyncingDailySourceIndex;
     private int _fmPreviewRequestVersion;
+    private int _dailyLoadVersion;
 
     [ObservableProperty]
     public partial SongItem? CurrentFmPreviewSong { get; set; }
 
     [ObservableProperty]
     public partial bool IsDailyRecommendationsLoading { get; set; }
+
+    [ObservableProperty]
+    public partial string DailyRecommendSubtitle { get; set; } = DefaultDailySubtitle;
+
+    [ObservableProperty]
+    public partial bool IsCustomDailySourceEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial string SelectedDailySource { get; set; } = "all";
+
+    [ObservableProperty]
+    public partial int SelectedDailySourceIndex { get; set; }
 
     [ObservableProperty]
     public partial bool IsFmActive { get; set; }
@@ -49,6 +70,9 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
 
     public DailyRecommendViewModel(
         RecommendClient discoveryClient,
+        CustomDailyRecommendClient customDailyRecommendClient,
+        DailyRecommendCacheService dailyCache,
+        IMessenger messenger,
         PlayerViewModel player,
         ISongInteractionService songInteractions,
         KgSessionManager sessionManager,
@@ -56,11 +80,25 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         ILogger<DailyRecommendViewModel> logger)
     {
         _discoveryClient = discoveryClient;
+        _customDailyRecommendClient = customDailyRecommendClient;
+        _dailyCache = dailyCache;
+        _messenger = messenger;
         _player = player;
         _songInteractions = songInteractions;
         _sessionManager = sessionManager;
         _toastManager = toastManager;
         _logger = logger;
+
+        SyncCustomDailySettings(resetSelectedSource: true);
+        _messenger.Register<CustomDailyRecommendSettingsChangedEvent>(this, static (recipient, message) =>
+        {
+            var vm = (DailyRecommendViewModel)recipient;
+            Dispatcher.UIThread.Post(() =>
+            {
+                vm.SyncCustomDailySettings(resetSelectedSource: true);
+                _ = vm.LoadDailyRecommendationsAsync(forceRefresh: true);
+            });
+        });
 
         _player.PersonalFmStateChanged += SyncFmStateFromPlayer;
         _player.PropertyChanged += OnPlayerPropertyChanged;
@@ -68,7 +106,6 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
 
     public override string DisplayName => "每日推荐";
     public override string Icon => "/Assets/Radio.svg";
-    public string DailyRecommendSubtitle => "今天为你精选的好音乐";
 
     public AvaloniaList<SongItem> Songs { get; } = new();
     public AvaloniaList<SongItem> PersonalFmSongs { get; } = new();
@@ -188,6 +225,8 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     {
         await LoadDailyRecommendationsAsync();
         await LoadPersonalFmPreviewAsync(false, false);
+        if (!IsCustomDailySourceEnabled || SelectedDailySource == "kugou")
+            await LoadDailyRecommendationsAsync(forceRefresh: false);
     }
 
     public async Task OnAuthStateChangedAsync()
@@ -217,6 +256,8 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         }
 
         await LoadPersonalFmPreviewAsync(false, false);
+        if (!IsCustomDailySourceEnabled || SelectedDailySource == "kugou")
+            await LoadDailyRecommendationsAsync(forceRefresh: false);
     }
 
     [RelayCommand]
@@ -334,36 +375,154 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         await LoadPersonalFmPreviewAsync(IsFmActive, true);
     }
 
-    private async Task LoadDailyRecommendationsAsync()
+    partial void OnSelectedDailySourceIndexChanged(int value)
     {
-        _logger.LogInformation("正在获取每日推荐...");
+        if (_isSyncingDailySourceIndex)
+            return;
+
+        if (value < 0 || value >= DailySourceOrder.Length)
+            return;
+
+        var targetSource = DailySourceOrder[value];
+        if (SelectedDailySource == targetSource && Songs.Count > 0)
+            return;
+
+        SelectedDailySource = targetSource;
+        _ = LoadDailyRecommendationsAsync(forceRefresh: false);
+    }
+
+    [RelayCommand]
+    private async Task RefreshDailyRecommendations()
+    {
+        if (IsDailyRecommendationsLoading)
+            return;
+
+        await LoadDailyRecommendationsAsync(forceRefresh: true);
+    }
+
+    private void SyncCustomDailySettings(bool resetSelectedSource)
+    {
+        var cfg = SettingsManager.Settings.CustomDailyRecommend;
+        var enabled = cfg is { Enabled: true } && !string.IsNullOrWhiteSpace(cfg.Url);
+        IsCustomDailySourceEnabled = enabled;
+
+        if (!enabled)
+        {
+            SetDailySourceSilent("kugou");
+            return;
+        }
+
+        if (resetSelectedSource)
+            SetDailySourceSilent(CustomDailyRecommendClient.NormalizeSource(cfg!.DefaultSource));
+    }
+
+    private void SetDailySourceSilent(string sourceKey)
+    {
+        var normalized = CustomDailyRecommendClient.NormalizeSource(sourceKey);
+        var idx = Array.IndexOf(DailySourceOrder, normalized);
+        if (idx < 0)
+            idx = 0;
+
+        _isSyncingDailySourceIndex = true;
+        try
+        {
+            SelectedDailySource = DailySourceOrder[idx];
+            SelectedDailySourceIndex = idx;
+        }
+        finally
+        {
+            _isSyncingDailySourceIndex = false;
+        }
+    }
+
+    private async Task LoadDailyRecommendationsAsync(bool forceRefresh = false)
+    {
+        var requestVersion = Interlocked.Increment(ref _dailyLoadVersion);
+        SyncCustomDailySettings(resetSelectedSource: false);
+
+        var cfg = SettingsManager.Settings.CustomDailyRecommend;
+        var wantCustom = IsCustomDailySourceEnabled && cfg != null && SelectedDailySource != "kugou";
+        var nativeCacheKey = DailyRecommendCachePolicy.BuildNativeKey(_sessionManager.Session.UserId);
+        string? customCacheKey = null;
+
+        if (wantCustom)
+        {
+            try
+            {
+                customCacheKey = DailyRecommendCachePolicy.BuildCustomKey(cfg!.Url, SelectedDailySource);
+            }
+            catch (ArgumentException)
+            {
+                wantCustom = false;
+            }
+        }
+
+        var primaryCacheKey = wantCustom ? customCacheKey! : nativeCacheKey;
+        if (!forceRefresh && _dailyCache.TryGetFresh(primaryCacheKey, out var cached) && cached != null)
+        {
+            _logger.LogInformation("命中每日推荐本地缓存。key={CacheKey}, count={Count}", primaryCacheKey, cached.Response.Songs.Count);
+            await ApplyDailyRecommendationsAsync(requestVersion, cached.Response, cached.Subtitle);
+            return;
+        }
+
+        _logger.LogInformation("正在获取每日推荐... source={Source}, force={Force}", SelectedDailySource, forceRefresh);
         await Dispatcher.UIThread.InvokeAsync(() => IsDailyRecommendationsLoading = true);
         try
         {
-            var response = await _discoveryClient.GetRecommendedSongsAsync();
-            if (response?.Songs == null)
+            DailyRecommendResponse? response = null;
+            var usedCustomSource = false;
+            var subtitle = DefaultDailySubtitle;
+
+            if (wantCustom && cfg != null)
+            {
+                try
+                {
+                    var customResponse = await _customDailyRecommendClient.FetchAsync(
+                        new CustomDailyRecommendOptions(cfg.Url, cfg.BearerToken, SelectedDailySource));
+
+                    if (customResponse?.Songs is { Count: > 0 })
+                    {
+                        response = customResponse;
+                        usedCustomSource = true;
+                        subtitle = string.IsNullOrWhiteSpace(customResponse.SubTitle)
+                            ? "来自自定义每日推荐源"
+                            : customResponse.SubTitle;
+                        if (customCacheKey != null)
+                            _dailyCache.Save(customCacheKey, subtitle, customResponse);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("自定义每日推荐源返回空列表，已回退到酷狗原生推荐。");
+                        ShowToast("自定义每日推荐", "当前来源暂无数据，已回退到酷狗原生推荐", NotificationType.Warning);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "获取自定义每日推荐失败，已回退到酷狗原生推荐。");
+                    ShowToast("自定义每日推荐", $"请求失败，已回退酷狗原生：{ex.Message}", NotificationType.Warning);
+                }
+            }
+
+            if (!usedCustomSource)
+            {
+                if (!forceRefresh && _dailyCache.TryGetFresh(nativeCacheKey, out var nativeCached) && nativeCached != null)
+                {
+                    response = nativeCached.Response;
+                    subtitle = string.IsNullOrWhiteSpace(nativeCached.Subtitle) ? DefaultDailySubtitle : nativeCached.Subtitle;
+                }
+                else
+                {
+                    response = await _discoveryClient.GetRecommendedSongsAsync();
+                    subtitle = DefaultDailySubtitle;
+                    if (response?.Songs is { Count: > 0 })
+                        _dailyCache.Save(nativeCacheKey, subtitle, response);
+                }
+            }
+
+            if (requestVersion != _dailyLoadVersion || response?.Songs == null)
                 return;
 
-            var songs = response.Songs
-                .AsValueEnumerable().Select(item => new SongItem
-                {
-                    Name = item.Name,
-                    Singer = item.SingerName,
-                    Hash = item.Hash,
-                    AlbumId = item.AlbumId,
-                    AlbumAudioId = item.MixSongId,
-                    AlbumName = item.AlbumName,
-                    AudioId = item.AudioId,
-                    Singers = item.Singers,
-                    Cover = string.IsNullOrWhiteSpace(item.SizableCover) ? DefaultCover : item.SizableCover,
-                    DurationSeconds = item.Duration
-                }).ToArray();
-
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                Songs.Clear();
-                Songs.AddRange(songs);
-            });
+            await ApplyDailyRecommendationsAsync(requestVersion, response, subtitle);
         }
         catch (Exception ex)
         {
@@ -371,8 +530,40 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         }
         finally
         {
-            await Dispatcher.UIThread.InvokeAsync(() => IsDailyRecommendationsLoading = false);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (requestVersion == _dailyLoadVersion)
+                    IsDailyRecommendationsLoading = false;
+            });
         }
+    }
+
+    private async Task ApplyDailyRecommendationsAsync(int requestVersion, DailyRecommendResponse response, string subtitle)
+    {
+        var songs = response.Songs
+            .AsValueEnumerable().Select(item => new SongItem
+            {
+                Name = item.Name,
+                Singer = item.SingerName,
+                Hash = item.Hash,
+                AlbumId = item.AlbumId,
+                AlbumAudioId = item.MixSongId,
+                AlbumName = item.AlbumName,
+                AudioId = item.AudioId,
+                Singers = item.Singers,
+                Cover = string.IsNullOrWhiteSpace(item.SizableCover) ? DefaultCover : item.SizableCover,
+                DurationSeconds = item.Duration
+            }).ToArray();
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (requestVersion != _dailyLoadVersion)
+                return;
+
+            DailyRecommendSubtitle = string.IsNullOrWhiteSpace(subtitle) ? DefaultDailySubtitle : subtitle;
+            Songs.Clear();
+            Songs.AddRange(songs);
+        });
     }
 
     private async Task LoadPersonalFmPreviewAsync(bool restartIfActive, bool showEmptyToast)
@@ -551,6 +742,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
             return;
 
         _isDisposed = true;
+        _messenger.UnregisterAll(this);
         _player.PersonalFmStateChanged -= SyncFmStateFromPlayer;
         _player.PropertyChanged -= OnPlayerPropertyChanged;
         CancelAndDisposeFmPreviewLoad();

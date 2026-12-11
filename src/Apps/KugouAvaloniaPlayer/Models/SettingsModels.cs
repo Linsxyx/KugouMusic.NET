@@ -214,6 +214,7 @@ public class AppSettings
     public Dictionary<string, LocalPlaylistMeta> LocalPlaylistMetas { get; set; } = new();
     public Dictionary<string, JellyfinServerSettings> JellyfinServers { get; set; } = new();
     public string? LastJellyfinServerFingerprint { get; set; }
+    public CustomDailyRecommendSettings CustomDailyRecommend { get; set; } = new();
     public bool AutoCheckUpdate { get; set; } = true;
     public bool LinuxUseFullWindowDecorations { get; set; }
     public bool UseCustomBackgroundImage { get; set; }
@@ -326,6 +327,37 @@ public class LocalPlaylistMeta
     public string? Name { get; set; }
     public string? CoverPath { get; set; }
     public Dictionary<string, string> SongCoverPaths { get; set; } = new();
+}
+
+public class CustomDailyRecommendSettings
+{
+    public bool Enabled { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public string BearerToken { get; set; } = string.Empty;
+    public string DefaultSource { get; set; } = "all";
+}
+
+public sealed record DailyRecommendSourceOption(string Key, string DisplayName)
+{
+    public static readonly DailyRecommendSourceOption[] All =
+    [
+        new("all", "全部聚合"),
+        new("ytmusic", "YTMusic"),
+        new("netease", "网易云"),
+        new("kugou", "酷狗原生")
+    ];
+
+    public static DailyRecommendSourceOption Find(string? key)
+    {
+        var normalized = KuGou.Net.Clients.CustomDailyRecommendClient.NormalizeSource(key);
+        foreach (var option in All)
+        {
+            if (option.Key == normalized)
+                return option;
+        }
+
+        return All[0];
+    }
 }
 
 public class JellyfinServerSettings

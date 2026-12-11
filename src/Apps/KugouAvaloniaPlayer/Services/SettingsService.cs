@@ -25,6 +25,7 @@ namespace KugouAvaloniaPlayer.Services;
 [JsonSerializable(typeof(DesktopLyricWindowPositionSettings))]
 [JsonSerializable(typeof(LocalPlaylistMeta))]
 [JsonSerializable(typeof(JellyfinServerSettings))]
+[JsonSerializable(typeof(CustomDailyRecommendSettings))]
 [JsonSerializable(typeof(Dictionary<string, LocalPlaylistMeta>))]
 [JsonSerializable(typeof(Dictionary<string, JellyfinServerSettings>))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
@@ -109,12 +110,14 @@ public static class SettingsManager
             var localMetas = Settings.LocalPlaylistMetas;
             var jellyfinServers = Settings.JellyfinServers;
             var lastJellyfinServerFingerprint = Settings.LastJellyfinServerFingerprint;
+            var customDailyRecommend = Settings.CustomDailyRecommend;
             Settings = new AppSettings
             {
                 LocalMusicFolders = localFolders,
                 LocalPlaylistMetas = localMetas,
                 JellyfinServers = jellyfinServers,
-                LastJellyfinServerFingerprint = lastJellyfinServerFingerprint
+                LastJellyfinServerFingerprint = lastJellyfinServerFingerprint,
+                CustomDailyRecommend = customDailyRecommend
             };
             Save();
         }
@@ -129,6 +132,11 @@ public static class SettingsManager
         Settings.LocalMusicFolders ??= new List<string>();
         Settings.LocalPlaylistMetas ??= new Dictionary<string, LocalPlaylistMeta>();
         Settings.JellyfinServers ??= new Dictionary<string, JellyfinServerSettings>();
+        Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        Settings.CustomDailyRecommend.Url = Settings.CustomDailyRecommend.Url?.Trim() ?? string.Empty;
+        Settings.CustomDailyRecommend.BearerToken = Settings.CustomDailyRecommend.BearerToken?.Trim() ?? string.Empty;
+        Settings.CustomDailyRecommend.DefaultSource = KuGou.Net.Clients.CustomDailyRecommendClient.NormalizeSource(
+            Settings.CustomDailyRecommend.DefaultSource);
         Settings.GlobalShortcuts ??= new GlobalShortcutSettings();
         Settings.MainWindowState ??= new MainWindowStateSettings();
         Settings.DesktopLyricWindowPosition ??= new DesktopLyricWindowPositionSettings();

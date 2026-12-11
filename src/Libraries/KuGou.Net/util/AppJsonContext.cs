@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Adapters.Lyrics;
+using KuGou.Net.Clients;
 using KuGou.Net.Protocol.Session;
 
 namespace KuGou.Net.util;
@@ -50,6 +51,8 @@ namespace KuGou.Net.util;
 [JsonSerializable(typeof(List<BusiVipInfo>))]
 [JsonSerializable(typeof(DailyRecommendResponse))]
 [JsonSerializable(typeof(List<DailyRecommendSong>))]
+[JsonSerializable(typeof(DailyRecommendCacheEntry))]
+[JsonSerializable(typeof(Dictionary<string, DailyRecommendCacheEntry>))]
 [JsonSerializable(typeof(AddSongResponse))]
 [JsonSerializable(typeof(RemoveSongResponse))]
 [JsonSerializable(typeof(List<AddSongItem>))]

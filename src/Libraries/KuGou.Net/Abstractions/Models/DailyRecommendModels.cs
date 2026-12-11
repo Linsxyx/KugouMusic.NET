@@ -156,6 +156,24 @@ public record DailyRecommendSong : KgBaseModel
     public List<SingerLite> Singers { get; set; } = new();
 
     /// <summary>
+    ///     自定义推荐源平台标识（如 ytmusic / netease，酷狗原生接口为空）。
+    /// </summary>
+    [property: JsonPropertyName("source_platform")]
+    public string SourcePlatform { get; set; } = "";
+
+    /// <summary>
+    ///     自定义推荐源细分频道名（如 歌曲合辑 / 网易云每日推荐）。
+    /// </summary>
+    [property: JsonPropertyName("source_feed")]
+    public string SourceFeed { get; set; } = "";
+
+    /// <summary>
+    ///     自定义推荐源原始曲目 ID。
+    /// </summary>
+    [property: JsonPropertyName("source_id")]
+    public string SourceId { get; set; } = "";
+
+    /// <summary>
     ///     获取可用封面 URL
     /// </summary>
     public string GetCoverUrl(int size = 400)

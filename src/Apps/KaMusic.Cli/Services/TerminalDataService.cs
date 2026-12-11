@@ -1,11 +1,21 @@
 using System.Globalization;
 using KuGou.Net.Abstractions.Models;
+using KuGou.Net.Clients;
 using KaMusic.Cli.Models;
 
 namespace KaMusic.Cli.Services;
 
-internal sealed class TerminalDataService(TerminalKugouClients clients, TerminalLocalMusicService? localMusic = null)
+internal sealed class TerminalDataService(
+    TerminalKugouClients clients,
+    TerminalLocalMusicService? localMusic = null,
+    Func<TerminalAppSettings>? settingsProvider = null,
+    CustomDailyRecommendClient? customDailyClient = null,
+    TerminalDailyRecommendCache? dailyCache = null)
 {
+    private static readonly HttpClient SharedCustomDailyHttpClient = new();
+    private readonly CustomDailyRecommendClient _customDailyClient =
+        customDailyClient ?? new CustomDailyRecommendClient(SharedCustomDailyHttpClient, disposeClient: false);
+    private readonly TerminalDailyRecommendCache _dailyCache = dailyCache ?? new TerminalDailyRecommendCache();
     private readonly HashSet<string> _likedHashes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> _likeHashToFileId = new(StringComparer.OrdinalIgnoreCase);
     private string _likeListId = "2";
@@ -445,9 +455,76 @@ internal sealed class TerminalDataService(TerminalKugouClients clients, Terminal
         }).ToList() ?? [];
     }
 
-    public async Task<IReadOnlyList<TerminalSongItem>> GetDailySongsAsync()
+    public async Task<IReadOnlyList<TerminalSongItem>> GetDailySongsAsync(bool forceRefresh = false)
     {
+        var settings = settingsProvider?.Invoke();
+        var wantCustom = settings is { CustomDailyRecommendEnabled: true }
+            && !string.IsNullOrWhiteSpace(settings.CustomDailyRecommendUrl);
+        var source = CustomDailyRecommendClient.NormalizeSource(settings?.CustomDailyRecommendSource);
+        if (source == "kugou")
+            wantCustom = false;
+
+        var nativeCacheKey = DailyRecommendCachePolicy.BuildNativeKey(clients.SessionManager.Session.UserId);
+        string? customCacheKey = null;
+        if (wantCustom)
+        {
+            try
+            {
+                customCacheKey = DailyRecommendCachePolicy.BuildCustomKey(settings!.CustomDailyRecommendUrl, source);
+            }
+            catch (ArgumentException)
+            {
+                wantCustom = false;
+            }
+        }
+
+        var primaryCacheKey = wantCustom ? customCacheKey! : nativeCacheKey;
+        if (!forceRefresh && _dailyCache.TryGetFresh(primaryCacheKey, out var cached) && cached != null)
+        {
+            return cached.Response.Songs.Select(MapDailySong).ToList();
+        }
+
+        if (wantCustom && settings != null)
+        {
+            try
+            {
+                var customResponse = await _customDailyClient.FetchAsync(
+                    new CustomDailyRecommendOptions(
+                        settings.CustomDailyRecommendUrl,
+                        settings.CustomDailyRecommendToken,
+                        source));
+                if (customResponse?.Songs is { Count: > 0 })
+                {
+                    if (customCacheKey != null)
+                    {
+                        _dailyCache.Save(
+                            customCacheKey,
+                            string.IsNullOrWhiteSpace(customResponse.SubTitle) ? "来自自定义每日推荐源" : customResponse.SubTitle,
+                            customResponse);
+                    }
+
+                    return customResponse.Songs.Select(MapDailySong).ToList();
+                }
+
+                CliLog.Warn("DailyRecommend", "自定义日推源返回空列表，已回退到酷狗原生推荐。");
+            }
+            catch (Exception ex)
+            {
+                CliLog.Warn("DailyRecommend", $"获取自定义日推失败，已回退到酷狗原生推荐：{ex.Message}");
+            }
+        }
+
+        if (!forceRefresh && _dailyCache.TryGetFresh(nativeCacheKey, out var nativeCached) && nativeCached != null)
+        {
+            return nativeCached.Response.Songs.Select(MapDailySong).ToList();
+        }
+
         var response = await clients.Recommend.GetRecommendedSongsAsync();
+        if (response?.Songs is { Count: > 0 })
+        {
+            _dailyCache.Save(nativeCacheKey, "今天为你精选的好音乐", response);
+        }
+
         return response?.Songs.Select(MapDailySong).ToList() ?? [];
     }
 
