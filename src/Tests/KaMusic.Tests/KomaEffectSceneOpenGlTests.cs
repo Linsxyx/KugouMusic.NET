@@ -44,10 +44,46 @@ public sealed class KomaEffectSceneOpenGlTests
     {
         var lines = BuildShowcaseLines();
         var program = KomaProgramCompiler.Compile(lines, "koma-intensity-test");
-        var calm = KomaCamera.Evaluate(program, 1, 3.30, 16f / 9f, 0.8f, 0.6f, cameraIntensity: 0.35f);
-        var wild = KomaCamera.Evaluate(program, 1, 3.30, 16f / 9f, 0.8f, 0.6f, cameraIntensity: 1.45f);
+        var calm = KomaCamera.Evaluate(program, 1, 3.38, 16f / 9f, 0.8f, 0.6f, cameraIntensity: 0.35f);
+        var wild = KomaCamera.Evaluate(program, 1, 3.38, 16f / 9f, 0.8f, 0.6f, cameraIntensity: 1.45f);
         Assert.True(wild.FovRadians >= calm.FovRadians);
         Assert.NotEqual(calm.ViewProj, wild.ViewProj);
+    }
+
+    [Fact]
+    public void KomaCameraTransitionsSmoothlyAcrossShotBoundaryWithoutFrameZeroSpike()
+    {
+        var lines = BuildShowcaseLines();
+        var program = KomaProgramCompiler.Compile(lines, "koma-continuity-test");
+        var boundary = program.Shots[1].StartTime;
+        var before = KomaCamera.Evaluate(program, 0, boundary - 0.0001, 16f / 9f, 0f, 0f);
+        var atStart = KomaCamera.Evaluate(program, 1, boundary, 16f / 9f, 0f, 0f);
+        var mid = KomaCamera.Evaluate(program, 1, boundary + 0.16, 16f / 9f, 0f, 0f);
+
+        // 切镜首帧 u=0 时速度包络为 0，且摄影机焦点与上一句末帧连续，消除 1 帧闪跳
+        Assert.Equal(0f, atStart.TransitionVelocity, 3);
+        Assert.True(mid.TransitionVelocity > 0.3f, $"Expected smooth mid-cut velocity ramp, got {mid.TransitionVelocity}");
+        Assert.True(System.Numerics.Vector3.Distance(before.Target, atStart.Target) < 1.0f,
+            $"Camera target jumped across shot boundary: {before.Target} -> {atStart.Target}");
+    }
+
+    [Fact]
+    public void EnglishHeroSelectionPrefersContentWordAndSingleInitialWatermark()
+    {
+        var line = new KomaLine("You're losing to your precious pride", 0.1, 4.0, []);
+        var program = KomaProgramCompiler.Compile([line], "koma-en-hero-test");
+        var shot = program.Shots[0];
+        var hero = shot.Clusters.First(c => c.Role == KomaClusterRole.Hero);
+        var heroText = string.Join(" ", hero.Units.Select(u => u.Text));
+
+        Assert.DoesNotContain("to your", heroText, StringComparison.OrdinalIgnoreCase);
+        Assert.True(shot.HeroGlyph.Length <= 1, $"Expected single initial watermark for Latin lyric, got '{shot.HeroGlyph}'");
+
+        // 验证色盘平滑插值
+        var light = new KomaTheme(FontFamily: "Hiragino Sans", ColorMode: KomaColorMode.PaperWhite).ResolvePalette();
+        var dark = light.Inverted();
+        var midPal = KomaPalette.Lerp(light, dark, 0.5f);
+        Assert.InRange(midPal.Paper.R, 0.40f, 0.60f);
     }
 
     [MacOpenGlFact]
@@ -158,6 +194,17 @@ public sealed class KomaEffectSceneOpenGlTests
                             new KomaSongMetadata("多余的解释", "许嵩", "自定义"));
                         scene.SetSong(zhCtx);
                         Save(RenderAt(3.80, 0.15f), "09-zh-font-verify.png");
+
+                        // 纸白版画：精准复现用户英文歌截图里的 `You're losing to your precious pride` 在 ArcSpine 下不堆叠！
+                        var enLine = new KomaLine("You're losing to your precious pride", 0.1, 4.0, []);
+                        var enProgram = KomaProgramCompiler.Compile([enLine], "koma-en-arc-verify");
+                        var enShots = enProgram.Shots.ToArray();
+                        enShots[0] = enShots[0] with { Composition = KomaCompositionKind.ArcSpine, InvertPolarity = false };
+                        var enCtx = new KomaSongContext("koma-en-arc-verify", new KomaProgram { Shots = enShots },
+                            madTheme with { ColorMode = KomaColorMode.PaperWhite, AccentColor = new EffectColor(0.92f, 0.74f, 0.14f, 1f) },
+                            new KomaSongMetadata("DEMON'S SHOT", "KaMusic", "Koma"));
+                        scene.SetSong(enCtx);
+                        Save(RenderAt(3.80, 0.15f), "10-en-arcspine-verify.png");
                     }
 
                     // 3. 验证 Seek 确定性（无音频变化时）

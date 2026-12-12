@@ -46,8 +46,28 @@ public readonly record struct KomaPalette(
                 IsDark: false);
     }
 
-    /// <summary>返回反相极性色板，用于模板斜切半屏反相与副歌硬切冲击。</summary>
+    /// <summary>返回反相极性色板，用于模板斜切半屏反相与段落反相切换。</summary>
     public KomaPalette Inverted() => Create(IsDark ? KomaColorMode.PaperWhite : KomaColorMode.CharcoalInk, Accent);
+
+    /// <summary>在两个色板之间做平滑光学插值，彻底消除切句时 1 帧黑白硬闪屏。</summary>
+    public static KomaPalette Lerp(in KomaPalette a, in KomaPalette b, float t)
+    {
+        var k = Math.Clamp(t, 0f, 1f);
+        if (k <= 0.001f) return a;
+        if (k >= 0.999f) return b;
+        return new KomaPalette(
+            Paper: LerpColor(a.Paper, b.Paper, k),
+            PaperEdge: LerpColor(a.PaperEdge, b.PaperEdge, k),
+            Ink: LerpColor(a.Ink, b.Ink, k),
+            MutedInk: LerpColor(a.MutedInk, b.MutedInk, k),
+            GhostInk: LerpColor(a.GhostInk, b.GhostInk, k),
+            Shadow: LerpColor(a.Shadow, b.Shadow, k),
+            Accent: LerpColor(a.Accent, b.Accent, k),
+            IsDark: k < 0.5f ? a.IsDark : b.IsDark);
+    }
+
+    private static EffectColor LerpColor(EffectColor a, EffectColor b, float t) =>
+        new(a.R + (b.R - a.R) * t, a.G + (b.G - a.G) * t, a.B + (b.B - a.B) * t, a.A + (b.A - a.A) * t);
 
     /// <summary>
     /// 提纯封面/主题点睛色：保证高饱和、无脏灰感；若输入色过暗或接近黑白灰，则回落到经典印刷铬黄。

@@ -6,7 +6,7 @@ using Avalonia;
 using AvaloniaSilkEffects.Engine;
 using AvaloniaSilkEffects.Gpu;
 
-// Koma（帧画）MAD 特效场景：5 种华丽 3D 入场 + 5 种炸裂退场 + 残影重影 + 主角冲击波 + 3D 速度线隧道 + 全屏斜切刀光
+// Koma（帧画）MAD 特效场景：6 种丝滑 AE 级 3D 入场 + 5 种空间退场 + 残影重影 + 主角平面涟漪 + 3D 速度线隧道 + 光学焦距切镜
 
 namespace AvaloniaSilkEffects.Koma;
 
@@ -128,49 +128,34 @@ public sealed class KomaEffectScene : EffectScene
         var camIntensity = Math.Clamp(_song.Theme.CameraIntensity, 0.25f, 1.6f);
         _camera = KomaCamera.Evaluate(program, _activeShotIndex, _time, aspect, _musicState.BeatImpulse, _musicState.Energy, camIntensity);
 
-        // 强化后处理：甩镜时按运镜烈度联动径向模糊、广角桶形畸变与棱镜色散
+        // 柔和电影感光学后处理：切镜中段随平滑钟形速度包络联动微幅径向模糊与棱镜色散，杜绝生硬闪屏与全屏故障跳动
         var post = Device.PostProcess;
         post.Reset();
         post.MultisampleCount = 4;
         post.ResolutionScale = 1f;
-        post.Grain = 0.07f;
+        post.Grain = 0.055f;
         post.Vignette = 0.06f;
         post.Time = (float)_time;
         post.Seed = MathF.Floor((float)(_time * 24.0)) * 0.37f;
 
-        var rush = _camera.TransitionVelocity * camIntensity;
+        var rush = _camera.TransitionVelocity * MathF.Min(1.25f, camIntensity);
         var heroPulse = _camera.HeroPulse;
-        if (rush > 0.02f || heroPulse > 0.05f || _musicState.BeatImpulse > 0.35f)
+        if (rush > 0.01f || heroPulse > 0.04f || _musicState.BeatImpulse > 0.35f)
         {
-            post.ZoomBlur = MathF.Min(0.48f, rush * 0.44f);
-            post.RgbSplit = MathF.Min(0.65f, rush * 0.52f + heroPulse * 0.18f + _musicState.BeatImpulse * 0.16f);
-            post.LensDistortion = MathF.Min(0.38f, rush * 0.34f);
-            post.LensDispersion = MathF.Min(0.45f, rush * 0.38f + heroPulse * 0.12f);
-        }
-
-        // 若前一句正在执行 GlitchRip 退场，同步触发全屏水平切片故障
-        if (_activeShotIndex > 0 && _activeShotIndex < program.Shots.Count)
-        {
-            var prev = program.Shots[_activeShotIndex - 1];
-            if (prev.Exit == KomaExitKind.GlitchRip)
-            {
-                var exitElapsed = _time - Math.Min(prev.EndTime, program.Shots[_activeShotIndex].StartTime);
-                if (exitElapsed >= 0 && exitElapsed < 0.42)
-                {
-                    var gPulse = MathF.Sin((float)(exitElapsed / 0.42) * MathF.PI);
-                    post.Glitch = MathF.Max(post.Glitch, gPulse * 0.52f);
-                    post.RgbSplit = MathF.Max(post.RgbSplit, gPulse * 0.72f);
-                }
-            }
+            post.ZoomBlur = MathF.Min(0.22f, rush * 0.20f);
+            post.RgbSplit = MathF.Min(0.24f, rush * 0.18f + heroPulse * 0.08f + _musicState.BeatImpulse * 0.07f);
+            post.LensDistortion = MathF.Min(0.14f, rush * 0.12f);
+            post.LensDispersion = MathF.Min(0.18f, rush * 0.15f + heroPulse * 0.06f);
         }
 
         var activePalette = ResolveActivePalette();
-        if (activePalette.IsDark)
+        var darkWeight = ComputeDarkWeight(activePalette);
+        if (darkWeight > 0.01f)
         {
-            post.Bloom = 0.22f + _musicState.BeatImpulse * 0.16f + heroPulse * 0.10f;
+            post.Bloom = (0.20f + _musicState.BeatImpulse * 0.12f + heroPulse * 0.08f) * darkWeight;
             post.BloomThreshold = 0.68f;
-            post.BloomRadius = 0.60f;
-            post.BloomStreak = 0.12f + heroPulse * 0.08f;
+            post.BloomRadius = 0.58f;
+            post.BloomStreak = (0.10f + heroPulse * 0.06f) * darkWeight;
         }
     }
 
@@ -210,10 +195,7 @@ public sealed class KomaEffectScene : EffectScene
             }
         }
 
-        // 4. 全屏斜切刀光转场幕布（BladeSlashCut / 高速切镜瞬间的华丽几何快门）
-        DrawFullScreenTransitionBlades(gpu, palette);
-
-        // 5. 极简杂志页码角标
+        // 4. 极简杂志页码角标
         DrawEditorialFolioStamp(gpu, palette);
     }
 
@@ -228,15 +210,31 @@ public sealed class KomaEffectScene : EffectScene
     private KomaPalette ResolveActivePalette()
     {
         var basePalette = _song.Theme.ResolvePalette();
-        var invert = false;
-        if (_song.Theme.EnablePolarityFlips && _activeShotIndex >= 0 && _activeShotIndex < _song.Program.Shots.Count)
+        if (!_song.Theme.EnablePolarityFlips || _activeShotIndex < 0 || _activeShotIndex >= _song.Program.Shots.Count)
+            return basePalette;
+
+        var shot = _song.Program.Shots[_activeShotIndex];
+        var currInvert = shot.InvertPolarity;
+        if (_activeShotIndex > 0)
         {
-            var shot = _song.Program.Shots[_activeShotIndex];
-            invert = shot.InvertPolarity;
-            // 仅在刀光硬切切镜瞬间保留短暂反相闪切，移除主角字生硬闪屏
-            if (_camera.CutFlash > 0.45f) invert = !invert;
+            var prevInvert = _song.Program.Shots[_activeShotIndex - 1].InvertPolarity;
+            if (prevInvert != currInvert)
+            {
+                // 段落级黑/白反相使用 0.46s 丝滑色盘交叉溶解，彻底消除刺眼 1 帧白黑硬闪
+                var blend = MotionPrimitives.SilkInOut(Math.Clamp((_time - shot.StartTime) / 0.46, 0.0, 1.0));
+                var fromPal = prevInvert ? basePalette.Inverted() : basePalette;
+                var toPal = currInvert ? basePalette.Inverted() : basePalette;
+                return KomaPalette.Lerp(fromPal, toPal, blend);
+            }
         }
-        return invert ? basePalette.Inverted() : basePalette;
+
+        return currInvert ? basePalette.Inverted() : basePalette;
+    }
+
+    private static float ComputeDarkWeight(in KomaPalette palette)
+    {
+        var luma = palette.Paper.R * 0.299f + palette.Paper.G * 0.587f + palette.Paper.B * 0.114f;
+        return Math.Clamp((0.55f - luma) / 0.35f, 0f, 1f);
     }
 
     private KomaShotLayout GetOrBuildLayout(KomaShot shot)
@@ -264,7 +262,7 @@ public sealed class KomaEffectScene : EffectScene
         s.Set("uTime", (float)_time);
         s.Set("uBass", _musicState.Bass);
         s.Set("uBeat", MathF.Max(_musicState.BeatImpulse, _camera.HeroPulse));
-        s.Set("uIsDark", palette.IsDark ? 1f : 0f);
+        s.Set("uIsDark", ComputeDarkWeight(palette));
         s.SetTexture("uSpectrum", _spectrumTexture?.Texture);
         gpu.DrawFullscreen(s);
         Device.Primitives.RecordExternalDrawCalls(1);
@@ -325,7 +323,7 @@ public sealed class KomaEffectScene : EffectScene
                 var pB = pA - _camera.Forward * len;
                 var isAccent = (i % 5 == 0);
                 var thickness = (isAccent ? 3.8f : 2.2f) * (0.5f + speedEnergy * 0.7f);
-                var col = WithAlpha(isAccent ? palette.Accent : palette.Ink, speedEnergy * (isAccent ? 0.72f : 0.34f));
+                var col = WithAlpha(isAccent ? palette.Accent : palette.Ink, speedEnergy * (isAccent ? 0.52f : 0.24f));
                 AddWorldLine3D(pA, pB, thickness, col);
             }
         }
@@ -368,7 +366,7 @@ public sealed class KomaEffectScene : EffectScene
         // 构图特效：StencilSlash（跨斜切带正反极性同屏撕裂）
         if (layout.StencilCut.Enabled && !isPreview)
         {
-            var slashEnter = (float)EffectEasing.ExpoOut(Math.Clamp((_time - shot.StartTime) / 0.24, 0.0, 1.0));
+            var slashEnter = MotionPrimitives.SilkInOut(Math.Clamp((_time - shot.StartTime) / 0.38, 0.0, 1.0));
             var slashAlpha = (1f - exitProgress) * slashEnter;
             if (slashAlpha > 0.01f)
             {
@@ -438,13 +436,13 @@ public sealed class KomaEffectScene : EffectScene
 
         gpu.SetStencil(GpuStencil.Disabled);
 
-        // 刀光闪裂线
+        // 精致细刃切缝微光
         var flash = MathF.Sin(exitProgress * MathF.PI);
         if (flash > 0.02f)
         {
             _vectorVertices.Clear();
-            AddLine2D(shot, -dir * 1200f, dir * 1200f, 10f * flash, 140f, WithAlpha(palette.Accent, flash * 0.96f));
-            AddLine2D(shot, -dir * 1200f, dir * 1200f, 3.5f * flash, 144f, WithAlpha(palette.Paper, flash));
+            AddLine2D(shot, -dir * 1200f, dir * 1200f, 4.5f * flash, 140f, WithAlpha(palette.Accent, flash * 0.78f));
+            AddLine2D(shot, -dir * 1200f, dir * 1200f, 1.8f * flash, 144f, WithAlpha(palette.Paper, flash * 0.85f));
             FlushVectors(gpu);
         }
     }
@@ -710,29 +708,20 @@ public sealed class KomaEffectScene : EffectScene
 
                     case KomaEntranceKind.ShutterSweep:
                     {
-                        // 双色拉帘轨道遮罩揭示：窄帘横扫过字面，文字沿帘尾精准像素级显露（零呆板方块糊字）
+                        // 优雅光刃轨道遮罩揭示：文字沿细光刃平滑像素级显露（移除扫屏粗黑矩形，消除闪烁感）
                         var tSweep = (float)hitT;
-                        var curtainRight = (float)EffectEasing.CubicBezier(0.18, 1.0, 0.32, 1.0, Math.Clamp(tSweep / 0.48f, 0f, 1f));
-                        var curtainLeft = tSweep < 0.34f
-                            ? 0f
-                            : (float)EffectEasing.CubicBezier(0.45, 0.0, 0.25, 1.0, Math.Clamp((tSweep - 0.34f) / 0.66f, 0f, 1f));
-                        var revealX = MathF.Max(0f, curtainLeft * 1.08f);
+                        var reveal = MotionPrimitives.LiquidOut(tSweep);
+                        var revealX = MathF.Max(0f, reveal * 1.06f);
                         maskVec = new Vector4(2f, revealX, 0f, 0f);
                         customSweep = 1f;
 
-                        var bandW = (curtainRight - curtainLeft) * g.FontSize * 1.12f;
-                        if (bandW > 1.5f)
+                        var edgeAlpha = MathF.Sin(tSweep * MathF.PI);
+                        if (edgeAlpha > 0.03f)
                         {
-                            var midNorm = (curtainLeft + curtainRight) * 0.5f - 0.5f;
-                            var bandPos = g.Position + stageShift2D + Rotate2D(new Vector2(midNorm * g.FontSize * 1.12f, 0f), g.Rotation);
-                            AddRotatedRect3D(shot, bandPos, new Vector2(bandW, g.FontSize * 1.02f),
-                                g.Rotation, g.DepthOffset + 10f, WithAlpha(palette.Ink, fadeMul * 0.94f));
-
-                            // 帘前缘附带一道利落的点睛色细刃
-                            var edgeX = (curtainRight - 0.5f) * g.FontSize * 1.12f;
+                            var edgeX = (reveal - 0.5f) * g.FontSize * 1.04f;
                             var edgePos = g.Position + stageShift2D + Rotate2D(new Vector2(edgeX, 0f), g.Rotation);
-                            AddRotatedRect3D(shot, edgePos, new Vector2(MathF.Max(3.5f, bandW * 0.14f), g.FontSize * 1.04f),
-                                g.Rotation, g.DepthOffset + 12f, WithAlpha(palette.Accent, fadeMul * 0.96f));
+                            AddRotatedRect3D(shot, edgePos, new Vector2(3.6f, g.FontSize * 0.96f),
+                                g.Rotation, g.DepthOffset + 10f, WithAlpha(palette.Accent, fadeMul * edgeAlpha * 0.82f));
                         }
                         break;
                     }
@@ -811,7 +800,8 @@ public sealed class KomaEffectScene : EffectScene
             };
 
             var worldCenter = KomaCamera.LocalToWorld(shot, placed.Position, placed.DepthOffset);
-            var defocus = MathF.Min(1f, MathF.Max(KomaCamera.ComputeDefocus(_camera, worldCenter), MathF.Max(enterDefocus, exitDefocus)));
+            var rackDefocus = _camera.RackFocusAmount * (isRetiring ? 0.30f : 0.16f);
+            var defocus = MathF.Min(1f, MathF.Max(KomaCamera.ComputeDefocus(_camera, worldCenter), MathF.Max(rackDefocus, MathF.Max(enterDefocus, exitDefocus))));
 
             var (fillCol, strokeCol, mode, strokeW) = placed.Style switch
             {
@@ -952,34 +942,6 @@ public sealed class KomaEffectScene : EffectScene
             else _instanced3D.AddQuad(world, new Vector2(sz * 1.5f, sz * 0.45f), spin, col);
         }
         Device.Primitives.RecordExternalDrawCalls(_instanced3D.Flush(_camera.ViewProj));
-    }
-
-    /// <summary>全屏斜切几何刀光快门（BladeSlashCut 切镜瞬间横扫视口的华丽黑/点睛色幕布）。</summary>
-    private void DrawFullScreenTransitionBlades(GpuDevice gpu, in KomaPalette palette)
-    {
-        var p = _camera.BladeProgress;
-        if (p <= 0.001f || p >= 0.999f) return;
-
-        _vectorVertices.Clear();
-        var sweep = (float)EffectEasing.EaseInOutCubic(p);
-        var centerDist = _camera.FocusDistance * 0.72f;
-        var baseCenter = _camera.Eye + _camera.Forward * centerDist;
-        var angle = (_activeShotIndex & 1) == 0 ? -0.38f : 0.38f;
-        var dir = _camera.Right * MathF.Cos(angle) + _camera.Down * MathF.Sin(angle);
-        var perp = -_camera.Right * MathF.Sin(angle) + _camera.Down * MathF.Cos(angle);
-
-        var travel = (sweep * 2.4f - 1.2f) * 1100f;
-        var widthMain = 260f * MathF.Sin(p * MathF.PI);
-        var widthAccent = 44f * MathF.Sin(p * MathF.PI);
-
-        // 主墨黑刀带
-        var c1 = baseCenter + perp * travel;
-        AddOrientedBand3D(c1, dir, perp, 1800f, widthMain, WithAlpha(palette.Ink, 0.94f));
-        // 紧随其后的点睛亮色锋刃
-        var c2 = baseCenter + perp * (travel - widthMain * 0.58f);
-        AddOrientedBand3D(c2, dir, perp, 1800f, widthAccent, WithAlpha(palette.Accent, 0.98f));
-
-        FlushVectors(gpu);
     }
 
     private void DrawEditorialFolioStamp(GpuDevice gpu, in KomaPalette palette)
@@ -1297,18 +1259,6 @@ public sealed class KomaEffectScene : EffectScene
         var halfW = cut.Width * 0.5f * enter;
         AddLine2D(shot, cut.Origin - dir * halfLen - perp * halfW, cut.Origin + dir * halfLen - perp * halfW, 3.8f, 120f, color);
         AddLine2D(shot, cut.Origin - dir * halfLen + perp * halfW, cut.Origin + dir * halfLen + perp * halfW, 3.8f, 120f, color);
-    }
-
-    private void AddOrientedBand3D(Vector3 center, Vector3 dir, Vector3 perp, float halfLen, float width, EffectColor color)
-    {
-        if (width <= 0.5f) return;
-        var hw = width * 0.5f;
-        AddQuad3D(
-            center - dir * halfLen - perp * hw,
-            center + dir * halfLen - perp * hw,
-            center + dir * halfLen + perp * hw,
-            center - dir * halfLen + perp * hw,
-            color);
     }
 
     private void AddRotatedRect3D(KomaShot shot, Vector2 center, Vector2 size, float rotation, float depthOffset, EffectColor color)

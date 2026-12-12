@@ -79,14 +79,14 @@ public enum KomaExitKind
 
 public enum KomaCameraCutKind
 {
-    /// <summary>高 G 甩镜滚转：大角度滚转（±32°）+ 高速甩镜径向模糊。</summary>
+    /// <summary>丝滑甩镜滚转：柔顺弧形甩镜 + 适度滚转与轻微径向模糊。</summary>
     WhipRollCut,
-    /// <summary>变焦穿刺推进：动态拉高 FOV（45°→68°）暴力穿镜推进。</summary>
+    /// <summary>变焦穿刺推进：平滑拉高 FOV 推进穿镜，旧句自然失焦掠过。</summary>
     HyperZoomThrough,
-    /// <summary>3D 轨道摆镜：镜头绕空间字阵大角度偏航甩弧，凸显前后深度视差。</summary>
+    /// <summary>3D 轨道摆镜：镜头绕空间字阵优雅偏航甩弧，凸显前后深度视差。</summary>
     OrbitSwing,
-    /// <summary>双刀快门硬切：全屏斜切黑/点睛色刀光一闪切镜并触发短暂闪白反相。</summary>
-    BladeSlashCut,
+    /// <summary>光学拉焦平移：平顺侧移配合景深拉焦与极细点睛光丝划过（无粗重扫屏矩形与硬闪屏）。</summary>
+    RackFocusDrift,
 }
 
 public enum KomaGlyphStyle
@@ -202,7 +202,7 @@ public static class KomaProgramCompiler
         KomaCameraCutKind.WhipRollCut,
         KomaCameraCutKind.HyperZoomThrough,
         KomaCameraCutKind.OrbitSwing,
-        KomaCameraCutKind.BladeSlashCut,
+        KomaCameraCutKind.RackFocusDrift,
     ];
 
     public static IReadOnlyList<KomaLine> InstrumentalLines(KomaSongMetadata metadata)
@@ -291,8 +291,8 @@ public static class KomaProgramCompiler
 
             var heroGlyph = PickHeroWatermarkGlyph(clusters, out var heroHitTime);
             var preferJapanese = ContainsJapaneseKana(line.Text);
-            // 更积极的黑白反相极性切换（每 3 句或大刀硬切时自动反相制造强烈视觉律动）
-            var invertPolarity = i > 0 && ((i % 3 == 2) || cameraCut == KomaCameraCutKind.BladeSlashCut);
+            // 段落级极性切换（每 4 句保持一整段统一极性，绝不相邻句白→黑→白反复闪烁！）
+            var invertPolarity = ((i / 4) % 2) == 1;
             var variantSeed = rng.NextUInt() | 1u;
 
             shots.Add(new KomaShot(
@@ -501,10 +501,17 @@ public static class KomaProgramCompiler
             var g = groups[i];
             var duration = g[^1].EndTime - g[0].StartTime;
             var hanBonus = 0.0;
-            foreach (var u in g) if (ClassifyUnit(u) == ScriptKind.Han) hanBonus += 0.45;
+            // 英文词组优先选实词（字长 >= 4），避免把 `to your` / `in the` 这种虚词错当成主角大字
+            var contentWordBonus = 0.0;
+            foreach (var u in g)
+            {
+                if (ClassifyUnit(u) == ScriptKind.Han) hanBonus += 0.45;
+                else if (u.IsWordUnit && u.Text.Length >= 5) contentWordBonus += 0.55;
+                else if (u.IsWordUnit && u.Text.Length <= 2) contentWordBonus -= 0.25;
+            }
             var posBias = i == 0 ? -0.35 : (i == groups.Count - 1 && groups.Count >= 3 ? 0.1 : 0.45);
             var brevityBonus = g.Count == 1 ? 0.55 : (g.Count == 2 ? 0.40 : (g.Count == 3 ? 0.12 : -0.25));
-            var score = duration * 0.4 + hanBonus + posBias + brevityBonus;
+            var score = duration * 0.4 + hanBonus + contentWordBonus + posBias + brevityBonus;
             if (score >= bestScore) { bestScore = score; bestIdx = i; }
         }
         return bestIdx;
@@ -515,6 +522,15 @@ public static class KomaProgramCompiler
 
     private static string PickHeroWatermarkGlyph(IReadOnlyList<KomaClusterSpec> clusters, out double hitTime)
     {
+        static string NormalizeWatermark(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+            // 英文整词水印取大写首字母（避免整串长英文挤进单格图集变小发虚）
+            if (IsAsciiWordChar(raw[0]))
+                return char.ToUpperInvariant(raw[0]).ToString();
+            return raw;
+        }
+
         foreach (var cluster in clusters)
         {
             if (cluster.Role != KomaClusterRole.Hero) continue;
@@ -522,12 +538,12 @@ public static class KomaProgramCompiler
             {
                 if (ClassifyUnit(u) == ScriptKind.Han) { hitTime = u.StartTime; return u.Text; }
             }
-            if (cluster.Units.Count > 0) { hitTime = cluster.Units[0].StartTime; return cluster.Units[0].Text; }
+            if (cluster.Units.Count > 0) { hitTime = cluster.Units[0].StartTime; return NormalizeWatermark(cluster.Units[0].Text); }
         }
         if (clusters.Count > 0 && clusters[0].Units.Count > 0)
         {
             hitTime = clusters[0].Units[0].StartTime;
-            return clusters[0].Units[0].Text;
+            return NormalizeWatermark(clusters[0].Units[0].Text);
         }
         hitTime = 0;
         return string.Empty;

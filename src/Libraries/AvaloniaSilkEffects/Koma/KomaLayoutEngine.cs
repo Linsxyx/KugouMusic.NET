@@ -133,6 +133,7 @@ internal static class KomaLayoutEngine
                 break;
         }
 
+        ResolveClusterCollisions(glyphs, cards, ornaments);
         NormalizeIntoSafeStage(glyphs, cards, ornaments, ref ghost);
 
         // 定位主角爆发中心，用于砸屏冲击波环与星芒放射线精准定位
@@ -515,10 +516,11 @@ internal static class KomaLayoutEngine
             var rot = (i % 2 == 0 ? -0.11f : 0.08f) * tiltDir;
             var xOffset = (i % 2 == 0 ? -90f : 70f) * tiltDir;
             var fontSize = isHero ? 104f : 72f;
+            var measuredW = MeasureClusterWidth(c, atlas, fontFamily, fontSize, isHero ? 900 : 800);
 
             var box = PlaceCluster(
                 c, i, atlas, fontFamily,
-                origin: new Vector2(xOffset - c.Units.Count * fontSize * 0.32f, y),
+                origin: new Vector2(xOffset - measuredW * 0.5f, y),
                 fontSize: fontSize,
                 fontWeight: isHero ? 900 : 800,
                 rotation: rot,
@@ -598,11 +600,11 @@ internal static class KomaLayoutEngine
             // 沿对角阶梯逐层错开 X 位置，形成紧凑立体的斜向雕塑团块，而不是拉成 1700px 宽的直条
             var frac = count == 1 ? 0f : (i / (float)(count - 1) - 0.5f);
             var rowCenterX = frac * 220f * slopeSign + (i % 2 == 0 ? -45f : 45f);
-            var estWidth = c.Units.Count * fontSize * 0.95f;
+            var measuredW = MeasureClusterWidth(c, atlas, fontFamily, fontSize, isHero ? 900 : 800);
 
             var box = PlaceCluster(
                 c, i, atlas, fontFamily,
-                origin: new Vector2(rowCenterX - estWidth * 0.5f, y),
+                origin: new Vector2(rowCenterX - measuredW * 0.5f, y),
                 fontSize: fontSize,
                 fontWeight: isHero ? 900 : 800,
                 rotation: rot,
@@ -691,23 +693,30 @@ internal static class KomaLayoutEngine
             UseAccent: false);
 
         var count = shot.Clusters.Count;
-        var spreadAngle = MathF.Min(0.46f, 0.14f * count);
+        var spreadAngle = MathF.Min(0.42f, 0.13f * count);
         var baseAngle = topArc ? MathF.PI * 0.5f : -MathF.PI * 0.5f;
         var textRadius = arcRadius + (topArc ? 155f : 145f);
 
+        // 按实际测量宽度决定是否分层沿同心弧错落排布（防止长英文/长中文词组挤在同一条弧弦上叠成一团）
+        var yStep = 0f;
         for (var i = 0; i < count; i++)
         {
             var c = shot.Clusters[i];
             var frac = count == 1 ? 0f : (i / (float)(count - 1) - 0.5f);
             var theta = baseAngle - frac * spreadAngle * (topArc ? 1f : -1f);
-            var pt = arcCenter + new Vector2(MathF.Cos(theta), MathF.Sin(theta)) * textRadius;
-            var tangentRot = theta - baseAngle;
             var isHero = c.Role == KomaClusterRole.Hero;
-            var size = isHero ? 124f : 74f;
+            var size = isHero ? 116f : 72f;
+            var measuredW = MeasureClusterWidth(c, atlas, fontFamily, size, isHero ? 900 : 800);
+
+            // 同心弧分层：每组沿半径微步错开并带自然弧切线倾角，允许极轻边缘交错，绝不互相踩字
+            var radialShift = (i - (count - 1) * 0.5f) * (size * 1.18f) * (topArc ? 1f : -1f);
+            var pt = arcCenter + new Vector2(MathF.Cos(theta), MathF.Sin(theta)) * (textRadius + radialShift);
+            var tangentRot = (theta - baseAngle) * 0.72f;
+            var rightVec = new Vector2(MathF.Cos(tangentRot), MathF.Sin(tangentRot));
 
             var box = PlaceCluster(
                 c, i, atlas, fontFamily,
-                origin: pt - new Vector2(c.Units.Count * size * 0.34f, 0f),
+                origin: pt - rightVec * (measuredW * 0.5f) + new Vector2(0f, yStep * 0.08f),
                 fontSize: size,
                 fontWeight: isHero ? 900 : 800,
                 rotation: tangentRot,
@@ -716,7 +725,7 @@ internal static class KomaLayoutEngine
                 firstOutline: !isHero && i % 2 == 1,
                 forceStyle: isHero ? KomaGlyphStyle.Solid : null,
                 blockReveal: isHero,
-                depthOffset: 20f + i * 10f,
+                depthOffset: 24f + i * 16f,
                 glyphs, ref order);
 
             if (isHero)
@@ -730,6 +739,7 @@ internal static class KomaLayoutEngine
                     new Vector2(box.Min.X - 36f, box.Min.Y - 12f),
                     new Vector2(36f, 36f), tangentRot, c.StartTime, UseAccent: false, DepthOffset: 18f));
             }
+            yStep += size * 0.2f;
         }
 
         if (shot.HasHeroWatermark)
@@ -772,10 +782,11 @@ internal static class KomaLayoutEngine
             var isHero = c.Role == KomaClusterRole.Hero;
             var size = isHero ? 136f : 80f;
             var xOffset = (i % 2 == 0 ? -120f : 60f) * sign;
+            var measuredW = MeasureClusterWidth(c, atlas, fontFamily, size, 900);
 
             var box = PlaceCluster(
                 c, i, atlas, fontFamily,
-                origin: new Vector2(xOffset - c.Units.Count * size * 0.30f, y),
+                origin: new Vector2(xOffset - measuredW * 0.5f, y),
                 fontSize: size,
                 fontWeight: 900,
                 rotation: angle * 0.35f,
@@ -897,6 +908,165 @@ internal static class KomaLayoutEngine
         return new BoxBounds(min, max);
     }
 
+    /// <summary>精确预测量词组实际渲染宽度（正确支持多字母英文词与中日韩混排，杜绝估算偏差导致叠字）。</summary>
+    private static float MeasureClusterWidth(KomaClusterSpec cluster, VectorGlyphAtlas atlas, string fontFamily, float fontSize, int fontWeight)
+    {
+        var width = 0f;
+        for (var uIndex = 0; uIndex < cluster.Units.Count; uIndex++)
+        {
+            var unit = cluster.Units[uIndex];
+            if (unit.IsWordUnit && unit.Text.Length > 1)
+            {
+                var e = StringInfo.GetTextElementEnumerator(unit.Text);
+                while (e.MoveNext())
+                {
+                    var m = atlas.GetOrAdd(e.GetTextElement(), fontFamily, fontWeight, preferJapanese: false);
+                    width += MathF.Max(0.32f, m.Advance) * fontSize * 0.96f;
+                }
+                if (uIndex + 1 < cluster.Units.Count)
+                    width += fontSize * 0.34f;
+            }
+            else
+            {
+                var isJp = unit.Text.Length > 0 && unit.Text[0] is (>= '\u3040' and <= '\u30FF');
+                var m = atlas.GetOrAdd(unit.Text, fontFamily, fontWeight, preferJapanese: isJp);
+                width += MathF.Max(0.76f, m.Advance) * fontSize * 1.05f;
+            }
+        }
+        return width;
+    }
+
+    /// <summary>
+    /// 通用词组碰撞分离器：允许适度艺术性微重叠（约 8% 边缘轻吻），但凡超过阈值则沿最小分离轴自动推开，
+    /// 并同步带动挂载在对应词组上的纸卡与微饰件，彻底杜绝任意语种/构图下字叠成一团。
+    /// </summary>
+    private static void ResolveClusterCollisions(
+        List<KomaGlyphPlacement> glyphs,
+        List<KomaCardPlacement> cards,
+        List<KomaOrnamentPlacement> ornaments)
+    {
+        if (glyphs.Count <= 1) return;
+        var maxCluster = -1;
+        foreach (var g in glyphs)
+            if (g.ClusterIndex > maxCluster) maxCluster = g.ClusterIndex;
+        var clusterCount = maxCluster + 1;
+        if (clusterCount <= 1) return;
+
+        var mins = new Vector2[clusterCount];
+        var maxs = new Vector2[clusterCount];
+        var has = new bool[clusterCount];
+        var deltas = new Vector2[clusterCount];
+
+        void RecomputeBoxes()
+        {
+            for (var c = 0; c < clusterCount; c++)
+            {
+                mins[c] = new Vector2(float.PositiveInfinity);
+                maxs[c] = new Vector2(float.NegativeInfinity);
+                has[c] = false;
+            }
+            foreach (var g in glyphs)
+            {
+                var c = g.ClusterIndex;
+                if (c < 0 || c >= clusterCount) continue;
+                var pos = g.Position + deltas[c];
+                // 略收紧字盒至 0.44x 字体尺寸，天然保留 ~10% 适度艺术边缘微重叠
+                var half = new Vector2(g.FontSize * 0.44f, g.FontSize * 0.42f);
+                mins[c] = Vector2.Min(mins[c], pos - half);
+                maxs[c] = Vector2.Max(maxs[c], pos + half);
+                has[c] = true;
+            }
+        }
+
+        // 最多 4 轮迭代松弛即可彻底解开多重挤压
+        for (var iter = 0; iter < 4; iter++)
+        {
+            RecomputeBoxes();
+            var moved = false;
+            for (var a = 0; a < clusterCount; a++)
+            {
+                if (!has[a]) continue;
+                for (var b = a + 1; b < clusterCount; b++)
+                {
+                    if (!has[b]) continue;
+                    var overlapX = MathF.Min(maxs[a].X, maxs[b].X) - MathF.Max(mins[a].X, mins[b].X);
+                    var overlapY = MathF.Min(maxs[a].Y, maxs[b].Y) - MathF.Max(mins[a].Y, mins[b].Y);
+                    if (overlapX <= 0f || overlapY <= 0f) continue;
+
+                    // 优先纵向推开（保持横向阅读流，不把句子撑出左右屏幕）
+                    var cA = (mins[a] + maxs[a]) * 0.5f;
+                    var cB = (mins[b] + maxs[b]) * 0.5f;
+                    if (overlapY <= overlapX * 1.35f)
+                    {
+                        var dirY = cB.Y >= cA.Y ? 1f : -1f;
+                        var push = overlapY * 0.55f + 6f;
+                        deltas[a].Y -= dirY * push * 0.45f;
+                        deltas[b].Y += dirY * push * 0.55f;
+                    }
+                    else
+                    {
+                        var dirX = cB.X >= cA.X ? 1f : -1f;
+                        var push = overlapX * 0.55f + 6f;
+                        deltas[a].X -= dirX * push * 0.45f;
+                        deltas[b].X += dirX * push * 0.55f;
+                    }
+                    moved = true;
+                }
+            }
+            if (!moved) break;
+        }
+
+        // 检查是否有实际位移，同步更新字形、就近纸卡与就近微饰件
+        var anyMoved = false;
+        for (var c = 0; c < clusterCount; c++)
+            if (deltas[c].LengthSquared() > 0.25f) { anyMoved = true; break; }
+        if (!anyMoved) return;
+
+        // 记录原始词组中心用于就近匹配卡片与饰件
+        var origCenters = new Vector2[clusterCount];
+        var origCounts = new int[clusterCount];
+        foreach (var g in glyphs)
+        {
+            if (g.ClusterIndex >= 0 && g.ClusterIndex < clusterCount)
+            {
+                origCenters[g.ClusterIndex] += g.Position;
+                origCounts[g.ClusterIndex]++;
+            }
+        }
+        for (var c = 0; c < clusterCount; c++)
+            if (origCounts[c] > 0) origCenters[c] /= origCounts[c];
+
+        int NearestCluster(Vector2 pt)
+        {
+            var best = 0;
+            var bestDist = float.PositiveInfinity;
+            for (var c = 0; c < clusterCount; c++)
+            {
+                if (origCounts[c] == 0) continue;
+                var d = Vector2.DistanceSquared(pt, origCenters[c]);
+                if (d < bestDist) { bestDist = d; best = c; }
+            }
+            return best;
+        }
+
+        for (var i = 0; i < glyphs.Count; i++)
+        {
+            var g = glyphs[i];
+            if (g.ClusterIndex >= 0 && g.ClusterIndex < clusterCount)
+                glyphs[i] = g with { Position = g.Position + deltas[g.ClusterIndex] };
+        }
+        for (var i = 0; i < cards.Count; i++)
+        {
+            var ci = NearestCluster(cards[i].Center);
+            cards[i] = cards[i] with { Center = cards[i].Center + deltas[ci] };
+        }
+        for (var i = 0; i < ornaments.Count; i++)
+        {
+            var ci = NearestCluster(ornaments[i].Position);
+            ornaments[i] = ornaments[i] with { Position = ornaments[i].Position + deltas[ci] };
+        }
+    }
+
     /// <summary>允许巨字与构图大胆出血、贴近画幅张力边缘（舍弃过度保守的安全边距，换取 MAD 视觉霸屏感）。</summary>
     private static void NormalizeIntoSafeStage(
         List<KomaGlyphPlacement> glyphs,
@@ -915,8 +1085,8 @@ internal static class KomaLayoutEngine
 
         var center = (min + max) * 0.5f;
         var size = max - min;
-        var safeW = DesignWidth * 0.80f;
-        var safeH = DesignHeight * 0.72f;
+        var safeW = DesignWidth * 0.74f;
+        var safeH = DesignHeight * 0.70f;
         var scale = MathF.Min(1.22f, MathF.Min(safeW / MathF.Max(1f, size.X), safeH / MathF.Max(1f, size.Y)));
         scale = Math.Clamp(scale, 0.36f, 1.22f);
         // 视觉重心略微上移 26px，避开底部悬浮播放条同时保留上边缘大方留白/出血张力
