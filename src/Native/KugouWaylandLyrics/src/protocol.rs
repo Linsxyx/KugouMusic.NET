@@ -30,9 +30,8 @@ impl Line {
             || self
                 .words
                 .iter()
-                .map(|w| w.text.as_str())
-                .collect::<String>()
-                != self.text
+                .flat_map(|word| word.text.bytes())
+                .ne(self.text.bytes())
         {
             return (
                 0,

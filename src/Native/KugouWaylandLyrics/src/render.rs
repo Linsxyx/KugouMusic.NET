@@ -1,5 +1,8 @@
-use crate::protocol::{Line, State};
+mod row;
+
+use crate::protocol::State;
 use gtk::{cairo, gdk, pango};
+use row::{Row, RowCache};
 use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -84,64 +87,75 @@ pub fn geometry(state: &State, width: i32, height: i32, x: i32, y: i32) -> Geome
     }
 }
 
-pub fn draw(cr: &cairo::Context, state: &State, position_ms: f64, geometry: &Geometry) {
-    let bounds = geometry.content;
-    let top = bounds.y
-        + if state.controls_below {
-            12.0
-        } else {
-            geometry.controls.height + 20.0
+#[derive(Default)]
+pub struct Renderer {
+    rows: [RowCache; 2],
+}
+
+impl Renderer {
+    pub fn draw(
+        &mut self,
+        cr: &cairo::Context,
+        state: &State,
+        position_ms: f64,
+        geometry: &Geometry,
+        scale: i32,
+    ) {
+        let bounds = geometry.content;
+        let top = bounds.y
+            + if state.controls_below {
+                12.0
+            } else {
+                geometry.controls.height + 20.0
+            };
+        let available = Rect {
+            x: bounds.x + 12.0,
+            y: top,
+            width: (bounds.width - 24.0).max(1.0),
+            height: (bounds.height - geometry.controls.height - 32.0).max(1.0),
         };
-    let available = Rect {
-        x: bounds.x + 12.0,
-        y: top,
-        width: (bounds.width - 24.0).max(1.0),
-        height: (bounds.height - geometry.controls.height - 32.0).max(1.0),
-    };
-    if state.vertical {
-        vertical(cr, state, position_ms, available);
-    } else {
-        let current = state.current.as_ref();
-        let next = if state.double_line {
-            state.next.as_ref()
+        if state.vertical {
+            vertical(cr, state, position_ms, available);
         } else {
-            None
-        };
-        let (first, second) = if state.double_line && state.index % 2 != 0 {
-            (next, current)
-        } else {
-            (current, next)
-        };
-        for (i, line) in [first, second].into_iter().enumerate() {
-            if let Some(line) = line {
-                let active = std::ptr::eq(line, current.unwrap_or(line)) && current.is_some();
-                draw_line(
-                    cr,
-                    state,
-                    line,
-                    active.then_some(position_ms),
-                    available.x,
-                    available.y + i as f64 * state.font_size * 1.3,
-                    available.width,
-                );
+            let active_row = usize::from(state.double_line && state.index % 2 != 0);
+            for (i, cache) in self.rows.iter_mut().enumerate() {
+                let translation = !state.double_line && i == 1;
+                let active = i == active_row;
+                let line = if active || translation {
+                    state.current.as_ref()
+                } else {
+                    state.next.as_ref()
+                };
+                let Some(line) = line
+                    .filter(|l| !translation || (state.translation && !l.translation.is_empty()))
+                else {
+                    *cache = RowCache::default();
+                    continue;
+                };
+                let row = Row {
+                    text: if translation {
+                        &line.translation
+                    } else {
+                        &line.text
+                    },
+                    font: &state.font,
+                    size: state.font_size * if translation { 0.6 } else { 1.0 },
+                    color: if translation {
+                        &state.translation_color
+                    } else {
+                        &state.color
+                    },
+                    alignment: &state.alignment,
+                    bounds: Rect {
+                        y: available.y
+                            + i as f64 * state.font_size * if translation { 1.35 } else { 1.3 },
+                        ..available
+                    },
+                    scale,
+                    translation,
+                };
+                cache.draw(cr, row, active.then_some((line, position_ms)));
             }
-        }
-        if !state.double_line
-            && state.translation
-            && let Some(line) = current
-        {
-            text(
-                cr,
-                &line.translation,
-                &state.font,
-                state.font_size * 0.6,
-                &state.translation_color,
-                Rect {
-                    y: available.y + state.font_size * 1.35,
-                    ..available
-                },
-                &state.alignment,
-            );
         }
     }
 }
@@ -187,62 +201,6 @@ fn aligned_x(alignment: &str, x: f64, available: f64, width: f64) -> f64 {
         "Right" => available - width,
         _ => (available - width) / 2.0,
     }
-}
-
-fn text(
-    cr: &cairo::Context,
-    value: &str,
-    font: &str,
-    size: f64,
-    color: &str,
-    rect: Rect,
-    alignment: &str,
-) {
-    let layout = layout(cr, value, font, size);
-    let (width, _) = layout.pixel_size();
-    let scale = (rect.width / (width.max(1) as f64)).min(1.0);
-    let _ = cr.save();
-    cr.translate(
-        aligned_x(alignment, rect.x, rect.width, width as f64 * scale),
-        rect.y,
-    );
-    cr.scale(scale, scale);
-    cr.move_to(0.0, 0.0);
-    paint(cr, &layout, color, 1.0);
-    let _ = cr.restore();
-}
-
-fn draw_line(
-    cr: &cairo::Context,
-    state: &State,
-    line: &Line,
-    position: Option<f64>,
-    x: f64,
-    y: f64,
-    available: f64,
-) {
-    let layout = layout(cr, &line.text, &state.font, state.font_size);
-    let (width, height) = layout.pixel_size();
-    let scale = (available / width.max(1) as f64).min(1.0);
-    let _ = cr.save();
-    cr.translate(
-        aligned_x(&state.alignment, x, available, width as f64 * scale),
-        y,
-    );
-    cr.scale(scale, scale);
-    cr.move_to(0.0, 0.0);
-    paint(cr, &layout, &state.color, 0.4);
-    if let Some(position) = position {
-        let (start, end, fraction) = line.progress(position);
-        let start_x = layout.index_to_pos(start as i32).x() as f64 / pango::SCALE as f64;
-        let end_x = layout.index_to_pos(end as i32).x() as f64 / pango::SCALE as f64;
-        let edge = start_x + (end_x - start_x) * fraction;
-        cr.rectangle(-2.0, -2.0, edge + 2.0, height as f64 + 4.0);
-        cr.clip();
-        cr.move_to(0.0, 0.0);
-        paint(cr, &layout, &state.color, 1.0);
-    }
-    let _ = cr.restore();
 }
 
 fn vertical(cr: &cairo::Context, state: &State, position: f64, rect: Rect) {
@@ -329,6 +287,7 @@ fn vertical(cr: &cairo::Context, state: &State, position: f64, rect: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::Line;
     #[test]
     fn placement_is_clamped_to_output_and_hotspot_remains_reachable() {
         let state = State::default();
@@ -364,7 +323,7 @@ mod tests {
                 if vertical { 980 } else { 128 },
                 if vertical { 40 } else { 500 },
             );
-            draw(&cr, &state, 2500.0, &geometry);
+            Renderer::default().draw(&cr, &state, 2500.0, &geometry, 1);
             drop(cr);
             surface.flush();
             let stride = surface.stride() as usize;
