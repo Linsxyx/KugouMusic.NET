@@ -5,7 +5,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>KaMusic.Mobile</RootNamespace>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <VelaRepoRoot Condition="'$(VelaRepoRoot)' == ''">../../../../arc/Vela.Avalonia</VelaRepoRoot>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,10 +16,6 @@
     <ProjectReference Include="../../Libraries/KaMusic.AppCore/KaMusic.AppCore.csproj" />
     <ProjectReference Include="../../Libraries/KaMusic.NowPlayingThemes/KaMusic.NowPlayingThemes.csproj" />
     <ProjectReference Include="../../Libraries/AvaloniaLyrics/AvaloniaLyrics.csproj" />
-    <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia/Vela.Avalonia.csproj" />
-    <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Mobile/Vela.Avalonia.Mobile.csproj" />
-    <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Glass/Vela.Avalonia.Glass.csproj" />
-    <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Charts/Vela.Avalonia.Charts.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,5 +27,9 @@
     <PackageReference Include="Serilog.Sinks.Console" />
     <PackageReference Include="Serilog.Sinks.Debug" />
     <PackageReference Include="Serilog.Sinks.File" />
+    <PackageReference Include="Vela.Avalonia" />
+    <PackageReference Include="Vela.Avalonia.Charts" />
+    <PackageReference Include="Vela.Avalonia.Glass" />
+    <PackageReference Include="Vela.Avalonia.Mobile" />
   </ItemGroup>
 </Project>

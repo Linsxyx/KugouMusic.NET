@@ -6,7 +6,6 @@
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <VelaRepoRoot Condition="'$(VelaRepoRoot)' == ''">../../../../arc/Vela.Avalonia</VelaRepoRoot>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../KaMusic.Tests/SingerTestTransport.cs" Link="SingerTestTransport.cs" />

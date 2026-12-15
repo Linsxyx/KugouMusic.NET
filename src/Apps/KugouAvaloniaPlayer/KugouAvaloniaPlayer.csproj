@@ -8,7 +8,6 @@
         <Nullable>enable</Nullable>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-        <VelaRepoRoot Condition="'$(VelaRepoRoot)' == ''">../../../../arc/Vela.Avalonia</VelaRepoRoot>
         <ApplicationIcon>Assets\ka-music.ico</ApplicationIcon>
 
         <Version Condition="'$(BUILD_VERSION)' == ''">1.0.0</Version>
@@ -96,16 +95,16 @@
         <PackageReference Include="Serilog.Sinks.File" />
         <PackageReference Include="System.Security.Cryptography.ProtectedData"/>
         <PackageReference Include="Tmds.DBus.Protocol"/>
+        <PackageReference Include="Vela.Avalonia" />
+        <PackageReference Include="Vela.Avalonia.Charts" />
+        <PackageReference Include="Vela.Avalonia.Desktop" />
+        <PackageReference Include="Vela.Avalonia.Glass" />
         <PackageReference Include="Velopack" />
         <PackageReference Include="ZLinq" />
         <PackageReference Include="z440.atl.core" />
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia/Vela.Avalonia.csproj" />
-        <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Glass/Vela.Avalonia.Glass.csproj" />
-        <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Charts/Vela.Avalonia.Charts.csproj" />
-        <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Desktop/Vela.Avalonia.Desktop.csproj" />
         <ProjectReference Include="../../Libraries/KaMusic.AppCore/KaMusic.AppCore.csproj" />
         <ProjectReference Include="../../Libraries/KaMusic.NowPlayingThemes/KaMusic.NowPlayingThemes.csproj" />
         <ProjectReference Include="..\..\Libraries\AvaloniaSilkEffects\AvaloniaSilkEffects.csproj"/>
