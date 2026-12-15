@@ -28,48 +28,36 @@
                         <Canvas Name="PART_SeekIndicatorLayer"
                                 IsVisible="False"
                                 IsHitTestVisible="True">
-                            <Border Name="PART_SeekIndicatorLine"
-                                    Width="46"
-                                    Height="1"
-                                    Background="#CCFFFFFF"
-                                    Opacity="0.86"
-                                    IsVisible="False" />
-
-                            <Border Name="PART_SeekIndicatorPanel"
-                                    Width="118"
-                                    Height="34"
-                                    CornerRadius="17"
-                                    Background="#D91A1A1A"
-                                    BorderBrush="#33FFFFFF"
-                                    BorderThickness="1"
-                                    Padding="10,0"
-                                    IsVisible="False">
-                                <Grid ColumnDefinitions="*,28">
-                                    <TextBlock Name="PART_SeekIndicatorTime"
-                                               VerticalAlignment="Center"
-                                               Foreground="White"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Text="00:00" />
-
-                                    <Button Name="PART_SeekIndicatorButton"
-                                            Grid.Column="1"
-                                            Width="26"
-                                            Height="26"
-                                            Padding="0"
-                                            CornerRadius="13"
-                                            Background="#26FFFFFF"
-                                            BorderThickness="0"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Center"
-                                            Cursor="Hand"
-                                            ToolTip.Tip="跳转到此行">
-                                        <PathIcon Data="M8,5 L8,19 L19,12 Z"
-                                                  Width="13"
-                                                  Height="13"
-                                                  Foreground="White" />
-                                    </Button>
-                                </Grid>
+                            <Border Name="PART_SeekIndicatorLine" Height="1"
+                                    Background="#45FFFFFF" IsHitTestVisible="False" />
+                            <Border Name="PART_SeekIndicatorPanel">
+                                <Button Name="PART_SeekIndicatorButton"
+                                        MinWidth="0" MinHeight="36" Padding="12,0"
+                                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                        CornerRadius="18" Background="#CC14141C"
+                                        BorderBrush="#38FFFFFF" BorderThickness="1"
+                                        Cursor="Hand" ToolTip.Tip="跳转到此行" AutomationProperties.Name="跳转到此行">
+                                    <Button.Template>
+                                        <ControlTemplate>
+                                            <ContentPresenter Name="PART_ContentPresenter"
+                                                              Background="{TemplateBinding Background}"
+                                                              BorderBrush="{TemplateBinding BorderBrush}"
+                                                              BorderThickness="{TemplateBinding BorderThickness}"
+                                                              CornerRadius="{TemplateBinding CornerRadius}"
+                                                              Padding="{TemplateBinding Padding}"
+                                                              Content="{TemplateBinding Content}"
+                                                              HorizontalContentAlignment="Center"
+                                                              VerticalContentAlignment="Center" />
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" IsHitTestVisible="False">
+                                        <TextBlock Name="PART_SeekIndicatorTime" VerticalAlignment="Center"
+                                                   Foreground="White" FontSize="13" FontWeight="SemiBold"
+                                                   FontFeatures="+tnum" Text="00:00" />
+                                        <PathIcon Data="M1,1 Q1,0 2,0.5 L12,6 Q13,6.5 12,7 L2,12.5 Q1,13 1,12 Z"
+                                                  Width="11" Height="13" VerticalAlignment="Center" Foreground="White" />
+                                    </StackPanel>
+                                </Button>
                             </Border>
                         </Canvas>
                     </Grid>

@@ -7,17 +7,31 @@
     <Setter Property="Template">
       <ControlTemplate>
         <Grid x:Name="PART_HitArea" Height="44" Background="Transparent">
-          <Grid Margin="12,0" Height="5" VerticalAlignment="Center">
+          <Grid x:Name="PART_Rail" Margin="12,0" VerticalAlignment="Center">
             <Border x:Name="PART_Track" CornerRadius="3" Background="#40FFFFFF" ClipToBounds="True">
               <Border x:Name="PART_Fill" HorizontalAlignment="Left" CornerRadius="3" Background="White" />
             </Border>
             <Canvas x:Name="PART_Ticks" IsHitTestVisible="False" />
           </Grid>
           <Border x:Name="PART_Thumb" Width="24" Height="24" HorizontalAlignment="Left" IsHitTestVisible="False">
-            <Border x:Name="PART_ThumbVisual" Width="14" Height="14" Background="White" CornerRadius="7" />
+            <Border x:Name="PART_ThumbVisual" Background="White" CornerRadius="7" />
           </Border>
         </Grid>
       </ControlTemplate>
     </Setter>
+  </Style>
+  <Style Selector="v|VelaElasticSlider.seek /template/ Grid#PART_Rail">
+    <Setter Property="Height" Value="5" />
+  </Style>
+  <Style Selector="v|VelaElasticSlider.seek /template/ Border#PART_ThumbVisual">
+    <Setter Property="Width" Value="14" />
+    <Setter Property="Height" Value="14" />
+  </Style>
+  <Style Selector="v|VelaElasticSlider.seek.slim /template/ Grid#PART_Rail">
+    <Setter Property="Height" Value="3" />
+  </Style>
+  <Style Selector="v|VelaElasticSlider.seek.slim /template/ Border#PART_ThumbVisual">
+    <Setter Property="Width" Value="9" />
+    <Setter Property="Height" Value="9" />
   </Style>
 </Styles>

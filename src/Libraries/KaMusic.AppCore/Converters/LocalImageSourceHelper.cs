@@ -6,6 +6,14 @@ namespace KugouAvaloniaPlayer.Converters;
 public static class LocalImageSourceHelper
 {
     private const string EmbeddedCoverScheme = "kg-embedded-cover";
+    internal const string PlaybackVariant = "&view=player";
+
+    // Keep the player decode separate from library thumbnails in both the memory
+    // cache and pending-load table. Remote, file and resource URLs pass through.
+    public static string? ForPlayback(string? source) =>
+        source != null && source.StartsWith(EmbeddedCoverScheme + "://track?", StringComparison.OrdinalIgnoreCase)
+            && !source.EndsWith(PlaybackVariant, StringComparison.Ordinal)
+            ? source + PlaybackVariant : source;
 
     public static string? GetLocalFilePath(string? source)
     {

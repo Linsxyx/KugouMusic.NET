@@ -32,6 +32,7 @@ public sealed class BoundedDiskCachedWebImageLoader(
     private const int MaxPortraitDecodeWidth = 1920;
     private const long DefaultMaxDiskBytes = 256L * 1024 * 1024;
     private const int EmbeddedCoverDecodeWidth = 128;
+    private const int PlaybackCoverDecodeWidth = 480;
     private const int DiskMaintenanceWriteThreshold = 64;
     private const long DiskMaintenanceByteThreshold = 16L * 1024 * 1024;
     private static readonly TimeSpan DiskMaintenanceMinInterval = TimeSpan.FromSeconds(30);
@@ -273,7 +274,9 @@ public sealed class BoundedDiskCachedWebImageLoader(
                     return null;
 
                 using var stream = new MemoryStream(picture.PictureData, writable: false);
-                return Bitmap.DecodeToWidth(stream, EmbeddedCoverDecodeWidth, BitmapInterpolationMode.LowQuality);
+                return sourceKey.EndsWith(LocalImageSourceHelper.PlaybackVariant, StringComparison.Ordinal)
+                    ? Bitmap.DecodeToWidth(stream, PlaybackCoverDecodeWidth, BitmapInterpolationMode.HighQuality)
+                    : Bitmap.DecodeToWidth(stream, EmbeddedCoverDecodeWidth, BitmapInterpolationMode.LowQuality);
             }
             catch
             {

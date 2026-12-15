@@ -1,10 +1,12 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views.Player;
+using KugouAvaloniaPlayer.Converters;
 using Vela.Avalonia.Controls;
 
 namespace KaMusic.Mobile.Views;
@@ -48,6 +50,7 @@ public partial class MobileMainView : UserControl
 
     public MobileShellViewModel Shell => (MobileShellViewModel)DataContext!;
     public Image TrackCover => CoverLoader;
+    public static FuncValueConverter<string?, string?> PlaybackCover { get; } = new(LocalImageSourceHelper.ForPlayback);
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -105,7 +108,8 @@ public partial class MobileMainView : UserControl
             UpdateChromeInsets();
         else if (e.PropertyName == nameof(Shell.IsNowPlayingExpanded))
         {
-            UpdatePlayerInsets();
+            if (MobileNowPlayingView.IsLandscape(Bounds.Size))
+                UpdatePlayerInsets();
             (Application.Current as MobileApp)?.SyncSystemBars();
         }
     }

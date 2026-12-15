@@ -11,20 +11,37 @@ public sealed class PlayerSleepTimer : ObservableObject
     private static readonly ConditionalWeakTable<PlayerViewModel, PlayerSleepTimer> Timers = new();
     private readonly WeakReference<PlayerViewModel> _player;
     private IDisposable? _scheduled;
-    private DateTime? _deadline;
+    private IDisposable? _countdown;
 
     private PlayerSleepTimer(PlayerViewModel player) => _player = new(player);
 
     public static PlayerSleepTimer For(PlayerViewModel player) => Timers.GetValue(player, static p => new(p));
 
-    public string Label => _deadline?.ToString("HH:mm") ?? "定时";
+    public DateTime Deadline { get; private set; }
+    public string Label
+    {
+        get
+        {
+            if (!IsScheduled) return string.Empty;
+            var seconds = (int)Math.Max(0, Math.Ceiling((Deadline - DateTime.Now).TotalSeconds));
+            return $"{seconds / 60:00}:{seconds % 60:00}";
+        }
+    }
+
     public bool IsScheduled => _scheduled != null;
 
     public void Schedule(TimeSpan delay)
     {
         _scheduled?.Dispose();
-        _deadline = DateTime.Now + delay;
+        _countdown?.Dispose();
+        Deadline = DateTime.Now + delay;
         _scheduled = DispatcherTimer.RunOnce(Pause, delay);
+        _countdown = DispatcherTimer.Run(() =>
+        {
+            OnPropertyChanged(nameof(Label));
+            return IsScheduled;
+        }, TimeSpan.FromSeconds(1));
+        OnPropertyChanged(nameof(IsScheduled));
         OnPropertyChanged(nameof(Label));
     }
 
@@ -32,7 +49,9 @@ public sealed class PlayerSleepTimer : ObservableObject
     {
         _scheduled?.Dispose();
         _scheduled = null;
-        _deadline = null;
+        _countdown?.Dispose();
+        _countdown = null;
+        OnPropertyChanged(nameof(IsScheduled));
         OnPropertyChanged(nameof(Label));
     }
 

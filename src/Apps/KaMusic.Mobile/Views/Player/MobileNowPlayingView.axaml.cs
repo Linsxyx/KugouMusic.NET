@@ -97,8 +97,14 @@ public partial class MobileNowPlayingView : UserControl
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(NowPlayingViewModel.IsOpen) or nameof(NowPlayingViewModel.SelectedThemePreset))
+        if (e.PropertyName is not (nameof(NowPlayingViewModel.IsOpen) or nameof(NowPlayingViewModel.SelectedThemePreset)))
+            return;
+
+        // Portrait is already mounted and sized at the collapsed stop.
+        if (IsLandscape(Bounds.Size) || LandscapeHost.Child is not null)
             UpdateStage();
+        else if (_model?.IsOpen != true)
+            ResetPager();
     }
 
     private void UpdateStage()
@@ -128,12 +134,20 @@ public partial class MobileNowPlayingView : UserControl
         landscape.ShowTheme(_model);
     }
 
-    private void OnPageClick(object? sender, RoutedEventArgs e) => SnapPage(sender == LyricsDot);
+    private void OnPageClick(object? sender, RoutedEventArgs e) => SnapPage(sender == LyricsDot || sender == LyricPreview);
 
     private void OnPagePress(object? sender, PointerPressedEventArgs e)
     {
         if (!e.Pointer.IsPrimary || !e.GetCurrentPoint(StagePager).Properties.IsLeftButtonPressed)
             return;
+
+        // Keep the slider and the entire quick-seek target in charge of their own
+        // pointer. The indicator canvas itself also covers the scrollable lyrics.
+        for (var source = e.Source as Visual; source != null && source != StagePager; source = source.GetVisualParent())
+        {
+            if (source == ProgressSlider || source is Control { Name: "PART_SeekIndicatorButton" or "PART_SeekIndicatorPanel" })
+                return;
+        }
 
         _pagePointer = e.Pointer;
         _drag = StageDrag.Pending;
@@ -389,7 +403,7 @@ public partial class MobileNowPlayingView : UserControl
         }).ToList();
         if (timer.IsScheduled)
             options.Add(new VelaActionSheetItem { Title = "关闭定时", OnClick = timer.Cancel });
-        Sheets?.ShowActionSheet(options, Header(timer.IsScheduled ? $"将在 {timer.Label} 暂停" : "定时暂停"));
+        Sheets?.ShowActionSheet(options, Header(timer.IsScheduled ? $"将在 {timer.Deadline:HH:mm} 暂停" : "定时暂停"));
     }
 
     private static TextBlock Header(string title) => new() { Text = title, FontSize = 18 };

@@ -7,13 +7,13 @@ using KugouAvaloniaPlayer.Services;
 
 namespace KaMusic.Mobile.Controls.Player;
 
-// Reuse the loaded artwork. Only a small, independently owned copy leaves the UI thread.
 public sealed class AmbientCover : Image
 {
     public static readonly StyledProperty<IImage?> ArtworkProperty =
         AvaloniaProperty.Register<AmbientCover, IImage?>(nameof(Artwork));
 
     private int _generation;
+    private Bitmap? _renderedArtwork;
     private Bitmap? _blurred;
 
     public AmbientCover()
@@ -31,7 +31,7 @@ public sealed class AmbientCover : Image
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == ArtworkProperty || change.Property == IsVisibleProperty)
+        if (change.Property == ArtworkProperty && this.IsAttachedToVisualTree())
             Refresh();
     }
 
@@ -43,47 +43,58 @@ public sealed class AmbientCover : Image
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        ++_generation;
+        Replace(null, null);
         base.OnDetachedFromVisualTree(e);
-        Clear();
     }
 
-    private void Clear()
+    private void Replace(Bitmap? artwork, Bitmap? blurred)
     {
-        _generation++;
-        Source = null;
-        _blurred?.Dispose();
-        _blurred = null;
+        var previous = _blurred;
+        _renderedArtwork = artwork;
+        Source = _blurred = blurred;
+        previous?.Dispose();
     }
 
+    // The expanded presenter stays mounted. Prewarm on artwork changes only, including
+    // while collapsed. A pending replacement must not clear the previous backdrop.
     private async void Refresh()
     {
-        Clear();
-        if (!this.IsAttachedToVisualTree() || !IsVisible || Artwork is not Bitmap cover)
+        var generation = ++_generation;
+        if (Artwork is not Bitmap cover)
+        {
+            Replace(null, null);
+            return;
+        }
+        if (ReferenceEquals(cover, _renderedArtwork))
             return;
 
-        var generation = _generation;
         try
         {
-            var pixels = cover.PixelSize;
-            var scale = Math.Min(1, 128d / Math.Max(pixels.Width, pixels.Height));
-            var size = new PixelSize(Math.Max(1, (int)(pixels.Width * scale)), Math.Max(1, (int)(pixels.Height * scale)));
-            using var preview = cover.CreateScaledBitmap(size, BitmapInterpolationMode.LowQuality);
-            var png = await Task.Run(() =>
-            {
-                using var data = new MemoryStream();
-                preview.Save(data, PngBitmapEncoderOptions.Default);
-                return StaticImageBlurProcessor.CreateBlurredPng(data.ToArray(), 52, 393);
-            });
+            var blurred = await Task.Run(() => CreateBackdrop(cover));
             if (generation != _generation)
-                return;
-
-            using var stream = new MemoryStream(png, writable: false);
-            Source = _blurred = new Bitmap(stream);
+                blurred.Dispose();
+            else
+                Replace(cover, blurred);
         }
         catch (Exception error)
         {
-            // A failed or evicted cover leaves the gradient in place.
+            if (generation == _generation)
+                Replace(null, null);
             Serilog.Log.Debug(error, "无法生成封面背景");
         }
+    }
+
+    private static Bitmap CreateBackdrop(Bitmap cover)
+    {
+        var pixels = cover.PixelSize;
+        var scale = Math.Min(1, 128d / Math.Max(pixels.Width, pixels.Height));
+        var size = new PixelSize(Math.Max(1, (int)(pixels.Width * scale)), Math.Max(1, (int)(pixels.Height * scale)));
+        using var preview = cover.CreateScaledBitmap(size, BitmapInterpolationMode.LowQuality);
+        using var data = new MemoryStream();
+        preview.Save(data, PngBitmapEncoderOptions.Default);
+        var png = StaticImageBlurProcessor.CreateBlurredPng(data.ToArray(), 52, 393);
+        using var stream = new MemoryStream(png, writable: false);
+        return new Bitmap(stream);
     }
 }

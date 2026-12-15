@@ -363,7 +363,7 @@ public sealed class PlayerViewsTests
         Assert.Equal(new CornerRadius(28), sheet.CollapsedCornerRadius);
         Assert.Equal(default, sheet.ExpandedCornerRadius);
         Assert.Equal(new CornerRadius(11), sheet.CollapsedSharedCornerRadius);
-        Assert.Equal(new CornerRadius(28), sheet.ExpandedSharedCornerRadius);
+        Assert.Equal(default, sheet.ExpandedSharedCornerRadius);
         Assert.Same(stack, sheet.BackdropTarget);
         Assert.Equal(new Size(393, 852), sheet.Bounds.Size);
         Assert.IsType<Grid>(sheet.SharedElementContent);
@@ -371,7 +371,7 @@ public sealed class PlayerViewsTests
         var from = Anchor(mini);
         Assert.Equal(new Size(40, 40), from.Bounds.Size);
         Assert.Equal(new CornerRadius(11), from.CornerRadius);
-        Assert.False(shared.IsVisible);
+        Assert.Equal(0, shared.Opacity);
 
         var start = host.Center(mini);
         var middle = start.WithY(start.Y - 338);
@@ -379,24 +379,28 @@ public sealed class PlayerViewsTests
         host.Window.MouseMove(middle, RawInputModifiers.LeftMouseButton);
         host.Layout();
         var cover = Anchor(host.Expanded);
-        Assert.Equal(new CornerRadius(28), cover.CornerRadius);
-        Assert.InRange(cover.Bounds.Width, 200, 350);
-        Assert.Equal(cover.Bounds.Width, cover.Bounds.Height, 1);
+        Assert.Equal(default, cover.CornerRadius);
+        Assert.Equal(393, cover.Bounds.Width);
+        Assert.InRange(cover.Bounds.Height, 450, 550);
+        Assert.Equal(new Point(0, 0), cover.TranslatePoint(default, host.Expanded));
         Assert.Equal(0.5, sheet.ExpansionProgress, 3);
-        Assert.True(shared.IsEffectivelyVisible);
-        Assert.Equal((40 + cover.Bounds.Width) / 2, shared.Width, 2);
-        Assert.Equal(new CornerRadius(19.5), shared.CornerRadius);
+        Assert.Equal(1, shared.Opacity);
+        var flight = Assert.Single(Assert.IsType<TransformGroup>(shared.RenderTransform).Children.OfType<ScaleTransform>());
+        Assert.Equal((40 + cover.Bounds.Width) / 2, shared.Bounds.Width * flight.ScaleX, 2);
+        Assert.Equal((40 + cover.Bounds.Height) / 2, shared.Bounds.Height * flight.ScaleY, 2);
+        Assert.Equal(5.5, shared.CornerRadius.TopLeft * flight.ScaleX, 2);
+        Assert.Same(cover.OpacityMask, Assert.IsType<Grid>(sheet.SharedElementContent).OpacityMask);
         Assert.Equal(0, from.Opacity);
         Assert.Equal(0, cover.Opacity);
         var transform = Assert.IsType<TransformGroup>(stack.RenderTransform);
         var scale = Assert.Single(transform.Children.OfType<ScaleTransform>());
         Assert.Equal(0.97, scale.ScaleX, 3);
-        Assert.Equal(13, Assert.IsType<RectangleGeometry>(stack.Clip).RadiusX, 2);
+        Assert.Null(stack.Clip);
         host.Window.MouseUp(middle, MouseButton.Left);
         host.Layout();
         Assert.True(sheet.IsExpanded);
         Assert.Equal(0.94, scale.ScaleY, 3);
-        Assert.False(shared.IsVisible);
+        Assert.Equal(0, shared.Opacity);
         Assert.Equal(1, cover.Opacity);
         Assert.Equal(new Point(0, 0), host.Expanded.TranslatePoint(default, host.View));
         Assert.True(host.Center(host.Expanded.Get<Button>("Collapse")).Y >= 59 + 22);
@@ -404,19 +408,21 @@ public sealed class PlayerViewsTests
         host.Click(host.Expanded.Get<Button>("LyricsDot"));
         var lyrics = Anchor(host.Expanded);
         Assert.True(lyrics.IsEffectivelyVisible);
-        Assert.Equal(new Size(56, 56), lyrics.Bounds.Size);
+        Assert.Equal(new Size(40, 40), lyrics.Bounds.Size);
+        Assert.Equal(new CornerRadius(20), sheet.ExpandedSharedCornerRadius);
+        Assert.Null(Assert.IsType<Grid>(sheet.SharedElementContent).OpacityMask);
         var grip = new Point(196, 69);
         host.Window.MouseDown(grip, MouseButton.Left);
         host.Window.MouseMove(grip.WithY(407), RawInputModifiers.LeftMouseButton);
         host.Layout();
-        Assert.True(shared.IsEffectivelyVisible);
-        Assert.Equal(48, shared.Width, 2);
+        Assert.Equal(1, shared.Opacity);
+        Assert.Equal(40, shared.Bounds.Width * flight.ScaleX, 2);
         Assert.Equal(0, lyrics.Opacity);
         host.Window.MouseMove(grip.WithY(650), RawInputModifiers.LeftMouseButton);
         host.Window.MouseUp(grip.WithY(650), MouseButton.Left);
         host.Layout();
         Assert.False(sheet.IsExpanded);
-        Assert.False(shared.IsVisible);
+        Assert.Equal(0, shared.Opacity);
         Assert.Equal(1, from.Opacity);
         Assert.Equal(1, lyrics.Opacity);
         Assert.Null(stack.RenderTransform);
@@ -577,6 +583,120 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
+    public void FullBleedCoverOwnsAllTransportAndThePreviewOpensOnlyLyrics()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        host.Sheet.Expand();
+        host.Layout();
+        var view = host.Expanded;
+        var cover = view.Get<Grid>("ArtworkStage");
+        var preview = view.Get<Button>("LyricPreview");
+        var pager = view.Get<Grid>("StagePager");
+        var slider = view.Get<VelaElasticSlider>("ProgressSlider");
+        var transport = view.Get<Grid>("Transport");
+        var play = view.ButtonFor(host.Player.TogglePlayPauseCommand);
+        Assert.Empty(view.GetVisualDescendants().OfType<VelaGlassCard>());
+        Assert.Equal(393, pager.Bounds.Width);
+        Assert.IsType<LinearGradientBrush>(view.Get<Border>("ArtworkAnchor").OpacityMask);
+        Assert.Equal(25, view.Get<TextBlock>("SongTitle").FontSize);
+        Assert.False(preview.IsVisible);
+        Assert.True(cover.IsVisualAncestorOf(slider));
+        Assert.True(cover.IsVisualAncestorOf(transport));
+        Assert.Equal(new Size(64, 64), play.Bounds.Size);
+        Assert.Equal(new CornerRadius(32), play.CornerRadius);
+        Assert.Equal(new Thickness(1), play.BorderThickness);
+        var metadata = view.Get<StackPanel>("Metadata");
+        Assert.Equal(["Quality", "AudioEffects", "Speed"], metadata.Children.Select(c => c.Name));
+        Assert.All(metadata.Children, c => Assert.InRange(c.Bounds.Width, 44, 80));
+        var utilities = view.Get<Grid>("Utilities");
+        Assert.Equal(4, utilities.Children.Count);
+        Assert.All(utilities.Children, c => Assert.Equal(new Size(44, 44), c.Bounds.Size));
+        Assert.True(utilities.IsVisualAncestorOf(view.ButtonFor(host.View.Shell.Profile.OpenEqualizerCommand)));
+        host.Player.CurrentLyricLine = new LyricLineViewModel { Content = "星河落在远方" };
+        host.Layout();
+        Assert.True(preview.IsEffectivelyVisible);
+        var text = view.Get<TextBlock>("PreviewText");
+        Assert.Equal("星河落在远方", text.Text);
+        Assert.Equal(1, text.MaxLines);
+        host.Click(preview);
+        Assert.True(view.IsLyricsPageActive);
+        Assert.False(cover.IsVisible);
+        Assert.False(slider.IsEffectivelyVisible);
+        Assert.False(transport.IsEffectivelyVisible);
+        Assert.False(play.IsEffectivelyVisible);
+        var karaoke = view.Get<LyricView>("Karaoke");
+        Assert.True(karaoke.IsActive);
+        Assert.True(karaoke.Bounds.Height >= 650);
+        var bar = view.Get<StackPanel>("LyricsBar");
+        Assert.Equal(2, bar.Children.Count);
+        Assert.True(bar.IsVisualAncestorOf(view.ButtonFor(host.View.Shell.NowPlaying.ToggleLyricDisplayModeCommand)));
+        Assert.True(host.Center(bar).Y + bar.Bounds.Height / 2 <= 852 - 34);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void QuickSeekUsesTheWholePillOnFirstTouchAndMouseClick()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        for (var i = 0; i < 24; i++)
+            host.Player.RenderLyricLines.Add(new LyricLine
+            {
+                Start = TimeSpan.FromSeconds(i * 5), Duration = TimeSpan.FromSeconds(5), Text = $"我们沿着海岸第 {i} 行"
+            });
+        host.Sheet.Expand();
+        host.Layout();
+        host.Click(host.Expanded.Get<Button>("LyricsDot"));
+        var lyrics = host.Expanded.Get<LyricView>("Karaoke");
+        var start = host.Center(lyrics);
+        using (var finger = host.Window.TouchBegin(start))
+        {
+            var end = start.WithY(start.Y - 160);
+            host.Window.TouchMove(finger, end);
+            host.Window.TouchEnd(finger, end);
+        }
+        host.Layout();
+        var layer = Part<Canvas>("PART_SeekIndicatorLayer");
+        var line = Part<Border>("PART_SeekIndicatorLine");
+        var panel = Part<Border>("PART_SeekIndicatorPanel");
+        var button = Part<Button>("PART_SeekIndicatorButton");
+        var time = Part<TextBlock>("PART_SeekIndicatorTime");
+        Assert.True(layer.IsEffectivelyVisible && button.IsEffectivelyEnabled);
+        Assert.Equal(new Size(92, 36), panel.Bounds.Size);
+        Assert.Equal(panel.Bounds.Size, button.Bounds.Size);
+        Assert.Equal(new Thickness(12, 0), button.Padding);
+        Assert.Equal(393 - 10, panel.Bounds.Right);
+        Assert.Equal(panel.Bounds.Left - 8, line.Bounds.Right);
+        Assert.Equal(1, line.Bounds.Height);
+        Assert.False(line.IsHitTestVisible);
+        var triangle = Assert.Single(button.GetVisualDescendants().OfType<PathIcon>());
+        Assert.True(host.Center(time).X + time.Bounds.Width / 2 < host.Center(triangle).X - triangle.Bounds.Width / 2);
+        Assert.InRange(host.Center(time).Y, host.Center(panel).Y - 1, host.Center(panel).Y + 1);
+        Assert.InRange(Math.Abs(host.Center(line).Y - host.Center(panel).Y), 0, 1);
+        var target = TimeSpan.ParseExact(time.Text!, @"mm\:ss", null);
+        Assert.True(target > host.Player.CurrentPosition);
+        var timestamp = host.Center(time);
+        using (var tap = host.Window.TouchBegin(timestamp))
+            host.Window.TouchEnd(tap, timestamp);
+        host.Layout();
+        Assert.Equal(target, host.Player.CurrentPosition);
+        Assert.False(layer.IsVisible);
+        Assert.True(host.Expanded.IsLyricsPageActive && host.Sheet.IsExpanded);
+        lyrics.ScrollBy(120);
+        host.Layout();
+        var previous = TimeSpan.ParseExact(time.Text!, @"mm\:ss", null);
+        Assert.True(previous < target);
+        host.Click(triangle);
+        Assert.Equal(previous, host.Player.CurrentPosition);
+        Assert.False(layer.IsVisible);
+        host.AssertClean();
+
+        T Part<T>(string name) where T : Control =>
+            Assert.Single(lyrics.GetVisualDescendants().OfType<T>(), c => c.Name == name);
+    }
+
+    [AvaloniaFact]
     public void VerticalTouchScrollsPopulatedLyricsWithoutMovingThePagerOrSheet()
     {
         using var host = new Host();
@@ -611,7 +731,7 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
-    public void PortraitVerticalDragBelongsToTheSheetAndSeekStaysOutsideThePager()
+    public void PortraitVerticalDragBelongsToTheSheetAndSeekBypassesThePager()
     {
         using var host = new Host();
         host.SetTrack();
@@ -653,15 +773,15 @@ public sealed class PlayerViewsTests
         var karaoke = expanded.Get<LyricView>("Karaoke");
         Assert.True(cover.IsEffectivelyVisible);
         Assert.False(karaoke.IsActive);
-        var artwork = Assert.Single(cover.GetVisualDescendants().OfType<PlayingArtwork>());
-        Assert.True(artwork.Bounds.Width > 200);
+        var artwork = expanded.Get<Image>("Artwork");
+        Assert.Equal(Stretch.UniformToFill, artwork.Stretch);
+        Assert.Equal(393, expanded.Get<Border>("ArtworkAnchor").Bounds.Width);
         player.IsPlayingAudio = true;
-        Assert.True(artwork.IsPlaying);
         Assert.True(karaoke.IsPositionClockRunning);
         player.IsPlayingAudio = false;
-        Assert.False(artwork.IsPlaying);
+        Assert.Equal(393, expanded.Get<Border>("ArtworkAnchor").Bounds.Width);
         Assert.Same(player.CurrentPlayingSong, expanded.ButtonFor(host.View.Shell.ShowSongActionsCommand).CommandParameter);
-        Assert.Equal(62, expanded.ButtonFor(player.TogglePlayPauseCommand).Bounds.Width);
+        Assert.Equal(64, expanded.ButtonFor(player.TogglePlayPauseCommand).Bounds.Width);
         host.Click(expanded.Get<Button>("LyricsDot"));
         Assert.False(cover.IsVisible);
         Assert.True(lyrics.IsEffectivelyVisible);
@@ -697,12 +817,11 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
-    public async Task EmbeddedArtworkCreatesAnAmbientBackdropAndClearsOnTrackChange()
+    public async Task ArtworkPrewarmsWhileCollapsedAndReusesTheSameBitmapAcrossFiveFlights()
     {
         using var host = new Host();
         var song = host.SetTrack();
-        host.Sheet.Expand();
-        host.Layout();
+        Assert.False(host.Sheet.IsExpanded);
         var backdrop = Assert.Single(host.Expanded.GetVisualDescendants().OfType<AmbientCover>());
         Assert.Null(backdrop.Source);
         song.Cover = "avares://KaMusic.AppCore/Assets/LikeList.jpg";
@@ -712,7 +831,26 @@ public sealed class PlayerViewsTests
             host.Layout();
         }
         Assert.NotNull(backdrop.Source);
-        Assert.NotSame(host.Expanded.Get<Image>("Artwork").Source, backdrop.Source);
+        var warmed = backdrop.Source;
+        Assert.NotSame(host.Expanded.Get<Image>("Artwork").Source, warmed);
+        var changes = 0;
+        backdrop.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Image.SourceProperty) changes++;
+        };
+        for (var i = 0; i < 5; ++i)
+        {
+            host.Sheet.Expand();
+            host.Layout();
+            Assert.Same(warmed, backdrop.Source);
+            host.Sheet.Collapse();
+            host.Layout();
+            Assert.Same(warmed, backdrop.Source);
+        }
+        host.Sheet.Expand();
+        host.Layout();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(0, changes);
         var start = new Point(196, 69);
         host.Window.MouseDown(start, MouseButton.Left);
         host.Window.MouseMove(start.WithY(407), RawInputModifiers.LeftMouseButton);
@@ -767,11 +905,14 @@ public sealed class PlayerViewsTests
         host.CloseActions();
         var timer = PlayerSleepTimer.For(player);
         Assert.True(timer.IsScheduled);
-        Assert.Equal(timer.Label, view.Get<TextBlock>("SleepLabel").Text);
+        var countdown = view.Get<TextBlock>("SleepLabel");
+        Assert.True(countdown.IsEffectivelyVisible);
+        Assert.Matches(@"^\d{2}:\d{2}$", countdown.Text!);
         host.Click(view.Get<Button>("Sleep"));
         host.Actions.Items.Single(item => item.Title == "关闭定时").OnClick!();
         host.CloseActions();
         Assert.False(timer.IsScheduled);
+        Assert.False(countdown.IsVisible);
         host.AssertClean();
     }
 

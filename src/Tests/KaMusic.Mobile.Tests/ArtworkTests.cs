@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.Services;
 using Xunit;
 
@@ -32,6 +33,29 @@ public sealed class ArtworkTests
     [InlineData(null, null)]
     public void OnlyRemoteCoversProduceMediaUris(string? source, string? expected) =>
         Assert.Equal(expected, BoundedDiskCachedWebImageLoader.TryNormalizeRemoteUrl(source));
+
+    [Fact]
+    public void PlaybackCoverHasItsOwnCacheKeyOnlyForEmbeddedArtwork()
+    {
+        var track = Path.GetTempFileName();
+        try
+        {
+            var thumbnail = LocalImageSourceHelper.BuildEmbeddedCoverSource(track);
+            var player = LocalImageSourceHelper.ForPlayback(thumbnail);
+            Assert.NotEqual(thumbnail, player);
+            Assert.Equal(player, LocalImageSourceHelper.ForPlayback(player));
+            Assert.True(LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(player, out var path));
+            Assert.Equal(track, path);
+            Assert.Equal(track, LocalImageSourceHelper.ForPlayback(track));
+            const string web = "https://img.kugou.com/480/cover.jpg";
+            Assert.Equal(web, LocalImageSourceHelper.ForPlayback(web));
+            Assert.Null(LocalImageSourceHelper.ForPlayback(null));
+        }
+        finally
+        {
+            File.Delete(track);
+        }
+    }
 
     [AvaloniaFact]
     public async Task NativeDecoderSharesInFlightAndDiskCachedUiCovers()

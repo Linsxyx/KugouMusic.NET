@@ -14,6 +14,7 @@ using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace AvaloniaLyrics;
 
@@ -42,11 +43,6 @@ public class LyricView : ItemsControl
     private const double VisualTopUpdateThreshold = 0.05d;
     private const double VisualOpacityUpdateThreshold = 0.002d;
     private const double VisualScaleUpdateThreshold = 0.0005d;
-    private const double SeekIndicatorPanelWidth = 118d;
-    private const double SeekIndicatorPanelHeight = 34d;
-    private const double SeekIndicatorLineWidth = 46d;
-    private const double SeekIndicatorRightMargin = 14d;
-    private const double SeekIndicatorGap = 6d;
     private static readonly Easing SmoothScrollEasing = new CubicEaseOut();
 
     public static readonly StyledProperty<IEnumerable<LyricLine>?> LinesProperty =
@@ -403,8 +399,12 @@ public class LyricView : ItemsControl
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        HookLifecycleEvents();
         base.OnAttachedToVisualTree(e);
+        HookLifecycleEvents();
+        HookCollectionChanged(Lines);
+        RefreshLinesSnapshot();
+        SyncActiveLine();
+        QueueLayoutUpdate();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -413,10 +413,8 @@ public class LyricView : ItemsControl
         StopPositionClock(syncToPosition: false);
         _animationFrameQueued = false;
         _hasLastFrameTimestamp = false;
-        _userScrollResetTimer.Stop();
-        HideSeekIndicator();
+        EndUserScroll(resetManualOffset: true);
         UnhookCollectionChanged();
-        UnhookTemplateEvents();
         UnhookLifecycleEvents();
     }
 
@@ -477,7 +475,10 @@ public class LyricView : ItemsControl
         if (change.Property == LinesProperty)
         {
             ItemsSource = Lines;
-            HookCollectionChanged(change.NewValue);
+            // A hidden presenter may receive a data context without ever attaching.
+            // Only a mounted view may subscribe to the player's long-lived collection.
+            if (this.IsAttachedToVisualTree())
+                HookCollectionChanged(change.NewValue);
             RefreshLinesSnapshot();
             ResetFirstLayoutState();
             SyncActiveLine();
@@ -666,7 +667,6 @@ public class LyricView : ItemsControl
 
         _isUserScrolling = true;
         _isManualOffsetReturning = false;
-        ShowSeekIndicator();
 
         _manualOffset += offset;
         _manualOffsetTarget = _manualOffset;
@@ -880,6 +880,7 @@ public class LyricView : ItemsControl
         _activeContainers.Clear();
         var seekLineIndex = -1;
         var seekLineDistance = double.MaxValue;
+        var guideY = seekAnchorY;
 
         for (var i = 0; i < ItemCount; i++)
         {
@@ -900,9 +901,13 @@ public class LyricView : ItemsControl
             {
                 seekLineDistance = distanceToSeekAnchor;
                 seekLineIndex = i;
+                // Put the guide in the gap below the selected lyric, outside its text.
+                guideY = targetTop + height + (LineSpacing + ItemMargin.Top - ItemMargin.Bottom) / 2;
             }
 
-            var distance = Math.Abs(i - activeIndex);
+            var distance = _isUserScrolling
+                ? (int)Math.Round(distanceToSeekAnchor / Math.Max(1, height + LineSpacing))
+                : Math.Abs(i - activeIndex);
             double targetOpacity;
             if (distance == 0)
                 targetOpacity = 1d;
@@ -924,30 +929,25 @@ public class LyricView : ItemsControl
 
         TrimStaleStates(_activeContainers);
         _isFirstLayoutPass = false;
-        UpdateSeekIndicator(seekLineIndex, seekAnchorY);
+        UpdateSeekIndicator(seekLineIndex, guideY);
         EnsureAnimationFrameRunning();
-    }
-
-    private void ShowSeekIndicator()
-    {
-        if (!IsSeekIndicatorEnabled || _seekIndicatorLayer == null)
-            return;
-
-        _seekIndicatorLayer.IsVisible = true;
-        if (_seekIndicatorLine != null)
-            _seekIndicatorLine.IsVisible = true;
-        if (_seekIndicatorPanel != null)
-            _seekIndicatorPanel.IsVisible = true;
     }
 
     private void HideSeekIndicator()
     {
         if (_seekIndicatorLayer != null)
             _seekIndicatorLayer.IsVisible = false;
-        if (_seekIndicatorLine != null)
-            _seekIndicatorLine.IsVisible = false;
-        if (_seekIndicatorPanel != null)
-            _seekIndicatorPanel.IsVisible = false;
+    }
+
+    internal static (Rect Pill, Rect Guide) GetSeekIndicatorBounds(Size viewport, double guideY)
+    {
+        const double margin = 10, gap = 8, height = 36;
+        var width = Math.Min(92, Math.Max(0, viewport.Width - margin));
+        var left = Math.Max(0, viewport.Width - margin - width);
+        var top = Math.Clamp(guideY - height / 2, 0, Math.Max(0, viewport.Height - height));
+        var pill = new Rect(left, top, width, height);
+        var guide = new Rect(margin, pill.Center.Y - 0.5, Math.Max(0, left - gap - margin), 1);
+        return (pill, guide);
     }
 
     private void UpdateSeekIndicator(int lineIndex, double anchorY)
@@ -961,26 +961,24 @@ public class LyricView : ItemsControl
         if (_seekIndicatorTextBlock != null)
             _seekIndicatorTextBlock.Text = FormatTime(line.Start);
 
-        var panelLeft = Math.Max(0d, Bounds.Width - SeekIndicatorPanelWidth - SeekIndicatorRightMargin);
-        var panelTop = Math.Clamp(anchorY - SeekIndicatorPanelHeight / 2d, 0d,
-            Math.Max(0d, Bounds.Height - SeekIndicatorPanelHeight));
-        var lineLeft = Math.Max(0d, panelLeft - SeekIndicatorLineWidth - SeekIndicatorGap);
-        var lineTop = Math.Clamp(anchorY - 0.5d, 0d, Math.Max(0d, Bounds.Height - 1d));
-
+        var (pill, guide) = GetSeekIndicatorBounds(Bounds.Size, anchorY);
         if (_seekIndicatorPanel != null)
         {
-            Canvas.SetLeft(_seekIndicatorPanel, panelLeft);
-            Canvas.SetTop(_seekIndicatorPanel, panelTop);
+            _seekIndicatorPanel.Width = pill.Width;
+            _seekIndicatorPanel.Height = pill.Height;
+            Canvas.SetLeft(_seekIndicatorPanel, pill.X);
+            Canvas.SetTop(_seekIndicatorPanel, pill.Y);
         }
 
         if (_seekIndicatorLine != null)
         {
-            _seekIndicatorLine.Width = Math.Max(0d, panelLeft - lineLeft - SeekIndicatorGap);
-            Canvas.SetLeft(_seekIndicatorLine, lineLeft);
-            Canvas.SetTop(_seekIndicatorLine, lineTop);
+            _seekIndicatorLine.Width = guide.Width;
+            Canvas.SetLeft(_seekIndicatorLine, guide.X);
+            Canvas.SetTop(_seekIndicatorLine, guide.Y);
         }
 
-        ShowSeekIndicator();
+        if (_seekIndicatorLayer != null)
+            _seekIndicatorLayer.IsVisible = true;
         UpdateSeekIndicatorButtonState();
     }
 
@@ -996,10 +994,11 @@ public class LyricView : ItemsControl
     private void OnSeekIndicatorButtonClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         var command = SeekCommand;
-        if (command?.CanExecute(_seekIndicatorPosition) == true)
-            command.Execute(_seekIndicatorPosition);
-
+        var position = _seekIndicatorPosition;
         EndUserScroll(resetManualOffset: true);
+        if (command?.CanExecute(position) == true)
+            command.Execute(position);
+        QueueLayoutUpdate();
         e.Handled = true;
     }
 
@@ -1513,10 +1512,7 @@ public class LyricView : ItemsControl
         _isFirstLayoutPass = true;
         _knownHeights.Clear();
         _springStates.Clear();
-        _manualOffset = 0d;
-        _manualOffsetTarget = 0d;
-        _manualOffsetVelocity = 0d;
-        _isManualOffsetReturning = false;
+        EndUserScroll(resetManualOffset: true);
     }
 
     public void ForceSecondPassLayout()

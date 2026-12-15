@@ -3,11 +3,33 @@
              xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:vm="using:KaMusic.Mobile.ViewModels"
              xmlns:icons="using:KaMusic.Mobile.Controls"
+             xmlns:views="using:KaMusic.Mobile.Views"
              xmlns:player="using:KaMusic.Mobile.Views.Player"
              xmlns:images="using:AsyncImageLoader"
              x:Class="KaMusic.Mobile.Views.MobileMainView" x:Name="Root"
              x:DataType="vm:MobileShellViewModel" Background="Transparent"
              Classes.playing="{Binding HasActiveTrack}">
+  <UserControl.Resources>
+    <LinearGradientBrush x:Key="PlayerArtworkFade" StartPoint="0%,0%" EndPoint="0%,100%">
+      <GradientStop Offset="0" Color="White" />
+      <GradientStop Offset="0.66" Color="White" />
+      <GradientStop Offset="0.76" Color="#E0FFFFFF" />
+      <GradientStop Offset="0.84" Color="#91FFFFFF" />
+      <GradientStop Offset="0.92" Color="#2AFFFFFF" />
+      <GradientStop Offset="1" Color="#00FFFFFF" />
+    </LinearGradientBrush>
+  </UserControl.Resources>
+  <UserControl.Styles>
+    <Style Selector="v|VelaExpandableSheet#PlayerSheet">
+      <Setter Property="ExpandedSharedCornerRadius" Value="0" />
+    </Style>
+    <Style Selector="v|VelaExpandableSheet#PlayerSheet.lyrics">
+      <Setter Property="ExpandedSharedCornerRadius" Value="20" />
+    </Style>
+    <Style Selector="Grid#FlightCover.artwork">
+      <Setter Property="OpacityMask" Value="{StaticResource PlayerArtworkFade}" />
+    </Style>
+  </UserControl.Styles>
   <v:VelaDialogHost x:Name="DialogHost">
     <v:VelaBottomSheetHost x:Name="SheetHost">
       <Panel ClipToBounds="True">
@@ -44,9 +66,9 @@
               <v:VelaBottomTabItem Header="曲库" Icon="{x:Static icons:MobileIcons.Library}" />
               <v:VelaBottomTabItem Header="我的" Icon="{x:Static icons:MobileIcons.Profile}" />
             </v:VelaBottomTabBar>
-            <!-- Keep a single decoded cover alive between the sheet's lazy presenters. -->
+            <!-- Share the same playback-resolution bitmap at both stops and during flight. -->
             <Image x:Name="CoverLoader" Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
-                   images:ImageLoader.Source="{Binding Player.CurrentPlayingSong?.Cover}" />
+                   images:ImageLoader.Source="{Binding Player.CurrentPlayingSong?.Cover, Converter={x:Static views:MobileMainView.PlaybackCover}}" />
             <v:VelaExpandableSheet x:Name="PlayerSheet" IsSheetVisible="{Binding HasActiveTrack}"
                                    IsExpanded="{Binding IsNowPlayingExpanded, Mode=TwoWay}"
                                    IsFloatingCollapsed="True" SurfaceMaterial="LiquidGlass" CollapsedHeight="58"
@@ -54,9 +76,10 @@
                                    MinimizeProgress="{Binding #BottomTabBar.MinimizeProgress}"
                                    MinimizedLeadingOffset="76" MinimizedTrailingOffset="76"
                                    BackdropTarget="{Binding #MainNavStack}"
-                                   CollapsedSharedCornerRadius="11" ExpandedSharedCornerRadius="28">
+                                   CollapsedSharedCornerRadius="11" Classes.lyrics="{Binding #ExpandedPlayer.IsLyricsPageActive}">
               <v:VelaExpandableSheet.SharedElementContent>
-                <Grid Background="{DynamicResource VelaAccentSubtleBrush}">
+                <Grid x:Name="FlightCover" Classes.artwork="{Binding !#ExpandedPlayer.IsLyricsPageActive}"
+                      Background="{DynamicResource VelaAccentSubtleBrush}">
                   <Viewbox Margin="8">
                     <PathIcon Width="20" Height="20" Data="{x:Static icons:MobileIcons.Radio}" Foreground="{DynamicResource VelaAccentBrush}" />
                   </Viewbox>
@@ -67,7 +90,7 @@
                 <player:MobileMiniPlayerBar DataContext="{Binding Player}" />
               </v:VelaExpandableSheet.CollapsedContent>
               <v:VelaExpandableSheet.ExpandedContent>
-                <player:MobileNowPlayingView DataContext="{Binding NowPlaying}" />
+                <player:MobileNowPlayingView x:Name="ExpandedPlayer" DataContext="{Binding NowPlaying}" />
               </v:VelaExpandableSheet.ExpandedContent>
             </v:VelaExpandableSheet>
             <v:VelaToastHost x:Name="ToastHost" MaxVisible="2" />
