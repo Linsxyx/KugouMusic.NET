@@ -89,14 +89,21 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let draw_model = model.clone();
     let draw_root = root.clone();
-    area.set_draw_func(move |_, cr, _, _| {
+    let mut renderer = render::Renderer::default();
+    area.set_draw_func(move |area, cr, _, _| {
         let model = draw_model.borrow();
         // This canvas is transparent and sits ABOVE GTK's glass background.
         // Painting with CLEAR here would erase the panel from the snapshot.
         let geometry = model.geometry(draw_root.width(), draw_root.height());
         let _ = cr.save();
         cr.translate(-geometry.content.x, -geometry.content.y);
-        render::draw(cr, &model.state, model.clock.position_ms(), &geometry);
+        renderer.draw(
+            cr,
+            &model.state,
+            model.clock.position_ms(),
+            &geometry,
+            area.scale_factor(),
+        );
         let _ = cr.restore();
     });
 
@@ -548,11 +555,12 @@ mod tests {
             window.set_child(Some(&chrome.root));
             let draw_model = model.clone();
             let draw_root = chrome.root.clone();
-            area.set_draw_func(move |_, cr, _, _| {
+            let mut renderer = render::Renderer::default();
+            area.set_draw_func(move |area, cr, _, _| {
                 let model = draw_model.borrow();
                 let geometry = model.geometry(draw_root.width(), draw_root.height());
                 cr.translate(-geometry.content.x, -geometry.content.y);
-                render::draw(cr, &model.state, 1400.0, &geometry);
+                renderer.draw(cr, &model.state, 1400.0, &geometry, area.scale_factor());
             });
             let drag = install_drag(&chrome.root, &chrome.glass, &area, &model, &window);
             window.present();
