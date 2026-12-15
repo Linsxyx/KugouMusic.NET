@@ -40,20 +40,24 @@ public sealed class CustomDailyRecommendClient
         _disposeClient = disposeClient;
     }
 
+    private static readonly string[] PathFeedSources = ["all", "ytmusic", "netease", "qqmusic"];
+
     public static string NormalizeSource(string? source)
     {
         return (source ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             "ytmusic" => "ytmusic",
             "netease" => "netease",
+            "qqmusic" => "qqmusic",
             "kugou" => "kugou",
             _ => "all"
         };
     }
 
     /// <summary>
-    ///     构造最终请求地址：若仅填写主机根地址（如 http://host:port），自动补全 /api/v1/daily-recommend；
-    ///     若显式传入 source（all / ytmusic / netease），则写入或覆盖 source 查询参数。
+    ///     构造最终请求地址：
+    ///     - 单链接模式（如 /sub/{token}/all.json 或 /api/all.json）：按目标来源切换末尾文件名（{source}.json），不追加 ?source= 查询参数；
+    ///     - 兼容旧版根地址或 /api/v1/daily-recommend：自动补全路径并写入/覆盖 source 查询参数。
     /// </summary>
     public static Uri BuildRequestUri(string rawUrl, string? source = null)
     {
@@ -68,10 +72,17 @@ public sealed class CustomDailyRecommendClient
         }
 
         var builder = new UriBuilder(parsed);
+        var normalizedSource = string.IsNullOrWhiteSpace(source) ? null : NormalizeSource(source);
+        var targetFeedSource = normalizedSource is not null and not "kugou" ? normalizedSource : "all";
+
+        // 1. 路径式单链接（如 /sub/<token>/all.json、/api/ytmusic.json、/sub/<token>）
+        if (TryRewritePathBasedFeed(builder, normalizedSource, targetFeedSource))
+            return builder.Uri;
+
+        // 2. 传统查询参数模式（裸主机或 /api/v1/daily-recommend）
         if (string.IsNullOrEmpty(builder.Path) || builder.Path == "/")
             builder.Path = DefaultPath;
 
-        var normalizedSource = string.IsNullOrWhiteSpace(source) ? null : NormalizeSource(source);
         if (!string.IsNullOrEmpty(normalizedSource) && normalizedSource != "kugou")
         {
             var pairs = ParseQueryPairs(builder.Query);
@@ -94,6 +105,51 @@ public sealed class CustomDailyRecommendClient
         }
 
         return builder.Uri;
+    }
+
+    private static bool TryRewritePathBasedFeed(UriBuilder builder, string? normalizedSource, string targetFeedSource)
+    {
+        var path = builder.Path ?? string.Empty;
+        var trimmedPath = path.TrimEnd('/');
+        if (string.IsNullOrEmpty(trimmedPath))
+            return false;
+
+        var lastSlash = trimmedPath.LastIndexOf('/');
+        var lastSegment = lastSlash >= 0 ? trimmedPath[(lastSlash + 1)..] : trimmedPath;
+        var parentPath = lastSlash >= 0 ? trimmedPath[..lastSlash] : string.Empty;
+
+        // 匹配 .../{all|ytmusic|netease|qqmusic}.json
+        if (lastSegment.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            var stem = lastSegment[..^5];
+            if (Array.Exists(PathFeedSources, s => string.Equals(s, stem, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!string.IsNullOrEmpty(normalizedSource) && normalizedSource != "kugou")
+                    builder.Path = $"{parentPath}/{normalizedSource}.json";
+                return true;
+            }
+        }
+
+        // 匹配 /sub/<token> 或 /sub/<token>/{source}
+        var segments = trimmedPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 2 && string.Equals(segments[0], "sub", StringComparison.OrdinalIgnoreCase))
+        {
+            builder.Path = $"/{segments[0]}/{segments[1]}/{targetFeedSource}.json";
+            return true;
+        }
+
+        if (segments.Length == 3
+            && string.Equals(segments[0], "sub", StringComparison.OrdinalIgnoreCase)
+            && Array.Exists(PathFeedSources, s => string.Equals(s, segments[2], StringComparison.OrdinalIgnoreCase)))
+        {
+            var finalSource = !string.IsNullOrEmpty(normalizedSource) && normalizedSource != "kugou"
+                ? normalizedSource
+                : segments[2].ToLowerInvariant();
+            builder.Path = $"/{segments[0]}/{segments[1]}/{finalSource}.json";
+            return true;
+        }
+
+        return false;
     }
 
     public async Task<DailyRecommendResponse?> FetchAsync(
@@ -135,9 +191,12 @@ public sealed class CustomDailyRecommendClient
             {
                 var statusCode = (int)response.StatusCode;
                 throw new HttpRequestException(
-                    statusCode == 401
-                        ? "鉴权失败（HTTP 401），请检查 Bearer Token 是否正确。"
-                        : $"自定义日推源返回异常状态码 HTTP {statusCode}。",
+                    statusCode switch
+                    {
+                        401 => "鉴权失败（HTTP 401），请检查订阅链接或 Token 是否有效。",
+                        404 => "订阅链接无效或已重置（HTTP 404），请确认地址是否正确。",
+                        _ => $"自定义日推源返回异常状态码 HTTP {statusCode}。"
+                    },
                     null,
                     response.StatusCode);
             }

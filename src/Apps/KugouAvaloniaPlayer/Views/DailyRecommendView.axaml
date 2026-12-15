@@ -317,6 +317,7 @@
                                 <vela:VelaSegmentedItem Content="全部聚合" />
                                 <vela:VelaSegmentedItem Content="YTMusic" />
                                 <vela:VelaSegmentedItem Content="网易云" />
+                                <vela:VelaSegmentedItem Content="QQ 音乐" />
                                 <vela:VelaSegmentedItem Content="酷狗原生" />
                             </vela:VelaSegmentedControl>
                             <Button Classes="fm-inline-icon"

@@ -331,6 +331,7 @@ public class LocalPlaylistMeta
 
 public class CustomDailyRecommendSettings
 {
+    public bool LabUnlocked { get; set; }
     public bool Enabled { get; set; }
     public string Url { get; set; } = string.Empty;
     public string BearerToken { get; set; } = string.Empty;
@@ -344,6 +345,7 @@ public sealed record DailyRecommendSourceOption(string Key, string DisplayName)
         new("all", "全部聚合"),
         new("ytmusic", "YTMusic"),
         new("netease", "网易云"),
+        new("qqmusic", "QQ 音乐"),
         new("kugou", "酷狗原生")
     ];
 

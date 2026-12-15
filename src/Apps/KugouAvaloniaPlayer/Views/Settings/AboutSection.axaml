@@ -10,9 +10,20 @@
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
                     <TextBlock Text="{Binding AppDisplayName}" FontSize="{StaticResource VelaTextLg}" FontWeight="SemiBold" TextWrapping="Wrap" />
                     <WrapPanel>
-                        <Border Classes="Pill" Margin="0,0,8,0"><TextBlock Text="{Binding AppVersion}" /></Border>
+                        <Button Background="Transparent"
+                                BorderThickness="0"
+                                Padding="0"
+                                Margin="0,0,8,0"
+                                Command="{Binding TapVersionPillCommand}">
+                            <Border Classes="Pill"><TextBlock Text="{Binding AppVersion}" /></Border>
+                        </Button>
                         <TextBlock Text="反馈群：1081635731" FontSize="{StaticResource VelaTextXs}" VerticalAlignment="Center" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </WrapPanel>
+                    <TextBlock Text="{Binding LabUnlockHint}"
+                               IsVisible="{Binding HasLabUnlockHint}"
+                               FontSize="{StaticResource VelaTextXs}"
+                               Foreground="{DynamicResource VelaAccentBrush}"
+                               TextWrapping="Wrap" />
                 </StackPanel>
                 <Button Grid.Column="2" Classes="Basic" VerticalAlignment="Center" Command="{Binding OpenRepositoryCommand}" Cursor="Hand" ToolTip.Tip="项目主页">
                     <StackPanel Orientation="Horizontal" Spacing="8">

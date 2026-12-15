@@ -22,7 +22,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
 {
     private const string DefaultCover = "avares://KugouAvaloniaPlayer/Assets/Default.webp";
     private const string DefaultDailySubtitle = "今天为你精选的好音乐";
-    private static readonly string[] DailySourceOrder = ["all", "ytmusic", "netease", "kugou"];
+    private static readonly string[] DailySourceOrder = ["all", "ytmusic", "netease", "qqmusic", "kugou"];
     private readonly RecommendClient _discoveryClient;
     private readonly CustomDailyRecommendClient _customDailyRecommendClient;
     private readonly DailyRecommendCacheService _dailyCache;

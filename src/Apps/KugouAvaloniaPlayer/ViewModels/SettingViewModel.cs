@@ -222,6 +222,17 @@ public partial class SettingViewModel : PageViewModelBase
 
     public bool HasGradeStatus => !string.IsNullOrWhiteSpace(GradeStatus);
 
+    private int _versionTapCount;
+    private DateTimeOffset _lastVersionTapAt = DateTimeOffset.MinValue;
+
+    [ObservableProperty] public partial bool IsCustomDailyLabVisible { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLabUnlockHint))]
+    public partial string LabUnlockHint { get; set; } = string.Empty;
+
+    public bool HasLabUnlockHint => !string.IsNullOrWhiteSpace(LabUnlockHint);
+
     [ObservableProperty] public partial bool CustomDailyRecommendEnabled { get; set; }
     [ObservableProperty] public partial string CustomDailyRecommendUrl { get; set; } = string.Empty;
     [ObservableProperty] public partial string CustomDailyRecommendToken { get; set; } = string.Empty;
@@ -1855,10 +1866,55 @@ public partial class SettingViewModel : PageViewModelBase
     private void LoadCustomDailyRecommendFromSettings()
     {
         var cfg = SettingsManager.Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        IsCustomDailyLabVisible = cfg.LabUnlocked;
         CustomDailyRecommendEnabled = cfg.Enabled;
         CustomDailyRecommendUrl = cfg.Url ?? string.Empty;
         CustomDailyRecommendToken = cfg.BearerToken ?? string.Empty;
         SelectedCustomDailyRecommendSource = DailyRecommendSourceOption.Find(cfg.DefaultSource);
+    }
+
+    [RelayCommand]
+    private void TapVersionPill()
+    {
+        if (IsCustomDailyLabVisible)
+        {
+            LabUnlockHint = "实验室入口已解锁，可在「通用」设置底部查看。";
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastVersionTapAt > TimeSpan.FromSeconds(2.5))
+            _versionTapCount = 0;
+
+        _lastVersionTapAt = now;
+        _versionTapCount++;
+
+        const int requiredTaps = 5;
+        if (_versionTapCount < 3)
+            return;
+
+        if (_versionTapCount < requiredTaps)
+        {
+            LabUnlockHint = $"再点击 {requiredTaps - _versionTapCount} 次解锁实验室入口";
+            return;
+        }
+
+        _versionTapCount = 0;
+        var cfg = SettingsManager.Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        cfg.LabUnlocked = true;
+        SettingsManager.Save();
+        IsCustomDailyLabVisible = true;
+        LabUnlockHint = "已解锁实验室入口：前往「通用」设置底部配置自定义每日推荐。";
+    }
+
+    [RelayCommand]
+    private void HideCustomDailyLab()
+    {
+        var cfg = SettingsManager.Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        cfg.LabUnlocked = false;
+        SettingsManager.Save();
+        IsCustomDailyLabVisible = false;
+        LabUnlockHint = string.Empty;
     }
 
     partial void OnCustomDailyRecommendEnabledChanged(bool value)

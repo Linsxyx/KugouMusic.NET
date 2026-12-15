@@ -25,6 +25,32 @@ public sealed class CustomDailyRecommendClientTests
     }
 
     [Fact]
+    public void BuildRequestUri_RewritesSingleUrlSubscriptionAndSupportsQqMusic()
+    {
+        var qqUri = CustomDailyRecommendClient.BuildRequestUri(
+            "http://34.146.19.83:8765/sub/secretToken123/all.json",
+            "qqmusic");
+        Assert.Equal("http://34.146.19.83:8765/sub/secretToken123/qqmusic.json", qqUri.ToString());
+
+        var ytUri = CustomDailyRecommendClient.BuildRequestUri(
+            "http://34.146.19.83:8765/sub/secretToken123/netease.json",
+            "ytmusic");
+        Assert.Equal("http://34.146.19.83:8765/sub/secretToken123/ytmusic.json", ytUri.ToString());
+
+        var bareSub = CustomDailyRecommendClient.BuildRequestUri(
+            "http://34.146.19.83:8765/sub/secretToken123",
+            "qqmusic");
+        Assert.Equal("http://34.146.19.83:8765/sub/secretToken123/qqmusic.json", bareSub.ToString());
+
+        var staticJson = CustomDailyRecommendClient.BuildRequestUri(
+            "https://user.github.io/kamusic-rec/sub/abcd1234/api/all.json",
+            "netease");
+        Assert.Equal("https://user.github.io/kamusic-rec/sub/abcd1234/api/netease.json", staticJson.ToString());
+
+        Assert.Equal("qqmusic", CustomDailyRecommendClient.NormalizeSource("QQMusic"));
+    }
+
+    [Fact]
     public async Task FetchAsync_ParsesEnvelopeAppliesBearerTokenAndFiltersInvalidSongs()
     {
         HttpRequestMessage? captured = null;
