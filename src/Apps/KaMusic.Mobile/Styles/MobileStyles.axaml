@@ -51,7 +51,7 @@
     <Setter Property="VerticalScrollBarVisibility" Value="Hidden" />
   </Style>
   <Style Selector="StackPanel.mobile-page">
-    <Setter Property="Margin" Value="20,16,20,24" />
+    <Setter Property="Margin" Value="16,8,16,24" />
     <Setter Property="Spacing" Value="14" />
   </Style>
   <Style Selector="StackPanel.tracks">

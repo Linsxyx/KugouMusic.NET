@@ -14,7 +14,7 @@
   </UserControl.Resources>
   <v:VelaSafeArea Edges="Horizontal">
     <ScrollViewer>
-      <StackPanel Margin="24,28,24,48" Spacing="20" MaxWidth="440">
+      <StackPanel Margin="24,8,24,48" Spacing="20" MaxWidth="440">
         <StackPanel Spacing="8">
           <PathIcon Width="36" Height="36" HorizontalAlignment="Left" Foreground="{DynamicResource VelaAccentBrush}"
                     Data="{x:Static icons:MobileIcons.Radio}" />

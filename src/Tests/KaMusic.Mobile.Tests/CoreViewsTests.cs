@@ -242,7 +242,11 @@ public sealed class CoreViewsTests
             var bounds = header.Bounds;
             var viewport = scroll.Viewport;
             Assert.Equal(header.TranslatePoint(default, main)!.Value.Y, scroll.TranslatePoint(default, main)!.Value.Y);
+            Assert.Equal(24 + 48, bounds.Height);
+            Assert.Equal(0, header.TranslatePoint(default, main)!.Value.Y);
+            Assert.Equal(0, content.Margin.Top);
             Assert.Equal(bounds.Height, content.Children[0].Bounds.Height);
+            Assert.Equal(bounds.Height + 8, content.Children[1].TranslatePoint(default, main)!.Value.Y);
             Assert.Contains(header, host.LayoutEvents);
             Assert.Contains(scroll, host.LayoutEvents);
             host.LayoutEvents.Clear();
@@ -391,7 +395,14 @@ public sealed class CoreViewsTests
     public void SearchInputTabsAndClearUseTheRealModel()
     {
         using var host = new Host();
-        var entry = Assert.Single(host.Visible<MobileDiscoverView>()).GetControl<Button>("SmartSearch");
+        var home = Assert.Single(host.Visible<MobileDiscoverView>());
+        Assert.Null(home.FindControl<Button>("SmartSearch"));
+        Assert.Empty(home.GetVisualDescendants().OfType<TextBox>());
+        Assert.DoesNotContain(home.GetVisualDescendants().OfType<Button>(), b => b.Command == host.Shell.OpenSearchCommand);
+        var entry = Assert.IsType<Button>(Assert.Single(host.Visible<VelaBottomTabBar>()).TrailingOrbContent);
+        Assert.True(entry.IsEffectivelyVisible);
+        var position = entry.TranslatePoint(default, host.Window)!.Value;
+        Assert.True(position.X > host.Window.Width / 2 && position.Y > host.Window.Height / 2);
         Assert.Same(host.Shell.OpenSearchCommand, entry.Command);
         host.Tap(entry);
         var search = host.Shell.Search;

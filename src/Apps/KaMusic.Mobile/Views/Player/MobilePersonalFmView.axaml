@@ -30,7 +30,7 @@
     </v:VelaNavigationBar>
     <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
       <StackPanel Classes="mobile-page">
-        <Border Height="{Binding #Header.Bounds.Height}" />
+        <Border Height="{Binding #Header.Bounds.Height}" Margin="0,0,0,-6" />
         <ThemeVariantScope RequestedThemeVariant="Dark">
           <Border CornerRadius="28" ClipToBounds="True" BorderThickness="1" BorderBrush="{DynamicResource MobileAmbientCardBorderBrush}">
             <Border.Background>

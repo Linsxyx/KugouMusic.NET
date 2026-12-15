@@ -125,17 +125,75 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     }
 
     [ObservableProperty] public partial bool NormalizeVolume { get; set; } = SettingsManager.Settings.EnableVolumeNormalization;
-    [ObservableProperty] public partial bool SeamlessTransition { get; set; } = SettingsManager.Settings.EnableSeamlessTransition;
-    [ObservableProperty] public partial bool Surround { get; set; } = SettingsManager.Settings.EnableSurround;
-    [ObservableProperty] public partial AudioChannelModeOption ChannelMode { get; set; } =
-        AudioChannelModeOption.Find(SettingsManager.Settings.AudioChannelMode);
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AudioEffectsSummary), nameof(AudioEffectsBadge))]
+    public partial bool Surround { get; set; } = SettingsManager.Settings.EnableSurround;
 
     partial void OnNormalizeVolumeChanged(bool value) => _playback.SetVolumeNormalization(value);
-    partial void OnSeamlessTransitionChanged(bool value) => _playback.SetSeamlessTransition(value);
-    partial void OnChannelModeChanged(AudioChannelModeOption value)
+
+    // The player restores the saved mode at startup. Read it back from the active deck
+    // so the selector, profile and player never have a separate copy of the mode.
+    public AudioChannelModeOption ChannelMode
     {
-        if (value is not null)
+        get => AudioChannelModeOption.Find(_audio.ChannelMode);
+        set
+        {
+            if (value.Mode == _audio.ChannelMode)
+                return;
             _playback.SetChannelMode(value.Mode);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(AudioEffectsSummary));
+            RefreshChannelRouting();
+        }
+    }
+
+    public string AudioEffectsSummary => $"空间音效{(Surround ? "已开" : "已关")}\n{ChannelMode.Label}";
+
+    public string ChannelModeSummary
+    {
+        get
+        {
+            var speakers = SimpleAudioPlayer.GetCurrentOutputDeviceSpeakerCount();
+            var explanation = ChannelMode.Mode switch
+            {
+                AudioChannelMode.HeadphoneSpatial => "通过双耳 HRTF 为多声道歌曲营造 3D 方位感。",
+                AudioChannelMode.ForceStereo => "将多声道歌曲混音为 2.0 立体声。",
+                AudioChannelMode.Passthrough when speakers <= 2 => "直出可能丢失部分声道，耳机建议使用空间环绕。",
+                AudioChannelMode.Passthrough => "保留原始多声道输出，最高支持 7.1。",
+                _ => "根据设备支持的声道数自动调整多声道输出。"
+            };
+            var route = ChannelRouting is null ? "" : $"\n正在播放 · {ChannelRouting}";
+            return $"{ChannelMode.Label} · 当前设备 {speakers} 声道\n{explanation}{route}";
+        }
+    }
+
+    public string? ChannelRouting { get; private set; }
+
+    public string? AudioEffectsBadge
+    {
+        get
+        {
+            var route = ChannelRouting ?? ChannelMode.Mode switch
+            {
+                AudioChannelMode.HeadphoneSpatial => "3D",
+                AudioChannelMode.ForceStereo => "2.0",
+                AudioChannelMode.Passthrough => "直出",
+                _ => null
+            };
+            return Surround ? route is null ? "空间音效" : $"空间音效 · {route}" : route;
+        }
+    }
+
+    internal void RefreshChannelRouting(bool changingTrack = false)
+    {
+        // CurrentPlayingSong changes before the previous stream is unloaded. Wait for the
+        // new deck to start before reporting a route, including for uncached streams.
+        ChannelRouting = !changingTrack && Player.CurrentPlayingSong is not null && _audio.SourceChannelCount > 2 &&
+                         _audio.SourceChannelLayoutName.Length > 0 && _audio.OutputChannelLayoutName.Length > 0
+            ? $"{_audio.SourceChannelLayoutName} → {_audio.OutputChannelLayoutName}" : null;
+        OnPropertyChanged(nameof(ChannelRouting));
+        OnPropertyChanged(nameof(ChannelModeSummary));
+        OnPropertyChanged(nameof(AudioEffectsBadge));
     }
 
     // A flat preset bypasses the EQ without losing the user's ten custom gains.

@@ -33,6 +33,9 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         DialogManager = dialogs;
         ActionSheets = sheets;
         SongInteractions = interactions;
+        // The shared player reads Desktop's preference. Disable transitions before queue restore
+        // without persisting a change to that preference.
+        player.SetSeamlessTransitionEnabled(false);
         Player = player;
         NowPlaying = nowPlaying;
         Discover = discover;
@@ -138,14 +141,20 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     private void OnPageChanged(PageViewModelBase? page)
     {
         IsNowPlayingExpanded = false;
+        if (page == Profile.Settings || page == Profile.Equalizer)
+            Profile.Settings.RefreshChannelRouting();
         Profile.UpdateHistoryActivity();
         OnPropertyChanged(nameof(SelectedTabIndex));
     }
 
     private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(Player.IsPlayingAudio) ||
+            (e.PropertyName == nameof(Player.IsSwitchingQuality) && !Player.IsSwitchingQuality))
+            Profile.Settings.RefreshChannelRouting();
         if (e.PropertyName != nameof(Player.CurrentPlayingSong))
             return;
+        Profile.Settings.RefreshChannelRouting(changingTrack: true);
         if (!HasActiveTrack)
             IsNowPlayingExpanded = false;
         OnPropertyChanged(nameof(HasActiveTrack));

@@ -90,7 +90,7 @@
     </v:VelaNavigationBar>
     <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
       <StackPanel Classes="mobile-page" Spacing="12">
-        <Border Height="{Binding #Header.Bounds.Height}" />
+        <Border Height="{Binding #Header.Bounds.Height}" Margin="0,0,0,-4" />
         <Border Classes="card" CornerRadius="24" Padding="16,14">
           <StackPanel Spacing="12">
             <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="10">
@@ -119,7 +119,7 @@
                 <TextBlock Grid.Column="2" Classes="value" Text="{Binding Equalizer.SelectedPreset}" />
                 <TextBlock Grid.Row="1" Classes="byline" Text="听歌足迹" />
                 <TextBlock Grid.Row="1" Grid.Column="1" Classes="byline" Text="本地曲目" />
-                <TextBlock Grid.Row="1" Grid.Column="2" Classes="byline" Text="当前音效" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Classes="byline" Text="均衡器预设" />
               </Grid>
             </Border>
           </StackPanel>
@@ -145,8 +145,7 @@
                 </Border>
                 <TextBlock Grid.Column="1" Classes="section" Text="均衡器与音效" />
               </Grid>
-              <TextBlock Classes="byline" Text="空间音效已开启" IsVisible="{Binding Settings.Surround}" />
-              <TextBlock Classes="byline" Text="空间音效已关闭" IsVisible="{Binding !Settings.Surround}" />
+              <TextBlock Classes="byline" Text="{Binding Settings.AudioEffectsSummary}" TextWrapping="Wrap" TextTrimming="None" />
             </StackPanel>
           </Button>
           <Button Grid.Row="1" Classes="ghost tile ambient" Command="{Binding OpenCloudCommand}">

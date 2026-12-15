@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:views="using:KaMusic.Mobile.Views"
              xmlns:ext="using:KaMusic.Mobile.Controls.Extended"
              xmlns:vm="using:KaMusic.Mobile.ViewModels"
              x:Class="KaMusic.Mobile.Views.Extended.MobileSettingsView" x:DataType="vm:MobileSettingsViewModel">
@@ -30,7 +31,7 @@
           </ComboBox>
         </v:VelaSettingsRow>
       </v:VelaSettingsGroup>
-      <v:VelaSettingsGroup Header="播放">
+      <v:VelaSettingsGroup Header="播放与音效">
         <v:VelaSettingsRow Title="在线播放音质">
           <ComboBox x:Name="Quality" ItemsSource="{Binding Player.QualityOptions}" MinWidth="116"
                     SelectedItem="{Binding Player.QualitySelection, Mode=TwoWay}" IsEnabled="{Binding !Player.IsSwitchingQuality}"
@@ -42,9 +43,14 @@
             </ComboBox.ItemTemplate>
           </ComboBox>
         </v:VelaSettingsRow>
-        <v:VelaSettingsRow Title="无缝切歌" Description="在两首歌曲之间交叉淡入淡出">
-          <ToggleSwitch MinHeight="44" IsChecked="{Binding SeamlessTransition, Mode=TwoWay}" AutomationProperties.Name="无缝切歌" />
+        <v:VelaSettingsRow Title="空间音效" Description="增强声音的空间感（LiveHouse 声场）">
+          <ToggleSwitch MinHeight="44" IsChecked="{Binding Surround, Mode=TwoWay}" AutomationProperties.Name="空间音效" />
         </v:VelaSettingsRow>
+        <Border>
+          <v:VelaSettingsRow Title="均衡器与音效" IsClickable="True" ShowChevron="True"
+                             Description="{Binding $parent[views:MobileMainView].Shell.Profile.Equalizer.SelectedPreset, StringFormat='10 段均衡 · {0}'}"
+                             Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenEqualizerCommand}" />
+        </Border>
       </v:VelaSettingsGroup>
       <ext:AudioOutputSettings />
       <v:VelaSettingsGroup Header="缓存" Description="清理后，封面和在线音乐会在需要时重新加载。">

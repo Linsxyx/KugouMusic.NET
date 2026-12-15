@@ -42,9 +42,9 @@
       </v:VelaSettingsGroup>
       <StackPanel Spacing="18" x:Name="Effects" DataContext="{Binding $parent[views:MobileMainView].Shell.Profile.Settings}"
                   x:DataType="mobile:MobileSettingsViewModel">
-        <v:VelaSettingsGroup Header="空间音效">
-          <v:VelaSettingsRow Title="环绕音效" Description="调节混响和立体声声场">
-            <ToggleSwitch AutomationProperties.Name="环绕音效" IsChecked="{Binding Surround, Mode=TwoWay}" />
+        <v:VelaSettingsGroup Header="LiveHouse 声场">
+          <v:VelaSettingsRow Title="空间音效" Description="调节混响和立体声声场">
+            <ToggleSwitch AutomationProperties.Name="空间音效" IsChecked="{Binding Surround, Mode=TwoWay}" />
           </v:VelaSettingsRow>
           <StackPanel Margin="16,12,16,8" IsEnabled="{Binding Surround}">
             <v:VelaElasticSlider Label="混响量" Minimum="0" Maximum="100" Step="1" ValueSuffix="%"

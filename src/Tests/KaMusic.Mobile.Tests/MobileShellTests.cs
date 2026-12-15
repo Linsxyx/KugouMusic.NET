@@ -252,7 +252,7 @@ public sealed class MobileShellTests
             var detail = Assert.IsAssignableFrom<Control>(stack.CurrentContent);
             var header = Assert.Single(detail.GetVisualDescendants().OfType<VelaNavigationBar>());
             var title = Assert.Single(header.GetVisualDescendants().OfType<StackPanel>(), p => p.Name == "PART_InlineTitle");
-            Assert.Equal(59 + 52, header.Bounds.Height);
+            Assert.Equal(59 + 44, header.Bounds.Height);
             Assert.Equal(0, title.Opacity);
             Assert.True(stack.CanGoBack);
             Assert.Equal(0, tabs.HideProgress);
@@ -260,7 +260,7 @@ public sealed class MobileShellTests
             host.Layout();
             var progress = stack.DetailProgress;
             Assert.InRange(progress, 0.00001, 0.99999);
-            Assert.Equal(59 + 52, header.Bounds.Height);
+            Assert.Equal(59 + 44, header.Bounds.Height);
             Assert.Equal(progress, title.Opacity, 5);
             Assert.Equal(progress, tabs.HideProgress);
             Assert.Equal(84 - 72 * progress, player.BottomOffset, 5);
@@ -497,7 +497,7 @@ public sealed class MobileShellTests
                 var bar = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
                 Assert.True(bar.ShowBackButton && bar.UseGlassChrome && bar.ApplyTopSafeArea);
                 Assert.Equal(VelaSurfaceMaterial.LiquidGlass, bar.SurfaceMaterial);
-                Assert.Equal(59 + 52, bar.Bounds.Height);
+                Assert.Equal(59 + 44, bar.Bounds.Height);
                 Assert.Equal(bar.Bounds.Height, content.TranslatePoint(default, stack)!.Value.Y);
             }
             Assert.True(shell.Navigation.PopPage());
@@ -518,7 +518,7 @@ public sealed class MobileShellTests
         Assert.Equal(114, tabs.Bounds.Height);
         Assert.Equal(852, stack.Bounds.Height);
         var bar = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>(), b => b.IsEffectivelyVisible);
-        Assert.Equal(59 + 52 + 48, bar.Bounds.Height);
+        Assert.Equal(59 + 48, bar.Bounds.Height);
         Assert.Equal(84 + 34, player.BottomOffset);
         Assert.Equal(11 + 34, player.MinimizedBottomOffset);
         host.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试" };
@@ -531,18 +531,18 @@ public sealed class MobileShellTests
         var header = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
         Assert.True(header.ApplyTopSafeArea && header.UseGlassChrome && header.ShowBackButton);
         Assert.Equal(VelaSurfaceMaterial.LiquidGlass, header.SurfaceMaterial);
-        Assert.Equal(59 + 52, header.Bounds.Height);
-        Assert.Equal(852 - 59 - 52 - 34 - 82, detail.Bounds.Height);
+        Assert.Equal(59 + 44, header.Bounds.Height);
+        Assert.Equal(852 - 59 - 44 - 34 - 82, detail.Bounds.Height);
         Assert.Equal(34 + 12, player.BottomOffset);
         VelaSafeArea.SetSimulatedKeyboardHeight(host.View, 300);
         host.Layout();
-        Assert.Equal(852 - 59 - 52 - 300 - 82, detail.Bounds.Height);
+        Assert.Equal(852 - 59 - 44 - 300 - 82, detail.Bounds.Height);
         Assert.Equal(300 + 12, player.BottomOffset);
         VelaSafeArea.SetSimulatedKeyboardHeight(host.View, 0);
         VelaSafeArea.SetSimulatedInsets(host.View, new Thickness());
         host.Shell.Player.CurrentPlayingSong = null;
         host.Layout();
-        Assert.Equal(852 - 52, detail.Bounds.Height);
+        Assert.Equal(852 - 44, detail.Bounds.Height);
     }
 
     [AvaloniaFact]

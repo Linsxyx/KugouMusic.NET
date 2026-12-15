@@ -5,6 +5,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
+using KaMusic.Mobile.Controls.Extended;
 using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.Services;
 using KuGou.Net.Abstractions.Models;
@@ -82,6 +83,28 @@ public partial class MobileNowPlayingView : UserControl
         {
             model.ViewSingerCommand.Execute(song.Singers.FirstOrDefault() ?? new SingerLite { Id = -1, Name = song.Singer });
         }
+    }
+
+    private void OnAudioEffectsClick(object? sender, RoutedEventArgs e)
+    {
+        if (this.FindAncestorOfType<MobileMainView>()?.Shell is not { } shell)
+            return;
+
+        var settings = shell.Profile.Settings;
+        shell.ActionSheets.ShowActionSheet(
+        [
+            new VelaActionSheetItem
+            {
+                Title = settings.Surround ? "关闭空间音效" : "开启空间音效",
+                Subtitle = "LiveHouse 声场",
+                OnClick = () => settings.Surround = !settings.Surround
+            },
+            .. AudioOutputSettings.ChannelActions(settings),
+            new VelaActionSheetItem
+            {
+                Title = "10 段均衡器", Icon = PlayerIcons.Equalizer, Command = shell.Profile.OpenEqualizerCommand
+            }
+        ], Header("空间音效与多声道适配"));
     }
 
     private void OnSpeedClick(object? sender, RoutedEventArgs e)

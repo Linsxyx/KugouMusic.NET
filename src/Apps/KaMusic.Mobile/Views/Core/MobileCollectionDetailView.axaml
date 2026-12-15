@@ -10,7 +10,7 @@
                         CollectCommand="{Binding CollectCommand}" CollectLabel="{Binding CollectTooltip}"
                         LoadMoreCommand="{Binding LoadMoreCommand}" PageSize="50">
     <core:MobileTrackList.Header>
-      <Border Classes="feature" Margin="4,14,4,6" Padding="14">
+      <Border Classes="feature" Margin="4,8,4,6" Padding="14">
         <core:MobileMediaInfo Classes="hero" Artwork="{Binding DetailCover}" Title="{Binding DetailTitle}"
                               Subtitle="{Binding DetailSubTitle}" />
       </Border>

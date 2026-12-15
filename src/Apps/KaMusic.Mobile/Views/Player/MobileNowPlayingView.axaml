@@ -59,11 +59,16 @@
             <Button x:Name="Collapse" Classes="ghost player-icon" Command="{Binding CloseCommand}" AutomationProperties.Name="收起播放器">
               <PathIcon Data="{x:Static player:PlayerIcons.Collapse}" Width="20" Height="13" />
             </Button>
-            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
-              <TextBlock Text="正在播放" VerticalAlignment="Center" FontWeight="SemiBold" IsVisible="{Binding !Player.IsPersonalFmSessionActive}" />
-              <TextBlock Text="私人 FM" VerticalAlignment="Center" FontWeight="SemiBold" IsVisible="{Binding Player.IsPersonalFmSessionActive}" />
-              <v:VelaBadge Tone="Neutral" Size="Small" IsPill="True"
-                           Content="{Binding Player.MusicQuality, Converter={StaticResource PlaybackQualityDisplayConverter}}" />
+            <StackPanel Grid.Column="1" Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                <TextBlock Text="正在播放" VerticalAlignment="Center" FontWeight="SemiBold" IsVisible="{Binding !Player.IsPersonalFmSessionActive}" />
+                <TextBlock Text="私人 FM" VerticalAlignment="Center" FontWeight="SemiBold" IsVisible="{Binding Player.IsPersonalFmSessionActive}" />
+                <v:VelaBadge Tone="Neutral" Size="Small" IsPill="True"
+                             Content="{Binding Player.MusicQuality, Converter={StaticResource PlaybackQualityDisplayConverter}}" />
+              </StackPanel>
+              <v:VelaBadge x:Name="EffectsBadge" Size="Small" IsPill="True" HorizontalAlignment="Center"
+                           Content="{Binding $parent[views:MobileMainView].Shell.Profile.Settings.AudioEffectsBadge}"
+                           IsVisible="{Binding #EffectsBadge.Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
             </StackPanel>
             <Button Grid.Column="2" Classes="ghost player-icon" AutomationProperties.Name="歌曲操作"
                     Command="{Binding $parent[views:MobileMainView].Shell.ShowSongActionsCommand}"
@@ -106,11 +111,10 @@
                 </Button>
               </Grid>
               <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*" ColumnSpacing="8">
-                <Button Classes="ghost quick" Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenEqualizerCommand}"
-                        AutomationProperties.Name="均衡器">
+                <Button x:Name="AudioEffects" Classes="ghost quick" Click="OnAudioEffectsClick" AutomationProperties.Name="音效">
                   <StackPanel Orientation="Horizontal" Spacing="5">
                     <PathIcon Width="15" Height="15" Data="{x:Static player:PlayerIcons.Equalizer}" />
-                    <TextBlock Text="EQ" />
+                    <TextBlock Text="音效" />
                   </StackPanel>
                 </Button>
                 <Button x:Name="Speed" Grid.Column="1" Classes="ghost quick" Content="{Binding Player.PlaybackSpeedSelection}"

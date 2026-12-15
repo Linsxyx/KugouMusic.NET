@@ -130,7 +130,7 @@ public partial class MobileMainView : UserControl
         UpdateDock();
         PlayerSheet.MinimizedBottomOffset = safe + 11;
         // Reserve the fully expanded dock even at the end of a minimized list.
-        Resources["TabContentMargin"] = new Thickness(16, 12, 16,
+        Resources["TabContentMargin"] = new Thickness(16, 0, 16,
             safe + 100 + (shell.HasActiveTrack ? PlayerSheet.CollapsedHeight : 0));
         // Keep notifications clear of bottom actions even on detail pages.
         ToastHost.Margin = new Thickness(12, 0, 12,

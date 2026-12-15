@@ -80,15 +80,7 @@
                          IsRefreshing="{Binding RefreshDiscoveryCommand.IsRunning, Mode=OneWay}">
       <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
         <StackPanel Spacing="16">
-          <Border Height="{Binding #Header.Bounds.Height}" />
-          <Button x:Name="SmartSearch" Classes="ghost tile pill" Height="46" AutomationProperties.Name="搜索音乐"
-                  Command="{Binding $parent[views:MobileMainView].Shell.OpenSearchCommand}">
-            <Grid ColumnDefinitions="20,*" ColumnSpacing="10">
-              <PathIcon Width="18" Height="18" Data="{DynamicResource VelaIconSearch}" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-              <TextBlock Grid.Column="1" Classes="byline" FontSize="14" VerticalAlignment="Center" Text="输入歌曲、歌手、歌单或专辑..." />
-            </Grid>
-          </Button>
-
+          <Border Height="{Binding #Header.Bounds.Height}" Margin="0,0,0,-8" />
           <StackPanel x:Name="ForYou" Spacing="16" DataContext="{Binding $parent[views:MobileMainView].Shell.DailyRecommend}"
                       x:DataType="vm:DailyRecommendViewModel">
             <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Height="152">

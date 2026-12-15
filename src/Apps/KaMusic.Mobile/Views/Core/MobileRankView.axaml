@@ -8,7 +8,7 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
   <Grid>
-    <Grid RowDefinitions="Auto,*" IsVisible="{Binding !IsShowingSongs}" Margin="12,12,12,0">
+    <Grid RowDefinitions="Auto,*" IsVisible="{Binding !IsShowingSongs}" Margin="12,8,12,0">
       <ScrollViewer Classes="shelf" Margin="4,0,4,12" IsVisible="{Binding !!RankSections.Count}">
         <v:VelaSegmentedControl x:Name="RankCategories" ItemsSource="{Binding RankSections}"
                                 SelectionMode="AlwaysSelected" SelectedIndex="0">

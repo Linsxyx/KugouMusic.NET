@@ -8,14 +8,17 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using KaMusic.Mobile.Controls.Core;
+using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Extended;
+using KaMusic.Mobile.Views.Player;
 using KuGou.Net.Abstractions;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using KugouPlayer.ListeningHistory;
+using SimpleAudio;
 using Vela.Avalonia;
 using Vela.Avalonia.Charts;
 using Vela.Avalonia.Controls;
@@ -254,6 +257,138 @@ public sealed class ExtendedViewsTests
     }
 
     [AvaloniaFact]
+    public void MobileDisablesTransitionBeforePlaybackWithoutOverwritingDesktopPreference()
+    {
+        using var host = new Host();
+        Assert.True(new AppSettings().EnableSeamlessTransition);
+        SettingsManager.Settings.EnableSeamlessTransition = true;
+        SettingsManager.Save();
+        host.Restart();
+        Assert.False(host.Shell.Player.IsSeamlessTransitionEnabled);
+        Assert.Null(typeof(MobileSettingsViewModel).GetProperty("SeamlessTransition"));
+        var page = host.Open<MobileSettingsView>(host.Profile.Settings);
+        var rows = page.GetVisualDescendants().OfType<VelaSettingsRow>().ToArray();
+        Assert.DoesNotContain(rows, row => row.Title is "无缝切歌" or "智能过渡");
+        Assert.Contains(rows, row => row.Title == "音量平衡");
+        Assert.Contains(rows, row => row.Title == "空间音效");
+        Assert.Contains(rows, row => row.Title == "多声道适配");
+        host.Profile.Settings.NormalizeVolume = !host.Profile.Settings.NormalizeVolume;
+        SettingsManager.Load();
+        Assert.True(SettingsManager.Settings.EnableSeamlessTransition);
+        Assert.False(host.Shell.Player.IsSeamlessTransitionEnabled);
+    }
+
+    [AvaloniaFact]
+    public void ChannelSheetAppliesEveryModeToTheActiveDeckAndRestoresTheSelection()
+    {
+        using var host = new Host();
+        var settings = host.Profile.Settings;
+        var page = host.Open<MobileSettingsView>(settings);
+        var panel = Assert.Single(page.GetVisualDescendants().OfType<StackPanel>(), p => p.Classes.Contains("mobile-page"));
+        Assert.Equal(new Thickness(16, 8, 16, 24), panel.Margin);
+        Assert.Equal(8, panel.TranslatePoint(default, page)!.Value.Y);
+        var row = Assert.Single(page.GetVisualDescendants().OfType<VelaSettingsRow>(), r => r.Title == "多声道适配");
+        Assert.True(row.Bounds.Height >= 44);
+        Assert.Equal(2, SimpleAudioPlayer.GetCurrentOutputDeviceSpeakerCount());
+        string[] labels = ["自动适配设备", "耳机空间环绕 (3D)", "强制立体声 (2.0)", "多声道直出"];
+        foreach (var mode in new[] { AudioChannelMode.HeadphoneSpatial, AudioChannelMode.ForceStereo,
+                     AudioChannelMode.Auto, AudioChannelMode.Passthrough })
+        {
+            var previous = row.Description;
+            host.Tap(row);
+            var sheet = host.Find<VelaActionSheet>();
+            Assert.Equal(labels, sheet.Items.Select(i => i.Title));
+            Assert.Equal(settings.ChannelMode.Label, Assert.Single(sheet.Items, i => i.Icon == PlayerIcons.Check).Title);
+            var option = AudioChannelModeOption.Find(mode);
+            host.TapAction(option.Label);
+            // ChannelMode reads DualTrackAudioPlayer.ChannelMode, independent of the serialized preference.
+            Assert.Equal(mode, settings.ChannelMode.Mode);
+            SettingsManager.Load();
+            Assert.Equal(mode, SettingsManager.Settings.AudioChannelMode);
+            Assert.NotEqual(previous, row.Description);
+            Assert.Equal(settings.ChannelModeSummary, row.Description);
+            Assert.Contains(option.Label, row.Description);
+            Assert.Contains("2 声道", row.Description);
+            Assert.Contains(mode switch
+            {
+                AudioChannelMode.HeadphoneSpatial => "HRTF",
+                AudioChannelMode.ForceStereo => "混音",
+                AudioChannelMode.Passthrough => "丢失",
+                _ => "自动调整"
+            }, row.Description);
+        }
+        host.Restart();
+        Assert.Equal(AudioChannelMode.Passthrough, host.Profile.Settings.ChannelMode.Mode);
+    }
+
+    [AvaloniaFact]
+    public void SpatialAudioAndRoutingStayInSyncFromSettingsToNowPlayingAndEqualizer()
+    {
+        using var host = new Host();
+        var settings = host.Profile.Settings;
+        settings.Surround = false;
+        settings.ChannelMode = AudioChannelModeOption.Find(AudioChannelMode.Auto);
+        var page = host.Open<MobileSettingsView>(settings);
+        host.Tap(SpatialToggle(page));
+        Assert.True(settings.Surround);
+        Assert.True(SettingsManager.Settings.EnableSurround);
+        host.Tap(Assert.Single(page.GetVisualDescendants().OfType<VelaSettingsRow>(), r => r.Title == "均衡器与音效"));
+        var eq = host.Find<MobileEqSettingsView>();
+        var toggle = SpatialToggle(eq);
+        Assert.True(toggle.IsChecked);
+        var scroll = Assert.IsType<ScrollViewer>(eq.Content);
+        scroll.ScrollToEnd();
+        host.Layout();
+        host.Tap(toggle);
+        Assert.False(settings.Surround);
+        Assert.False(SettingsManager.Settings.EnableSurround);
+        Assert.True(host.Shell.Navigation.PopPage());
+        host.Layout();
+        Assert.False(SpatialToggle(host.Find<MobileSettingsView>()).IsChecked);
+        Assert.True(host.Shell.Navigation.PopPage());
+        host.Layout();
+        var profile = host.Find<MobileProfileView>();
+        var summary = Assert.Single(profile.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "空间音效已关\n自动适配设备");
+        host.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试歌曲" };
+        host.Shell.OpenNowPlayingCommand.Execute(null);
+        host.Layout();
+        var player = host.Find<MobileNowPlayingView>();
+        var badge = player.GetControl<VelaBadge>("EffectsBadge");
+        var effects = player.GetControl<Button>("AudioEffects");
+        Assert.False(badge.IsVisible);
+        Assert.True(effects.Bounds.Height >= 44);
+        host.Tap(effects);
+        var sheet = host.Find<VelaActionSheet>();
+        Assert.Equal(["开启空间音效", "自动适配设备", "耳机空间环绕 (3D)", "强制立体声 (2.0)", "多声道直出", "10 段均衡器"],
+            sheet.Items.Select(i => i.Title));
+        host.TapAction("开启空间音效");
+        Assert.True(badge.IsVisible);
+        Assert.Equal("空间音效", badge.Content);
+        Assert.True(SettingsManager.Settings.EnableSurround);
+        host.Tap(effects);
+        host.TapAction("耳机空间环绕 (3D)");
+        Assert.Equal("空间音效 · 3D", badge.Content);
+        Assert.Equal("空间音效已开\n耳机空间环绕 (3D)", summary.Text);
+        Assert.Equal(AudioChannelMode.HeadphoneSpatial, SettingsManager.Settings.AudioChannelMode);
+        host.Tap(effects);
+        Assert.Equal("耳机空间环绕 (3D)", Assert.Single(host.Find<VelaActionSheet>().Items, i => i.Icon == PlayerIcons.Check).Title);
+        host.TapAction("关闭空间音效");
+        Assert.Equal("3D", badge.Content);
+        Assert.False(SettingsManager.Settings.EnableSurround);
+        host.Tap(effects);
+        host.TapAction("10 段均衡器");
+        Assert.Same(host.Profile.Equalizer, host.Shell.Navigation.CurrentPage);
+        Assert.False(host.Shell.IsNowPlayingExpanded);
+        eq = host.Find<MobileEqSettingsView>();
+        Assert.False(SpatialToggle(eq).IsChecked);
+        Assert.Contains(eq.GetVisualDescendants().OfType<VelaSettingsRow>(), r =>
+            r.Title == "多声道适配" && r.Description == settings.ChannelModeSummary);
+
+        static ToggleSwitch SpatialToggle(Control view) =>
+            Assert.Single(view.GetVisualDescendants().OfType<ToggleSwitch>(), t => AutomationProperties.GetName(t) == "空间音效");
+    }
+
+    [AvaloniaFact]
     public void EqualizerBindsTenBandsAndTheSharedSpatialEffects()
     {
         using var host = new Host();
@@ -290,10 +425,15 @@ public sealed class ExtendedViewsTests
         Assert.Equal(47, settings.ReverbAmount);
         Assert.Equal(1250, settings.ReverbTimeMs);
         Assert.Equal(65, settings.StereoWidth);
-        settings.Surround = false;
         Assert.True(host.Shell.Navigation.PopPage());
         host.Layout();
+        Assert.Equal("47", AppSqliteStore.LoadValue("mobile-fx", nameof(settings.ReverbAmount)));
         Assert.Equal("1250", AppSqliteStore.LoadValue("mobile-fx", nameof(settings.ReverbTimeMs)));
+        Assert.Equal("65", AppSqliteStore.LoadValue("mobile-fx", nameof(settings.StereoWidth)));
+        host.Restart();
+        var restored = host.Profile.Settings;
+        Assert.True(restored.Surround);
+        Assert.Equal((47, 1250, 65), (restored.ReverbAmount, restored.ReverbTimeMs, restored.StereoWidth));
     }
 
     [AvaloniaFact]
@@ -363,10 +503,9 @@ public sealed class ExtendedViewsTests
         page.FindControl<ComboBox>("Quality")!.SelectedItem = AudioQuality.High;
         Assert.Equal(AudioQuality.High, SettingsManager.Settings.MusicQuality);
         settings.NormalizeVolume = true;
-        settings.SeamlessTransition = false;
         settings.ChannelMode = settings.ChannelModes[2];
         Assert.True(SettingsManager.Settings.EnableVolumeNormalization);
-        Assert.False(SettingsManager.Settings.EnableSeamlessTransition);
+        Assert.False(host.Shell.Player.IsSeamlessTransitionEnabled);
         Assert.Equal(settings.ChannelMode.Mode, SettingsManager.Settings.AudioChannelMode);
         await settings.CheckForUpdatesCommand.ExecuteAsync(null);
         Assert.False(string.IsNullOrWhiteSpace(settings.UpdateMessage));
@@ -429,6 +568,25 @@ public sealed class ExtendedViewsTests
         }
 
         public T Find<T>() where T : Control => Assert.Single(View.GetVisualDescendants().OfType<T>());
+
+        public void Restart()
+        {
+            Window.Content = null;
+            App.Shutdown();
+            Window.Content = App.CreateMainView();
+            Shell.Navigation.SelectTab(3);
+            Layout();
+        }
+
+        public void TapAction(string title)
+        {
+            var sheet = Find<VelaActionSheet>();
+            var label = Assert.Single(sheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == title);
+            var button = label.FindAncestorOfType<Button>()!;
+            Assert.True(button.Bounds.Height >= 44);
+            Assert.True(label.Bounds.Width <= button.Bounds.Width);
+            Tap(button);
+        }
 
         public Avalonia.Media.Imaging.Bitmap Render() =>
             Window.CaptureRenderedFrame() ?? throw new InvalidOperationException("No rendered frame");

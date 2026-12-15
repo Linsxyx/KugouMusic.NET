@@ -11,7 +11,7 @@
     <v:VelaPullToRefresh RefreshCommand="{Binding LoadTagsCommand}" IsRefreshing="{Binding IsLoading, Mode=OneWay}"
                          IsVisible="{Binding !IsShowingSongs}">
       <ScrollViewer x:Name="Browse">
-        <StackPanel Margin="10,12,10,24" Spacing="12">
+        <StackPanel Margin="10,8,10,24" Spacing="12">
           <ScrollViewer Classes="shelf" Margin="6,0" IsVisible="{Binding !!Categories.Count}">
             <v:VelaSegmentedControl ItemsSource="{Binding Categories}" SelectedIndex="{Binding SelectedMainIndex, Mode=TwoWay}">
               <v:VelaSegmentedControl.ItemTemplate>

@@ -12,7 +12,7 @@
     <core:MobileTrackList Songs="{Binding Songs}" IsLoading="{Binding IsDailyRecommendationsLoading}"
                           EmptyTitle="暂无推荐，试试下拉刷新">
       <core:MobileTrackList.Header>
-        <StackPanel Margin="4,12,4,6" Spacing="12">
+        <StackPanel Margin="4,8,4,6" Spacing="12">
           <Border Classes="feature" Padding="18" ClipToBounds="True">
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <StackPanel Spacing="7">

@@ -10,7 +10,7 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*">
-    <StackPanel Margin="16,12,16,4" Spacing="12">
+    <StackPanel Margin="16,8,16,4" Spacing="12">
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
         <TextBox x:Name="Keyword" Text="{Binding SearchKeyword, Mode=TwoWay}" CornerRadius="24" MinHeight="48"
                  PlaceholderText="歌曲、歌单、专辑或歌手" AutomationProperties.Name="搜索关键词"

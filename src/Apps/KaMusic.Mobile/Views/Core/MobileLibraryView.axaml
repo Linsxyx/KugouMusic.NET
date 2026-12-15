@@ -26,7 +26,7 @@
                          IsRefreshing="{Binding LoadAllPlaylistsCommand.IsRunning, Mode=OneWay}">
       <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
         <StackPanel Spacing="16">
-          <Border Height="{Binding #Header.Bounds.Height}" />
+          <Border Height="{Binding #Header.Bounds.Height}" Margin="0,0,0,-8" />
           <Button x:Name="Liked" Classes="ghost tile ambient" Padding="18" CornerRadius="22" Click="OpenLiked"
                   AutomationProperties.Name="我喜欢的音乐">
             <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="16">

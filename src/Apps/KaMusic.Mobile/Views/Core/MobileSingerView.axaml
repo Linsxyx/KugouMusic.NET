@@ -8,7 +8,7 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
   <Grid RowDefinitions="Auto,*">
-    <StackPanel Spacing="14" Margin="16,12" IsVisible="{Binding !IsAlbumDetailVisible}">
+    <StackPanel Spacing="14" Margin="16,8,16,12" IsVisible="{Binding !IsAlbumDetailVisible}">
       <Border Classes="feature" Padding="14">
         <core:MobileMediaInfo Classes="hero avatar" Artwork="{Binding SingerAvatar}" Title="{Binding SingerName}">
           <core:MobileMediaInfo.Subtitle>

@@ -44,12 +44,14 @@ public partial class PlayerViewModel
         // The FFT snapshot is only consumed by the visualizer and by transition
         // telemetry inside the analysis window; skip the BASS FFT otherwise.
         var remainingSec = Math.Max(0, TotalDurationSeconds - pos.TotalSeconds);
-        var analysisSnapshot = IsNowPlayingVisualizerEnabled || remainingSec <= AnalysisWindowSec
-            ? _player.GetActiveAnalysisSnapshot()
-            : AudioAnalysisSnapshot.Empty;
-        CaptureTailTelemetry(analysisSnapshot);
-        if (IsNowPlayingVisualizerEnabled)
-            UpdateNowPlayingVisualizer(analysisSnapshot);
+        if (IsNowPlayingVisualizerEnabled || (IsSeamlessTransitionEnabled && remainingSec <= AnalysisWindowSec))
+        {
+            var analysisSnapshot = _player.GetActiveAnalysisSnapshot();
+            if (IsSeamlessTransitionEnabled)
+                CaptureTailTelemetry(analysisSnapshot);
+            if (IsNowPlayingVisualizerEnabled)
+                UpdateNowPlayingVisualizer(analysisSnapshot);
+        }
 
         if (!_isDelayingVisualSwitch)
         {

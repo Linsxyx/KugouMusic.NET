@@ -103,7 +103,8 @@ public partial class PlayerViewModel
 
     private async Task EnsurePreparedNextTrackAsync(int requestVersion, CancellationToken cancellationToken)
     {
-        if (_autoTransitionStarted || _isPreparingNextTrack || _player.IsCrossfading)
+        // Queue reordering and FM can request a preload outside the playback timer.
+        if (!IsSeamlessTransitionEnabled || _autoTransitionStarted || _isPreparingNextTrack || _player.IsCrossfading)
             return;
 
         var nextSong = GetUpcomingSong();
