@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
 using KaMusic.Mobile.Services;
 using KuGou.Net.Clients;
+using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
@@ -11,7 +12,7 @@ namespace KaMusic.Mobile.ViewModels;
 
 public sealed partial class MobileProfileViewModel(
     MobileNavigationService navigation, ILoginDialogService loginDialog, LoginClient loginClient,
-    IMessenger messenger, LoginViewModel login, HistoryViewModel history, EqSettingsViewModel equalizer,
+    KgSessionManager session, IMessenger messenger, LoginViewModel login, HistoryViewModel history, EqSettingsViewModel equalizer,
     UserCloudViewModel cloud, LocalMusicLibraryViewModel local, MobileSettingsViewModel settings) : PageViewModelBase
 {
     public override string DisplayName => "我的";
@@ -24,14 +25,39 @@ public sealed partial class MobileProfileViewModel(
     public MobileSettingsViewModel Settings { get; } = settings;
 
     [ObservableProperty] public partial bool IsLoggedIn { get; set; }
+    [ObservableProperty] public partial bool IsVip { get; private set; }
     [ObservableProperty] public partial string UserName { get; set; } = "未登录";
     [ObservableProperty] public partial string? UserAvatar { get; set; }
 
+    // The timeline includes day headers and can repeat a track on different days.
+    internal SongItem[] GetRecentSongs() => History.TimelineItems
+        .OfType<HistorySongRowItem>()
+        .Where(row => !string.IsNullOrWhiteSpace(row.Song.Hash) ||
+                      !string.IsNullOrWhiteSpace(row.Song.LocalFilePath) ||
+                      !string.IsNullOrWhiteSpace(row.Song.RemoteUrl))
+        .DistinctBy(row => row.SongKey)
+        .Take(3)
+        .Select(row => row.Song)
+        .ToArray();
+
+    // The tab deck keeps views alive. Only the foreground page should drive history refreshes.
+    internal void UpdateHistoryActivity()
+    {
+        if (navigation.CurrentPage == this || navigation.CurrentPage == History)
+            History.Activate();
+        else
+            History.Deactivate();
+    }
+
     internal void SetAccount(bool loggedIn, UserProfileSnapshot? account)
     {
+        var changed = IsLoggedIn != loggedIn;
         IsLoggedIn = loggedIn;
+        IsVip = loggedIn && int.TryParse(session.Session.VipType, out var vipType) && vipType > 0;
         UserName = account?.UserName ?? (loggedIn ? "已登录" : "未登录");
         UserAvatar = account?.UserAvatar;
+        if (changed)
+            UpdateHistoryActivity();
     }
 
     [RelayCommand] private void OpenLogin() => loginDialog.ShowLoginDialog(Login);

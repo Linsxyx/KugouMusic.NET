@@ -46,12 +46,6 @@
       <Setter Property="Height" Value="36" />
       <Setter Property="CornerRadius" Value="18" />
     </Style>
-    <Style Selector="Button.tile.ambient">
-      <Setter Property="Background" Value="{DynamicResource MobileAmbientCardBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="20" />
-    </Style>
     <Style Selector="Border.shelf-card">
       <Setter Property="Width" Value="144" />
       <Setter Property="Padding" Value="6" />
@@ -61,13 +55,8 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="20" />
     </Style>
-    <Style Selector="Border.shelf-card Button.tile, Button.tile.ambient">
+    <Style Selector="Border.shelf-card Button.tile">
       <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
-    </Style>
-    <Style Selector="Button.ghost.more">
-      <Setter Property="Padding" Value="8,0" />
-      <Setter Property="MinHeight" Value="44" />
-      <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
     </Style>
   </UserControl.Styles>
   <Grid>

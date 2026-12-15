@@ -22,6 +22,10 @@
       <Setter Property="Height" Value="44" />
       <Setter Property="CornerRadius" Value="10" />
     </Style>
+    <Style Selector="core|MobileMediaInfo.recent Border.cover">
+      <Setter Property="Width" Value="40" />
+      <Setter Property="Height" Value="40" />
+    </Style>
     <Style Selector="core|MobileMediaInfo.compact TextBlock.caption">
       <Setter Property="TextWrapping" Value="NoWrap" />
     </Style>

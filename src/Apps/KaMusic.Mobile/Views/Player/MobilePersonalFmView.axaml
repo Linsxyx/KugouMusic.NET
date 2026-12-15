@@ -32,12 +32,12 @@
       <StackPanel Classes="mobile-page">
         <Border Height="{Binding #Header.Bounds.Height}" />
         <ThemeVariantScope RequestedThemeVariant="Dark">
-          <Border CornerRadius="28" ClipToBounds="True">
+          <Border CornerRadius="28" ClipToBounds="True" BorderThickness="1" BorderBrush="{DynamicResource MobileAmbientCardBorderBrush}">
             <Border.Background>
               <LinearGradientBrush StartPoint="0%,0%" EndPoint="78%,100%">
-                <GradientStop Offset="0" Color="#42296A" />
-                <GradientStop Offset="0.46" Color="#AA6090" />
-                <GradientStop Offset="1" Color="#242143" />
+                <GradientStop Offset="0" Color="#DE42296A" />
+                <GradientStop Offset="0.46" Color="#D699507F" />
+                <GradientStop Offset="1" Color="#DE242143" />
               </LinearGradientBrush>
             </Border.Background>
             <Grid>
@@ -136,7 +136,8 @@
               <PathIcon Width="10" Height="14" Data="M2 0L10 8L2 16L0 14L6 8L0 2Z" Opacity="0.7" />
             </StackPanel>
           </Button>
-          <Button x:Name="PlayAll" Grid.Column="1" Classes="secondary" CornerRadius="22" Height="44" Click="OnPlayAll"
+          <Button x:Name="PlayAll" Grid.Column="1" Classes="ghost" CornerRadius="22" Height="44" Click="OnPlayAll"
+                  Background="{DynamicResource MobileAmbientCardBrush}" BorderBrush="{DynamicResource MobileAmbientCardBorderBrush}" BorderThickness="1"
                   IsEnabled="{Binding !!Songs.Count}">
             <StackPanel Orientation="Horizontal" Spacing="6">
               <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="13" Height="14" />

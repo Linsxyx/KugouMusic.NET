@@ -138,6 +138,7 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     private void OnPageChanged(PageViewModelBase? page)
     {
         IsNowPlayingExpanded = false;
+        Profile.UpdateHistoryActivity();
         OnPropertyChanged(nameof(SelectedTabIndex));
     }
 
@@ -177,6 +178,7 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         Navigation.CurrentPageChanged -= OnPageChanged;
         Player.PropertyChanged -= OnPlayerChanged;
         NowPlaying.PropertyChanged -= OnNowPlayingChanged;
+        Profile.History.Deactivate();
         Profile.Login.StopQrPolling();
     }
 }

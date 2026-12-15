@@ -15,6 +15,7 @@ using KuGou.Net.Abstractions;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
+using KugouPlayer.ListeningHistory;
 using Vela.Avalonia;
 using Vela.Avalonia.Charts;
 using Vela.Avalonia.Controls;
@@ -26,29 +27,46 @@ namespace KaMusic.Mobile.Tests;
 public sealed class ExtendedViewsTests
 {
     [AvaloniaFact]
-    public void ProfileAndAllFiveDetailsRenderInTheMobileShell()
+    public void GuestProfileHasOneShortcutPerFeatureAndOpensAllFiveDetails()
     {
         using var host = new Host();
         var profile = host.Profile;
         var page = host.Find<MobileProfileView>();
         Assert.Same(profile, page.DataContext);
-        Assert.Single(page.GetVisualDescendants().OfType<VelaGlassCard>());
-        Assert.Equal(profile.UserName, Assert.Single(page.GetVisualDescendants().OfType<VelaAvatar>()).DisplayName);
+        var portrait = page.GetControl<Image>("Portrait");
+        Assert.True(portrait.IsEffectivelyVisible);
+        Assert.False(portrait.IsHitTestVisible);
+        Assert.Equal(0, portrait.Opacity);
+        Assert.Equal(1, portrait.Width);
+        Assert.Equal(1, portrait.Height);
+        var avatar = Assert.Single(page.GetVisualDescendants().OfType<VelaAvatar>());
+        Assert.Equal(new Size(64, 64), avatar.Bounds.Size);
+        Assert.Equal(profile.UserName, avatar.DisplayName);
+        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text =>
+            text.IsEffectivelyVisible && text.Text == "登录同步歌单、听歌记录与云盘");
+        Assert.False(page.GetControl<ItemsControl>("RecentSongs").IsEffectivelyVisible);
+        Assert.Empty(page.GetVisualDescendants().OfType<VelaSettingsGroup>());
         var rows = page.GetVisualDescendants().OfType<VelaSettingsRow>().ToArray();
-        Assert.Equal(5, rows.Length);
-        (PageViewModelBase Model, Type Page)[] cases =
+        Assert.Equal(["主题外观", "音质与播放设置", "检查更新"], rows.Select(row => row.Title));
+        Assert.Same(profile.OpenSettingsCommand, rows[1].Command);
+        Assert.Same(profile.Settings.CheckForUpdatesCommand, rows[2].Command);
+        Assert.Equal(profile.Settings.VersionText, rows[2].Description);
+        using var guestFrame = host.Render();
+        Assert.Equal(new PixelSize(393, 852), guestFrame.PixelSize);
+
+        var buttons = page.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
+        (Control Target, PageViewModelBase Model, Type Page)[] cases =
         [
-            (profile.History, typeof(MobileHistoryView)),
-            (profile.Equalizer, typeof(MobileEqSettingsView)),
-            (profile.Cloud, typeof(MobileUserCloudView)),
-            (profile.LocalMusic, typeof(MobileLocalMusicView)),
-            (profile.Settings, typeof(MobileSettingsView))
+            (Assert.Single(buttons, b => b.Command == profile.OpenHistoryCommand), profile.History, typeof(MobileHistoryView)),
+            (Assert.Single(buttons, b => b.Command == profile.OpenEqualizerCommand), profile.Equalizer, typeof(MobileEqSettingsView)),
+            (Assert.Single(buttons, b => b.Command == profile.OpenCloudCommand), profile.Cloud, typeof(MobileUserCloudView)),
+            (Assert.Single(buttons, b => b.Command == profile.OpenLocalMusicCommand), profile.LocalMusic, typeof(MobileLocalMusicView)),
+            (rows[1], profile.Settings, typeof(MobileSettingsView))
         ];
 
-        for (var i = 0; i < cases.Length; i++)
+        foreach (var (target, model, type) in cases)
         {
-            host.Tap(rows[i]);
-            var (model, type) = cases[i];
+            host.Tap(target);
             Assert.Same(model, host.Shell.Navigation.CurrentPage);
             var view = Assert.Single(host.View.GetVisualDescendants().OfType<UserControl>(), item => item.GetType() == type);
             Assert.Same(model, view.DataContext);
@@ -59,6 +77,104 @@ public sealed class ExtendedViewsTests
             Assert.Equal(new PixelSize(393, 852), frame.PixelSize);
             Assert.True(host.Shell.Navigation.PopPage());
             host.Layout();
+        }
+    }
+
+    [AvaloniaFact]
+    public void ProfileThemeSegmentsApplyImmediatelyAndReflectSettingsChanges()
+    {
+        using var host = new Host();
+        var profile = host.Profile;
+        var page = host.Find<MobileProfileView>();
+        var theme = Assert.Single(page.GetVisualDescendants().OfType<VelaSegmentedControl>());
+        var items = theme.GetVisualDescendants().OfType<VelaSegmentedItem>().ToArray();
+        Assert.Equal(profile.Settings.ThemeOptions, items.Select(item => item.Content));
+        host.Tap(items[2]);
+        Assert.Equal(2, profile.Settings.ThemeIndex);
+        Assert.Equal(ThemeVariant.Dark, page.ActualThemeVariant);
+        Assert.Equal(AppSettings.ThemeDark, SettingsManager.Settings.AppTheme);
+        host.Tap(items[1]);
+        Assert.Equal(1, profile.Settings.ThemeIndex);
+        Assert.Equal(ThemeVariant.Light, page.ActualThemeVariant);
+        Assert.Equal(AppSettings.ThemeLight, SettingsManager.Settings.AppTheme);
+        profile.Settings.ThemeIndex = 0;
+        Assert.Equal(0, theme.SelectedIndex);
+        Assert.Equal(ThemeVariant.Default, host.App.RequestedThemeVariant);
+        var rows = page.GetVisualDescendants().OfType<VelaSettingsRow>().ToArray();
+        profile.Settings.Player.MusicQuality = AudioQuality.High;
+        Assert.Equal("高品", rows[1].Description);
+        host.Tap(rows[2]);
+        Assert.False(string.IsNullOrWhiteSpace(profile.Settings.UpdateMessage));
+    }
+
+    [AvaloniaFact]
+    public async Task ProfileLoadsThreeDistinctPlayableTracksOnActivationAndHidesAnEmptyPreview()
+    {
+        using var host = new Host(openProfile: false);
+        var history = host.Profile.History;
+        var store = new ListeningHistoryStore(AppDatabase.CreateConnection);
+        var online = new SongItem { Name = "夜空", Hash = "profile-online", Singer = "示例歌手" };
+        var local = new SongItem { Name = "晴天", LocalFilePath = "/music/day.flac", Singer = "示例歌手" };
+        var remote = new SongItem { Name = "海岸", RemoteUrl = "https://example.invalid/track", LocalSourceType = "Jellyfin", Singer = "示例歌手" };
+        var older = new SongItem { Name = "山间", Hash = "profile-older" };
+        var now = DateTimeOffset.Now;
+        var keys = new HashSet<string>();
+        try
+        {
+            void Add(SongItem song, DateTimeOffset time)
+            {
+                var track = ListeningTrackMapper.ToTrack(song)!;
+                keys.Add(track.SongKey);
+                store.BeginPlay("0", track, time, ListeningClients.Mobile);
+            }
+
+            Add(older, now.AddDays(-4));
+            Add(remote, now.AddDays(-3));
+            Add(local, now.AddDays(-2));
+            Add(online, now.AddDays(-1));
+            Add(online, now);
+            Assert.False(history.HasLoadedOnce);
+            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            history.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(history.HasLoadedOnce))
+                    loaded.TrySetResult();
+            };
+            host.Shell.SelectedTabIndex = 3;
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.True(history.HasLoadedOnce);
+            history.TimelineItems.Insert(0, new HistorySongRowItem("missing", new SongItem(), "", ""));
+            host.Profile.IsLoggedIn = true;
+            host.Profile.UserName = "听歌的人";
+            history.CloudGradeBadgeText = "Lv.8 · 云端 320 小时";
+            host.Layout();
+            var page = host.Find<MobileProfileView>();
+            Assert.Contains(page.GetVisualDescendants().OfType<VelaBadge>(), badge =>
+                badge.IsEffectivelyVisible && Equals(history.CloudGradeBadgeText, badge.Content));
+            var recent = page.GetControl<ItemsControl>("RecentSongs");
+            Assert.True(recent.IsEffectivelyVisible);
+            Assert.Contains(page.GetVisualDescendants().OfType<Button>(), button =>
+                button.Command == host.Profile.OpenHistoryCommand && button.Content is "全部  ›");
+            Assert.Equal(["夜空", "晴天", "海岸"], recent.Items.Cast<SongItem>().Select(song => song.Name));
+            Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "5 次");
+            var buttons = recent.GetVisualDescendants().OfType<Button>().ToList();
+            Assert.Equal(recent.Items.Cast<SongItem>(), buttons.Where(b => b.Command == history.PlaySongCommand).Select(b => b.CommandParameter));
+            Assert.All(recent.GetVisualDescendants().OfType<MobileMediaInfo>(), info =>
+                Assert.Equal(new Size(40, 40), info.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("cover")).Bounds.Size));
+            using var frame = host.Render();
+            Assert.Equal(new PixelSize(393, 852), frame.PixelSize);
+            var more = Assert.Single(buttons, b => b.Command == host.Shell.ShowSongActionsCommand && ReferenceEquals(b.CommandParameter, recent.Items[0]));
+            host.Tap(more);
+            Assert.Single(host.View.GetVisualDescendants().OfType<VelaActionSheet>());
+            host.Shell.ActionSheets.Close();
+            history.TimelineItems.Clear();
+            host.Layout();
+            Assert.False(recent.IsEffectivelyVisible);
+        }
+        finally
+        {
+            foreach (var key in keys)
+                store.DeleteSong("0", key);
         }
     }
 
@@ -291,7 +407,7 @@ public sealed class ExtendedViewsTests
         private readonly string _savedSettings;
         private readonly Dictionary<string, string?> _savedEffects;
 
-        public Host()
+        public Host(bool openProfile = true)
         {
             Window.Content = App.CreateMainView();
             SettingsManager.Save();
@@ -299,7 +415,8 @@ public sealed class ExtendedViewsTests
             string[] keys = [nameof(Profile.Settings.ReverbAmount), nameof(Profile.Settings.ReverbTimeMs), nameof(Profile.Settings.StereoWidth)];
             _savedEffects = keys.ToDictionary(key => key, key => AppSqliteStore.LoadValue("mobile-fx", key));
             Window.Show();
-            Shell.Navigation.SelectTab(3);
+            if (openProfile)
+                Shell.Navigation.SelectTab(3);
             Layout();
             Assert.Equal(new Size(393, 852), View.Bounds.Size);
         }

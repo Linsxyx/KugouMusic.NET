@@ -26,7 +26,7 @@ public partial class MobileLibraryView : UserControl
         Liked.CommandParameter = liked;
         LikedCount.Text = liked is null ? "同步我的收藏" : $"{liked.Count} 首歌曲";
         var created = LibraryTabs.SelectedIndex == 0;
-        Empty.Title = created ? "还没有创建歌单" : "还没有收藏歌单或专辑";
+        EmptyTitle.Text = created ? "还没有创建歌单" : "还没有收藏歌单或专辑";
         var playlists = model.Items.Where(item => !item.IsLikePlaylist &&
             (created ? item.Type == PlaylistType.Online && item.UserPlaylistType == 0
                      : item.Type == PlaylistType.Album || item.Type == PlaylistType.Online && item.UserPlaylistType != 0))

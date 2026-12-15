@@ -38,6 +38,18 @@
   <Style Selector="Button.tile:pressed">
     <Setter Property="Opacity" Value="0.7" />
   </Style>
+  <Style Selector="Button.tile.ambient">
+    <Setter Property="Background" Value="{DynamicResource MobileAmbientCardBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+  </Style>
+  <Style Selector="Button.ghost.more">
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+  </Style>
   <Style Selector="TextBlock.section">
     <Setter Property="FontSize" Value="19" />
     <Setter Property="FontWeight" Value="Bold" />
