@@ -1,0 +1,17 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KaMusic.Mobile.ViewModels"
+             x:Class="KaMusic.Mobile.Controls.Extended.UpdateStatus" x:DataType="vm:MobileSettingsViewModel">
+  <StackPanel Spacing="8" Margin="16,4,16,12"
+              IsVisible="{Binding UpdateMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+    <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding DownloadProgress}"
+                 IsVisible="{Binding IsDownloadingUpdate}" AutomationProperties.Name="更新下载进度" />
+    <TextBlock Classes="caption" Text="{Binding UpdateMessage}" TextWrapping="Wrap" />
+    <WrapPanel HorizontalAlignment="Right">
+      <Button Classes="ghost" Content="浏览器打开" MinHeight="44" IsVisible="{Binding CanOpenRelease}"
+              Command="{Binding OpenReleaseCommand}" />
+      <Button Classes="primary" Content="继续安装" MinHeight="44" IsVisible="{Binding HasPendingInstallApk}"
+              Command="{Binding ContinueInstallCommand}" />
+    </WrapPanel>
+  </StackPanel>
+</UserControl>

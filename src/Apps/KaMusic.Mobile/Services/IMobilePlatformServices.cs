@@ -4,11 +4,19 @@ using KugouAvaloniaPlayer.ViewModels;
 
 namespace KaMusic.Mobile.Services;
 
+public enum ApkInstallResult { Launched, PermissionRequired, Failed, Unsupported }
+
 /// <summary>Process services. Implementations must resolve the current Activity on demand.</summary>
 public interface IMobilePlatformServices
 {
     string DataDirectory { get; }
     string CacheDirectory { get; }
+    string AppVersion => typeof(MobileApp).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+    IReadOnlyList<string> SupportedAbis => [];
+    bool CanInstallUpdates => false;
+    Task<ApkInstallResult> InstallApkAsync(string apkPath, CancellationToken cancellationToken = default) =>
+        Task.FromResult(ApkInstallResult.Unsupported);
+    Task<bool> OpenUrlAsync(string url) => Task.FromResult(false);
     bool IsHeadlessTest => false;
     bool IsAudioEnabled => true;
     void InitializeAudioEngine();

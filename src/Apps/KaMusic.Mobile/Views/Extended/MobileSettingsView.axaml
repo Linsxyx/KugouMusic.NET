@@ -68,8 +68,7 @@
         <v:VelaSettingsRow Title="KaMusic" Description="{Binding VersionText}" Icon="{StaticResource VelaIconInfo}">
           <Button Classes="secondary" Content="检查更新" Command="{Binding CheckForUpdatesCommand}" />
         </v:VelaSettingsRow>
-        <TextBlock Classes="caption" Margin="16,12" Text="{Binding UpdateMessage}"
-                   IsVisible="{Binding UpdateMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <ext:UpdateStatus />
       </v:VelaSettingsGroup>
     </StackPanel>
   </ScrollViewer>

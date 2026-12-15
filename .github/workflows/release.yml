@@ -31,16 +31,18 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
+      android_version_code: ${{ steps.android.outputs.android_version_code }}
     steps:
       - name: Resolve build version
         id: meta
+        env:
+          RAW: ${{ inputs.version }}
         shell: bash
         run: |
           if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
             TAG="${GITHUB_REF_NAME}"
             VERSION="${TAG#v}"
           else
-            RAW="${{ inputs.version }}"
             if [[ -n "$RAW" ]]; then
               VERSION="${RAW#v}"
             else
@@ -51,6 +53,52 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Resolved release version=${VERSION}, tag=${TAG}"
+
+      # Only prereleases need the tag list. Ranking the actual tags avoids collisions
+      # between e.g. beta.20, beta.21 and rc.1 without imposing stage-name limits.
+      - name: Fetch prerelease tags
+        if: contains(steps.meta.outputs.version, '-') && !startsWith(steps.meta.outputs.version, '0.0.0-manual.')
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - name: Resolve Android version code
+        id: android
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        shell: bash
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import os, re, subprocess
+
+          version = os.environ["VERSION"]
+          code = max(1, min(int(os.environ["GITHUB_RUN_NUMBER"]), 2_099_999_999))
+          number = r"(?:0|[1-9][0-9]*)"
+          identifier = rf"(?:{number}|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+          semver = re.compile(rf"({number})\.({number})\.({number})(?:-({identifier}(?:\.{identifier})*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?")
+          match = semver.fullmatch(version)
+          if match and not version.startswith("0.0.0-manual."):
+              major, minor, patch = map(int, match.groups()[:3])
+              if major >= 2100 or minor >= 100 or patch >= 100:
+                  raise SystemExit("Version exceeds Android versionCode limits (2099.99.99)")
+              offset = 99  # Stable v5.0.4 = 5000499.
+              if match[4]:
+                  # SemVer compares numeric identifiers numerically and before text.
+                  def order(suffix):
+                      return tuple((0, int(p)) if p.isdigit() else (1, p) for p in suffix.split("."))
+
+                  tags = subprocess.check_output(
+                      ["git", "tag", "--list", f"v{major}.{minor}.{patch}-*"], text=True)
+                  earlier = {m[4] for tag in tags.splitlines() if (m := semver.fullmatch(tag[1:]))
+                             and m[4] and order(m[4]) < order(match[4])}
+                  offset = len(earlier) + 1
+                  if offset >= 99:
+                      raise SystemExit("Too many prereleases for one Android versionCode range")
+              code = major * 1_000_000 + minor * 10_000 + patch * 100 + offset
+          print(f"android_version_code={code}")
+          PYTHON
 
   build-windows:
     needs: resolve-version
@@ -538,12 +586,116 @@ jobs:
           name: releases-${{ matrix.name }}
           path: ./releases/*
 
+  build-android:
+    needs: resolve-version
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: android-arm64
+            abi: arm64-v8a
+            asset_name: KaMusic-android-arm64-v8a.apk
+          - rid: android-arm
+            abi: armeabi-v7a
+            asset_name: KaMusic-android-armeabi-v7a.apk
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-${{ matrix.rid }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.rid }}-nuget-
+
+      - name: Install .NET Android workload
+        run: dotnet workload install android
+
+      - name: Fetch and verify Android BASS libraries
+        run: |
+          ./tools/fetch-bass-android.sh
+          ./tools/fetch-bass-android.sh --check
+
+      - name: Build signed slim APK
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.resolve-version.outputs.version }}
+          VERSION_CODE: ${{ needs.resolve-version.outputs.android_version_code }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          signing=()
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            : "${ANDROID_KEY_ALIAS:?Missing Android key alias}" "${ANDROID_KEY_PASSWORD:?Missing Android key password}" "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password}"
+            (umask 077; printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/kamusic.keystore")
+            unset ANDROID_KEYSTORE_BASE64
+            signing=(
+              -p:AndroidKeyStore=true
+              "-p:AndroidSigningKeyStore=$RUNNER_TEMP/kamusic.keystore"
+              "-p:AndroidSigningKeyAlias=$ANDROID_KEY_ALIAS"
+              -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
+              -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD
+            )
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not configured; APK is signed with an ephemeral keystore and cannot perform in-place upgrades across CI runs."
+          fi
+
+          dotnet build src/Apps/KaMusic.Android/KaMusic.Android.csproj -c Release -f net10.0-android \
+            -p:RuntimeIdentifiers=${{ matrix.rid }} \
+            "-p:BUILD_VERSION=$BUILD_VERSION" \
+            "-p:ApplicationDisplayVersion=$BUILD_VERSION" \
+            "-p:ApplicationVersion=$VERSION_CODE" \
+            "${signing[@]}"
+
+      - name: Remove signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/kamusic.keystore"
+
+      - name: Verify single ABI and stage APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=$(find src/Apps/KaMusic.Android/bin/Release/net10.0-android -name '*-Signed.apk' -print -quit)
+          test -s "$apk"
+          abis=$(unzip -l "$apk" | awk '$4 ~ /^lib\// { split($4, p, "/"); print p[2] }' | sort -u)
+          if [[ "$abis" != "${{ matrix.abi }}" ]]; then
+            echo "::error::Expected only ${{ matrix.abi }}, found: $abis"
+            exit 1
+          fi
+          mkdir -p ./releases
+          cp "$apk" ./releases/${{ matrix.asset_name }}
+          wc -c ./releases/${{ matrix.asset_name }}
+          sha256sum ./releases/${{ matrix.asset_name }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: releases-android-${{ matrix.abi }}
+          path: ./releases/${{ matrix.asset_name }}
+          if-no-files-found: error
+
   release:
     needs:
       - resolve-version
       - build-windows
       - build-linux
       - build-macos
+      - build-android
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -580,6 +732,8 @@ jobs:
           cp ./all_artifacts/releases-osx-arm64/*-Setup.pkg ./release_files/KugouAvaloniaPlayer-mac-arm64-Setup.pkg 2>/dev/null || true
           cp ./all_artifacts/releases-osx-x64/*-Setup.pkg ./release_files/KugouAvaloniaPlayer-mac-x64-Setup.pkg 2>/dev/null || true
 
+          cp ./all_artifacts/releases-android-arm64-v8a/KaMusic-android-arm64-v8a.apk ./release_files/
+          cp ./all_artifacts/releases-android-armeabi-v7a/KaMusic-android-armeabi-v7a.apk ./release_files/
           for rid in win-x64 win-arm64 linux-x64 linux-arm64 osx-x64 osx-arm64; do
             source_dir="./all_artifacts/releases-${rid}"
             for package in "$source_dir"/*.nupkg; do
@@ -666,6 +820,8 @@ jobs:
             echo "- Linux ARM64: [KugouAvaloniaPlayer-linux-arm64.AppImage](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KugouAvaloniaPlayer-linux-arm64.AppImage)"
             echo "- macOS Apple Silicon: [KugouAvaloniaPlayer-mac-arm64-Setup.pkg](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KugouAvaloniaPlayer-mac-arm64-Setup.pkg)"
             echo "- macOS Intel: [KugouAvaloniaPlayer-mac-x64-Setup.pkg](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KugouAvaloniaPlayer-mac-x64-Setup.pkg)"
+            echo "- Android 64位 (arm64-v8a): [KaMusic-android-arm64-v8a.apk](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KaMusic-android-arm64-v8a.apk)"
+            echo "- Android 32位 (armeabi-v7a): [KaMusic-android-armeabi-v7a.apk](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KaMusic-android-armeabi-v7a.apk)"
             echo
             cat RELEASE_NOTES.md
           } > RELEASE_NOTES_WITH_DOWNLOADS.md
@@ -694,6 +850,8 @@ jobs:
             ./release_files/KugouAvaloniaPlayer-mac-x64.app.zip
             ./release_files/KugouAvaloniaPlayer-mac-arm64-Setup.pkg
             ./release_files/KugouAvaloniaPlayer-mac-x64-Setup.pkg
+            ./release_files/KaMusic-android-arm64-v8a.apk
+            ./release_files/KaMusic-android-armeabi-v7a.apk
             ./release_files/*.nupkg
             ./release_files/releases.*.json
           body_path: RELEASE_NOTES.md

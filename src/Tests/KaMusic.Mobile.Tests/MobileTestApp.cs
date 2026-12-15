@@ -25,8 +25,9 @@ public sealed class MobileTestApp : MobileApp
         base.Initialize();
     }
 
-    internal sealed class TestPlatform : DefaultMobilePlatformServices
+    internal sealed class TestPlatform : DefaultMobilePlatformServices, IMobilePlatformServices
     {
+        public string AppVersion => "5.0.4";
         public bool? DarkSystemBarBackground { get; private set; }
         public override void SyncSystemBars(bool isDarkTheme) => DarkSystemBarBackground = isDarkTheme;
         public override string DataDirectory { get; } = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));

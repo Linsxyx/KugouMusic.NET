@@ -2,12 +2,17 @@ using Android;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.OS;
+using Android.Provider;
 using Android.Views;
+using AndroidX.Core.Content;
 using Avalonia.Threading;
 using KaMusic.Mobile.Services;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
+using Serilog;
 using SimpleAudio;
+using AndroidUri = Android.Net.Uri;
 
 namespace KaMusic.Android.Services;
 
@@ -28,6 +33,79 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
 
     public string DataDirectory => Path.Combine(Application.Context.FilesDir!.AbsolutePath, "kugou");
     public string CacheDirectory => Path.Combine(Application.Context.CacheDir!.AbsolutePath, "kugou");
+    public string AppVersion { get; } = ReadVersion();
+    public IReadOnlyList<string> SupportedAbis => Build.SupportedAbis?.ToArray() ?? [];
+    public bool CanInstallUpdates => true;
+
+    private static string ReadVersion()
+    {
+        var context = Application.Context;
+        try
+        {
+            using var info = OperatingSystem.IsAndroidVersionAtLeast(33)
+                ? context.PackageManager?.GetPackageInfo(context.PackageName!, PackageManager.PackageInfoFlags.Of(0L))
+                : context.PackageManager?.GetPackageInfo(context.PackageName!, 0);
+            if (!string.IsNullOrWhiteSpace(info?.VersionName))
+                return info.VersionName;
+        }
+        catch (PackageManager.NameNotFoundException ex)
+        {
+            Log.Warning(ex, "无法读取应用版本");
+        }
+        return typeof(AndroidPlatformServices).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+    }
+
+    public async Task<ApkInstallResult> InstallApkAsync(string apkPath, CancellationToken cancellationToken = default) =>
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_activity is not { IsFinishing: false, IsDestroyed: false } activity || !File.Exists(apkPath))
+                return ApkInstallResult.Failed;
+
+            try
+            {
+                if (OperatingSystem.IsAndroidVersionAtLeast(26) && !activity.PackageManager!.CanRequestPackageInstalls())
+                {
+                    using var settings = new Intent(Settings.ActionManageUnknownAppSources,
+                        AndroidUri.Parse($"package:{activity.PackageName}"));
+                    activity.StartActivity(settings);
+                    return ApkInstallResult.PermissionRequired;
+                }
+
+                using var file = new Java.IO.File(apkPath);
+                using var uri = FileProvider.GetUriForFile(activity, $"{activity.PackageName}.fileprovider", file);
+                using var intent = new Intent(Intent.ActionView);
+                intent.SetDataAndType(uri, "application/vnd.android.package-archive");
+                intent.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.NewTask);
+                activity.StartActivity(intent);
+                return ApkInstallResult.Launched;
+            }
+            catch (Java.Lang.RuntimeException ex)
+            {
+                Log.Warning(ex, "无法打开 Android 安装程序");
+                return ApkInstallResult.Failed;
+            }
+        });
+
+    public async Task<bool> OpenUrlAsync(string url) => await Dispatcher.UIThread.InvokeAsync(() =>
+    {
+        if (_activity is not { IsFinishing: false, IsDestroyed: false } activity ||
+            !Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            return false;
+        try
+        {
+            using var intent = new Intent(Intent.ActionView, AndroidUri.Parse(url));
+            intent.AddFlags(ActivityFlags.NewTask);
+            activity.StartActivity(intent);
+            return true;
+        }
+        catch (Java.Lang.RuntimeException ex)
+        {
+            Log.Warning(ex, "无法打开浏览器");
+            return false;
+        }
+    });
+
     public void InitializeAudioEngine() => SimpleAudioPlayer.Initialize();
     public ISystemMediaSessionService CreateSystemMediaSessionService() => new AndroidSystemMediaSessionService();
     public ILocalMusicScanner CreateLocalMusicScanner() => new AndroidLocalMusicScanner();

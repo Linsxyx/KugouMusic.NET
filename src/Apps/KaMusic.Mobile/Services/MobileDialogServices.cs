@@ -128,14 +128,3 @@ public sealed class MobileAudioMatchDialogService(IKugouDialogManager dialogs) :
         .WithTitle("听歌识曲").WithContent("当前平台暂不支持录音识曲。")
         .WithActionButton("知道了", _ => { }).TryShow();
 }
-
-public sealed class MobileAppUpdateService(IKugouToastManager toasts) : IAppUpdateService
-{
-    public Task<UpdateCheckResult> CheckForUpdatesAsync(bool showNoUpdateToast = false)
-    {
-        const string message = "请通过应用分发渠道检查更新。";
-        if (showNoUpdateToast)
-            toasts.CreateToast().WithTitle(message).Dismiss().After(TimeSpan.FromSeconds(3)).Queue();
-        return Task.FromResult(new UpdateCheckResult(UpdateCheckState.Unsupported, message));
-    }
-}

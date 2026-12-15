@@ -77,6 +77,7 @@ public sealed class ExtendedViewsTests
         Assert.Equal(["主题外观", "音质与播放设置", "检查更新"], rows.Select(row => row.Title));
         Assert.Same(profile.OpenSettingsCommand, rows[1].Command);
         Assert.Same(profile.Settings.CheckForUpdatesCommand, rows[2].Command);
+        Assert.Equal("版本 5.0.4", profile.Settings.VersionText);
         Assert.Equal(profile.Settings.VersionText, rows[2].Description);
         using var guestFrame = host.Render();
         Assert.Equal(new PixelSize(393, 852), guestFrame.PixelSize);

@@ -1,0 +1,9 @@
+<Project>
+  <!-- NuGet restore propagates command-line RuntimeIdentifiers before ProjectReference
+       removes them for the build. Only the Android app needs the Mono runtime packs.
+       Plain net10.0 libraries would otherwise request the missing linux-bionic-arm pack. -->
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(OutputType)' == 'Library' And
+                            $([System.String]::Copy(';$(RuntimeIdentifiers);').Contains(';android-arm;'))">
+    <EnableRuntimePackDownload>false</EnableRuntimePackDownload>
+  </PropertyGroup>
+</Project>

@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:icons="using:KaMusic.Mobile.Controls"
+             xmlns:ext="using:KaMusic.Mobile.Controls.Extended"
              xmlns:core="using:KaMusic.Mobile.Controls.Core"
              xmlns:player="using:KaMusic.Mobile.Controls.Player"
              xmlns:views="using:KaMusic.Mobile.Views"
@@ -195,6 +196,7 @@
               <v:VelaSettingsRow Title="检查更新" Icon="{StaticResource VelaIconInfo}" Description="{Binding Settings.VersionText}"
                                  IsClickable="True" ShowChevron="True" Command="{Binding Settings.CheckForUpdatesCommand}" />
             </Border>
+            <ext:UpdateStatus DataContext="{Binding Settings}" />
           </StackPanel>
         </Border>
       </StackPanel>

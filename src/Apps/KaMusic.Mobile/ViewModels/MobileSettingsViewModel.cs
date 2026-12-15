@@ -26,7 +26,7 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
 {
     private const string AppearanceScope = "KaMusic.Mobile";
     private readonly PlaybackSettingsService _playback;
-    private readonly IAppUpdateService _updates;
+    private readonly MobileAppUpdateService _updates;
     private readonly IKugouToastManager _toasts;
     private readonly IMobilePlatformServices _platform;
     private readonly DualTrackAudioPlayer _audio;
@@ -35,8 +35,8 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     private readonly SemaphoreSlim _cacheGate = new(1, 1);
     private string _previousPreset = "自定义";
 
-    public MobileSettingsViewModel(PlaybackSettingsService playback, IAppUpdateService updates,
-        IGitHubReleaseService releases, IKugouToastManager toasts, IMobilePlatformServices platform,
+    public MobileSettingsViewModel(PlaybackSettingsService playback, MobileAppUpdateService updates,
+        IKugouToastManager toasts, IMobilePlatformServices platform,
         IPlaybackCoordinator coordinator, EqSettingsViewModel equalizer, PlayerViewModel player)
     {
         _playback = playback;
@@ -46,7 +46,7 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
         _audio = coordinator.Player;
         _equalizer = equalizer;
         Player = player;
-        Releases = releases;
+        _updates.PropertyChanged += (_, change) => OnPropertyChanged(change);
         _effectsSave.Tick += (_, _) => FlushEffects();
         _equalizer.PresetChanged += () => OnPropertyChanged(nameof(EqualizerEnabled));
         var stored = ThemeSettingsStore.GetString(AppearanceScope, "Accent", nameof(VelaAccent.Violet));
@@ -58,9 +58,8 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
 
     public override string DisplayName => "设置";
     public override string Icon => "";
-    public IGitHubReleaseService Releases { get; }
     public PlayerViewModel Player { get; }
-    public string VersionText { get; } = $"版本 {typeof(MobileApp).Assembly.GetName().Version?.ToString(3)}";
+    public string VersionText => $"版本 {_platform.AppVersion}";
     public string[] ThemeOptions { get; } = ["跟随系统", "浅色", "深色"];
     public AccentOption[] AccentOptions { get; } =
     [
@@ -275,7 +274,6 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
 
     [ObservableProperty] public partial string ImageCacheSize { get; private set; } = "计算中…";
     [ObservableProperty] public partial string AudioCacheSize { get; private set; } = "计算中…";
-    [ObservableProperty] public partial string? UpdateMessage { get; private set; }
 
     [RelayCommand] private Task RefreshCacheSizesAsync() => UpdateCachesAsync(null);
     [RelayCommand] private Task ClearImageCacheAsync() => UpdateCachesAsync(CacheKind.Image);
@@ -350,14 +348,14 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     private void Notify(string title, NotificationType type) =>
         _toasts.CreateToast().OfType(type).WithTitle(title).Dismiss().After(TimeSpan.FromSeconds(3)).Queue();
 
-    [RelayCommand]
-    private async Task CheckForUpdates()
-    {
-        UpdateMessage = "正在检查更新…";
-        var result = await _updates.CheckForUpdatesAsync(true);
-        UpdateMessage = result.Message;
-        if (result.State == UpdateCheckState.Unsupported && !_platform.IsHeadlessTest &&
-            (await Releases.GetRecentReleasesAsync(1)).FirstOrDefault() is { } release)
-            UpdateMessage = $"项目最新发布 · {release.Title}（{release.PublishedAt}）\n{result.Message}";
-    }
+    public string? UpdateMessage => _updates.UpdateMessage;
+    public bool IsCheckingUpdate => _updates.IsCheckingUpdate;
+    public bool IsDownloadingUpdate => _updates.IsDownloadingUpdate;
+    public int DownloadProgress => _updates.DownloadProgress;
+    public bool HasPendingInstallApk => _updates.HasPendingInstallApk;
+    public bool CanOpenRelease => _updates.CanOpenRelease;
+
+    [RelayCommand] private Task CheckForUpdatesAsync() => _updates.CheckForUpdatesAsync(true);
+    [RelayCommand] private Task ContinueInstallAsync() => _updates.ContinueInstallAsync();
+    [RelayCommand] private Task OpenReleaseAsync() => _updates.OpenReleaseAsync();
 }

@@ -36,18 +36,7 @@ public sealed partial class GitHubReleaseService(
         try
         {
             using var client = httpClientFactory.CreateClient(nameof(GitHubReleaseService));
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"{ReleasesApi}?per_page={count}");
-            request.Headers.UserAgent.ParseAdd("KA-Music/1.0");
-            request.Headers.Accept.ParseAdd("application/vnd.github+json");
-
-            using var response = await client.SendAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
-            response.EnsureSuccessStatusCode();
-
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            using var doc = await GetReleaseFeedAsync(client, "1.0", count, cancellationToken);
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
                 return [];
 
@@ -80,6 +69,19 @@ public sealed partial class GitHubReleaseService(
         }
     }
 
+    public static async Task<JsonDocument> GetReleaseFeedAsync(
+        HttpClient client, string appVersion, int count, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{ReleasesApi}?per_page={count}");
+        request.Headers.UserAgent.ParseAdd($"KA-Music/{appVersion}");
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+    }
+
     private static string DescribeException(Exception exception)
     {
         return exception.InnerException is null
@@ -94,14 +96,14 @@ public sealed partial class GitHubReleaseService(
             : string.Empty;
     }
 
-    private static string FormatPublishedAt(string value)
+    public static string FormatPublishedAt(string value)
     {
         return DateTimeOffset.TryParse(value, out var date)
             ? date.ToLocalTime().ToString("yyyy-MM-dd")
             : "发布日期未知";
     }
 
-    private static string FormatReleaseSummary(string body)
+    public static string FormatReleaseSummary(string body)
     {
         if (string.IsNullOrWhiteSpace(body))
             return "该版本暂未填写发布说明。";
@@ -225,6 +227,6 @@ public sealed partial class GitHubReleaseService(
     [GeneratedRegex(@"^(下载|downloads?|assets?|安装包|安装文件)$", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex DownloadHeadingRegex();
 
-    [GeneratedRegex(@"^[-*+]\s*(windows|linux|macos|mac|osx|download|下载|安装包)[^:：]*[:：]\s*(\[.+?\]\(.+?\)|https?://\S+|.+\.(exe|zip|appimage|pkg|tar\.gz|nupkg))\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
+    [GeneratedRegex(@"^[-*+]\s*(windows|linux|android|macos|mac|osx|download|下载|安装包)[^:：]*[:：]\s*(\[.+?\]\(.+?\)|https?://\S+|.+\.(apk|exe|zip|appimage|pkg|tar\.gz|nupkg))\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
     private static partial Regex DownloadLineRegex();
 }
