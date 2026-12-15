@@ -207,15 +207,15 @@
                 <Binding Path="!Playlists.Count" />
               </MultiBinding>
             </Grid.IsVisible>
-            <v:VelaSkeleton Height="212" CornerRadius="20" />
-            <v:VelaSkeleton Grid.Column="1" Height="212" CornerRadius="20" />
+            <v:VelaSkeleton Height="194" CornerRadius="20" />
+            <v:VelaSkeleton Grid.Column="1" Height="194" CornerRadius="20" />
           </Grid>
-          <ScrollViewer Classes="shelf" Height="212" IsVisible="{Binding !!Playlists.Count}">
+          <ScrollViewer Classes="shelf" Height="194" IsVisible="{Binding !!Playlists.Count}">
             <ItemsControl Classes="covers" ItemsSource="{Binding Playlists}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:DiscoverPlaylist">
                   <Border Classes="shelf-card">
-                    <core:MobilePlaylistCard Title="{Binding Name}" Artwork="{Binding Cover}"
+                    <core:MobilePlaylistCard Classes="single-line" Title="{Binding Name}" Artwork="{Binding Cover}"
                                              Subtitle="{Binding Converter={x:Static core:MobilePlaylistCard.PlaylistCaption}}"
                                              CommandParameter="{Binding}"
                                              Command="{Binding $parent[ItemsControl].((vm:DiscoverViewModel)DataContext).OpenPlaylistCommand}" />
@@ -271,7 +271,7 @@
           <Button Classes="secondary touch" HorizontalAlignment="Stretch" IsVisible="{Binding ShowRanksEmpty}"
                   Command="{Binding RetryRanksCommand}" Content="重新加载排行榜" />
 
-          <v:VelaSkeleton Height="212" CornerRadius="20">
+          <v:VelaSkeleton Height="194" CornerRadius="20">
             <v:VelaSkeleton.IsVisible>
               <MultiBinding Converter="{x:Static BoolConverters.And}">
                 <Binding Path="IsTopCardsLoading" />
@@ -281,12 +281,12 @@
           </v:VelaSkeleton>
           <StackPanel Spacing="14" IsVisible="{Binding !!#Albums.ItemCount}">
             <TextBlock Classes="section" Text="推荐专辑" />
-            <ScrollViewer Classes="shelf" Height="212">
+            <ScrollViewer Classes="shelf" Height="194">
               <ItemsControl x:Name="Albums" Classes="covers">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="api:SearchAlbumItem">
                     <Border Classes="shelf-card">
-                      <core:MobilePlaylistCard Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding SingerName}"
+                      <core:MobilePlaylistCard Classes="single-line" Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding SingerName}"
                                                Command="{Binding $parent[views:MobileMainView].Shell.Search.OpenAlbumCommand}" CommandParameter="{Binding}" />
                     </Border>
                   </DataTemplate>

@@ -16,9 +16,8 @@
     <Grid ColumnDefinitions="Auto,*,44" MinHeight="64" Background="Transparent">
       <TextBlock x:Name="Rank" Width="34" FontSize="17" FontWeight="SemiBold" IsVisible="False"
                  VerticalAlignment="Center" TextAlignment="Center" Classes="caption" />
-      <Button Grid.Column="1" Classes="ghost tile" Foreground="{DynamicResource VelaForegroundBrush}" Padding="6,8" CornerRadius="12" VerticalAlignment="Stretch"
-              HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding DisplayTitle}"
-              Command="{Binding $parent[views:MobileMainView].Shell.Player.PlaySongCommand}" CommandParameter="{Binding}">
+      <Button x:Name="Play" Grid.Column="1" Classes="ghost tile" Foreground="{DynamicResource VelaForegroundBrush}" Padding="6,8" CornerRadius="12" VerticalAlignment="Stretch"
+              HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding DisplayTitle}">
         <Grid ColumnDefinitions="46,*,Auto" ColumnSpacing="10">
           <Border Width="46" Height="46" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource VelaSurfaceMutedBrush}">
             <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}" Stretch="UniformToFill" />

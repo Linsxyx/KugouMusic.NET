@@ -16,6 +16,7 @@ namespace KaMusic.Mobile.Services;
 public sealed class MobilePage(string title, object model) : PageViewModelBase
 {
     public object Model { get; } = model;
+    internal PageViewModelBase? PlaylistSource { get; init; }
     public override string DisplayName => title;
     public override string Icon => "";
 }
@@ -154,7 +155,12 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
     {
         StopObserving();
         var page = CurrentPage;
-        _observed = page is PlaylistPage playlist ? playlist.Source : page;
+        _observed = page switch
+        {
+            PlaylistPage playlist => playlist.Source,
+            MobilePage { PlaylistSource: { } source } => source,
+            _ => page
+        };
         if (_observed is not null)
             _observed.PropertyChanged += OnSourceChanged;
         if (!SyncPlaylist())
@@ -178,9 +184,9 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
     {
         if (CurrentPage is PlaylistPage detail)
             return BackCommand(detail.Source) is null && PopPage();
-        if (CurrentPage is not { } page || BackCommand(page) is null)
+        if (_observed is not { } source || BackCommand(source) is null)
             return false;
-        PushPage(new PlaylistPage(page));
+        PushPage(new PlaylistPage(source));
         return true;
     }
 

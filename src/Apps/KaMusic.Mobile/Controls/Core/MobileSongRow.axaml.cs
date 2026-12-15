@@ -18,8 +18,21 @@ public partial class MobileSongRow : UserControl
     public MobileSongRow()
     {
         InitializeComponent();
+        Play.Command = new AsyncRelayCommand(PlaySongAsync);
         Swipe.LeadingCommand = new RelayCommand(QueueNext);
         Swipe.TrailingCommand = new RelayCommand(ToggleFavorite);
+    }
+
+    private async Task PlaySongAsync()
+    {
+        if (DataContext is not SongItem song || this.FindAncestorOfType<MobileMainView>() is not { } view)
+            return;
+
+        var player = (IPlaybackCommands)view.Shell.Player;
+        if (this.FindAncestorOfType<MobileTrackList>()?.Songs is { Count: > 0 } songs)
+            await player.PlayAsync(song, songs);
+        else
+            await player.PlayAsync(song);
     }
 
     private void QueueNext()

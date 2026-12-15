@@ -5,6 +5,16 @@
         x:Name="Card" x:Class="KaMusic.Mobile.Controls.Core.MobilePlaylistCard" x:DataType="core:MobilePlaylistCard"
         Classes="ghost tile" Padding="0" BorderThickness="0" CornerRadius="16" HorizontalAlignment="Stretch" VerticalAlignment="Top"
         HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding #Card.Title}">
+  <Button.Styles>
+    <Style Selector="TextBlock.title">
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="MaxLines" Value="2" />
+    </Style>
+    <Style Selector="Button.single-line TextBlock.title">
+      <Setter Property="TextWrapping" Value="NoWrap" />
+      <Setter Property="MaxLines" Value="1" />
+    </Style>
+  </Button.Styles>
   <StackPanel Spacing="5">
     <Border x:Name="ArtworkFrame" Height="{Binding $self.Bounds.Width}" CornerRadius="16" ClipToBounds="True" Margin="0,0,0,4"
             Background="{DynamicResource VelaSurfaceMutedBrush}">
@@ -16,7 +26,7 @@
         </Border>
       </Grid>
     </Border>
-    <TextBlock FontSize="14" FontWeight="Medium" Text="{Binding #Card.Title}" TextWrapping="Wrap" MaxLines="2"
+    <TextBlock Classes="title" FontSize="14" FontWeight="Medium" Text="{Binding #Card.Title}"
                TextTrimming="CharacterEllipsis" />
     <TextBlock FontSize="12" Classes="caption" Text="{Binding #Card.Subtitle}" MaxLines="1"
                TextTrimming="CharacterEllipsis" IsVisible="{Binding #Card.Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />

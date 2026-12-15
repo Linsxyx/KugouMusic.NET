@@ -45,13 +45,9 @@
       <Grid IsVisible="{Binding ShowInitialPrompt}" IsHitTestVisible="False">
         <v:VelaEmptyState IsVisible="{Binding !Songs.Count}" Title="想听什么？" Description="输入歌名、歌手或专辑，开始搜索" />
       </Grid>
-      <ScrollViewer IsVisible="{Binding IsSongType}">
-        <ItemsControl Classes="results" ItemsSource="{Binding Songs}">
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:SongItem"><core:MobileSongRow /></DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
+      <Grid IsVisible="{Binding IsSongType}">
+        <core:MobileTrackList Classes="results" Songs="{Binding Songs}" IsVisible="{Binding !!Songs.Count}" />
+      </Grid>
       <ScrollViewer IsVisible="{Binding IsPlaylistType}">
         <ItemsControl Classes="results" ItemsSource="{Binding Playlists}">
           <ItemsControl.ItemTemplate>

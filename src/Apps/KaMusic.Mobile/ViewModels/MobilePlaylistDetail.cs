@@ -87,7 +87,12 @@ public sealed class MobilePlaylistDetail : ObservableObject
                 break;
             case DiscoverViewModel discover:
                 Title = discover.DetailTitle;
-                Subtitle = discover.SelectedPlaylist is { } selected ? Caption(selected) : discover.DetailSubtitle;
+                Subtitle = discover switch
+                {
+                    { SelectedPlaylist: { } selected } => Caption(selected),
+                    { SelectedTopCard: { } channel } => ChannelCaption(channel),
+                    _ => discover.DetailSubtitle
+                };
                 cover = discover.DetailCover;
                 Songs = discover.SelectedDetailSongs;
                 if (discover.CanCollectSelectedPlaylist && !string.IsNullOrWhiteSpace(discover.SelectedPlaylist?.GlobalId))
@@ -133,6 +138,11 @@ public sealed class MobilePlaylistDetail : ObservableObject
 
     private static bool IsPlaceholder(string? cover) => string.IsNullOrWhiteSpace(cover) ||
         cover.StartsWith("avares://KaMusic.AppCore/Assets/", StringComparison.OrdinalIgnoreCase);
+
+    // Some channels return their title verbatim as the recommendation description.
+    internal static string ChannelCaption(DiscoverTopCard card) =>
+        string.IsNullOrWhiteSpace(card.Description) || card.Description.Trim() == card.Title.Trim()
+            ? card.TrackCountText : card.Description;
 
     private static string Caption(DiscoverPlaylist playlist) =>
         string.Join("  ·  ", new[] { playlist.CreatorName, playlist.HasPlayCount ? $"{playlist.PlayCountText} 次播放" : "" }

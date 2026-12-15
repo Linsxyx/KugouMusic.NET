@@ -9,13 +9,13 @@
     <Style Selector="core|MobileTrackList.immersive ScrollViewer#Scroller">
       <Setter Property="VerticalScrollBarVisibility" Value="Hidden" />
     </Style>
-    <Style Selector="core|MobileTrackList.immersive StackPanel.tracks">
+    <Style Selector="core|MobileTrackList.immersive StackPanel.tracks, core|MobileTrackList.results StackPanel.tracks">
       <Setter Property="Margin" Value="0" />
     </Style>
     <Style Selector="core|MobileTrackList.immersive StackPanel#Body">
       <Setter Property="Background" Value="{DynamicResource VelaSurfaceBrush}" />
     </Style>
-    <Style Selector="core|MobileTrackList.immersive Grid#DefaultActions">
+    <Style Selector="core|MobileTrackList.immersive Grid#DefaultActions, core|MobileTrackList.results Grid#DefaultActions">
       <Setter Property="IsVisible" Value="False" />
     </Style>
     <Style Selector="core|MobileTrackList.immersive ItemsControl#Rows">

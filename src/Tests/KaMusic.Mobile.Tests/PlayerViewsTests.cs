@@ -5,6 +5,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
+using Avalonia.Interactivity;
 using Avalonia.Logging;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -20,8 +21,10 @@ using KugouAvaloniaPlayer.Controls;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Views.NowPlayingThemes;
+using KaMusic.Mobile.Controls.Core;
 using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.Views;
+using KaMusic.Mobile.Views.Core;
 using KaMusic.Mobile.Views.Player;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
@@ -982,34 +985,167 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
-    public void RoamingShowsFmPreviewAndDailyCardsAndNavigatesToRecommendations()
+    public async Task QueueSheetJumpsToAnotherSongWithoutRebuildingTheQueue()
+    {
+        using var host = new Host();
+        using var probe = new PlaybackProbe();
+        var player = host.Player;
+        var songs = new[] { host.SetTrack(), probe.Song, new SongItem { Name = "下一首", Hash = "next" } };
+        player.PlaybackQueue.AddRange(songs);
+        host.View.Shell.OpenQueueCommand.Execute(null);
+        host.Layout();
+        var sheet = Assert.Single(host.View.GetVisualDescendants().OfType<MobilePlaybackQueueSheet>());
+        var play = Assert.Single(sheet.GetVisualDescendants().OfType<Button>(),
+            b => b.Command == player.PlaySongCommand && ReferenceEquals(b.CommandParameter, probe.Song));
+        await probe.AssertSelectionAsync(player, songs, play, host.Click, preserveQueue: true);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void RoamingKeepsPersonalFmAndShowsLoadingAndRetryForEmptyChannels()
     {
         using var host = new Host();
         var shell = host.View.Shell;
         shell.SelectedTabIndex = 1;
+        shell.Discover.IsTopCardsLoading = true;
         host.Layout();
         var fm = Assert.Single(host.View.GetVisualDescendants().OfType<MobilePersonalFmView>());
         var daily = shell.DailyRecommend;
         Assert.Same(daily, fm.DataContext);
         Assert.Same(shell.Player, daily.Player);
         Assert.True(fm.ButtonFor(shell.Profile.OpenLoginCommand).IsEffectivelyVisible);
-        Assert.False(fm.Get<Button>("PlayAll").IsEnabled);
+        Assert.Contains(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "推荐歌曲");
+        Assert.DoesNotContain(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "今日推荐");
+        var skeleton = Assert.Single(fm.GetVisualDescendants().OfType<VelaSkeleton>());
+        var retry = fm.ButtonFor(shell.Discover.RetryTopCardsCommand);
+        Assert.True(skeleton.IsEffectivelyVisible);
+        Assert.False(retry.IsEffectivelyVisible);
+        Assert.False(fm.ButtonFor(shell.Discover.OpenActiveTopCardCommand).IsEffectivelyVisible);
+        shell.Discover.IsTopCardsLoading = false;
+        host.Layout();
+        Assert.False(skeleton.IsEffectivelyVisible);
+        Assert.True(retry.IsEffectivelyVisible);
+        host.Click(retry);
+        Assert.NotNull(shell.Discover.RetryTopCardsCommand.ExecutionTask);
         var song = host.SetTrack();
         daily.CurrentFmPreviewSong = song;
-        daily.Songs.Add(song);
         daily.IsFmActive = true;
         shell.Player.CurrentLyricLine = new LyricLineViewModel { Content = "正在唱的这一句" };
         host.Layout();
         Assert.Equal(song.DisplayTitle, fm.Get<TextBlock>("FmTitle").Text);
         Assert.Equal(shell.Player.CurrentLyricLine.Content, fm.Get<TextBlock>("FmLyric").Text);
-        Assert.True(fm.Get<Button>("PlayAll").IsEnabled);
-        Assert.Same(song, fm.ButtonFor(daily.PlaySongCommand).CommandParameter);
         Assert.NotNull(fm.ButtonFor(daily.DislikePersonalFmCommand));
         Assert.NotNull(fm.ButtonFor(shell.Player.PlayNextCommand));
         Assert.NotNull(fm.ButtonFor(shell.Player.ToggleLikeCommand));
-        host.Click(fm.Get<Button>("DailyPage"));
-        Assert.Same(daily, shell.Navigation.CurrentPage);
         host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void RoamingSwitchesChannelsPushesImmersiveDetailAndReturnsToTheSameTab()
+    {
+        using var host = new Host();
+        var shell = host.View.Shell;
+        var discover = shell.Discover;
+        var fm = OpenRoaming(host);
+        var scroll = fm.Get<ScrollViewer>("TabScroll");
+        var chips = fm.GetVisualDescendants().OfType<Button>().Where(b => b.Command == discover.SelectTopCardCommand).ToArray();
+        Assert.Equal(discover.TopCards.Select(c => c.TagLabel), chips.Select(b => b.Content));
+        Assert.Contains("active", chips[0].Classes);
+        Assert.Contains(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == discover.TopCards[0].Description);
+        discover.TopCards[1].Description = discover.TopCards[1].Title;
+        host.Click(chips[1]);
+        var card = discover.TopCards[1];
+        Assert.Same(card, discover.ActiveTopCard);
+        Assert.Same(chips[1], Assert.Single(chips, chip => chip.Classes.Contains("active")));
+        Assert.Single(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.Title);
+        Assert.Contains(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.TrackCountText);
+        Assert.Equal(new Size(64, 64), fm.Get<Image>("ChannelArtwork").Bounds.Size);
+        Assert.Equal(card.PreviewSongs, fm.GetVisualDescendants().OfType<MobileMediaInfo>().Select(info => info.DataContext));
+        discover.IsTopCardsLoading = true;
+        host.Layout();
+        Assert.False(Assert.Single(fm.GetVisualDescendants().OfType<VelaSkeleton>()).IsEffectivelyVisible);
+        discover.IsTopCardsLoading = false;
+        scroll.ScrollToEnd();
+        host.Layout();
+        var actions = Assert.Single(fm.GetVisualDescendants().OfType<Button>(), b =>
+            b.Command == shell.ShowSongActionsCommand && ReferenceEquals(b.CommandParameter, card.Songs[1]));
+        host.Click(actions);
+        Assert.NotEmpty(host.Actions.Items);
+        host.CloseActions();
+        var stack = host.View.Get<VelaNavigationStack>("MainNavStack");
+        host.Click(fm.ButtonFor(discover.OpenActiveTopCardCommand));
+        Assert.Equal(2, stack.Depth);
+        var detail = Assert.IsType<MobileCollectionDetailView>(stack.CurrentContent);
+        Assert.Same(discover, detail.DataContext);
+        Assert.Same(card, discover.SelectedTopCard);
+        Assert.Contains(detail.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.TrackCountText);
+        Assert.Equal(card.Songs, detail.Get<MobileTrackList>("Tracks").Songs);
+        var back = new RoutedEventArgs(TopLevel.BackRequestedEvent);
+        host.Window.RaiseEvent(back);
+        host.Layout();
+        Assert.True(back.Handled);
+        Assert.Equal(1, stack.Depth);
+        Assert.False(discover.IsShowingSongs);
+        Assert.Equal(1, shell.SelectedTabIndex);
+        Assert.Same(scroll, host.View.ActiveScroll);
+        Assert.Same(card, discover.ActiveTopCard);
+        Assert.True(fm.IsEffectivelyVisible);
+
+        shell.SelectedTabIndex = 0;
+        host.Layout();
+        var home = Assert.Single(host.View.GetVisualDescendants().OfType<MobileDiscoverView>());
+        home.Get<ScrollViewer>("TabScroll").ScrollToEnd();
+        host.Layout();
+        var theme = Assert.Single(home.GetVisualDescendants().OfType<Button>(),
+            b => b.Command == discover.OpenTopCardCommand && ReferenceEquals(b.CommandParameter, discover.TopCards[0]));
+        host.Click(theme);
+        Assert.IsType<MobileCollectionDetailView>(stack.CurrentContent);
+        Assert.Same(discover.TopCards[0], discover.SelectedTopCard);
+        Assert.True(shell.Navigation.PopPage());
+        Assert.Equal(0, shell.SelectedTabIndex);
+        host.AssertClean();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task RoamingPlaysTheWholeActiveChannelFromItsHeaderOrPreview(int startIndex)
+    {
+        using var host = new Host();
+        using var probe = new PlaybackProbe();
+        var discover = host.View.Shell.Discover;
+        var fm = OpenRoaming(host, probe.Song, startIndex);
+        fm.Get<ScrollViewer>("TabScroll").ScrollToEnd();
+        host.Layout();
+        var card = discover.TopCards[0];
+        var header = fm.ButtonFor(discover.PlayActiveTopCardCommand);
+        Assert.Equal("播放当前频道", AutomationProperties.GetName(header));
+        var rows = fm.GetVisualDescendants().OfType<Button>().Where(b => b.Command == discover.PlayTopCardSongCommand).ToArray();
+        Assert.Equal(card.PreviewSongs, rows.Select(b => b.CommandParameter));
+        Assert.True(rows.Length < card.Songs.Count);
+        host.Player.PlaybackQueue.Add(new SongItem { Name = "旧队列", Hash = "previous" });
+        await probe.AssertSelectionAsync(host.Player, card.Songs, startIndex == 0 ? header : rows[startIndex], host.Click);
+        host.AssertClean();
+    }
+
+    private static MobilePersonalFmView OpenRoaming(Host host, SongItem? target = null, int startIndex = 0)
+    {
+        var shell = host.View.Shell;
+        var discover = shell.Discover;
+        string[] labels = ["私人定制", "时光金曲", "热播精选", "小众宝藏", "前沿新声", "VIP 甄选"];
+        foreach (var label in labels)
+        {
+            var card = new DiscoverTopCard { TagLabel = label, Title = label + "好歌", Description = label + "精选介绍" };
+            for (var i = 0; i < 6; i++)
+                card.Songs.Add(discover.TopCards.Count == 0 && target is not null && i == startIndex
+                    ? target : new SongItem { Name = $"{label} {i}", Singer = "歌手", Hash = $"{label}-{i}" });
+            card.PreviewSongs.AddRange(card.Songs.Take(3));
+            discover.TopCards.Add(card);
+        }
+        discover.SelectTopCardCommand.Execute(discover.TopCards[0]);
+        shell.SelectedTabIndex = 1;
+        host.Layout();
+        return Assert.Single(host.View.GetVisualDescendants().OfType<MobilePersonalFmView>());
     }
 
     private sealed class Host : IDisposable, ILogSink

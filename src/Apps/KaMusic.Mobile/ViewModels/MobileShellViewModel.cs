@@ -48,7 +48,7 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         _messenger = messenger;
         _login = login;
         _searchPage = new MobilePage("搜索", Search);
-        Navigation.SetTabs(Discover, new MobilePage("漫游", daily), Library, Profile);
+        Navigation.SetTabs(Discover, new MobilePage("漫游", daily) { PlaylistSource = Discover }, Library, Profile);
         Navigation.CurrentPageChanged += OnPageChanged;
         Player.PropertyChanged += OnPlayerChanged;
         NowPlaying.PropertyChanged += OnNowPlayingChanged;

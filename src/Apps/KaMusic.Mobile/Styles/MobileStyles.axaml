@@ -1,6 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:v="using:Vela.Avalonia.Controls"
-        xmlns:vm="using:KugouAvaloniaPlayer.ViewModels" xmlns:views="using:KaMusic.Mobile.Views">
+        xmlns:views="using:KaMusic.Mobile.Views">
   <Styles.Resources>
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
@@ -28,20 +28,6 @@
         <GradientStop Color="#F54573" Offset="0.65" />
         <GradientStop Color="#DB356A" Offset="1" />
       </LinearGradientBrush>
-      <DataTemplate x:Key="MobileSongTemplate" x:DataType="vm:SongItem">
-        <Grid ColumnDefinitions="*,Auto">
-          <Button Classes="ghost row" Command="{Binding $parent[views:MobileMainView].Shell.Player.PlaySongCommand}"
-                  CommandParameter="{Binding}">
-            <StackPanel>
-              <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" FontWeight="Medium" />
-              <TextBlock Classes="caption" Text="{Binding Singer}" TextTrimming="CharacterEllipsis" MaxLines="1" />
-            </StackPanel>
-          </Button>
-          <Button Grid.Column="1" Classes="ghost" Content="···" MinWidth="44" MinHeight="44"
-                  AutomationProperties.Name="歌曲操作"
-                  Command="{Binding $parent[views:MobileMainView].Shell.ShowSongActionsCommand}" CommandParameter="{Binding}" />
-        </Grid>
-      </DataTemplate>
     </ResourceDictionary>
   </Styles.Resources>
   <!-- The front layer slides over a still-visible page during interactive navigation. -->
