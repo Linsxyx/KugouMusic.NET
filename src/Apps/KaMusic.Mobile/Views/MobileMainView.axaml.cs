@@ -24,6 +24,16 @@ public partial class MobileMainView : UserControl
     {
         _activeScroll = this;
         InitializeComponent();
+        MainNavStack.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == VelaNavigationStack.DetailProgressProperty)
+                UpdateDock();
+        };
+        PlayerSheet.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == VelaExpandableSheet.ExpansionProgressProperty)
+                UpdateTabVisibility();
+        };
         BottomInset.PropertyChanged += (_, change) =>
         {
             if (change.Property == PaddingProperty)
@@ -91,6 +101,20 @@ public partial class MobileMainView : UserControl
             (Application.Current as MobileApp)?.SyncSystemBars();
     }
 
+    private void UpdateTabVisibility()
+    {
+        var hide = Math.Max(PlayerSheet.ExpansionProgress, MainNavStack.DetailProgress);
+        BottomTabBar.HideProgress = hide;
+        TabBackdrop.Opacity = 1 - hide;
+    }
+
+    private void UpdateDock()
+    {
+        // Follow the slide even when a swipe reverses, without changing page margins on each frame.
+        PlayerSheet.BottomOffset = BottomInset.Padding.Bottom + double.Lerp(84, 12, MainNavStack.DetailProgress);
+        UpdateTabVisibility();
+    }
+
     private void UpdateChromeInsets()
     {
         if (_attached is not { } shell)
@@ -99,7 +123,7 @@ public partial class MobileMainView : UserControl
         // Floating tabs sit 12 above the home indicator. Align the 58px pill
         // with the centers of the two 56px orbs when the tabs minimize.
         var safe = BottomInset.Padding.Bottom;
-        PlayerSheet.BottomOffset = safe + (shell.Navigation.CanGoBack ? 12 : 84);
+        UpdateDock();
         PlayerSheet.MinimizedBottomOffset = safe + 11;
         // Reserve the fully expanded dock even at the end of a minimized list.
         Resources["TabContentMargin"] = new Thickness(16, 12, 16,

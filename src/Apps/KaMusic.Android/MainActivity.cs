@@ -6,6 +6,7 @@ using Android.Views;
 using Avalonia.Android;
 using KaMusic.Android.Services;
 using KaMusic.Mobile;
+using Serilog;
 
 namespace KaMusic.Android;
 
@@ -17,11 +18,47 @@ public sealed class MainActivity : AvaloniaMainActivity
 {
     private static AndroidPlatformServices Platform => AndroidPlatformServices.Instance;
 
+    protected override void OnCreate(Bundle? savedInstanceState)
+    {
+        base.OnCreate(savedInstanceState);
+        RequestHighestRefreshRate();
+    }
+
     protected override void OnResume()
     {
         base.OnResume();
+        RequestHighestRefreshRate();
         Platform.Attach(this);
         (Avalonia.Application.Current as MobileApp)?.SyncSystemBars();
+    }
+
+    private void RequestHighestRefreshRate()
+    {
+        try
+        {
+            if (!OperatingSystem.IsAndroidVersionAtLeast(23) || Window is not { Attributes: { } attrs } window)
+                return;
+
+            var display = OperatingSystem.IsAndroidVersionAtLeast(30) ? Display : WindowManager?.DefaultDisplay;
+            if (display?.GetMode() is not { } current)
+                return;
+
+            var width = current.PhysicalWidth;
+            var height = current.PhysicalHeight;
+            var best = display.GetSupportedModes()?
+                .Where(mode => mode.PhysicalWidth == width && mode.PhysicalHeight == height)
+                .MaxBy(mode => mode.RefreshRate);
+            if (best is null)
+                return;
+
+            attrs.PreferredDisplayModeId = best.ModeId;
+            attrs.PreferredRefreshRate = best.RefreshRate;
+            window.Attributes = attrs;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Cannot request the highest display refresh rate");
+        }
     }
 
     public override void OnWindowFocusChanged(bool hasFocus)

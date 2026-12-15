@@ -22,6 +22,7 @@ using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia;
 using Vela.Avalonia.Controls;
+using Vela.Avalonia.Motion;
 using Vela.Avalonia.Tokens;
 using Xunit;
 
@@ -98,11 +99,13 @@ public sealed class MobileShellTests
         host.Layout();
         Assert.True(host.Shell.Search.IsOpen);
         Assert.False(tabs.IsMinimized);
-        Assert.False(tabs.IsVisible);
+        Assert.True(tabs.IsVisible);
+        Assert.Equal(1, tabs.HideProgress);
         Assert.Equal(0, player.MinimizeProgress);
         Assert.True(host.Back());
         Assert.False(tabs.IsMinimized);
         Assert.True(tabs.IsVisible);
+        Assert.Equal(0, tabs.HideProgress);
         Assert.Equal(3, host.Shell.SelectedTabIndex);
     }
 
@@ -182,6 +185,7 @@ public sealed class MobileShellTests
         var shell = host.Shell;
         Assert.Equal(["发现", "漫游", "曲库", "我的"], tabs.Items.Select(item => item.Header));
         Assert.Equal(VelaPageCacheMode.KeepAlive, deck.PageCacheMode);
+        Assert.Equal(VelaPageTransitionMode.CompositorFade, deck.TransitionMode);
         var first = Assert.Single(deck.Children);
         object[] models = [shell.Discover, shell.DailyRecommend, shell.Library, shell.Profile];
         for (var i = 0; i < 4; i++)
@@ -210,21 +214,126 @@ public sealed class MobileShellTests
         shell.OpenSearchCommand.Execute(null);
         host.Layout();
         Assert.Single(host.View.GetVisualDescendants().OfType<MobileSearchView>());
-        Assert.False(tabs.IsVisible);
+        Assert.True(tabs.IsVisible);
+        Assert.Equal(1, tabs.HideProgress);
         shell.Navigation.PushPage(shell.Profile.Settings);
         Assert.Equal(3, stack.Depth);
         Assert.True(host.Back());
         Assert.Equal(2, stack.Depth);
+        Assert.Equal(1, tabs.HideProgress);
         Assert.Same(shell.Search, Assert.IsType<MobilePage>(shell.Navigation.CurrentPage).Model);
         Assert.True(shell.Navigation.PopPage());
         Assert.False(host.Back());
         Assert.False(shell.Search.IsOpen);
         Assert.True(tabs.IsVisible);
+        Assert.Equal(0, tabs.HideProgress);
         shell.Navigation.PushPage(shell.Rank);
         shell.Navigation.PushPage(shell.DailyRecommend);
         Assert.True(shell.Navigation.PopToRoot());
         Assert.False(stack.CanGoBack);
+        Assert.Equal(0, tabs.HideProgress);
         Assert.Same(shell.Discover, shell.Navigation.CurrentPage);
+    }
+
+    [AvaloniaFact]
+    public void DockFollowsAnAnimatedPushAndItsImmediateReversal()
+    {
+        using var host = new Host();
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        var tabs = host.Get<VelaBottomTabBar>("BottomTabBar");
+        var player = host.Get<VelaExpandableSheet>("PlayerSheet");
+        var previous = VelaMotionOptions.ReducedMotion;
+        try
+        {
+            VelaSafeArea.SetSimulatedInsets(host.View, new Thickness(0, 59, 0, 0));
+            VelaMotionOptions.ReducedMotion = false;
+            host.Shell.OpenSearchCommand.Execute(null);
+            host.Window.UpdateLayout();
+            var detail = Assert.IsAssignableFrom<Control>(stack.CurrentContent);
+            var header = Assert.Single(detail.GetVisualDescendants().OfType<VelaNavigationBar>());
+            var title = Assert.Single(header.GetVisualDescendants().OfType<StackPanel>(), p => p.Name == "PART_InlineTitle");
+            Assert.Equal(59 + 52, header.Bounds.Height);
+            Assert.Equal(0, title.Opacity);
+            Assert.True(stack.CanGoBack);
+            Assert.Equal(0, tabs.HideProgress);
+            Assert.Equal(84, player.BottomOffset);
+            host.Layout();
+            var progress = stack.DetailProgress;
+            Assert.InRange(progress, 0.00001, 0.99999);
+            Assert.Equal(59 + 52, header.Bounds.Height);
+            Assert.Equal(progress, title.Opacity, 5);
+            Assert.Equal(progress, tabs.HideProgress);
+            Assert.Equal(84 - 72 * progress, player.BottomOffset, 5);
+            Assert.True(host.Shell.Navigation.PopPage());
+            Assert.False(stack.CanGoBack);
+            Assert.True(tabs.IsVisible);
+            Assert.Equal(progress, tabs.HideProgress);
+            Assert.Equal(84 - 72 * progress, player.BottomOffset, 5);
+        }
+        finally
+        {
+            VelaMotionOptions.ReducedMotion = previous;
+        }
+        host.Layout();
+        Assert.Equal(0, tabs.HideProgress);
+        Assert.Equal(84, player.BottomOffset);
+    }
+
+    [AvaloniaFact]
+    public void SwipeBackMovesThePlayerAndTabsTogetherAndCanBeCancelled()
+    {
+        using var host = new Host();
+        host.Window.Width = 400;
+        VelaSafeArea.SetSimulatedInsets(host.View, new Thickness(0, 59, 0, 34));
+        host.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试" };
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        var tabs = host.Get<VelaBottomTabBar>("BottomTabBar");
+        var player = host.Get<VelaExpandableSheet>("PlayerSheet");
+        var backdrop = host.Get<Border>("TabBackdrop");
+        host.Shell.OpenSearchCommand.Execute(null);
+        AssertDock(1, 12);
+        player.Expand();
+        AssertDock(1, 12);
+        player.Collapse();
+        AssertDock(1, 12);
+
+        using (var finger = host.Window.TouchBegin(new Point(8, 200)))
+        {
+            host.Window.TouchMove(finger, new Point(108, 200));
+            AssertDock(0.75, 30);
+            stack.IsSwipeBackEnabled = false;
+            host.Window.TouchEnd(finger, new Point(108, 200));
+            AssertDock(1, 12);
+        }
+        stack.IsSwipeBackEnabled = true;
+        using (var finger = host.Window.TouchBegin(new Point(8, 200)))
+        {
+            host.Window.TouchMove(finger, new Point(208, 200));
+            AssertDock(0.5, 48);
+            host.Window.TouchEnd(finger, new Point(208, 200));
+        }
+        Assert.False(host.Shell.Navigation.CanGoBack);
+        AssertDock(0, 84);
+        player.Expand();
+        AssertDock(0, 84);
+        player.Collapse();
+        AssertDock(0, 84);
+
+        void AssertDock(double detail, double offset)
+        {
+            host.Layout();
+            Assert.True(tabs.IsVisible);
+            Assert.Equal(detail, stack.DetailProgress);
+            Assert.Equal(Math.Max(player.ExpansionProgress, detail), tabs.HideProgress);
+            Assert.Equal(1 - tabs.HideProgress, backdrop.Opacity);
+            Assert.Equal(34 + offset, player.BottomOffset);
+            if (!player.IsExpanded)
+            {
+                var mini = Assert.IsType<MobileMiniPlayerBar>(player.CollapsedContent);
+                Assert.Equal(host.View.Bounds.Height - 34 - offset - mini.Bounds.Height,
+                    mini.TranslatePoint(default, host.View)!.Value.Y);
+            }
+        }
     }
 
     [AvaloniaFact]
@@ -365,18 +474,33 @@ public sealed class MobileShellTests
             (shell.Profile.Settings, typeof(MobileSettingsView)), (shell.Profile, typeof(MobileProfileView))
         ];
         var locator = new MobileViewLocator();
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        VelaSafeArea.SetSimulatedInsets(host.View, new Thickness(0, 59, 0, 34));
         foreach (var (model, view) in cases)
         {
             Assert.True(locator.Match(model));
             Assert.IsType(view, locator.Build(model));
-            if (model is PageViewModelBase page && page != shell.Discover)
-            {
+            if (model == shell.Search)
+                shell.OpenSearchCommand.Execute(null);
+            else if (model == shell.Profile.Login)
+                shell.Profile.OpenLoginCommand.Execute(null);
+            else if (model is PageViewModelBase page && page != shell.Discover)
                 shell.Navigation.PushPage(page);
-                host.Layout();
-                Assert.Contains(host.View.GetVisualDescendants().OfType<Control>(),
-                    control => control.GetType() == view && control.DataContext == page);
-                Assert.True(shell.Navigation.PopPage());
+            else
+                continue;
+
+            host.Layout();
+            var content = Assert.Single(stack.GetVisualDescendants().OfType<Control>(),
+                control => control.GetType() == view && control.DataContext == model);
+            if (model != shell.Library && model != shell.Profile)
+            {
+                var bar = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
+                Assert.True(bar.ShowBackButton && bar.UseGlassChrome && bar.ApplyTopSafeArea);
+                Assert.Equal(VelaSurfaceMaterial.LiquidGlass, bar.SurfaceMaterial);
+                Assert.Equal(59 + 52, bar.Bounds.Height);
+                Assert.Equal(bar.Bounds.Height, content.TranslatePoint(default, stack)!.Value.Y);
             }
+            Assert.True(shell.Navigation.PopPage());
         }
         Assert.False(locator.Match(null));
         Assert.Null(locator.Build(new object()));
@@ -405,7 +529,7 @@ public sealed class MobileShellTests
         host.Layout();
         var detail = Assert.Single(stack.GetVisualDescendants().OfType<MobileSearchView>());
         var header = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
-        Assert.True(header.ApplyTopSafeArea && header.UseGlassChrome);
+        Assert.True(header.ApplyTopSafeArea && header.UseGlassChrome && header.ShowBackButton);
         Assert.Equal(VelaSurfaceMaterial.LiquidGlass, header.SurfaceMaterial);
         Assert.Equal(59 + 52, header.Bounds.Height);
         Assert.Equal(852 - 59 - 52 - 34 - 82, detail.Bounds.Height);

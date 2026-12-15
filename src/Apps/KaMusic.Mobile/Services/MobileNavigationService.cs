@@ -97,7 +97,7 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
     {
         var bar = new VelaNavigationBar
         {
-            Title = page.DisplayName, ShowBackButton = true,
+            Title = page.DisplayName, ShowBackButton = true, ApplyTopSafeArea = true,
             UseGlassChrome = true, SurfaceMaterial = VelaSurfaceMaterial.LiquidGlass,
             BackCommand = new RelayCommand(() => PopPage())
         };

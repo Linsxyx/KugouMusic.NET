@@ -13,10 +13,10 @@
       <v:VelaSafeArea Edges="Horizontal">
         <Grid ClipToBounds="True">
           <v:VelaNavigationStack x:Name="MainNavStack">
-            <v:VelaPageDeck x:Name="PageDeck" PageCacheMode="KeepAlive" />
+            <v:VelaPageDeck x:Name="PageDeck" PageCacheMode="KeepAlive" TransitionMode="CompositorFade" />
           </v:VelaNavigationStack>
           <v:VelaSafeArea x:Name="BottomInset" Edges="Bottom" AvoidKeyboard="True" IsHitTestVisible="False" />
-          <Border Height="72" VerticalAlignment="Bottom" IsHitTestVisible="False" IsVisible="{Binding #BottomTabBar.IsVisible}">
+          <Border x:Name="TabBackdrop" Height="72" VerticalAlignment="Bottom" IsHitTestVisible="False">
             <Border.Background>
               <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
                 <GradientStop Color="Transparent" Offset="0" />
@@ -25,10 +25,9 @@
             </Border.Background>
           </Border>
           <v:VelaBottomTabBar x:Name="BottomTabBar" Variant="Floating" SurfaceMaterial="LiquidGlass"
-                              ApplyBottomSafeArea="True" IsVisible="{Binding !#MainNavStack.CanGoBack}"
+                              ApplyBottomSafeArea="True"
                               SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
-                              IsMinimized="{Binding #Root.ActiveScroll.(v:VelaMobileChrome.IsMinimized), Mode=TwoWay}"
-                              HideProgress="{Binding #PlayerSheet.ExpansionProgress}">
+                              IsMinimized="{Binding #Root.ActiveScroll.(v:VelaMobileChrome.IsMinimized), Mode=TwoWay}">
             <v:VelaBottomTabBar.TrailingOrbContent>
               <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="56" Height="56" CornerRadius="28"
                       Command="{Binding OpenSearchCommand}" AutomationProperties.Name="搜索">

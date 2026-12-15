@@ -15,6 +15,23 @@
     <BassRuntimes>../../Libraries/SimpleAudio/runtimes</BassRuntimes>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>true</AndroidEnableProfiledAot>
+    <!-- Mono AOT requires trimming (XA1030). Keep application assemblies intact. -->
+    <PublishTrimmed>true</PublishTrimmed>
+    <AndroidLinkMode>SdkOnly</AndroidLinkMode>
+  </PropertyGroup>
+
+  <!-- A command-line ABI selection belongs to the APK. Keep direct and transitive
+       .NET libraries RID-independent during Android's per-ABI packaging pass. -->
+  <ItemDefinitionGroup>
+    <ProjectReference>
+      <GlobalPropertiesToRemove>RuntimeIdentifiers</GlobalPropertiesToRemove>
+    </ProjectReference>
+  </ItemDefinitionGroup>
+
   <ItemGroup>
     <ProjectReference Include="../KaMusic.Mobile/KaMusic.Mobile.csproj" />
     <PackageReference Include="Avalonia.Android" />
