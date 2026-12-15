@@ -16,6 +16,14 @@
             <v:VelaPageDeck x:Name="PageDeck" PageCacheMode="KeepAlive" />
           </v:VelaNavigationStack>
           <v:VelaSafeArea x:Name="BottomInset" Edges="Bottom" AvoidKeyboard="True" IsHitTestVisible="False" />
+          <Border Height="72" VerticalAlignment="Bottom" IsHitTestVisible="False" IsVisible="{Binding #BottomTabBar.IsVisible}">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                <GradientStop Color="Transparent" Offset="0" />
+                <GradientStop Color="{DynamicResource VelaSurfaceColor}" Offset="1" />
+              </LinearGradientBrush>
+            </Border.Background>
+          </Border>
           <v:VelaBottomTabBar x:Name="BottomTabBar" Variant="Floating" SurfaceMaterial="LiquidGlass"
                               ApplyBottomSafeArea="True" IsVisible="{Binding !#MainNavStack.CanGoBack}"
                               SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
@@ -33,7 +41,8 @@
             <v:VelaBottomTabItem Header="我的" Icon="{x:Static icons:MobileIcons.Profile}" />
           </v:VelaBottomTabBar>
           <!-- Keep a single decoded cover alive between the sheet's lazy presenters. -->
-          <Image x:Name="CoverLoader" IsVisible="False" images:ImageLoader.Source="{Binding Player.CurrentPlayingSong?.Cover}" />
+          <Image x:Name="CoverLoader" Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
+                 images:ImageLoader.Source="{Binding Player.CurrentPlayingSong?.Cover}" />
           <v:VelaExpandableSheet x:Name="PlayerSheet" IsSheetVisible="{Binding HasActiveTrack}"
                                  IsExpanded="{Binding IsNowPlayingExpanded, Mode=TwoWay}"
                                  IsFloatingCollapsed="True" SurfaceMaterial="LiquidGlass" CollapsedHeight="58"

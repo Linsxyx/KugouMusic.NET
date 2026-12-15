@@ -24,9 +24,9 @@ public sealed class AndroidMediaPlaybackService : Service
 
     public override IBinder? OnBind(Intent? intent) => null;
 
-    public override void OnCreate()
+    // Artwork can finish before the first OnStartCommand or after StopForeground(Detach).
+    internal static void CreateNotificationChannel()
     {
-        base.OnCreate();
         if (OperatingSystem.IsAndroidVersionAtLeast(26))
         {
             using var channel = new NotificationChannel(ChannelId, "音乐播放", NotificationImportance.Low);
@@ -89,7 +89,7 @@ public sealed class AndroidMediaPlaybackService : Service
 
     internal static void Refresh(AndroidSystemMediaSessionService session)
     {
-        if (session.Active && _foreground != null)
+        if (session.Active && session.Song != null)
         {
             using var notification = BuildNotification(session);
             Notifications.Notify(NotificationId, notification);
@@ -170,8 +170,12 @@ public sealed class AndroidMediaPlaybackService : Service
         builder.SetOnlyAlertOnce(true);
         builder.SetOngoing(session.Playing);
         builder.SetVisibility(NotificationVisibility.Public);
-        if (session.Artwork != null)
-            builder.SetLargeIcon(session.Artwork);
+        if (session.Artwork is { } artwork)
+        {
+            builder.SetLargeIcon(artwork);
+            if (OperatingSystem.IsAndroidVersionAtLeast(26))
+                builder.SetColorized(true);
+        }
         builder.AddAction(ActionFor(Command.Previous, Drawable.IcMediaPrevious, "上一首"));
         builder.AddAction(session.Playing
             ? ActionFor(Command.Pause, Drawable.IcMediaPause, "暂停")

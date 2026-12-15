@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using KaMusic.Mobile.Controls.Core;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
+using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Core;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
@@ -21,6 +22,62 @@ namespace KaMusic.Mobile.Tests;
 
 public sealed class CoreViewsTests
 {
+    [AvaloniaFact]
+    public void TabHeaderCollapseKeepsHeaderAndViewportLayoutValid()
+    {
+        using var host = new Host(traceLayout: true);
+        var main = Assert.IsType<MobileMainView>(host.Window.Content);
+        VelaSafeArea.SetSimulatedInsets(main, new Thickness(0, 24, 0, 16));
+        for (var index = 0; index < 4; index++)
+        {
+            host.Shell.SelectedTabIndex = index;
+            host.Layout();
+            var scroll = Assert.IsType<ScrollViewer>(main.ActiveScroll);
+            Assert.Contains("tab-scroll", scroll.Classes);
+            Assert.Null(scroll.OpacityMask);
+            var header = Assert.Single(host.Visible<VelaNavigationBar>());
+            Assert.False(header.CollapseLayoutHeight);
+            var content = Assert.IsType<StackPanel>(scroll.Content);
+            // Even a signed-out tab with no network data needs room to scroll.
+            content.MinHeight = 1500;
+            host.Layout();
+            var bounds = header.Bounds;
+            var viewport = scroll.Viewport;
+            Assert.Equal(header.TranslatePoint(default, main)!.Value.Y, scroll.TranslatePoint(default, main)!.Value.Y);
+            Assert.Equal(bounds.Height, content.Children[0].Bounds.Height);
+            Assert.Contains(header, host.LayoutEvents);
+            Assert.Contains(scroll, host.LayoutEvents);
+            host.LayoutEvents.Clear();
+            foreach (var offset in Enumerable.Range(0, 501).Append(0))
+            {
+                scroll.Offset = new Vector(0, offset);
+                host.Window.UpdateLayout();
+                Assert.Equal(offset, header.ScrollOffset);
+                Assert.Equal(Math.Min(1, offset / header.CollapseDistance), header.CollapseProgress);
+                Assert.Equal(bounds, header.Bounds);
+                Assert.Equal(viewport, scroll.Viewport);
+            }
+            host.Layout();
+            Assert.DoesNotContain(header, host.LayoutEvents);
+            Assert.DoesNotContain(scroll, host.LayoutEvents);
+        }
+    }
+
+    [AvaloniaFact]
+    public void DiscoveryRealizesOnlyNearbyPlaylistCovers()
+    {
+        using var host = new Host();
+        var playlists = host.Shell.Discover.Playlists;
+        playlists.AddRange(Enumerable.Range(1, 30).Select(i => new DiscoverPlaylist { Name = $"歌单 {i}" }));
+        host.Layout();
+        var cards = host.Visible<MobilePlaylistCard>().ToList();
+        Assert.InRange(cards.Count, 2, 10);
+        var shelf = cards[0].FindAncestorOfType<ScrollViewer>()!;
+        shelf.Offset = new Vector(shelf.ScrollBarMaximum.X, 0);
+        host.Layout();
+        Assert.Contains(host.Visible<MobilePlaylistCard>(), card => ReferenceEquals(card.CommandParameter, playlists[^1]));
+    }
+
     [AvaloniaFact]
     public void NineScreensRenderWithTheirAppCoreModels()
     {
@@ -301,27 +358,33 @@ public sealed class CoreViewsTests
     {
         private readonly ILogSink? _previous = Logger.Sink;
         private readonly List<string> _errors = [];
+        private readonly bool _traceLayout;
+        public List<Control> LayoutEvents { get; } = [];
         private readonly MobileTestApp _app = Assert.IsType<MobileTestApp>(Application.Current);
         public MobileAppRoot Root => _app.EnsureRootInitialized();
         public MobileShellViewModel Shell => Root.ShellViewModel;
         public Window Window { get; } = new() { Width = 393, Height = 852 };
 
-        public Host()
+        public Host(bool traceLayout = false)
         {
+            _traceLayout = traceLayout;
             Logger.Sink = this;
             Window.Content = _app.CreateMainView();
             Window.Show();
             Layout();
         }
 
-        public bool IsEnabled(LogEventLevel level, string area) => area == LogArea.Binding && level >= LogEventLevel.Warning;
+        public bool IsEnabled(LogEventLevel level, string area) =>
+            area == LogArea.Binding && level >= LogEventLevel.Warning || _traceLayout && area == LogArea.Layout;
 
         public void Log(LogEventLevel level, string area, object? source, string messageTemplate) =>
             Log(level, area, source, messageTemplate, []);
 
         public void Log(LogEventLevel level, string area, object? source, string messageTemplate, params object?[] values)
         {
-            if (IsEnabled(level, area))
+            if (area == LogArea.Layout && source is VelaNavigationBar or ScrollViewer)
+                LayoutEvents.Add((Control)source);
+            else if (area == LogArea.Binding && IsEnabled(level, area))
                 _errors.Add($"{source} {messageTemplate} {string.Join(" ", values)}");
         }
 

@@ -30,8 +30,9 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*">
-    <v:VelaNavigationBar Title="我的" DisplayMode="LargeTitle" UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+  <Grid>
+    <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="我的" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
+                         UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
                          ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}">
       <v:VelaNavigationBar.TrailingContent>
         <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"
@@ -40,11 +41,12 @@
         </Button>
       </v:VelaNavigationBar.TrailingContent>
     </v:VelaNavigationBar>
-    <ScrollViewer x:Name="TabScroll" Grid.Row="1" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
+    <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
       <StackPanel Classes="mobile-page" Spacing="18">
+        <Border Height="{Binding #Header.Bounds.Height}" />
         <Grid>
           <Border CornerRadius="24" Background="{DynamicResource VelaAccentSubtleBrush}" />
-          <v:VelaGlassCard Padding="16,20">
+          <v:VelaGlassCard Padding="16,20" BlurBackground="False" CardShadow="0 0 0 0 Transparent">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
               <Image x:Name="Portrait" IsVisible="False" images:ImageLoader.Source="{Binding UserAvatar}" />
               <v:VelaAvatar Classes.guest="{Binding !IsLoggedIn}" DisplayName="{Binding UserName}" Size="XLarge" Tone="Accent" Source="{Binding #Portrait.Source}" />

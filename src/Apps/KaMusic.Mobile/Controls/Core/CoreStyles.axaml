@@ -58,6 +58,11 @@
       <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
     </Setter>
   </Style>
+  <Style Selector="ItemsControl.covers">
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+    </Setter>
+  </Style>
   <Style Selector="ItemsControl.tiles">
     <Setter Property="ItemsPanel">
       <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>

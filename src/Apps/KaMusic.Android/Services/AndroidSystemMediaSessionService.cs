@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Android.App;
 using Android.Graphics;
 using Android.Media;
@@ -23,6 +24,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     private PlayerViewModel? _player;
     private AndroidAudioFocusManager? _focus;
     private CancellationTokenSource? _artworkLoad;
+    private Bitmap? _artwork;
     private long _duration;
     private long _position;
     private long _publishedAt;
@@ -32,7 +34,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     internal MediaSession.Token Token => _session!.SessionToken!;
     internal SongItem? Song { get; private set; }
-    internal Bitmap? Artwork { get; private set; }
+    internal Bitmap? Artwork => _artwork is { Handle: not 0, IsRecycled: false } ? _artwork : null;
     internal bool Playing { get; private set; }
     internal bool Active => _session?.Active == true;
     public bool IsSupported => true;
@@ -47,6 +49,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         if (!OperatingSystem.IsAndroidVersionAtLeast(26))
             _session.SetFlags(MediaSessionFlags.HandlesMediaButtons | MediaSessionFlags.HandlesTransportControls);
         _session.SetCallback(new TransportCallback(this));
+        AndroidMediaPlaybackService.CreateNotificationChannel();
         _session.SetSessionActivity(AndroidMediaPlaybackService.OpenPlayer());
         Current = this;
         _ = UpdateSongAsync(_player.DisplayedPlayingSong);
@@ -54,53 +57,84 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         UpdatePlaybackState(_player.IsPlayingAudio);
     }
 
-    public async Task UpdateSongAsync(SongItem? song)
+    public Task UpdateSongAsync(SongItem? song)
     {
         if (_session == null)
+            return Task.CompletedTask;
+
+        if (Song != null)
+            Song.PropertyChanged -= OnSongChanged;
+        Song = song;
+        _duration = Milliseconds(song?.DurationSeconds ?? 0);
+        if (song != null)
+        {
+            song.PropertyChanged += OnSongChanged;
+            // Keep foreground priority while PlaySongAsync resets the old deck.
+            _changingTrack = Playing;
+            Dispatcher.UIThread.Post(() => _changingTrack = false);
+        }
+        return ReloadArtworkAsync();
+    }
+
+    private void OnSongChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(SongItem.Cover))
             return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (ReferenceEquals(sender, Song))
+                _ = ReloadArtworkAsync();
+        });
+    }
+
+    private void CancelArtworkLoad()
+    {
         _artworkLoad?.Cancel();
         _artworkLoad?.Dispose();
         _artworkLoad = null;
-        Artwork?.Dispose();
-        Artwork = null;
-        Song = song;
-        _duration = Milliseconds(song?.DurationSeconds ?? 0);
-        if (song == null)
-        {
-            _session.SetMetadata(null);
-            StopSession();
-            return;
-        }
+    }
 
-        // PlaySongAsync replaces the displayed track just before resetting the
-        // old deck. Keep foreground priority during that asynchronous load.
-        _changingTrack = Playing;
-        Dispatcher.UIThread.Post(() => _changingTrack = false);
-        PublishMetadata();
-        AndroidMediaPlaybackService.Refresh(this);
-        if (string.IsNullOrWhiteSpace(song.Cover))
+    private async Task ReloadArtworkAsync()
+    {
+        CancelArtworkLoad();
+        ReplaceArtwork(null);
+        var source = Song?.Cover;
+        if (string.IsNullOrWhiteSpace(source))
             return;
+
         _artworkLoad = new CancellationTokenSource();
         var token = _artworkLoad.Token;
         try
         {
-            var bitmap = await AndroidArtwork.LoadAsync(song.Cover, token);
-            if (token.IsCancellationRequested || _session == null)
+            var bitmap = await AndroidArtwork.LoadAsync(source, token);
+            if (token.IsCancellationRequested || _session == null || Song?.Cover != source)
             {
                 bitmap?.Dispose();
                 return;
             }
-            if (bitmap == null)
-                return;
-            Artwork = bitmap;
-            PublishMetadata();
-            AndroidMediaPlaybackService.Refresh(this);
+            if (bitmap != null)
+                ReplaceArtwork(bitmap);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            Log.Debug(ex, "Cannot load media artwork");
+            Log.Warning(ex, "Cannot load media artwork");
         }
+    }
+
+    private void ReplaceArtwork(Bitmap? bitmap)
+    {
+        // Keep the old native handle alive until both consumers have been updated.
+        using var previous = _artwork;
+        _artwork = bitmap;
+        if (Song == null)
+        {
+            _session?.SetMetadata(null);
+            StopSession();
+            return;
+        }
+        PublishMetadata();
+        AndroidMediaPlaybackService.Refresh(this);
     }
 
     private void PublishMetadata()
@@ -109,11 +143,24 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
             return;
         using var metadata = new MediaMetadata.Builder();
         metadata.PutString(MediaMetadata.MetadataKeyTitle, Song.DisplayTitle);
+        metadata.PutString(MediaMetadata.MetadataKeyDisplayTitle, Song.DisplayTitle);
         metadata.PutString(MediaMetadata.MetadataKeyArtist, Song.Singer);
+        metadata.PutString(MediaMetadata.MetadataKeyAlbumArtist, Song.Singer);
+        metadata.PutString(MediaMetadata.MetadataKeyDisplaySubtitle, Song.Singer);
         metadata.PutString(MediaMetadata.MetadataKeyAlbum, Song.AlbumName);
         metadata.PutLong(MediaMetadata.MetadataKeyDuration, _duration);
-        if (Artwork != null)
-            metadata.PutBitmap(MediaMetadata.MetadataKeyAlbumArt, Artwork);
+        if (Artwork is { } artwork)
+        {
+            metadata.PutBitmap(MediaMetadata.MetadataKeyAlbumArt, artwork);
+            metadata.PutBitmap(MediaMetadata.MetadataKeyArt, artwork);
+            metadata.PutBitmap(MediaMetadata.MetadataKeyDisplayIcon, artwork);
+        }
+        if (AndroidArtwork.TryNormalizeRemoteUrl(Song.Cover) is { } url)
+        {
+            metadata.PutString(MediaMetadata.MetadataKeyAlbumArtUri, url);
+            metadata.PutString(MediaMetadata.MetadataKeyArtUri, url);
+            metadata.PutString(MediaMetadata.MetadataKeyDisplayIconUri, url);
+        }
         using var result = metadata.Build();
         _session.SetMetadata(result);
     }
@@ -237,17 +284,17 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
             return;
         StopSession();
         Current = null;
-        _artworkLoad?.Cancel();
-        _artworkLoad?.Dispose();
-        _artworkLoad = null;
+        if (Song != null)
+            Song.PropertyChanged -= OnSongChanged;
+        CancelArtworkLoad();
         _session.SetCallback(null);
         _session.Release();
         _session.Dispose();
         _session = null;
         _player = null;
         Song = null;
-        Artwork?.Dispose();
-        Artwork = null;
+        _artwork?.Dispose();
+        _artwork = null;
         _focus?.Dispose();
         _focus = null;
     }

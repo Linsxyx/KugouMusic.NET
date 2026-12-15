@@ -11,8 +11,9 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*">
-    <v:VelaNavigationBar Title="发现" DisplayMode="LargeTitle" UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+  <Grid>
+    <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="发现" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
+                         UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
                          ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}"
                          IsVisible="{Binding !IsShowingSongs}">
       <v:VelaNavigationBar.TrailingContent>
@@ -27,45 +28,42 @@
         </Button>
       </v:VelaNavigationBar.TrailingContent>
     </v:VelaNavigationBar>
-    <v:VelaPullToRefresh Grid.Row="1" IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding RefreshDiscoveryCommand}"
+    <v:VelaPullToRefresh IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding RefreshDiscoveryCommand}"
                          IsRefreshing="{Binding IsLoading, Mode=OneWay}">
       <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
         <StackPanel Spacing="16">
+          <Border Height="{Binding #Header.Bounds.Height}" />
           <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-            <v:VelaGlassCard Padding="0" CornerRadius="22" HorizontalContentAlignment="Stretch" BlurBackground="False">
-              <Button Classes="ghost tile" CornerRadius="22" Padding="15" Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}">
-                <Button.Background>
-                  <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                    <GradientStop Color="#8449C8" Offset="0" />
-                    <GradientStop Color="#5144AB" Offset="1" />
-                  </LinearGradientBrush>
-                </Button.Background>
-                <StackPanel Spacing="5">
-                  <Border CornerRadius="9" Background="#34FFFFFF" Width="40" Height="40" HorizontalAlignment="Left" Margin="0,0,0,10">
-                    <TextBlock x:Name="Day" FontSize="21" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                  </Border>
-                  <TextBlock Text="每日推荐" FontSize="19" FontWeight="Bold" Foreground="White" />
-                  <TextBlock Classes="byline" Foreground="#E6FFFFFF" Text="今天为你精选" />
-                </StackPanel>
-              </Button>
-            </v:VelaGlassCard>
-            <v:VelaGlassCard Grid.Column="1" Padding="0" CornerRadius="22" HorizontalContentAlignment="Stretch" BlurBackground="False">
-              <Button Classes="ghost tile" CornerRadius="22" Padding="15" Click="OpenFm">
-                <Button.Background>
-                  <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                    <GradientStop Color="#187F83" Offset="0" />
-                    <GradientStop Color="#195481" Offset="1" />
-                  </LinearGradientBrush>
-                </Button.Background>
-                <StackPanel Spacing="5">
-                  <Border CornerRadius="20" Background="#34FFFFFF" Width="40" Height="40" HorizontalAlignment="Left" Margin="0,0,0,10">
-                    <PathIcon Data="{x:Static icons:MobileIcons.Radio}" Foreground="White" Width="23" Height="23" />
-                  </Border>
-                  <TextBlock Text="私人 FM" FontSize="19" FontWeight="Bold" Foreground="White" />
-                  <TextBlock Classes="byline" Foreground="#E6FFFFFF" Text="{Binding $parent[views:MobileMainView].Shell.DailyRecommend.FmCardTagline}" />
-                </StackPanel>
-              </Button>
-            </v:VelaGlassCard>
+            <Button Classes="ghost tile" CornerRadius="22" Padding="15" Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}">
+              <Button.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                  <GradientStop Color="#8449C8" Offset="0" />
+                  <GradientStop Color="#5144AB" Offset="1" />
+                </LinearGradientBrush>
+              </Button.Background>
+              <StackPanel Spacing="5">
+                <Border CornerRadius="9" Background="#34FFFFFF" Width="40" Height="40" HorizontalAlignment="Left" Margin="0,0,0,10">
+                  <TextBlock x:Name="Day" FontSize="21" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="每日推荐" FontSize="19" FontWeight="Bold" Foreground="White" />
+                <TextBlock Classes="byline" Foreground="#E6FFFFFF" Text="今天为你精选" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="1" Classes="ghost tile" CornerRadius="22" Padding="15" Click="OpenFm">
+              <Button.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                  <GradientStop Color="#187F83" Offset="0" />
+                  <GradientStop Color="#195481" Offset="1" />
+                </LinearGradientBrush>
+              </Button.Background>
+              <StackPanel Spacing="5">
+                <Border CornerRadius="20" Background="#34FFFFFF" Width="40" Height="40" HorizontalAlignment="Left" Margin="0,0,0,10">
+                  <PathIcon Data="{x:Static icons:MobileIcons.Radio}" Foreground="White" Width="23" Height="23" />
+                </Border>
+                <TextBlock Text="私人 FM" FontSize="19" FontWeight="Bold" Foreground="White" />
+                <TextBlock Classes="byline" Foreground="#E6FFFFFF" Text="{Binding $parent[views:MobileMainView].Shell.DailyRecommend.FmCardTagline}" />
+              </StackPanel>
+            </Button>
           </Grid>
 
           <ScrollViewer Classes="shelf">
@@ -95,10 +93,10 @@
             <v:VelaSkeleton Grid.Column="1" Height="158" IsLoading="True" CornerRadius="16" />
           </Grid>
           <ScrollViewer Classes="shelf" IsVisible="{Binding !!Playlists.Count}">
-            <ItemsControl Classes="shelf" ItemsSource="{Binding Playlists}">
+            <ItemsControl Classes="covers" ItemsSource="{Binding Playlists}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:DiscoverPlaylist">
-                  <core:MobilePlaylistCard Width="144" Title="{Binding Name}" Artwork="{Binding Cover}"
+                  <core:MobilePlaylistCard Width="144" Margin="0,0,12,0" Title="{Binding Name}" Artwork="{Binding Cover}"
                                            Subtitle="{Binding Converter={x:Static core:MobilePlaylistCard.PlaylistCaption}}"
                                            CommandParameter="{Binding}"
                                            Command="{Binding $parent[ItemsControl].((vm:DiscoverViewModel)DataContext).OpenPlaylistCommand}" />
@@ -150,10 +148,10 @@
           <StackPanel Spacing="14" IsVisible="{Binding !!#Albums.ItemCount}">
             <TextBlock Classes="section" Text="推荐专辑" />
             <ScrollViewer Classes="shelf">
-              <ItemsControl x:Name="Albums" Classes="shelf">
+              <ItemsControl x:Name="Albums" Classes="covers">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="api:SearchAlbumItem">
-                    <core:MobilePlaylistCard Width="144" Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding SingerName}"
+                    <core:MobilePlaylistCard Width="144" Margin="0,0,12,0" Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding SingerName}"
                                              Command="{Binding $parent[views:MobileMainView].Shell.Search.OpenAlbumCommand}" CommandParameter="{Binding}" />
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -163,18 +161,20 @@
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>
-    <v:VelaNavigationBar IsVisible="{Binding IsShowingSongs}" ShowBackButton="True" BackCommand="{Binding GoBackCommand}"
-                         Title="发现" UseGlassChrome="True" SurfaceMaterial="LiquidGlass" />
-    <core:MobileTrackList x:Name="TabTracks" Grid.Row="1" v:VelaMobileChrome.TrackScroll="True"
-                          Songs="{Binding SelectedDetailSongs}" IsVisible="{Binding IsShowingSongs}"
-                          IsLoading="{Binding IsLoadingMoreSongs}" LoadMoreCommand="{Binding LoadMoreSongsCommand}" PageSize="200">
-      <core:MobileTrackList.Header>
-        <StackPanel Margin="4,8" Spacing="10">
-          <Button HorizontalAlignment="Right" Classes="secondary touch" Content="收藏歌单" Command="{Binding CollectPlaylistCommand}"
-                  IsVisible="{Binding CanCollectSelectedPlaylist}" />
-          <core:MobileMediaInfo Classes="hero" Artwork="{Binding DetailCover}" Title="{Binding DetailTitle}" Subtitle="{Binding DetailSubtitle}" />
-        </StackPanel>
-      </core:MobileTrackList.Header>
-    </core:MobileTrackList>
+    <DockPanel IsVisible="{Binding IsShowingSongs}">
+      <v:VelaNavigationBar DockPanel.Dock="Top" ShowBackButton="True" BackCommand="{Binding GoBackCommand}"
+                           Title="发现" UseGlassChrome="True" SurfaceMaterial="LiquidGlass" />
+      <core:MobileTrackList x:Name="TabTracks" v:VelaMobileChrome.TrackScroll="True"
+                            Songs="{Binding SelectedDetailSongs}"
+                            IsLoading="{Binding IsLoadingMoreSongs}" LoadMoreCommand="{Binding LoadMoreSongsCommand}" PageSize="200">
+        <core:MobileTrackList.Header>
+          <StackPanel Margin="4,8" Spacing="10">
+            <Button HorizontalAlignment="Right" Classes="secondary touch" Content="收藏歌单" Command="{Binding CollectPlaylistCommand}"
+                    IsVisible="{Binding CanCollectSelectedPlaylist}" />
+            <core:MobileMediaInfo Classes="hero" Artwork="{Binding DetailCover}" Title="{Binding DetailTitle}" Subtitle="{Binding DetailSubtitle}" />
+          </StackPanel>
+        </core:MobileTrackList.Header>
+      </core:MobileTrackList>
+    </DockPanel>
   </Grid>
 </UserControl>

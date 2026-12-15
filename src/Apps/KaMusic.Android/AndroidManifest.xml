@@ -8,6 +8,6 @@
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
-  <application android:allowBackup="false" android:icon="@drawable/ic_kamusic_launcher"
+  <application android:allowBackup="false" android:usesCleartextTraffic="true" android:icon="@drawable/ic_kamusic_launcher"
                android:theme="@style/KaMusic.NoActionBar" android:supportsRtl="true" />
 </manifest>

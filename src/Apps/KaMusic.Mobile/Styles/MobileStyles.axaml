@@ -23,13 +23,6 @@
   <Style Selector="ScrollViewer.tab-scroll">
     <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
     <Setter Property="VerticalScrollBarVisibility" Value="Hidden" />
-    <Setter Property="OpacityMask">
-      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-        <GradientStop Color="Black" Offset="0.82" />
-        <GradientStop Color="#66000000" Offset="0.94" />
-        <GradientStop Color="Transparent" Offset="1" />
-      </LinearGradientBrush>
-    </Setter>
   </Style>
   <Style Selector="StackPanel.mobile-page">
     <Setter Property="Margin" Value="20,16,20,24" />

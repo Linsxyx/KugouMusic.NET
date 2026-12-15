@@ -201,10 +201,10 @@ public sealed class BoundedDiskCachedWebImageLoader(
         if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(url, out var embeddedTrackPath))
             return await GetEmbeddedCoverBitmapAsync(url, embeddedTrackPath!).ConfigureAwait(false);
 
-        if (!IsWebUrl(url))
+        if (TryNormalizeRemoteUrl(url) is not { } remoteUrl)
             return await base.ProvideImageAsync(url, storageProvider: null).ConfigureAwait(false);
 
-        var bytes = await GetExternalImageBytesAsync(url).ConfigureAwait(false);
+        var bytes = await GetExternalImageBytesAsync(remoteUrl).ConfigureAwait(false);
         if (bytes is not { Length: > 0 })
             return null;
 
@@ -292,12 +292,17 @@ public sealed class BoundedDiskCachedWebImageLoader(
         return bitmap;
     }
 
-    private async Task<byte[]?> GetExternalImageBytesAsync(string url)
+    /// <summary>
+    /// Returns shared encoded bytes for a normalized HTTP(S) URL. Treat the result as read-only.
+    /// Native artwork and the UI share memory, disk and in-flight requests. Only the first
+    /// caller's client is used on a cache miss.
+    /// </summary>
+    public async Task<byte[]?> GetExternalImageBytesAsync(string url, HttpClient? downloadClient = null)
     {
         if (TryGetFromMemory(url, out var cachedBytes))
             return cachedBytes;
 
-        var loadTask = GetOrCreateLoadTask(url);
+        var loadTask = GetOrCreateLoadTask(url, downloadClient);
 
         try
         {
@@ -309,32 +314,35 @@ public sealed class BoundedDiskCachedWebImageLoader(
         }
     }
 
-    private Task<byte[]?> GetOrCreateLoadTask(string url)
+    private Task<byte[]?> GetOrCreateLoadTask(string url, HttpClient? downloadClient)
     {
         lock (_sync)
         {
             if (_pendingLoads.TryGetValue(url, out var existingTask))
                 return existingTask;
 
-            var loadTask = LoadAndCacheExternalBytesAsync(url);
+            var loadTask = LoadAndCacheExternalBytesAsync(url, downloadClient);
             _pendingLoads[url] = loadTask;
             return loadTask;
         }
     }
 
-    private async Task<byte[]?> LoadAndCacheExternalBytesAsync(string url)
+    private async Task<byte[]?> LoadAndCacheExternalBytesAsync(string url, HttpClient? downloadClient)
     {
         if (TryGetFromMemory(url, out var cachedBytes))
             return cachedBytes;
 
-        var diskBytes = await TryReadDiskCacheAsync(url).ConfigureAwait(false);
+        var maxBytes = downloadClient?.MaxResponseContentBufferSize ?? int.MaxValue;
+        var diskBytes = await TryReadDiskCacheAsync(url, maxBytes).ConfigureAwait(false);
         if (diskBytes is { Length: > 0 })
         {
             AddToMemoryCache(url, diskBytes);
             return diskBytes;
         }
 
-        var downloadedBytes = await LoadDataFromExternalAsync(url).ConfigureAwait(false);
+        var downloadedBytes = downloadClient == null
+            ? await LoadDataFromExternalAsync(url).ConfigureAwait(false)
+            : await downloadClient.GetByteArrayAsync(url).ConfigureAwait(false);
         if (downloadedBytes is not { Length: > 0 })
             return null;
 
@@ -400,13 +408,13 @@ public sealed class BoundedDiskCachedWebImageLoader(
         }
     }
 
-    private async Task<byte[]?> TryReadDiskCacheAsync(string url)
+    private async Task<byte[]?> TryReadDiskCacheAsync(string url, long maxBytes)
     {
         try
         {
             var cachePath = GetCachePath(url);
             var fileInfo = new FileInfo(cachePath);
-            if (!fileInfo.Exists)
+            if (!fileInfo.Exists || fileInfo.Length > maxBytes)
                 return null;
 
             if (DateTimeOffset.UtcNow - fileInfo.LastWriteTimeUtc > diskCacheLifetime)
@@ -465,10 +473,13 @@ public sealed class BoundedDiskCachedWebImageLoader(
         }
     }
 
-    private static bool IsWebUrl(string url)
+    // The UI and native media session must use the same key for a templated KuGou cover.
+    public static string? TryNormalizeRemoteUrl(string? source)
     {
-        return Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+        var url = source?.Trim().Replace("{size}", "400", StringComparison.OrdinalIgnoreCase);
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
+            ? uri.AbsoluteUri
+            : null;
     }
 
     private static bool TryDelete(string path)

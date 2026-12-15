@@ -10,8 +10,9 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Player/PlayerStyles.axaml" />
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*">
-    <v:VelaNavigationBar Title="漫游" DisplayMode="LargeTitle" UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+  <Grid>
+    <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="漫游" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
+                         UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
                          ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}">
       <v:VelaNavigationBar.TrailingContent>
         <Grid>
@@ -26,8 +27,9 @@
         </Grid>
       </v:VelaNavigationBar.TrailingContent>
     </v:VelaNavigationBar>
-    <ScrollViewer x:Name="TabScroll" Grid.Row="1" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
+    <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
       <StackPanel Classes="mobile-page">
+        <Border Height="{Binding #Header.Bounds.Height}" />
         <ThemeVariantScope RequestedThemeVariant="Dark">
           <Border CornerRadius="28" ClipToBounds="True">
             <Border.Background>
@@ -58,7 +60,7 @@
                 <Grid Height="198">
                   <Ellipse Width="220" Height="220" Stroke="#23FFFFFF" StrokeThickness="1" VerticalAlignment="Center" />
                   <Ellipse Width="196" Height="196" Stroke="#38FFFFFF" StrokeThickness="1" VerticalAlignment="Center" />
-                  <Border Width="174" Height="174" CornerRadius="28" Background="#30241544" BoxShadow="0 10 24 0 #44000000">
+                  <Border Width="174" Height="174" CornerRadius="28" Background="#30241544" BorderBrush="#33FFFFFF" BorderThickness="1">
                     <Border CornerRadius="28" ClipToBounds="True">
                       <Grid>
                         <PathIcon Width="78" Height="78" Data="{x:Static icons:MobileIcons.Radio}" Foreground="#BFFFFFFF" />

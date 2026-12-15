@@ -9,8 +9,9 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,*">
-    <v:VelaNavigationBar Title="曲库" DisplayMode="LargeTitle" UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+  <Grid>
+    <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="曲库" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
+                         UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
                          ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}"
                          IsVisible="{Binding !IsShowingSongs}">
       <v:VelaNavigationBar.TrailingContent>
@@ -20,10 +21,11 @@
         </Button>
       </v:VelaNavigationBar.TrailingContent>
     </v:VelaNavigationBar>
-    <v:VelaPullToRefresh Grid.Row="1" IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding LoadAllPlaylistsCommand}"
+    <v:VelaPullToRefresh IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding LoadAllPlaylistsCommand}"
                          IsRefreshing="{Binding LoadAllPlaylistsCommand.IsRunning, Mode=OneWay}">
       <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
         <StackPanel Spacing="16">
+          <Border Height="{Binding #Header.Bounds.Height}" />
           <Button x:Name="Liked" Classes="ghost tile" Padding="18" CornerRadius="22" Click="OpenLiked"
                   Background="{DynamicResource VelaAccentSubtleBrush}" AutomationProperties.Name="我喜欢的音乐">
             <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="16">
@@ -90,19 +92,21 @@
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>
-    <v:VelaNavigationBar IsVisible="{Binding IsShowingSongs}" ShowBackButton="True" BackCommand="{Binding GoBackCommand}"
-                         Title="曲库" UseGlassChrome="True" SurfaceMaterial="LiquidGlass" />
-    <core:MobileTrackList x:Name="TabTracks" Grid.Row="1" v:VelaMobileChrome.TrackScroll="True"
-                          IsVisible="{Binding IsShowingSongs}" Songs="{Binding SelectedPlaylistSongs}"
-                          IsLoading="{Binding OpenPlaylistCommand.IsRunning}" LoadMoreCommand="{Binding LoadMoreCommand}" PageSize="50">
-      <core:MobileTrackList.Header>
-        <StackPanel Margin="4,8" Spacing="10">
-          <ComboBox HorizontalAlignment="Right" MinHeight="44" ItemsSource="{Binding SortOptions}"
-                    SelectedItem="{Binding CurrentSortText, Mode=TwoWay}" AutomationProperties.Name="歌曲排序" />
-          <core:MobileMediaInfo Classes="hero" DataContext="{Binding SelectedPlaylist}" Artwork="{Binding Cover}"
-                                Title="{Binding Name}" Subtitle="{Binding Subtitle}" />
-        </StackPanel>
-      </core:MobileTrackList.Header>
-    </core:MobileTrackList>
+    <DockPanel IsVisible="{Binding IsShowingSongs}">
+      <v:VelaNavigationBar DockPanel.Dock="Top" ShowBackButton="True" BackCommand="{Binding GoBackCommand}"
+                           Title="曲库" UseGlassChrome="True" SurfaceMaterial="LiquidGlass" />
+      <core:MobileTrackList x:Name="TabTracks" v:VelaMobileChrome.TrackScroll="True"
+                            Songs="{Binding SelectedPlaylistSongs}"
+                            IsLoading="{Binding OpenPlaylistCommand.IsRunning}" LoadMoreCommand="{Binding LoadMoreCommand}" PageSize="50">
+        <core:MobileTrackList.Header>
+          <StackPanel Margin="4,8" Spacing="10">
+            <ComboBox HorizontalAlignment="Right" MinHeight="44" ItemsSource="{Binding SortOptions}"
+                      SelectedItem="{Binding CurrentSortText, Mode=TwoWay}" AutomationProperties.Name="歌曲排序" />
+            <core:MobileMediaInfo Classes="hero" DataContext="{Binding SelectedPlaylist}" Artwork="{Binding Cover}"
+                                  Title="{Binding Name}" Subtitle="{Binding Subtitle}" />
+          </StackPanel>
+        </core:MobileTrackList.Header>
+      </core:MobileTrackList>
+    </DockPanel>
   </Grid>
 </UserControl>

@@ -30,6 +30,19 @@ namespace KaMusic.Mobile.Tests;
 public sealed class MobileShellTests
 {
     [AvaloniaFact]
+    public void SharedCoverLoaderStaysActiveWithoutInterceptingTouches()
+    {
+        using var host = new Host();
+        var cover = host.Get<Image>("CoverLoader");
+        Assert.Same(cover, host.View.TrackCover);
+        Assert.True(cover.IsEffectivelyVisible);
+        Assert.False(cover.IsHitTestVisible);
+        Assert.Equal(0, cover.Opacity);
+        Assert.Equal(1, cover.Width);
+        Assert.Equal(1, cover.Height);
+    }
+
+    [AvaloniaFact]
     public void OnlyTheCurrentTabDrivesGlassChromeAndSearchIsAlwaysReachable()
     {
         using var host = new Host();
