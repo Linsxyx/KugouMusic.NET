@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../KaMusic.AppCore/KaMusic.AppCore.csproj" />
+    <ProjectReference Include="../AvaloniaSilkEffects/AvaloniaSilkEffects.csproj" />
+    <ProjectReference Include="../AvaloniaLyrics/AvaloniaLyrics.csproj" />
+    <PackageReference Include="Avalonia" />
+  </ItemGroup>
+</Project>

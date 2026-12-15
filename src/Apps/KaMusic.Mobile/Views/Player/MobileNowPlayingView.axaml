@@ -52,7 +52,7 @@
       </Border>
 
       <Border IsVisible="{Binding #LyricsTab.IsSelected}" Background="#380B0814" IsHitTestVisible="False" />
-      <v:VelaSafeArea Edges="Vertical">
+      <v:VelaSafeArea x:Name="PortraitStage" Edges="Vertical">
         <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16,8,16,16" MaxWidth="580">
           <Border Width="38" Height="4" CornerRadius="2" Background="#62FFFFFF" HorizontalAlignment="Center" />
           <Grid Grid.Row="1" ColumnDefinitions="44,*,44" Margin="0,4,0,0">
@@ -142,6 +142,7 @@
                 <lyrics:LyricView.IsActive>
                   <MultiBinding Converter="{x:Static BoolConverters.And}">
                     <Binding Path="IsOpen" />
+                    <Binding Path="#PortraitStage.IsVisible" />
                     <Binding Path="#LyricsTab.IsSelected" />
                   </MultiBinding>
                 </lyrics:LyricView.IsActive>
@@ -193,6 +194,7 @@
           </v:VelaGlassCard>
         </Grid>
       </v:VelaSafeArea>
+      <Decorator x:Name="LandscapeHost" />
     </Grid>
   </ThemeVariantScope>
 </UserControl>

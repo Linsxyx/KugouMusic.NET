@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
@@ -17,26 +18,78 @@ namespace KaMusic.Mobile.Views.Player;
 
 public partial class MobileNowPlayingView : UserControl
 {
+    private NowPlayingViewModel? _model;
     private PlayerViewModel? _dragPlayer;
     private IMobileActionSheetService? Sheets => this.FindAncestorOfType<MobileMainView>()?.Shell.ActionSheets;
 
     public MobileNowPlayingView()
     {
         InitializeComponent();
-        ProgressSlider.AddHandler(PointerPressedEvent, BeginSeek, RoutingStrategies.Tunnel, handledEventsToo: true);
-        ProgressSlider.AddHandler(PointerReleasedEvent, CommitSeek, RoutingStrategies.Bubble, handledEventsToo: true);
-        ProgressSlider.AddHandler(PointerCaptureLostEvent, CommitSeek, RoutingStrategies.Bubble, handledEventsToo: true);
-        DetachedFromVisualTree += (_, _) => CancelSeek();
+        BindSeek(ProgressSlider);
+        SizeChanged += (_, _) => UpdateStage();
+        AttachedToVisualTree += (_, _) => SetModel(DataContext as NowPlayingViewModel);
+        DetachedFromVisualTree += (_, _) => SetModel(null);
         DataContextChanged += (_, _) =>
         {
-            CancelSeek();
+            if (this.IsAttachedToVisualTree()) SetModel(DataContext as NowPlayingViewModel);
             SleepLabel.DataContext = DataContext is NowPlayingViewModel model ? PlayerSleepTimer.For(model.Player) : null;
         };
     }
 
+    internal static bool IsLandscape(Size size) => size.Width >= 560 && size.Width > size.Height && size.Height > 0;
+
+    private void SetModel(NowPlayingViewModel? model)
+    {
+        if (ReferenceEquals(model, _model)) return;
+        if (_model is not null) _model.PropertyChanged -= OnModelChanged;
+        CancelSeek();
+        LandscapeHost.Child = null;
+        _model = model;
+        if (_model is not null) _model.PropertyChanged += OnModelChanged;
+        UpdateStage();
+    }
+
+    private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(NowPlayingViewModel.IsOpen) or nameof(NowPlayingViewModel.SelectedThemePreset))
+            UpdateStage();
+    }
+
+    private void UpdateStage()
+    {
+        if (_model is not { IsOpen: true } || !IsLandscape(Bounds.Size))
+        {
+            if (LandscapeHost.Child is not null) CancelSeek();
+            LandscapeHost.Child = null;
+            PortraitStage.IsVisible = true;
+            return;
+        }
+
+        if (LandscapeHost.Child is not MobileLandscapeView landscape)
+        {
+            CancelSeek();
+            PortraitStage.IsVisible = false;
+            landscape = new MobileLandscapeView();
+            landscape.AudioEffects.Click += OnAudioEffectsClick;
+            landscape.Speed.Click += OnSpeedClick;
+            landscape.Quality.Click += OnQualityClick;
+            landscape.Karaoke.Tapped += OnLyricTapped;
+            BindSeek(landscape.ProgressSlider);
+            LandscapeHost.Child = landscape;
+        }
+        landscape.ShowTheme(_model);
+    }
+
+    private void BindSeek(VelaElasticSlider slider)
+    {
+        slider.AddHandler(PointerPressedEvent, BeginSeek, RoutingStrategies.Tunnel, handledEventsToo: true);
+        slider.AddHandler(PointerReleasedEvent, CommitSeek, RoutingStrategies.Bubble, handledEventsToo: true);
+        slider.AddHandler(PointerCaptureLostEvent, CommitSeek, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
     private void BeginSeek(object? sender, PointerPressedEventArgs e)
     {
-        if (DataContext is not NowPlayingViewModel model || !e.GetCurrentPoint(ProgressSlider).Properties.IsLeftButtonPressed)
+        if (DataContext is not NowPlayingViewModel model || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
 
         _dragPlayer = model.Player;
@@ -47,7 +100,7 @@ public partial class MobileNowPlayingView : UserControl
     {
         var player = _dragPlayer;
         _dragPlayer = null;
-        player?.CommitProgressDrag(ProgressSlider.Value);
+        if (sender is VelaElasticSlider slider) player?.CommitProgressDrag(slider.Value);
     }
 
     private void CancelSeek()
@@ -58,12 +111,12 @@ public partial class MobileNowPlayingView : UserControl
 
     private void OnLyricTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Source is not Visual source ||
+        if (sender is not LyricView lyrics || e.Source is not Visual source ||
             source.FindAncestorOfType<LyricLineControl>(includeSelf: true)?.Line is not { } line ||
-            Karaoke.SeekCommand?.CanExecute(line.Start) != true)
+            lyrics.SeekCommand?.CanExecute(line.Start) != true)
             return;
 
-        Karaoke.SeekCommand.Execute(line.Start);
+        lyrics.SeekCommand.Execute(line.Start);
         e.Handled = true;
     }
 

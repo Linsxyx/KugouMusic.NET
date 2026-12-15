@@ -9,6 +9,12 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
+using AvaloniaSilkEffects;
+using AvaloniaSilkEffects.Koma;
+using KugouAvaloniaPlayer.Controls;
+using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.Views.NowPlayingThemes;
 using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Player;
@@ -21,6 +27,167 @@ namespace KaMusic.Mobile.Tests;
 
 public sealed class PlayerViewsTests
 {
+    [AvaloniaFact]
+    public void RotationMountsOnlyTheSelectedLandscapeRendererAndRestoresPortraitLyrics()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        var model = host.View.Shell.NowPlaying;
+        model.SelectedThemePreset = NowPlayingThemePreset.Koma;
+        host.Player.SetNowPlayingVisualizerEnabled(false);
+        host.Sheet.Expand();
+        host.Layout();
+        host.Click(host.Expanded.Get<VelaSegmentedItem>("LyricsTab"));
+        var portrait = host.Expanded.Get<LyricView>("Karaoke");
+        Assert.True(portrait.IsActive);
+        Assert.Empty(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+        AssertNoSurface();
+
+        model.SelectedThemePreset = NowPlayingThemePreset.Tempera;
+        host.Rotate(true);
+        var stage = Assert.Single(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+        Assert.Equal(new Size(852, 393), stage.Bounds.Size);
+        Assert.False(portrait.IsActive);
+        Assert.True(stage.Get<LyricView>("Karaoke").IsActive);
+        Assert.Equal("经典", stage.Get<TextBlock>("ThemeName").Text);
+        Assert.Equal(NowPlayingThemePreset.Tempera, SettingsManager.Settings.NowPlayingThemePreset);
+        Assert.InRange(host.Center(stage.Get<Button>("ThemePicker")).X, 59, 852 - 59 - 22);
+        AssertNoSurface();
+
+        Choose("摆钟");
+        var pendolo = Assert.Single(stage.GetVisualDescendants().OfType<PendoloVisualizerControl>());
+        Assert.True(pendolo.IsActive);
+        Assert.False(pendolo.ParallaxEnabled);
+        Assert.Same(host.Player, pendolo.Player);
+        Assert.True(host.Player.IsNowPlayingVisualizerEnabled);
+        Assert.False(stage.Get<LyricView>("Karaoke").IsActive);
+        Assert.Equal("摆钟", stage.Get<TextBlock>("ThemeName").Text);
+        var chrome = stage.Get<Grid>("Chrome");
+        var canvas = stage.Get<Border>("VisualStage");
+        host.Click(canvas);
+        Assert.False(chrome.IsVisible);
+        host.Click(canvas);
+        Assert.True(chrome.IsVisible);
+
+        ThemeSettingsStore.SetInt(KomaPlayback.KomaThemeId, KomaPlayback.KomaColorModeKey, 0);
+        Choose("帧画");
+        Assert.False(pendolo.IsAttachedToVisualTree());
+        var silk = Assert.Single(stage.GetVisualDescendants().OfType<SilkEffectControl>());
+        var scene = Assert.IsType<KomaEffectScene>(silk.Scene);
+        Assert.Equal(60, silk.TargetFrameRate);
+        Assert.Equal(KomaColorMode.PaperWhite, scene.Song.Theme.ColorMode);
+        Assert.Equal(NowPlayingThemePreset.Koma, SettingsManager.Settings.NowPlayingThemePreset);
+        Choose("切换到暗墨版画");
+        Assert.Same(scene, silk.Scene);
+        Assert.Equal(KomaColorMode.CharcoalInk, scene.Song.Theme.ColorMode);
+        ThemeSettingsStore.SetDouble(KomaPlayback.KomaThemeId, KomaPlayback.KomaCameraIntensityKey, 0.5);
+        ThemeSettingsStore.SetBool(KomaPlayback.KomaThemeId, KomaPlayback.KomaPolarityFlipKey, false);
+        ThemeSettingsStore.SetBool(KomaPlayback.KomaThemeId, KomaPlayback.KomaKineticFxKey, false);
+        Assert.Equal(0.5f, scene.Song.Theme.CameraIntensity);
+        Assert.False(scene.Song.Theme.EnablePolarityFlips);
+        Assert.False(scene.Song.Theme.EnableKineticFx);
+        host.Click(canvas);
+        Assert.False(chrome.IsVisible);
+        host.Click(canvas);
+        Assert.True(chrome.IsVisible);
+        host.Rotate(false);
+        Assert.False(silk.IsAttachedToVisualTree());
+        Assert.Null(silk.Scene);
+        ThemeSettingsStore.SetDouble(KomaPlayback.KomaThemeId, KomaPlayback.KomaCameraIntensityKey, 1);
+        ThemeSettingsStore.SetBool(KomaPlayback.KomaThemeId, KomaPlayback.KomaPolarityFlipKey, true);
+        ThemeSettingsStore.SetBool(KomaPlayback.KomaThemeId, KomaPlayback.KomaKineticFxKey, true);
+        Assert.Equal(0.5f, scene.Song.Theme.CameraIntensity);
+        Assert.True(portrait.IsActive);
+        AssertNoSurface();
+
+        host.Rotate(true);
+        Assert.Single(host.Expanded.GetVisualDescendants().OfType<SilkEffectControl>());
+        host.Sheet.Collapse();
+        host.Layout();
+        AssertNoSurface();
+        Assert.False(host.Player.IsSeamlessTransitionEnabled);
+        host.AssertClean();
+
+        void AssertNoSurface()
+        {
+            Assert.Empty(host.Expanded.GetVisualDescendants().OfType<SilkEffectControl>());
+            Assert.Empty(host.Expanded.GetVisualDescendants().OfType<PendoloVisualizerControl>());
+            Assert.False(host.Player.IsNowPlayingVisualizerEnabled);
+        }
+
+        void Choose(string title)
+        {
+            host.Click(stage.Get<Button>("ThemePicker"));
+            Assert.Equal(["帧画", "摆钟", "经典"], host.Actions.Items.Take(3).Select(item => item.Title));
+            host.Actions.Items.Single(item => item.Title == title).OnClick!();
+            host.CloseActions();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task KomaWithoutAnOpenGlContextShowsADiagnosticAndAllowsSwitchingBack()
+    {
+        using var host = new Host();
+        var song = host.SetTrack();
+        host.Player.SetNowPlayingVisualizerEnabled(false);
+        host.View.Shell.NowPlaying.SelectedThemePreset = NowPlayingThemePreset.Koma;
+        host.Player.RenderLyricLines.Add(new LyricLine
+        {
+            Start = TimeSpan.Zero, Duration = TimeSpan.FromSeconds(40), Text = "星河落在远方"
+        });
+        host.Rotate(true);
+        host.Sheet.Expand();
+        host.Layout();
+        var stage = Assert.Single(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+        var silk = Assert.Single(stage.GetVisualDescendants().OfType<SilkEffectControl>());
+        var scene = Assert.IsType<KomaEffectScene>(silk.Scene);
+        Assert.Equal(song.DisplayTitle, scene.Song.Metadata.Title);
+        Assert.Equal("星河落在远方", Assert.Single(scene.Song.Program.Shots).Line.Text);
+        await Task.Delay(550, TestContext.Current.CancellationToken);
+        host.Layout();
+        Assert.Contains(stage.GetVisualDescendants().OfType<TextBlock>(),
+            text => text.IsEffectivelyVisible && text.Text?.Contains("OpenGL") == true);
+        host.Click(stage.Get<Button>("ThemePicker"));
+        host.Actions.Items.Single(item => item.Title == "经典").OnClick!();
+        host.CloseActions();
+        Assert.Null(silk.Scene);
+        Assert.False(host.Player.IsNowPlayingVisualizerEnabled);
+        Assert.True(stage.Get<LyricView>("Karaoke").IsActive);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void LandscapeCollapseAndClassicRespectAnAlreadyEnabledVisualizer()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        var model = host.View.Shell.NowPlaying;
+        model.SelectedThemePreset = NowPlayingThemePreset.Pendolo;
+        host.Player.SetNowPlayingVisualizerEnabled(true);
+        host.Rotate(true);
+        Assert.Empty(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+        host.Sheet.Expand();
+        host.Layout();
+        var surface = Assert.Single(host.Expanded.GetVisualDescendants().OfType<PendoloVisualizerControl>());
+        model.SelectedThemePreset = NowPlayingThemePreset.Standard;
+        host.Layout();
+        Assert.False(surface.IsAttachedToVisualTree());
+        Assert.True(host.Player.IsNowPlayingVisualizerEnabled);
+        var stage = Assert.Single(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+        var slider = stage.Get<VelaElasticSlider>("ProgressSlider");
+        var start = host.Center(slider);
+        host.Drag(start, start.WithX(start.X + slider.Bounds.Width / 4));
+        Assert.False(host.Player.IsDraggingProgress);
+        Assert.InRange(host.Player.CurrentPositionSeconds, 150, 175);
+        model.SelectedThemePreset = NowPlayingThemePreset.Pendolo;
+        host.Layout();
+        host.Sheet.Collapse();
+        host.Layout();
+        Assert.Empty(host.Expanded.GetVisualDescendants().OfType<PendoloVisualizerControl>());
+        Assert.True(host.Player.IsNowPlayingVisualizerEnabled);
+        host.AssertClean();
+    }
+
     [AvaloniaFact]
     public void DragInterpolatesArtworkAndDepthFromBothPlayerTabs()
     {
@@ -429,6 +596,14 @@ public sealed class PlayerViewsTests
             Player.CurrentPositionSeconds = 30;
             Layout();
             return song;
+        }
+
+        public void Rotate(bool landscape)
+        {
+            VelaSafeArea.SetSimulatedInsets(View, landscape ? new Thickness(59, 0, 59, 20) : new Thickness(0, 59, 0, 34));
+            Window.Width = landscape ? 852 : 393;
+            Window.Height = landscape ? 393 : 852;
+            Layout();
         }
 
         public void Layout()

@@ -214,6 +214,17 @@ public sealed class KomaEffectSceneOpenGlTests
                     var b = RenderAt(1.55, 0f);
                     // 仅比较画布非噪点部分（BackdropFragment 含固定时间种子，同时间点应完全一致）
                     Assert.True(a.SequenceEqual(b), "Seeking back to the same timestamp must produce identical pixels.");
+
+                    // Reusing the same scene after a GL surface recreation must also
+                    // release the second generation of atlas, FFT and mesh resources.
+                    scene.DisposeGpuResources();
+                    var baseline = device.Gpu.Resources.Snapshot;
+                    scene.Initialize(device);
+                    scene.Resize(size, 1);
+                    Assert.True(a.SequenceEqual(RenderAt(1.55, 0f)));
+                    scene.DisposeGpuResources();
+                    Assert.Equal(baseline, device.Gpu.Resources.Snapshot);
+                    Assert.Equal(GLEnum.NoError, gl.GetError());
                 }
                 finally
                 {

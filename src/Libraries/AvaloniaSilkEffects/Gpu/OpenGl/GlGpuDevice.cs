@@ -852,7 +852,7 @@ internal sealed class GlShader : GpuShader
     {
         var gl = _device.Gl;
         if (_device.IsGles)
-            source = source.Replace("#version 330 core", "#version 300 es\nprecision highp float;");
+            source = source.Replace("#version 330 core", "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;");
         var shader = gl.CreateShader(type);
         gl.ShaderSource(shader, source);
         gl.CompileShader(shader);

@@ -241,10 +241,20 @@ internal sealed class PostProcessPipeline : IDisposable
         _blurUp = CreateChain(device, BlurLevels);
         _streakPing = device.CreateRenderTarget(depthStencil: false);
         _streakPong = device.CreateRenderTarget(depthStencil: false);
-        _downShader = device.CreateShader(FullscreenVertex, DownFragment, "effects-dual-down");
-        _upShader = device.CreateShader(FullscreenVertex, UpFragment, "effects-dual-up");
-        _streakShader = device.CreateShader(FullscreenVertex, StreakFragment, "effects-streak");
-        _compositeShader = device.CreateShader(FullscreenVertex, CompositeFragment, "effects-composite");
+        try
+        {
+            _downShader = device.CreateShader(FullscreenVertex, DownFragment, "effects-dual-down");
+            _upShader = device.CreateShader(FullscreenVertex, UpFragment, "effects-dual-up");
+            _streakShader = device.CreateShader(FullscreenVertex, StreakFragment, "effects-streak");
+            _compositeShader = device.CreateShader(FullscreenVertex, CompositeFragment, "effects-composite");
+        }
+        catch
+        {
+            _downShader?.Dispose();
+            _upShader?.Dispose();
+            _streakShader?.Dispose();
+            throw;
+        }
     }
 
     /// <summary>Binds the scene's render target (the output, or an offscreen source) and clears it.</summary>

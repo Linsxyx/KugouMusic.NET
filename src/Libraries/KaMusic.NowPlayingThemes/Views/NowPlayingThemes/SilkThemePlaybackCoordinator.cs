@@ -60,7 +60,6 @@ public sealed class SilkThemePlaybackCoordinator
         _onVisualizerUpdated = onVisualizerUpdated;
         _onDiagnosticRefresh = onDiagnosticRefresh;
 
-        _view.DataContextChanged += OnDataContextChanged;
         _surface.InitializationFailed += OnInitializationFailed;
         _diagnosticTimer = new DispatcherTimer(
             TimeSpan.FromMilliseconds(400),
@@ -68,7 +67,7 @@ public sealed class SilkThemePlaybackCoordinator
             (_, _) => RefreshDiagnostic());
     }
 
-    internal NowPlayingLyricSnapshot Lyrics => _lyricsSnapshot ??= new(
+    public NowPlayingLyricSnapshot Lyrics => _lyricsSnapshot ??= new(
         _player?.RenderLyricLines.ToArray() ?? [], _player?.TotalDurationSeconds ?? 0);
 
     public PlayerViewModel? Player => _player;
@@ -76,6 +75,7 @@ public sealed class SilkThemePlaybackCoordinator
 
     public void OnAttachedToVisualTree()
     {
+        _view.DataContextChanged += OnDataContextChanged;
         HookViewModel();
         QueueSceneBuild();
         _diagnosticTimer.Start();
@@ -83,6 +83,7 @@ public sealed class SilkThemePlaybackCoordinator
 
     public void OnDetachedFromVisualTree()
     {
+        _view.DataContextChanged -= OnDataContextChanged;
         _diagnosticTimer.Stop();
         UnhookViewModel();
         _surface.Scene = null;
@@ -130,6 +131,7 @@ public sealed class SilkThemePlaybackCoordinator
         if (_viewModel is not null)
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
 
+        _lastSyncedPositionSeconds = double.NegativeInfinity;
         _player = null;
         _viewModel = null;
         _lyricsSnapshot = null;
@@ -244,8 +246,7 @@ public sealed class SilkThemePlaybackCoordinator
         }
 
         _diagnosticOverlay.IsVisible = true;
-        _diagnosticText.Text =
-            $"{_themeDisplayName}尚未获得 OpenGL 渲染上下文。\n请完全退出并重新启动播放器；macOS 会按 OpenGL → Software 顺序选择后端。";
+        _diagnosticText.Text = $"{_themeDisplayName}尚未获得 OpenGL 渲染上下文。请尝试切换播放主题。";
     }
 }
 
@@ -256,15 +257,15 @@ public static class NowPlayingThemeHelper
 {
     public static string ResolveFontFamily()
     {
-#if KUGOU_WINDOWS
-        return "Microsoft YaHei UI";
-#elif KUGOU_LINUX
+        if (OperatingSystem.IsWindows()) return "Microsoft YaHei UI";
+        if (OperatingSystem.IsMacOS()) return "PingFang SC";
+        if (OperatingSystem.IsAndroid())
+        {
+            // Android often exposes the CJK collection only through font fallback.
+            using var face = SkiaSharp.SKFontManager.Default.MatchCharacter(null, ["zh-Hans"], '歌');
+            if (face is not null) return face.FamilyName;
+        }
         return "Noto Sans CJK SC";
-#elif KUGOU_MACOS
-        return "PingFang SC";
-#else
-        return "Noto Sans CJK SC";
-#endif
     }
 
     public static string ResolveTrackIdentity(SongItem? song, string prefix = "")

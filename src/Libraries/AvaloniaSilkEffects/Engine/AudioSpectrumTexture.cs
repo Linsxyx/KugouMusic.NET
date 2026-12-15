@@ -52,5 +52,6 @@ internal sealed class AudioSpectrumTexture : IDisposable
         if (_disposed) return;
         _disposed = true;
         _texture.Dispose();
+        _gpu.Resources.ReleaseTexture(_texture.Id);
     }
 }

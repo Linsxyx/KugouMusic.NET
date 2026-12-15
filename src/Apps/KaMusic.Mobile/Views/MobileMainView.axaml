@@ -15,7 +15,7 @@
                                 PrimaryColor="#0A59F7" SecondaryColor="#F7A80A"
                                 IsAnimated="False" TransitionDuration="0.55" Margin="-150"
                                 IsHitTestVisible="False" />
-        <v:VelaSafeArea Edges="Horizontal" Background="{DynamicResource MobileAmbientTintBrush}">
+        <v:VelaSafeArea x:Name="ShellInsets" Edges="Horizontal" Background="{DynamicResource MobileAmbientTintBrush}">
           <Grid ClipToBounds="True">
             <v:VelaNavigationStack x:Name="MainNavStack" Background="Transparent">
               <v:VelaPageDeck x:Name="PageDeck" Background="Transparent" PageCacheMode="KeepAlive" TransitionMode="CompositorFade" />

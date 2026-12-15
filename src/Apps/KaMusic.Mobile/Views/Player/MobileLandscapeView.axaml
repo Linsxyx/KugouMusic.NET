@@ -1,0 +1,124 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:KaMusic.Mobile.Views"
+             xmlns:player="using:KaMusic.Mobile.Controls.Player"
+             xmlns:icons="using:KaMusic.Mobile.Controls"
+             xmlns:themes="using:KugouAvaloniaPlayer.Controls"
+             xmlns:lyrics="using:AvaloniaLyrics"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             x:Class="KaMusic.Mobile.Views.Player.MobileLandscapeView" x:DataType="vm:NowPlayingViewModel">
+  <UserControl.Resources>
+    <DataTemplate x:Key="Pendolo" x:DataType="vm:NowPlayingViewModel">
+      <themes:PendoloVisualizerControl Player="{Binding Player}" IsActive="{Binding IsOpen}"
+          ShowTranslation="{Binding IsTranslationVisible}" ShowRomanization="{Binding IsRomanizationVisible}"
+          LyricFontFamily="{Binding LyricFontFamily}" LyricColor="{Binding LyricColor}"
+          TranslationColor="{Binding TranslationColor}" ParallaxEnabled="False" />
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid ClipToBounds="True">
+    <!-- The canvas fills the display. Only the chrome and classic layout consume insets. -->
+    <Border x:Name="VisualStage" Background="Transparent" Tapped="OnStageTapped" DoubleTapped="OnStageTapped" IsVisible="False" />
+    <v:VelaSafeArea Edges="Horizontal">
+      <v:VelaSafeArea Edges="Vertical">
+        <Grid x:Name="Chrome" RowDefinitions="Auto,*,Auto" ColumnDefinitions="2*,3*" ColumnSpacing="20"
+              MaxWidth="1100" Margin="16,6,16,8">
+          <Border x:Name="Header" Grid.ColumnSpan="2" CornerRadius="26" Padding="3,2,6,2" Margin="0,0,0,6">
+            <Grid ColumnDefinitions="44,*,Auto,44,Auto" ColumnSpacing="8">
+              <Button Classes="ghost player-icon" Command="{Binding CloseCommand}" AutomationProperties.Name="收起播放器">
+                <PathIcon Data="{x:Static player:PlayerIcons.Collapse}" Width="18" Height="12" />
+              </Button>
+              <TextBlock Grid.Column="1" Text="正在播放" IsVisible="{Binding #Classic.IsVisible}" FontWeight="SemiBold" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" IsVisible="{Binding #VisualStage.IsVisible}">
+                <TextBlock Classes="track" Text="{Binding Player.CurrentPlayingSong?.DisplayTitle}" FontWeight="SemiBold" />
+                <TextBlock Classes="track" Text="{Binding Player.CurrentPlayingSong?.Singer}" FontSize="12" Opacity="0.8" />
+              </StackPanel>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Spacing="6">
+                <v:VelaBadge Tone="Neutral" Size="Small" IsPill="True"
+                             Content="{Binding Player.MusicQuality, Converter={StaticResource PlaybackQualityDisplayConverter}}" />
+                <v:VelaBadge x:Name="ActiveEffects" Size="Small" IsPill="True"
+                             Content="{Binding $parent[views:MobileMainView].Shell.Profile.Settings.AudioEffectsBadge}"
+                             IsVisible="{Binding #ActiveEffects.Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
+              </StackPanel>
+              <Button x:Name="AudioEffects" Grid.Column="3" Classes="ghost player-icon" AutomationProperties.Name="音效">
+                <PathIcon Width="19" Height="19" Data="{x:Static player:PlayerIcons.Equalizer}" />
+              </Button>
+              <Button x:Name="ThemePicker" Grid.Column="4" Classes="ghost quick" Width="82" Click="OnThemeClick"
+                      AutomationProperties.Name="横屏主题">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock x:Name="ThemeName" FontWeight="SemiBold" />
+                  <PathIcon Width="10" Height="7" Data="{x:Static player:PlayerIcons.Collapse}" />
+                </StackPanel>
+              </Button>
+            </Grid>
+          </Border>
+
+          <Grid x:Name="Classic" Grid.Row="1" Grid.RowSpan="2" RowDefinitions="*,Auto,Auto" RowSpacing="8" Margin="8,0">
+            <player:PlayingArtwork IsPlaying="{Binding Player.IsPlayingAudio}">
+              <Border CornerRadius="19" BoxShadow="0 8 22 0 #44000000" Background="#24FFFFFF">
+                <Border CornerRadius="19" ClipToBounds="True">
+                  <Grid>
+                    <PathIcon Width="60" Height="60" Opacity="0.4" Data="{x:Static icons:MobileIcons.Radio}" />
+                    <Image Source="{Binding $parent[views:MobileMainView].TrackCover.Source}" Stretch="UniformToFill" />
+                  </Grid>
+                </Border>
+              </Border>
+            </player:PlayingArtwork>
+            <StackPanel Grid.Row="1" Spacing="2">
+              <TextBlock Classes="track" Text="{Binding Player.CurrentPlayingSong?.DisplayTitle, TargetNullValue=暂无播放}"
+                         TextAlignment="Center" FontWeight="Bold" FontSize="20" />
+              <TextBlock Classes="track" Text="{Binding Player.CurrentPlayingSong?.Singer}" TextAlignment="Center" Opacity="0.75" />
+            </StackPanel>
+            <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="6" MaxWidth="280">
+              <Button x:Name="Speed" Classes="ghost quick" Content="{Binding Player.PlaybackSpeedSelection}" AutomationProperties.Name="播放速度" />
+              <Button x:Name="Quality" Grid.Column="1" Classes="ghost quick" Content="音质" IsEnabled="{Binding !Player.IsSwitchingQuality}" />
+              <Button Grid.Column="2" Classes="ghost quick" Classes.liked="{Binding Player.IsLiked}"
+                      Command="{Binding Player.ToggleLikeCommand}" AutomationProperties.Name="喜欢或取消喜欢">
+                <PathIcon Width="19" Height="18" Data="{Binding Player.IsLiked, Converter={x:Static player:PlayerIcons.Favorite}}" />
+              </Button>
+            </Grid>
+          </Grid>
+          <Grid Grid.Column="1" Grid.Row="1" IsVisible="{Binding #Classic.IsVisible}" ClipToBounds="True" Margin="0,0,0,8">
+            <lyrics:LyricView x:Name="Karaoke" Lines="{Binding Player.RenderLyricLines}" Position="{Binding Player.CurrentPosition}"
+                              IsActive="{Binding #Classic.IsVisible}" IsPositionClockRunning="{Binding Player.IsPlayingAudio}"
+                              SeekCommand="{Binding Player.SeekToLyricLineCommand}" Preset="AppleMusicClassic" UseLightweightScrollAnimation="True"
+                              ShowTranslation="{Binding IsTranslationVisible}" ShowRomanization="{Binding IsRomanizationVisible}"
+                              FontFamily="{Binding LyricFontFamily}" TextAlignment="Center" PrimaryFontSize="21"
+                              TranslationFontSize="14" RomanizationFontSize="14" PrimaryForeground="White" PrimaryPlayedForeground="White"
+                              TranslationForeground="#AAFFFFFF" TranslationPlayedForeground="White" RomanizationForeground="#CCFFFFFF" />
+            <TextBlock Text="暂无歌词" IsVisible="{Binding !Player.RenderLyricLines.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.72" />
+          </Grid>
+
+          <Border x:Name="Transport" Grid.Row="2" MaxWidth="580" CornerRadius="24" Padding="12,0,12,7">
+            <Grid RowDefinitions="44,48">
+              <Grid ColumnDefinitions="Auto,*,Auto">
+                <TextBlock Classes="time" VerticalAlignment="Center" Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}" />
+                <v:VelaElasticSlider x:Name="ProgressSlider" Grid.Column="1" Classes="seek" Minimum="0" Maximum="{Binding Player.TotalDurationSeconds}"
+                                     Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}" AutomationProperties.Name="播放进度" />
+                <TextBlock Grid.Column="2" Classes="time" VerticalAlignment="Center" Text="{Binding Player.TotalDurationSeconds, Converter={StaticResource SecondsToTimeConverter}}" />
+              </Grid>
+              <Grid Grid.Row="1" ColumnDefinitions="*,*,56,*,*">
+                <Button Classes="ghost player-icon" Command="{Binding Player.CyclePlayModeCommand}" AutomationProperties.Name="{Binding Player.CurrentPlayModeDisplayText}">
+                  <PathIcon Width="21" Height="20" Data="{Binding Player.CurrentPlayMode, Converter={x:Static player:PlayerIcons.Mode}}" />
+                </Button>
+                <Button Grid.Column="1" Classes="ghost player-icon" Command="{Binding Player.PlayPreviousCommand}" AutomationProperties.Name="上一首">
+                  <PathIcon Data="{x:Static player:PlayerIcons.Previous}" Width="20" Height="20" />
+                </Button>
+                <Button Grid.Column="2" Classes="ghost player-icon play" Width="48" Height="48"
+                        Command="{Binding Player.TogglePlayPauseCommand}" AutomationProperties.Name="播放或暂停">
+                  <PathIcon Width="20" Height="22" Data="{Binding Player.IsPlayingAudio, Converter={x:Static player:PlayerIcons.PlayPause}}" />
+                </Button>
+                <Button Grid.Column="3" Classes="ghost player-icon" Command="{Binding Player.PlayNextCommand}" AutomationProperties.Name="下一首">
+                  <PathIcon Data="{x:Static player:PlayerIcons.Next}" Width="20" Height="20" />
+                </Button>
+                <Button Grid.Column="4" Classes="ghost player-icon" Command="{Binding $parent[views:MobileMainView].Shell.OpenQueueCommand}" AutomationProperties.Name="播放队列">
+                  <PathIcon Data="{x:Static player:PlayerIcons.Queue}" Width="21" Height="19" />
+                </Button>
+              </Grid>
+            </Grid>
+          </Border>
+        </Grid>
+      </v:VelaSafeArea>
+    </v:VelaSafeArea>
+  </Grid>
+</UserControl>

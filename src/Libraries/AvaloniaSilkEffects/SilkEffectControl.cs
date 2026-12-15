@@ -8,7 +8,6 @@ using Avalonia.VisualTree;
 using AvaloniaSilkEffects.Engine;
 using Silk.NET.OpenGL;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 
 namespace AvaloniaSilkEffects;
 
@@ -69,6 +68,11 @@ public class SilkEffectControl : OpenGlControlBase
     private string? _lastError;
     private readonly List<Visual> _visibilityAncestors = [];
     private bool _isAttached;
+    private bool _renderFailed;
+
+    /// <summary>Opt into checking driver errors after each submitted frame.</summary>
+    public bool CheckGlErrors { get; set; }
+    public int GlErrorCount { get; private set; }
 
     // Includes ancestor visibility and the native window state. IsVisible alone
     // stays true on children when a window is hidden to the tray.
@@ -189,44 +193,49 @@ public class SilkEffectControl : OpenGlControlBase
 
     protected override void OnOpenGlInit(GlInterface avaloniaGl)
     {
-        if (IsRenderingActive)
-            InitializeDevice(avaloniaGl);
-    }
-
-    [MemberNotNull(nameof(_device), nameof(_gl))]
-    private void InitializeDevice(GlInterface avaloniaGl)
-    {
-        try
-        {
-            _gl = GL.GetApi(avaloniaGl.GetProcAddress);
-            _device = new EffectDevice(_gl);
-            SetError(null);
-        }
-        catch (Exception exception)
-        {
-            SetError($"OpenGL initialization failed: {exception.Message}", exception);
-            _device?.Dispose();
-            _device = null;
-            _gl?.Dispose();
-            _gl = null;
-            throw;
-        }
+        // Delay allocation until there is a visible scene and a current context.
+        _renderFailed = false;
+        _submittedFrames = 0;
+        FrameStatistics = default;
+        GlErrorCount = 0;
     }
 
     protected override void OnOpenGlRender(GlInterface avaloniaGl, int framebuffer)
     {
         CancelNextFrameRequest();
-        if (!IsRenderingActive)
+        if (_renderFailed) return;
+        try
         {
-            // Visibility notifications do not make the GL context current.
-            // Use one final callback for cleanup, without updating the scene.
-            ReleaseDevice();
-            return;
+            if (!IsRenderingActive)
+            {
+                // Visibility notifications do not make the GL context current.
+                ReleaseDevice();
+                return;
+            }
+
+            RenderFrame(avaloniaGl, framebuffer);
         }
+        catch (Exception exception)
+        {
+            // Shader compilation, FBO allocation and driver entry point loading can
+            // all fail on the first draw. Wait for a fresh context before retrying.
+            _renderFailed = true;
+            ReleaseDevice();
+            SetError($"OpenGL rendering failed: {exception.Message}", exception);
+        }
+    }
+
+    private void RenderFrame(GlInterface avaloniaGl, int framebuffer)
+    {
         var prepareStarted = Stopwatch.GetTimestamp();
         var prepareAllocated = GC.GetAllocatedBytesForCurrentThread();
         if (_device is null)
-            InitializeDevice(avaloniaGl);
+        {
+            if (Scene is null) return;
+            _gl = GL.GetApi(avaloniaGl.GetProcAddress);
+            _device = new EffectDevice(_gl);
+            SetError(null);
+        }
 
         SwapSceneIfNeeded();
         SwapBackdropIfNeeded();
@@ -261,6 +270,8 @@ public class SilkEffectControl : OpenGlControlBase
             ? 0 : (presentationTimestamp - _lastPresentationTimestamp).TotalMilliseconds;
         _device.Render(_activeScene, frame, framebuffer, EffectColor.FromAvalonia(ClearColor),
             prepareMilliseconds, prepareBytes, _activeBackdrop);
+        if (CheckGlErrors && _gl!.GetError() != GLEnum.NoError)
+            GlErrorCount++;
         _submittedFrames++;
         _lastPresentationTimestamp = presentationTimestamp;
         var fps = interval > 0 ? 1000d / interval : 0;
@@ -393,12 +404,18 @@ public class SilkEffectControl : OpenGlControlBase
     {
         CancelNextFrameRequest();
         _device?.Abandon();
+        _gl?.Dispose();
+        _lastPixelSize = default;
+        _lastRenderScaling = 0;
+        _lastPresentationTimestamp = default;
+        FrameStatistics = default;
         _activeScene = null;
         _activeBackdrop = null;
         _device = null;
         _gl = null;
         _pacer.Reset();
-        SetError("The OpenGL context was lost. Avalonia will recreate the effect resources.");
+        // No GL calls are legal here. Request a new draw even for paused playback.
+        RenderOnce();
     }
 
     private void SwapSceneIfNeeded()

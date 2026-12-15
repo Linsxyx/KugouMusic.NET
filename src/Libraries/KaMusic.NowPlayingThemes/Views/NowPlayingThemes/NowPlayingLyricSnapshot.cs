@@ -8,7 +8,7 @@ using AvaloniaSilkEffects.Sonnet;
 namespace KugouAvaloniaPlayer.Views.NowPlayingThemes;
 
 /// <summary>One lyric revision, with lazily projected theme inputs. Line objects themselves are immutable.</summary>
-internal sealed class NowPlayingLyricSnapshot(IReadOnlyList<LyricLine> lines, double durationSeconds)
+public sealed class NowPlayingLyricSnapshot(IReadOnlyList<LyricLine> lines, double durationSeconds)
 {
     private IReadOnlyList<LumiereLine>? _lumiere;
     private IReadOnlyList<SonnetLine>? _sonnet;

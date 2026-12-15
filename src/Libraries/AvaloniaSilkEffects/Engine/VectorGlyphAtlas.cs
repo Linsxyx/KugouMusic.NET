@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Text;
 using AvaloniaSilkEffects.Gpu;
 using SkiaSharp;
 
@@ -129,6 +130,14 @@ internal sealed class VectorGlyphAtlas : IDisposable
 
     private static SKTypeface? MatchBestDisplayFamily(string? requestedFamily, SKFontStyle style, bool preferJapanese)
     {
+        if (OperatingSystem.IsAndroid())
+        {
+            // Android fallback families need not be addressable by their display names.
+            var face = SKFontManager.Default.MatchCharacter(null, style,
+                preferJapanese ? ["ja"] : ["zh-Hans"], preferJapanese ? 'あ' : '歌');
+            if (face is not null) return face;
+        }
+
         var candidates = preferJapanese ? JapaneseDisplayFonts : ChineseDisplayFonts;
         foreach (var name in candidates)
         {
@@ -167,10 +176,10 @@ internal sealed class VectorGlyphAtlas : IDisposable
         }
 
         string[] bcp47 = preferJapanese ? ["ja", "zh-Hans"] : ["zh-Hans", "ja"];
-        foreach (var ch in glyph)
+        foreach (var rune in glyph.EnumerateRunes())
         {
-            if (char.IsWhiteSpace(ch)) continue;
-            var matched = SKFontManager.Default.MatchCharacter(null, style, bcp47, ch);
+            if (Rune.IsWhiteSpace(rune)) continue;
+            var matched = SKFontManager.Default.MatchCharacter(null, style, bcp47, rune.Value);
             if (matched is not null)
                 return matched;
         }
@@ -180,9 +189,9 @@ internal sealed class VectorGlyphAtlas : IDisposable
 
     private static bool ContainsAllGlyphs(SKTypeface typeface, string text)
     {
-        foreach (var ch in text)
+        foreach (var rune in text.EnumerateRunes())
         {
-            if (!char.IsWhiteSpace(ch) && !typeface.ContainsGlyph(ch))
+            if (!Rune.IsWhiteSpace(rune) && !typeface.ContainsGlyph(rune.Value))
                 return false;
         }
         return true;
@@ -376,6 +385,12 @@ internal sealed class VectorGlyphAtlas : IDisposable
         c.Flush();
     }
 
+    public void Abandon()
+    {
+        _texture.Abandon();
+        Dispose();
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -385,5 +400,6 @@ internal sealed class VectorGlyphAtlas : IDisposable
             tf?.Dispose();
         _familyCache.Clear();
         _texture.Dispose();
+        _gpu.Resources.ReleaseTexture(_texture.Id);
     }
 }

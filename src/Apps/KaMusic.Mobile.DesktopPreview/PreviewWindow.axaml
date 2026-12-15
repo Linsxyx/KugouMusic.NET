@@ -12,6 +12,7 @@
           <TextBlock Text="设备" FontWeight="SemiBold" />
           <ComboBox x:Name="Devices" HorizontalAlignment="Stretch" />
           <TextBlock x:Name="Dimensions" Classes="caption" />
+          <ToggleSwitch x:Name="Landscape" Content="横屏" />
           <ToggleSwitch x:Name="SafeAreas" Content="模拟安全区" IsChecked="True" />
           <ToggleSwitch x:Name="Keyboard" Content="模拟键盘 · 300" />
           <Button x:Name="HardwareBack" Classes="secondary row" Content="←  硬件返回" />

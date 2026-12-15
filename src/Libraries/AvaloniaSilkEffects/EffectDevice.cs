@@ -15,11 +15,21 @@ public sealed class EffectDevice : IDisposable
     internal EffectDevice(GL gl)
     {
         Gpu = new GlGpuDevice(gl);
-        Primitives = new EffectPrimitiveRenderer(Gpu);
-        Textures = new EffectTextureCache(Gpu);
-        PostProcess = new PostProcessSettings();
-        _postProcessPipeline = new PostProcessPipeline(Gpu);
-        _renderContext = new EffectRenderContext(this, Primitives);
+        try
+        {
+            Primitives = new EffectPrimitiveRenderer(Gpu);
+            Textures = new EffectTextureCache(Gpu);
+            PostProcess = new PostProcessSettings();
+            _postProcessPipeline = new PostProcessPipeline(Gpu);
+            _renderContext = new EffectRenderContext(this, Primitives);
+        }
+        catch
+        {
+            Textures?.Dispose();
+            Primitives?.Dispose();
+            Gpu.Dispose();
+            throw;
+        }
     }
 
     internal GlGpuDevice Gpu { get; }

@@ -37,6 +37,7 @@ public partial class PreviewWindow : Window
         Devices.ItemsSource = Presets.Select(preset => preset.Name).ToArray();
         Devices.SelectedIndex = 0;
         Devices.SelectionChanged += (_, _) => ApplyViewport();
+        Landscape.IsCheckedChanged += (_, _) => ApplyViewport();
         SafeAreas.IsCheckedChanged += (_, _) => ApplyViewport();
         Keyboard.IsCheckedChanged += (_, _) => ApplyViewport();
         HardwareBack.Click += (_, _) => RaiseEvent(new RoutedEventArgs(BackRequestedEvent));
@@ -60,17 +61,23 @@ public partial class PreviewWindow : Window
         if (Devices.SelectedIndex < 0)
             return;
         var device = Presets[Devices.SelectedIndex];
-        Viewport.Width = device.Width;
-        Viewport.Height = device.Height;
+        var wide = Landscape.IsChecked == true;
+        Viewport.Width = wide ? device.Height : device.Width;
+        Viewport.Height = wide ? device.Width : device.Height;
         var safe = SafeAreas.IsChecked == true;
-        var top = safe ? device.Top : 0;
-        var bottom = safe ? device.Bottom : 0;
-        Dimensions.Text = $"{device.Width} × {device.Height}   ·   上 {top}   下 {bottom}";
-        VelaSafeArea.SetSimulatedInsets(Viewport, new Thickness(0, top, 0, bottom));
+        var top = safe && !wide ? device.Top : 0;
+        var side = safe && wide ? device.Top : 0;
+        var bottom = safe ? (wide ? 20 : device.Bottom) : 0;
+        Dimensions.Text = $"{Viewport.Width} × {Viewport.Height}   ·   " +
+            (wide ? $"两侧 {side}   下 {bottom}" : $"上 {top}   下 {bottom}");
+        VelaSafeArea.SetSimulatedInsets(Viewport, new Thickness(side, top, side, bottom));
         VelaSafeArea.SetSimulatedKeyboardHeight(Viewport, Keyboard.IsChecked == true ? 300 : 0);
         Camera.IsVisible = safe && Devices.SelectedIndex < 2;
-        Camera.Width = Devices.SelectedIndex == 0 ? 112 : 20;
-        Camera.Height = Devices.SelectedIndex == 0 ? 30 : 20;
+        Camera.HorizontalAlignment = wide ? Avalonia.Layout.HorizontalAlignment.Left : Avalonia.Layout.HorizontalAlignment.Center;
+        Camera.VerticalAlignment = wide ? Avalonia.Layout.VerticalAlignment.Center : Avalonia.Layout.VerticalAlignment.Top;
+        Camera.Margin = wide ? new Thickness(12, 0, 0, 0) : new Thickness(0, 12, 0, 0);
+        Camera.Width = Devices.SelectedIndex == 0 ? (wide ? 30 : 112) : 20;
+        Camera.Height = Devices.SelectedIndex == 0 ? (wide ? 112 : 30) : 20;
         HomeIndicator.IsVisible = safe;
         KeyboardOverlay.IsVisible = Keyboard.IsChecked == true;
     }

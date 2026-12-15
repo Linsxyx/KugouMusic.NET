@@ -24,6 +24,7 @@ public partial class MobileMainView : UserControl
     {
         _activeScroll = this;
         InitializeComponent();
+        SizeChanged += (_, _) => UpdatePlayerInsets();
         // ShaderFile searches the entry assembly and Vela.Glass. Both hosts load this view from a library.
         if (VelaShaderEffect.TryFromEmbeddedResource(Ambient.ShaderFile!, out var effect, out _, typeof(MobileMainView).Assembly))
             Ambient.ShaderCode = effect!.RawSource;
@@ -54,6 +55,7 @@ public partial class MobileMainView : UserControl
         if (DataContext is not MobileShellViewModel shell)
             return;
         _attached = shell;
+        UpdatePlayerInsets();
         _top = TopLevel.GetTopLevel(this);
         if (_top is not null)
             _top.BackRequested += OnBackRequested;
@@ -102,7 +104,17 @@ public partial class MobileMainView : UserControl
         else if (e.PropertyName == nameof(Shell.HasActiveTrack))
             UpdateChromeInsets();
         else if (e.PropertyName == nameof(Shell.IsNowPlayingExpanded))
+        {
+            UpdatePlayerInsets();
             (Application.Current as MobileApp)?.SyncSystemBars();
+        }
+    }
+
+    private void UpdatePlayerInsets()
+    {
+        // Let the expanded stage draw under the cutout. Its chrome owns the safe area.
+        ShellInsets.Edges = _attached?.IsNowPlayingExpanded == true && MobileNowPlayingView.IsLandscape(Bounds.Size)
+            ? VelaSafeAreaEdges.None : VelaSafeAreaEdges.Horizontal;
     }
 
     private void UpdateTabVisibility()

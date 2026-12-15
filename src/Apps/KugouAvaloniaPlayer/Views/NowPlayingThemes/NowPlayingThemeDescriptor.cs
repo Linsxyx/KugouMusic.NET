@@ -54,11 +54,11 @@ internal sealed class NowPlayingThemeDescriptor(
 /// </summary>
 public static class NowPlayingThemeCatalog
 {
-    public const string KomaThemeId = "koma";
-    public const string KomaColorModeKey = "colorMode";
-    public const string KomaCameraIntensityKey = "cameraIntensity";
-    public const string KomaPolarityFlipKey = "polarityFlip";
-    public const string KomaKineticFxKey = "kineticFx";
+    public const string KomaThemeId = KomaPlayback.KomaThemeId;
+    public const string KomaColorModeKey = KomaPlayback.KomaColorModeKey;
+    public const string KomaCameraIntensityKey = KomaPlayback.KomaCameraIntensityKey;
+    public const string KomaPolarityFlipKey = KomaPlayback.KomaPolarityFlipKey;
+    public const string KomaKineticFxKey = KomaPlayback.KomaKineticFxKey;
 
     private static readonly IReadOnlyList<INowPlayingThemeDescriptor> AllDescriptors =
     [

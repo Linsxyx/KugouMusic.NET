@@ -61,7 +61,6 @@ public sealed class KomaEffectScene : EffectScene
     private PixelSize _pixelSize = new(1280, 720);
     private double _time;
     private int _activeShotIndex = -1;
-    private bool _disposed;
 
     public KomaEffectScene(KomaSongContext song)
     {
@@ -89,6 +88,9 @@ public sealed class KomaEffectScene : EffectScene
 
     public override void Initialize(EffectDevice device)
     {
+        // A lost context invalidates atlas UVs, even if no deinit callback ran.
+        _atlas?.Abandon();
+        _layoutCache.Clear();
         base.Initialize(device);
         var gpu = device.Gpu;
         _atlas = new VectorGlyphAtlas(gpu);
@@ -1415,8 +1417,6 @@ public sealed class KomaEffectScene : EffectScene
 
     public override void DisposeGpuResources()
     {
-        if (_disposed) return;
-        _disposed = true;
         _layoutCache.Clear();
         _atlas?.Dispose();
         _spectrumTexture?.Dispose();

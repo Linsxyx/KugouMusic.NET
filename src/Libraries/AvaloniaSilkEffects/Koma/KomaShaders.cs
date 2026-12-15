@@ -42,7 +42,7 @@ internal static class KomaShaders
         void main() {
             vec2 uv = vUv;
             // 底部轻微托底阴影与四周微弱压暗（复现日系高调文字 PV 的实体纸面层次）
-            float bottomShade = smoothstep(0.20, 0.0, uv.y) * (uIsDark > 0.5 ? 0.35 : 0.62);
+            float bottomShade = (1.0 - smoothstep(0.0, 0.20, uv.y)) * (uIsDark > 0.5 ? 0.35 : 0.62);
             float radial = length((uv - 0.5) * vec2(1.15, 1.0));
             float edge = smoothstep(0.42, 1.08, radial) * 0.48;
             vec3 col = mix(uPaperColor.rgb, uEdgeColor.rgb, clamp(bottomShade + edge, 0.0, 1.0));
@@ -57,7 +57,7 @@ internal static class KomaShaders
 
             // 采样实时 64-bin FFT 频谱纹理：在底边极克制地映出一道呼吸频谱微光
             float spec = texture(uSpectrum, vec2(uv.x, 0.5)).g;
-            float specBand = smoothstep(0.18, 0.0, uv.y) * spec * (uIsDark > 0.5 ? 0.16 : 0.09);
+            float specBand = (1.0 - smoothstep(0.0, 0.18, uv.y)) * spec * (uIsDark > 0.5 ? 0.16 : 0.09);
             // 节拍瞬态在边缘极轻地呼吸出一丝点睛色
             float beatHalo = smoothstep(0.32, 1.05, radial) * (uBeat * 0.09 + uBass * 0.03) + specBand;
             col = mix(col, uAccentColor.rgb, clamp(beatHalo, 0.0, 0.18));

@@ -648,6 +648,16 @@ public sealed class MobileShellTests
                 Assert.Equal(new Thickness(0, preset.Top, 0, preset.Bottom), VelaSafeArea.GetSimulatedInsets(view));
             }
 
+            devices.SelectedIndex = 0;
+            var landscape = preview.GetControl<ToggleSwitch>("Landscape");
+            landscape.IsChecked = true;
+            preview.UpdateLayout();
+            Assert.Equal(new Size(852, 393), view.Bounds.Size);
+            Assert.Equal(new Thickness(59, 0, 59, 20), VelaSafeArea.GetSimulatedInsets(view));
+            landscape.IsChecked = false;
+            preview.UpdateLayout();
+            Assert.Equal(new Size(393, 852), view.Bounds.Size);
+            Assert.Equal(new Thickness(0, 59, 0, 34), VelaSafeArea.GetSimulatedInsets(view));
             preview.FindControl<ToggleSwitch>("SafeAreas")!.IsChecked = false;
             Assert.Equal(new Thickness(), VelaSafeArea.GetSimulatedInsets(view));
             preview.FindControl<ToggleSwitch>("Keyboard")!.IsChecked = true;
