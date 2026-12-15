@@ -6,50 +6,68 @@
              x:Class="KaMusic.Mobile.Controls.Core.MobileTrackList" x:DataType="core:MobileTrackList" x:Name="Tracks">
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+    <Style Selector="core|MobileTrackList.immersive ScrollViewer#Scroller">
+      <Setter Property="VerticalScrollBarVisibility" Value="Hidden" />
+    </Style>
+    <Style Selector="core|MobileTrackList.immersive StackPanel.tracks">
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="core|MobileTrackList.immersive StackPanel#Body">
+      <Setter Property="Background" Value="{DynamicResource VelaSurfaceBrush}" />
+    </Style>
+    <Style Selector="core|MobileTrackList.immersive Grid#DefaultActions">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="core|MobileTrackList.immersive ItemsControl#Rows">
+      <Setter Property="Margin" Value="12,0,8,12" />
+    </Style>
   </UserControl.Styles>
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled" Classes.tab-scroll="{Binding #Tracks.(v:VelaMobileChrome.TrackScroll)}">
+  <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" Classes.tab-scroll="{Binding #Tracks.(v:VelaMobileChrome.TrackScroll)}">
     <StackPanel Classes="tracks">
       <ContentControl Content="{Binding #Tracks.Header}" HorizontalContentAlignment="Stretch" />
-      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="4,8">
-        <Button Classes="primary" MinHeight="44" Padding="12,8" CornerRadius="22" HorizontalAlignment="Stretch"
-                Click="PlayAll" IsEnabled="{Binding !!#Rows.ItemCount}" AutomationProperties.Name="播放全部">
-          <StackPanel Orientation="Horizontal" Spacing="7">
-            <PathIcon Width="13" Height="14" Foreground="{DynamicResource VelaAccentForegroundBrush}" Data="M1 1L13 8L1 15Z" />
-            <TextBlock Text="播放全部" FontWeight="SemiBold" />
+      <StackPanel x:Name="Body">
+        <Grid x:Name="DefaultActions" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="4,8">
+          <Button Classes="primary" MinHeight="44" Padding="12,8" CornerRadius="22" HorizontalAlignment="Stretch"
+                  Click="PlayAll" IsEnabled="{Binding !!#Rows.ItemCount}" AutomationProperties.Name="播放全部">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <PathIcon Width="13" Height="14" Foreground="{DynamicResource VelaAccentForegroundBrush}" Data="M1 1L13 8L1 15Z" />
+              <TextBlock Text="播放全部" FontWeight="SemiBold" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="1" Classes="secondary" MinHeight="44" Padding="12,8" CornerRadius="22"
+                  Content="{Binding #Tracks.CollectLabel}" Command="{Binding #Tracks.CollectCommand}"
+                  IsVisible="{Binding #Tracks.CollectCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <Button Grid.Column="2" Classes="ghost" MinHeight="44" Padding="12,8" CornerRadius="22"
+                  Content="批量" Click="ShowBatch" IsEnabled="{Binding !!#Rows.ItemCount}" />
+        </Grid>
+        <StackPanel IsVisible="{Binding !#Rows.ItemCount}">
+          <StackPanel Margin="8,18" Spacing="14" IsVisible="{Binding #Tracks.IsLoading}">
+            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
+            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
+            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
           </StackPanel>
-        </Button>
-        <Button Grid.Column="1" Classes="secondary" MinHeight="44" Padding="12,8" CornerRadius="22"
-                Content="{Binding #Tracks.CollectLabel}" Command="{Binding #Tracks.CollectCommand}"
-                IsVisible="{Binding #Tracks.CollectCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
-        <Button Grid.Column="2" Classes="ghost" MinHeight="44" Padding="12,8" CornerRadius="22"
-                Content="批量" Click="ShowBatch" IsEnabled="{Binding !!#Rows.ItemCount}" />
-      </Grid>
-      <StackPanel IsVisible="{Binding !#Rows.ItemCount}">
-        <StackPanel Margin="8,18" Spacing="14" IsVisible="{Binding #Tracks.IsLoading}">
-          <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
-          <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
-          <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
+          <v:VelaEmptyState Margin="0,18" Title="{Binding #Tracks.EmptyTitle}" IsVisible="{Binding !#Tracks.IsLoading}" />
         </StackPanel>
-        <v:VelaEmptyState Margin="0,18" Title="{Binding #Tracks.EmptyTitle}" IsVisible="{Binding !#Tracks.IsLoading}" />
+        <ItemsControl x:Name="Rows" ItemsSource="{Binding #Tracks.Songs}" ContainerIndexChanged="OnIndexChanged">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SongItem"><core:MobileSongRow /></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Classes="secondary" HorizontalAlignment="Stretch" CornerRadius="22" Margin="6,12" MinHeight="44"
+                Content="加载更多" Command="{Binding #Tracks.LoadMoreCommand}" IsEnabled="{Binding !#Tracks.IsLoading}">
+          <Button.IsVisible>
+            <MultiBinding Converter="{x:Static core:MobileTrackList.CanPage}">
+              <Binding Path="#Tracks.LoadedCount" />
+              <Binding Path="#Rows.ItemCount" />
+              <Binding Path="#Tracks.PageSize" />
+              <Binding Path="#Tracks.LoadMoreCommand" />
+            </MultiBinding>
+          </Button.IsVisible>
+        </Button>
       </StackPanel>
-      <ItemsControl x:Name="Rows" ItemsSource="{Binding #Tracks.Songs}" ContainerIndexChanged="OnIndexChanged">
-        <ItemsControl.ItemsPanel>
-          <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
-        </ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate>
-          <DataTemplate x:DataType="vm:SongItem"><core:MobileSongRow /></DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-      <Button Classes="secondary" HorizontalAlignment="Stretch" CornerRadius="22" Margin="6,12" MinHeight="44"
-              Content="加载更多" Command="{Binding #Tracks.LoadMoreCommand}" IsEnabled="{Binding !#Tracks.IsLoading}">
-        <Button.IsVisible>
-          <MultiBinding Converter="{x:Static core:MobileTrackList.CanPage}">
-            <Binding Path="#Rows.ItemCount" />
-            <Binding Path="#Tracks.PageSize" />
-            <Binding Path="#Tracks.LoadMoreCommand" />
-          </MultiBinding>
-        </Button.IsVisible>
-      </Button>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

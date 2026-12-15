@@ -8,8 +8,7 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
   <Grid>
-    <v:VelaPullToRefresh RefreshCommand="{Binding LoadTagsCommand}" IsRefreshing="{Binding IsLoading, Mode=OneWay}"
-                         IsVisible="{Binding !IsShowingSongs}">
+    <v:VelaPullToRefresh RefreshCommand="{Binding LoadTagsCommand}" IsRefreshing="{Binding IsLoading, Mode=OneWay}">
       <ScrollViewer x:Name="Browse">
         <StackPanel Margin="10,8,10,24" Spacing="12">
           <ScrollViewer Classes="shelf" Margin="6,0" IsVisible="{Binding !!Categories.Count}">
@@ -51,16 +50,5 @@
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>
-    <core:MobileTrackList IsVisible="{Binding IsShowingSongs}" Songs="{Binding SelectedPlaylistSongs}"
-                          IsLoading="{Binding IsLoadingMoreSongs}" LoadMoreCommand="{Binding LoadMoreSongsCommand}"
-                          PageSize="200" CollectLabel="收藏歌单" CollectCommand="{Binding CollectPlaylistCommand}">
-      <core:MobileTrackList.Header>
-        <StackPanel Margin="4,4,4,8" Spacing="6">
-          <Button Classes="ghost touch" Command="{Binding GoBackCommand}" Content="‹  主题歌单" />
-          <core:MobileMediaInfo Classes="hero" DataContext="{Binding SelectedPlaylist}" Artwork="{Binding Cover}"
-                                Title="{Binding Name}" Subtitle="{Binding CreatorName}" />
-        </StackPanel>
-      </core:MobileTrackList.Header>
-    </core:MobileTrackList>
   </Grid>
 </UserControl>

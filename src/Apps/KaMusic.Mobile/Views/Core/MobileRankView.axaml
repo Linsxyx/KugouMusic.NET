@@ -8,7 +8,7 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
   <Grid>
-    <Grid RowDefinitions="Auto,*" IsVisible="{Binding !IsShowingSongs}" Margin="12,8,12,0">
+    <Grid RowDefinitions="Auto,*" Margin="12,8,12,0">
       <ScrollViewer Classes="shelf" Margin="4,0,4,12" IsVisible="{Binding !!RankSections.Count}">
         <v:VelaSegmentedControl x:Name="RankCategories" ItemsSource="{Binding RankSections}"
                                 SelectionMode="AlwaysSelected" SelectedIndex="0">
@@ -40,17 +40,5 @@
         </v:VelaEmptyState>
       </Grid>
     </Grid>
-    <core:MobileTrackList IsVisible="{Binding IsShowingSongs}" Songs="{Binding SelectedRankSongs}" IsRanked="True"
-                          IsLoading="{Binding IsLoadingMore}" LoadMoreCommand="{Binding LoadMoreCommand}" PageSize="100">
-      <core:MobileTrackList.Header>
-        <StackPanel Margin="4,4,4,6" Spacing="6">
-          <Button Classes="ghost touch" Content="‹  全部榜单" Command="{Binding GoBackCommand}" />
-          <Border Classes="feature" Padding="14">
-            <core:MobileMediaInfo Classes="hero" DataContext="{Binding SelectedRank}" Artwork="{Binding Cover}" Title="{Binding Name}"
-                                  Subtitle="{Binding $parent[core:MobileTrackList].Songs.Count, StringFormat='已加载 {0} 首'}" />
-          </Border>
-        </StackPanel>
-      </core:MobileTrackList.Header>
-    </core:MobileTrackList>
   </Grid>
 </UserControl>

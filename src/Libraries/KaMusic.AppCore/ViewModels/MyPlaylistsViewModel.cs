@@ -425,7 +425,8 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
         }
         finally
         {
-            IsLoadingMore = false;
+            if (loadVersion == _playlistLoadVersion)
+                IsLoadingMore = false;
         }
     }
 
@@ -520,10 +521,14 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
     {
         if (SelectedPlaylist == null || SelectedPlaylist.Type != PlaylistType.Album) return;
 
+        var playlist = SelectedPlaylist;
+        var version = _playlistLoadVersion;
         IsLoadingMore = true;
         try
         {
-            var songs = await _albumClient.GetSongsAsync(SelectedPlaylist.Id, _currentPage, 50);
+            var songs = await _albumClient.GetSongsAsync(playlist.Id, _currentPage, 50);
+            if (!IsCurrentPlaylistLoad(playlist, version))
+                return;
             if (songs == null)
             {
                 _currentPage = Math.Max(1, _currentPage - 1);
@@ -553,11 +558,13 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
         }
         catch (Exception)
         {
-            _currentPage = Math.Max(1, _currentPage - 1);
+            if (IsCurrentPlaylistLoad(playlist, version))
+                _currentPage = Math.Max(1, _currentPage - 1);
         }
         finally
         {
-            IsLoadingMore = false;
+            if (version == _playlistLoadVersion)
+                IsLoadingMore = false;
         }
     }
 

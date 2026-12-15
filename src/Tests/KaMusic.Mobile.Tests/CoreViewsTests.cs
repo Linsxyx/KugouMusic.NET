@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -371,7 +372,7 @@ public sealed class CoreViewsTests
         detail.Songs.Add(Track(1));
         host.Check<MobileCollectionDetailView>(detail);
         Assert.Contains(host.Visible<Button>(), button => button.Command == detail.CollectCommand);
-        host.Tap(host.Visible<Button>().Single(button => button.Content as string == "批量"));
+        host.Tap(host.Visible<Button>().Single(button => AutomationProperties.GetName(button) == "批量管理"));
         var list = host.Visible<ListBox>().Single(box => box.DataContext is SongBatchActionDialogViewModel);
         Assert.Single(list.Items);
     }
@@ -569,7 +570,7 @@ public sealed class CoreViewsTests
         rank.IsShowingSongs = true;
         rank.SelectedRankSongs.AddRange(Enumerable.Range(1, 500).Select(Track));
         host.Shell.Navigation.PushPage(rank);
-        host.Check<MobileRankView>(rank);
+        host.Check<MobileCollectionDetailView>(rank);
         var rows = host.Visible<MobileSongRow>().ToList();
         Assert.InRange(rows.Count, 3, 45);
         for (var i = 0; i < 3; i++)
@@ -584,6 +585,29 @@ public sealed class CoreViewsTests
         host.Layout();
         var last = host.Visible<MobileSongRow>().Single(row => ReferenceEquals(row.DataContext, rank.SelectedRankSongs[^1]));
         Assert.Equal("500", last.FindControl<TextBlock>("Rank")!.Text);
+    }
+
+    [AvaloniaFact]
+    public void RankFilterKeepsPaginationAttachedToTheCompleteSource()
+    {
+        using var host = new Host();
+        var rank = host.Shell.Rank;
+        host.Shell.Navigation.PushPage(rank);
+        rank.SelectedRank = new RankItem { Name = "热榜" };
+        rank.IsShowingSongs = true;
+        rank.SelectedRankSongs.AddRange(Enumerable.Range(1, 100).Select(Track));
+        var detail = host.Check<MobileCollectionDetailView>(rank);
+        var tracks = detail.GetControl<MobileTrackList>("Tracks");
+        var more = Assert.Single(host.Visible<Button>(), button => button.Command == rank.LoadMoreCommand);
+        host.Tap(detail.GetControl<Button>("Search"));
+        detail.GetControl<TextBox>("SongQuery").Text = "第 1 首";
+        host.Layout();
+        Assert.Single(tracks.Songs!);
+        Assert.True(more.IsEffectivelyVisible);
+        rank.SelectedRankSongs.Add(Track(1));
+        host.Layout();
+        Assert.Equal(2, tracks.Songs!.Count);
+        Assert.False(more.IsEffectivelyVisible);
     }
 
     [AvaloniaFact]
@@ -604,6 +628,85 @@ public sealed class CoreViewsTests
         Assert.Same(collected, Assert.Single(list.Items));
         shell.Library.Items.Remove(collected);
         Assert.Empty(list.Items);
+    }
+
+    [AvaloniaFact]
+    public void LibraryUsesCoverGridCompactRowsAndLiveSourceShortcuts()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        var liked = new PlaylistItem { Name = "喜欢", IsLikePlaylist = true, Count = 12 };
+        shell.Library.Items.AddRange([liked, new PlaylistItem { Name = "自建", Type = PlaylistType.Online, Count = 3 }]);
+        shell.SelectedTabIndex = 2;
+        var page = host.Check<MobileLibraryView>(shell.Library);
+        Button Named(string name) => Assert.Single(host.Visible<Button>(), b => AutomationProperties.GetName(b) == name);
+        Assert.Same(shell.Library.ImportExternalPlaylistCommand, Named("导入歌单").Command);
+        shell.Library.IsImportingExternalPlaylist = true;
+        Assert.False(Named("导入歌单").IsEffectivelyEnabled);
+        Assert.Same(shell.Library.ShowCreatePlaylistDialogCommand, Named("新建歌单").Command);
+        Assert.Same(shell.Profile.OpenLocalMusicCommand, Named("本地与 Jellyfin").Command);
+        Assert.Same(shell.Profile.OpenCloudCommand, Named("我的云盘").Command);
+        Assert.Equal(56, Named("我的云盘").Bounds.Height);
+        Assert.Equal(44, Named("播放我喜欢的音乐").Bounds.Width);
+        liked.Count = 19;
+        Assert.Equal("19 首歌曲", page.GetControl<TextBlock>("LikedCount").Text);
+        var cards = page.GetControl<ItemsControl>("Playlists");
+        Assert.Equal(2, Assert.IsType<Avalonia.Controls.Primitives.UniformGrid>(cards.ItemsPanelRoot).Columns);
+        Assert.Contains(host.Visible<TextBlock>(), t => t.Text == "3 首");
+        host.Tap(Named("切换视图"));
+        Assert.IsType<VirtualizingStackPanel>(cards.ItemsPanelRoot);
+        Assert.Equal("3 首歌曲", Assert.Single(host.Visible<MobileMediaInfo>()).Subtitle);
+        host.Tap(Named("切换视图"));
+        Assert.Equal(2, Assert.IsType<Avalonia.Controls.Primitives.UniformGrid>(cards.ItemsPanelRoot).Columns);
+        shell.Library.Items.Clear();
+        host.Layout();
+        Assert.Same(shell.Profile.OpenLoginCommand, Assert.Single(host.Visible<Button>(), b => b.Content is "登录同步歌单").Command);
+        shell.Profile.IsLoggedIn = true;
+        host.Layout();
+        Assert.Same(shell.Library.ShowCreatePlaylistDialogCommand, Assert.Single(host.Visible<Button>(), b => b.Content is "新建歌单").Command);
+        host.Tap(page.GetControl<VelaSegmentedControl>("LibraryTabs").ContainerFromIndex(1)!);
+        host.Tap(Assert.Single(host.Visible<Button>(), b => b.Content is "去发现好歌"));
+        Assert.Equal(0, shell.SelectedTabIndex);
+    }
+
+    [AvaloniaFact]
+    public void ImmersiveActionsFilterTheLiveSourceAndShuffleWithoutReorderingIt()
+    {
+        using var host = new Host();
+        var card = new DiscoverTopCard { Title = "精选" };
+        var songs = Enumerable.Range(1, 12).Select(Track).ToArray();
+        songs[0].Singer = "Echo";
+        songs[1].AlbumName = "Ocean";
+        card.Songs.AddRange(songs);
+        host.Shell.Discover.OpenTopCardCommand.Execute(card);
+        var detail = host.Check<MobileCollectionDetailView>(host.Shell.Discover);
+        var query = detail.GetControl<TextBox>("SongQuery");
+        var tracks = detail.GetControl<MobileTrackList>("Tracks");
+        Assert.Equal(new Size(112, 112), detail.GetControl<Border>("HeroCover").Bounds.Size);
+        var pills = host.Visible<Button>().Where(b => b.Classes.Contains("pill")).ToArray();
+        Assert.Equal(2, pills.Length);
+        Assert.All(pills, pill => Assert.Equal(38, pill.Bounds.Height));
+        Assert.InRange(Math.Abs(pills[0].Bounds.Width - pills[1].Bounds.Width), 0, 1);
+        Assert.Equal(393, detail.GetControl<MobileTrackList>("Tracks").GetControl<ScrollViewer>("Scroller").Viewport.Width);
+        var row = host.Visible<MobileSongRow>().First();
+        Assert.Equal(new Size(46, 46), Assert.Single(row.GetVisualDescendants().OfType<Image>()).Bounds.Size);
+        host.Tap(detail.GetControl<Button>("Search"));
+        Assert.True(query.IsVisible);
+        foreach (var (text, index) in new[] { ("echo", 0), ("Ocean", 1), ("第 3 首", 2) })
+        {
+            query.Text = text;
+            host.Layout();
+            Assert.Same(songs[index], Assert.Single(tracks.Songs!));
+        }
+        host.Tap(detail.GetControl<Button>("Search"));
+        Assert.False(query.IsVisible);
+        Assert.Equal(songs, tracks.Songs);
+        host.Tap(detail.GetControl<Button>("Shuffle"));
+        var queue = host.Shell.Player.DisplayPlaybackQueue;
+        Assert.Equal(songs.OrderBy(song => song.Hash), queue.OrderBy(song => song.Hash));
+        Assert.Equal(songs, host.Shell.Discover.SelectedDetailSongs);
+        host.Tap(detail.GetControl<Button>("More"));
+        Assert.Contains(Assert.Single(host.Visible<VelaActionSheet>()).Items, item => item.Title == "批量管理");
     }
 
     private static SongItem Track(int index) => new()

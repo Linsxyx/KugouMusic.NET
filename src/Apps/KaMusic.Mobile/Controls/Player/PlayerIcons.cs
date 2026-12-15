@@ -19,13 +19,13 @@ public static class PlayerIcons
     public static Geometry Moon { get; } = Geometry.Parse("M10 1A11 11 0 1 0 23 14A10 10 0 0 1 10 1ZM7 4A12 12 0 0 0 20 17A9 9 0 1 1 7 4Z");
     public static Geometry Check { get; } = Geometry.Parse("M2 12L4 10L9 15L20 4L22 6L9 19Z");
     private const string HeartShape = "M12 22L3 13C-4 5 6 -2 12 5C18 -2 28 5 21 13Z";
-    private static readonly Geometry Heart = Geometry.Parse(HeartShape);
+    public static readonly Geometry Heart = Geometry.Parse(HeartShape);
     private static readonly Geometry HeartOutline = Geometry.Parse(HeartShape +
         "M12 19L19.5 11.5C24.5 6 18 1 13.5 6.5L12 8L10.5 6.5C6 1 -0.5 6 4.5 11.5Z");
     private const string LoopShape = "M1 12V9Q1 4 6 4H16V1L22 5L16 9V6H6Q3 6 3 9V12ZM23 12V15Q23 20 18 20H8V23L2 19L8 15V18H18Q21 18 21 15V12Z";
     private static readonly Geometry Loop = Geometry.Parse(LoopShape);
     private static readonly Geometry Single = Geometry.Parse(LoopShape + " M9 10L12 8H13.5V16H11.5V10.8L10 12Z");
-    private static readonly Geometry Shuffle = Geometry.Parse("M1 5H4C11 5 13 17 18 17V14L24 18L18 22V19C10 19 9 7 4 7H1ZM1 17H4Q6 17 9 13L10.5 15Q7 19 4 19H1ZM13 9Q16 5 18 5V2L24 6L18 10V7Q17 7 14.5 11Z");
+    public static readonly Geometry Shuffle = Geometry.Parse("M1 5H4C11 5 13 17 18 17V14L24 18L18 22V19C10 19 9 7 4 7H1ZM1 17H4Q6 17 9 13L10.5 15Q7 19 4 19H1ZM13 9Q16 5 18 5V2L24 6L18 10V7Q17 7 14.5 11Z");
 
     public static FuncValueConverter<bool, Geometry> PlayPause { get; } = new(playing => playing ? Pause : Play);
     public static FuncValueConverter<bool, Geometry> Favorite { get; } = new(liked => liked ? Heart : HeartOutline);

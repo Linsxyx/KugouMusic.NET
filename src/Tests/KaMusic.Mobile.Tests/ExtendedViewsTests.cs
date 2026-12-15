@@ -12,6 +12,7 @@ using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Extended;
+using KaMusic.Mobile.Views.Core;
 using KaMusic.Mobile.Views.Player;
 using KuGou.Net.Abstractions;
 using KugouAvaloniaPlayer.Models;
@@ -29,6 +30,29 @@ namespace KaMusic.Mobile.Tests;
 
 public sealed class ExtendedViewsTests
 {
+    [AvaloniaFact]
+    public void QuickBarKeepsFourAccessibleShortcutsInOneRow()
+    {
+        using var host = new Host();
+        var bar = host.Find<MobileProfileView>().GetControl<Border>("QuickBar");
+        var buttons = Assert.IsType<Grid>(bar.Child).Children.Cast<Button>().ToArray();
+        Assert.InRange(bar.Bounds.Height, 86, 92);
+        Assert.Equal(["播放历史与统计", "均衡器与音效", "音乐云盘", "本地与 Jellyfin"], buttons.Select(AutomationProperties.GetName));
+        Assert.Equal(["听歌足迹", "均衡音效", "音乐云盘", "本地音乐"], buttons.Select(button =>
+            button.GetVisualDescendants().OfType<TextBlock>().First().Text));
+        Assert.All(buttons, button =>
+        {
+            Assert.Equal(buttons[0].Bounds.Y, button.Bounds.Y);
+            Assert.InRange(button.Bounds.Width, 86, 89);
+            var disc = Assert.Single(button.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("disc"));
+            Assert.Equal(new Size(38, 38), disc.Bounds.Size);
+            var status = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>(),
+                text => text.IsEffectivelyVisible && text.Classes.Contains("byline"));
+            Assert.Equal(11, status.FontSize);
+            Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, status.TextWrapping);
+        });
+    }
+
     [AvaloniaFact]
     public void GuestProfileHasOneShortcutPerFeatureAndOpensAllFiveDetails()
     {
@@ -348,7 +372,9 @@ public sealed class ExtendedViewsTests
         Assert.True(host.Shell.Navigation.PopPage());
         host.Layout();
         var profile = host.Find<MobileProfileView>();
-        var summary = Assert.Single(profile.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "空间音效已关\n自动适配设备");
+        var summary = Assert.Single(profile.GetVisualDescendants().OfType<Button>(),
+            button => button.Command == host.Profile.OpenEqualizerCommand);
+        Assert.Equal("空间音效已关\n自动适配设备", AutomationProperties.GetHelpText(summary));
         host.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试歌曲" };
         host.Shell.OpenNowPlayingCommand.Execute(null);
         host.Layout();
@@ -368,7 +394,7 @@ public sealed class ExtendedViewsTests
         host.Tap(effects);
         host.TapAction("耳机空间环绕 (3D)");
         Assert.Equal("空间音效 · 3D", effects.Content);
-        Assert.Equal("空间音效已开\n耳机空间环绕 (3D)", summary.Text);
+        Assert.Equal("空间音效已开\n耳机空间环绕 (3D)", AutomationProperties.GetHelpText(summary));
         Assert.Equal(AudioChannelMode.HeadphoneSpatial, SettingsManager.Settings.AudioChannelMode);
         host.Tap(effects);
         Assert.Equal("耳机空间环绕 (3D)", Assert.Single(host.Find<VelaActionSheet>().Items, i => i.Icon == PlayerIcons.Check).Title);
@@ -475,9 +501,12 @@ public sealed class ExtendedViewsTests
         local.SelectedPlaylist = local.FilteredPlaylists[0];
         local.IsShowingSongs = true;
         local.SelectedPlaylistSongs.AddRange([first, next]);
-        localPage.FindControl<TextBox>("SongQuery")!.Text = "山间";
         host.Layout();
-        var localTracks = localPage.FindControl<MobileTrackList>("LocalTracks")!;
+        var detail = host.Find<MobileCollectionDetailView>();
+        host.Tap(detail.GetControl<Button>("Search"));
+        detail.GetControl<TextBox>("SongQuery").Text = "山间";
+        host.Layout();
+        var localTracks = detail.GetControl<MobileTrackList>("Tracks");
         Assert.Same(next, Assert.Single(localTracks.Songs!));
         Assert.Contains(localTracks.GetVisualDescendants().OfType<Button>(), b =>
             b.Command == host.Shell.ShowSongActionsCommand && ReferenceEquals(b.CommandParameter, next));

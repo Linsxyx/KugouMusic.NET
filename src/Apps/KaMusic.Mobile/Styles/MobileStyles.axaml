@@ -23,6 +23,11 @@
           <SolidColorBrush x:Key="MobileDetailBrush" Color="#21192C" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
+      <LinearGradientBrush x:Key="LikedGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Color="#FF9688" Offset="0" />
+        <GradientStop Color="#F54573" Offset="0.65" />
+        <GradientStop Color="#DB356A" Offset="1" />
+      </LinearGradientBrush>
       <DataTemplate x:Key="MobileSongTemplate" x:DataType="vm:SongItem">
         <Grid ColumnDefinitions="*,Auto">
           <Button Classes="ghost row" Command="{Binding $parent[views:MobileMainView].Shell.Player.PlaySongCommand}"

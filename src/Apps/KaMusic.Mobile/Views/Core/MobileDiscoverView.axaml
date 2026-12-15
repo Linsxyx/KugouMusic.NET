@@ -62,8 +62,7 @@
   <Grid>
     <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="发现" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
                          UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
-                         ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}"
-                         IsVisible="{Binding !IsShowingSongs}">
+                         ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}">
       <v:VelaNavigationBar.TrailingContent>
         <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"
                 Click="OpenProfile" AutomationProperties.Name="我的账户">
@@ -76,7 +75,7 @@
         </Button>
       </v:VelaNavigationBar.TrailingContent>
     </v:VelaNavigationBar>
-    <v:VelaPullToRefresh IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding RefreshDiscoveryCommand}"
+    <v:VelaPullToRefresh RefreshCommand="{Binding RefreshDiscoveryCommand}"
                          IsRefreshing="{Binding RefreshDiscoveryCommand.IsRunning, Mode=OneWay}">
       <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
         <StackPanel Spacing="16">
@@ -313,20 +312,5 @@
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>
-    <DockPanel IsVisible="{Binding IsShowingSongs}">
-      <v:VelaNavigationBar DockPanel.Dock="Top" ShowBackButton="True" BackCommand="{Binding GoBackCommand}"
-                           Title="发现" UseGlassChrome="True" SurfaceMaterial="LiquidGlass" />
-      <core:MobileTrackList x:Name="TabTracks" v:VelaMobileChrome.TrackScroll="True"
-                            Songs="{Binding SelectedDetailSongs}"
-                            IsLoading="{Binding IsLoadingMoreSongs}" LoadMoreCommand="{Binding LoadMoreSongsCommand}" PageSize="200">
-        <core:MobileTrackList.Header>
-          <StackPanel Margin="4,8" Spacing="10">
-            <Button HorizontalAlignment="Right" Classes="secondary touch" Content="收藏歌单" Command="{Binding CollectPlaylistCommand}"
-                    IsVisible="{Binding CanCollectSelectedPlaylist}" />
-            <core:MobileMediaInfo Classes="hero" Artwork="{Binding DetailCover}" Title="{Binding DetailTitle}" Subtitle="{Binding DetailSubtitle}" />
-          </StackPanel>
-        </core:MobileTrackList.Header>
-      </core:MobileTrackList>
-    </DockPanel>
   </Grid>
 </UserControl>

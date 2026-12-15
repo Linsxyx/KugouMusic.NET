@@ -37,7 +37,7 @@ public partial class MobileSongRow : UserControl
         if (song == shell.Player.CurrentPlayingSong)
             shell.Player.ToggleLikeCommand.Execute(null);
         else
-            shell.ShowSongActionsCommand.Execute(song);
+            _ = shell.SongInteractions.ToggleFavoriteAsync(song);
     }
 
     protected override void OnDataContextChanged(EventArgs e)

@@ -58,7 +58,11 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
     public override string DisplayName => DetailTitle;
     public override string Icon => "/Assets/Search.svg";
 
+    public int PageSize => _detailType == DetailType.Album ? AlbumSongPageSize : PlaylistSongPageSize;
     public bool CanCollect => _detailType is DetailType.Playlist or DetailType.Album;
+    public bool HasCollectionId => _detailType == DetailType.Album
+        ? _albumId > 0 && !string.IsNullOrWhiteSpace(DetailTitle)
+        : !string.IsNullOrWhiteSpace(_playlistGlobalId);
     public string CollectTooltip => _detailType == DetailType.Album ? "收藏专辑" : "收藏歌单";
 
     private OnlineCollectionDetailViewModel(

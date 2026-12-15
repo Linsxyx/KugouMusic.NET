@@ -35,6 +35,8 @@ public sealed class MobileSongInteractionService(
         ], new TextBlock { Text = song.DisplayTitle, FontSize = 18 });
     }
 
+    internal Task ToggleFavoriteAsync(SongItem song) => ToggleFavoriteAsync(song, favorites.IsLiked(song.Hash));
+
     private async Task ToggleFavoriteAsync(SongItem song, bool liked)
     {
         var result = await favorites.ToggleLikeAsync(song, liked);

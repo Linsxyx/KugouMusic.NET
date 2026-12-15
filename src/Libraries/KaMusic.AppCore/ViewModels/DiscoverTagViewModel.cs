@@ -54,6 +54,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
     private readonly PlaylistClient _playlistClient;
     private readonly IKugouToastManager _toastManager;
     private bool _hasMoreSongs = true;
+    private int _songRequestVersion;
     private int _playlistLoadVersion;
     private int _songPage = 1;
     private bool _suppressSelectionChanged;
@@ -295,19 +296,19 @@ public partial class DiscoverTagViewModel : PageViewModelBase
     [RelayCommand]
     private async Task CollectPlaylist()
     {
-        if (SelectedPlaylist is null || string.IsNullOrWhiteSpace(SelectedPlaylist.GlobalId))
+        if (SelectedPlaylist is not { } playlist || string.IsNullOrWhiteSpace(playlist.GlobalId))
             return;
 
         try
         {
-            var result = await _playlistClient.CollectPlaylistAsync(SelectedPlaylist.Name, SelectedPlaylist.GlobalId);
+            var result = await _playlistClient.CollectPlaylistAsync(playlist.Name, playlist.GlobalId);
             if (result != null)
             {
                 _messenger.Send(new PlaylistCollectionChangedEvent(PlaylistChangeKind.Created));
                 _toastManager.CreateToast()
                     .OfType(NotificationType.Success)
                     .WithTitle("收藏成功")
-                    .WithContent($"已将「{SelectedPlaylist.Name}」收藏到我的歌单")
+                    .WithContent($"已将「{playlist.Name}」收藏到我的歌单")
                     .Dismiss().After(TimeSpan.FromSeconds(3))
                     .Dismiss().ByClicking()
                     .Queue();
@@ -348,10 +349,17 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         if (SelectedPlaylist == null)
             return;
 
+        // A late page must not repopulate a closed detail or a newer selection.
+        var version = ++_songRequestVersion;
+        var selection = SelectedPlaylist;
+        bool IsCurrent() => IsShowingSongs && version == _songRequestVersion && selection == SelectedPlaylist;
         IsLoadingMoreSongs = true;
         try
         {
             var data = await _playlistClient.GetSongsAsync(SelectedPlaylist.GlobalId, _songPage, PlaylistSongPageSize);
+            if (!IsCurrent())
+                return;
+
             if (data == null)
             {
                 _logger.LogWarning("LoadMoreSongs returned null response. playlist={Playlist} page={Page}",
@@ -386,11 +394,13 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         }
         catch
         {
-            _songPage--;
+            if (IsCurrent())
+                _songPage--;
         }
         finally
         {
-            IsLoadingMoreSongs = false;
+            if (version == _songRequestVersion)
+                IsLoadingMoreSongs = false;
         }
     }
 

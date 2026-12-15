@@ -4,6 +4,8 @@ namespace KaMusic.Mobile.Controls;
 
 public static class MobileIcons
 {
+    public static Geometry MoreVertical { get; } = Geometry.Parse(
+        "M2 0A2 2 0 1 1 2 4A2 2 0 1 1 2 0ZM2 8A2 2 0 1 1 2 12A2 2 0 1 1 2 8ZM2 16A2 2 0 1 1 2 20A2 2 0 1 1 2 16Z");
     public static Geometry Discover { get; } = Geometry.Parse(
         "M12 1A11 11 0 1 0 12 23A11 11 0 1 0 12 1ZM17.6 6.4L14 14L6.4 17.6L10 10ZM12 10.8A1.2 1.2 0 1 0 12 13.2A1.2 1.2 0 1 0 12 10.8Z");
     public static Geometry Radio { get; } = Geometry.Parse(

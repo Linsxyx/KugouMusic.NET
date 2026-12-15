@@ -25,6 +25,8 @@ public partial class MobileTrackList : UserControl
         AvaloniaProperty.Register<MobileTrackList, string>(nameof(CollectLabel), "收藏");
     public static readonly StyledProperty<ICommand?> LoadMoreCommandProperty =
         AvaloniaProperty.Register<MobileTrackList, ICommand?>(nameof(LoadMoreCommand));
+    public static readonly StyledProperty<int?> LoadedCountProperty =
+        AvaloniaProperty.Register<MobileTrackList, int?>(nameof(LoadedCount));
     public static readonly StyledProperty<int> PageSizeProperty =
         AvaloniaProperty.Register<MobileTrackList, int>(nameof(PageSize));
 
@@ -35,8 +37,13 @@ public partial class MobileTrackList : UserControl
     public ICommand? CollectCommand { get => GetValue(CollectCommandProperty); set => SetValue(CollectCommandProperty, value); }
     public string CollectLabel { get => GetValue(CollectLabelProperty); set => SetValue(CollectLabelProperty, value); }
     public ICommand? LoadMoreCommand { get => GetValue(LoadMoreCommandProperty); set => SetValue(LoadMoreCommandProperty, value); }
+    public int? LoadedCount { get => GetValue(LoadedCountProperty); set => SetValue(LoadedCountProperty, value); }
     public int PageSize { get => GetValue(PageSizeProperty); set => SetValue(PageSizeProperty, value); }
-    public bool IsRanked { get; set; }
+    public static readonly StyledProperty<bool> IsRankedProperty =
+        AvaloniaProperty.Register<MobileTrackList, bool>(nameof(IsRanked));
+    public bool IsRanked { get => GetValue(IsRankedProperty); set => SetValue(IsRankedProperty, value); }
+
+    public void ScrollToTop() => Scroller.ScrollToHome();
 
     // AppCore keeps its end-of-list flags private. A partial page is the last one.
     public static readonly IValueConverter FullAlbumPage =
@@ -44,7 +51,13 @@ public partial class MobileTrackList : UserControl
 
     public static readonly IMultiValueConverter CanPage =
         new FuncMultiValueConverter<object, bool>(values =>
-            values.ToArray() is [int count and > 0, int size and > 0, ICommand] && count % size == 0);
+        {
+            // Search narrows the visible rows, but pagination belongs to the full source.
+            if (values.ToArray() is not [var loaded, int rows, int size and > 0, ICommand])
+                return false;
+            var count = loaded is int total ? total : rows;
+            return count > 0 && count % size == 0;
+        });
 
     public MobileTrackList() => InitializeComponent();
 

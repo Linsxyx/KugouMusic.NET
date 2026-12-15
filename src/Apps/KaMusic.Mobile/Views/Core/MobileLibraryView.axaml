@@ -1,122 +1,204 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:mobile="using:KaMusic.Mobile.ViewModels"
              xmlns:views="using:KaMusic.Mobile.Views"
              xmlns:icons="using:KaMusic.Mobile.Controls"
+             xmlns:player="using:KaMusic.Mobile.Controls.Player"
              xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:images="using:AsyncImageLoader"
              xmlns:v="using:Vela.Avalonia.Controls"
              Background="Transparent"
              x:Class="KaMusic.Mobile.Views.Core.MobileLibraryView" x:DataType="vm:MyPlaylistsViewModel">
+  <UserControl.Resources>
+    <StreamGeometry x:Key="Chevron">M0 2L2 0L10 8L2 16L0 14L6 8Z</StreamGeometry>
+    <DataTemplate x:Key="GridCard" x:DataType="vm:PlaylistItem">
+      <Button Classes="ghost tile" Margin="6,0,6,16" Padding="0" VerticalAlignment="Top" CommandParameter="{Binding}"
+              AutomationProperties.Name="{Binding Name}"
+              Command="{Binding $parent[ItemsControl].((vm:MyPlaylistsViewModel)DataContext).OpenPlaylistCommand}">
+        <StackPanel Spacing="8">
+          <Border Height="{Binding $self.Bounds.Width}" Classes="artwork" CornerRadius="16">
+            <Grid>
+              <Image images:ImageLoader.Source="{Binding Cover}" Stretch="UniformToFill" />
+              <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Background="#990D0C16" Padding="9,3" CornerRadius="12">
+                <TextBlock FontSize="12" FontWeight="Medium" Foreground="White" Text="{Binding Count, StringFormat='{}{0} 首'}" />
+              </Border>
+            </Grid>
+          </Border>
+          <TextBlock Margin="2,0" Text="{Binding Name}" FontSize="14" FontWeight="Medium" TextWrapping="Wrap" MaxLines="2"
+                     TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+      </Button>
+    </DataTemplate>
+    <DataTemplate x:Key="ListRow" x:DataType="vm:PlaylistItem">
+      <Button Classes="ghost tile" Padding="6,7" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Name}"
+              Command="{Binding $parent[ItemsControl].((vm:MyPlaylistsViewModel)DataContext).OpenPlaylistCommand}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+          <core:MobileMediaInfo Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding Count, StringFormat='{}{0} 首歌曲'}" />
+          <PathIcon Grid.Column="1" Classes="chevron" Margin="0,0,8,0" Data="{StaticResource Chevron}" />
+        </Grid>
+      </Button>
+    </DataTemplate>
+  </UserControl.Resources>
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+    <Style Selector="Button.tile">
+      <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.source">
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="Height" Value="56" />
+      <Setter Property="CornerRadius" Value="18" />
+      <Setter Property="Background" Value="{DynamicResource MobileAmbientPillBrush}" />
+    </Style>
+    <Style Selector="Button.source TextBlock">
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="Button.source TextBlock.byline">
+      <Setter Property="FontWeight" Value="Normal" />
+      <Setter Property="FontSize" Value="11" />
+    </Style>
+    <Style Selector="PathIcon.chevron">
+      <Setter Property="Width" Value="7" />
+      <Setter Property="Height" Value="12" />
+      <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="v|VelaSegmentedItem">
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Padding" Value="14,3" />
+    </Style>
+    <Style Selector="ItemsControl.tiles">
+      <Setter Property="ItemTemplate" Value="{StaticResource GridCard}" />
+    </Style>
+    <Style Selector="ItemsControl.results">
+      <Setter Property="ItemTemplate" Value="{StaticResource ListRow}" />
+    </Style>
   </UserControl.Styles>
   <Grid>
     <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="曲库" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
                          UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
-                         ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}"
-                         IsVisible="{Binding !IsShowingSongs}">
+                         ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}">
       <v:VelaNavigationBar.TrailingContent>
-        <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"
-                Command="{Binding ShowCreatePlaylistDialogCommand}" AutomationProperties.Name="新建歌单">
-          <PathIcon Width="19" Height="19" Data="{DynamicResource VelaIconPlus}" />
-        </Button>
+        <StackPanel Orientation="Horizontal" Spacing="2">
+          <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"
+                  Command="{Binding ImportExternalPlaylistCommand}" IsEnabled="{Binding !IsImportingExternalPlaylist}"
+                  AutomationProperties.Name="导入歌单">
+            <PathIcon Width="19" Height="20" Data="M11 1H13V12L18 7L20 9L12 17L4 9L6 7L11 12Z M2 15H4V20H20V15H22V22H2Z" />
+          </Button>
+          <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"
+                  Command="{Binding ShowCreatePlaylistDialogCommand}" AutomationProperties.Name="新建歌单">
+            <PathIcon Width="20" Height="20" Data="{DynamicResource VelaIconPlus}" />
+          </Button>
+        </StackPanel>
       </v:VelaNavigationBar.TrailingContent>
     </v:VelaNavigationBar>
-    <v:VelaPullToRefresh IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding LoadAllPlaylistsCommand}"
+    <v:VelaPullToRefresh RefreshCommand="{Binding LoadAllPlaylistsCommand}"
                          IsRefreshing="{Binding LoadAllPlaylistsCommand.IsRunning, Mode=OneWay}">
       <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
-        <StackPanel Spacing="16">
-          <Border Height="{Binding #Header.Bounds.Height}" Margin="0,0,0,-8" />
-          <Button x:Name="Liked" Classes="ghost tile ambient" Padding="18" CornerRadius="22" Click="OpenLiked"
-                  AutomationProperties.Name="我喜欢的音乐">
-            <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="16">
-              <Border Width="64" Height="64" CornerRadius="20">
-                <Border.Background>
+        <StackPanel Spacing="12">
+          <Border Height="{Binding #Header.Bounds.Height}" Margin="0,0,0,-4" />
+          <Border CornerRadius="22" Background="{DynamicResource MobileAmbientCardBrush}">
+            <Grid>
+              <Button x:Name="Liked" Classes="ghost tile" Padding="14" CornerRadius="22" Click="OpenLiked"
+                      AutomationProperties.Name="我喜欢的音乐">
+                <Button.Background>
                   <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                    <GradientStop Color="#FF8F84" Offset="0" />
-                    <GradientStop Color="#E23771" Offset="1" />
+                    <GradientStop Color="#30FF6782" Offset="0" />
+                    <GradientStop Color="#0FFF8767" Offset="1" />
                   </LinearGradientBrush>
-                </Border.Background>
-                <PathIcon Width="29" Height="26" Foreground="White"
-                          Data="M12 22L3 13C-3 6 4 -1 10 4L12 6L14 4C20 -1 27 6 21 13Z" />
-              </Border>
-              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
-                <TextBlock Classes="section" Text="我喜欢的音乐" />
-                <TextBlock x:Name="LikedCount" Classes="byline" />
-              </StackPanel>
-              <PathIcon Grid.Column="2" Width="8" Height="14" Data="M0 2L2 0L10 8L2 16L0 14L6 8Z" />
+                </Button.Background>
+                <Grid ColumnDefinitions="56,*,44" ColumnSpacing="13">
+                  <Border Width="56" Height="56" CornerRadius="16" Background="{DynamicResource LikedGradient}">
+                    <PathIcon Width="28" Height="25" Foreground="White" Data="{x:Static player:PlayerIcons.Heart}" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                    <TextBlock Classes="section" FontSize="17" Text="我喜欢的音乐" />
+                    <TextBlock x:Name="LikedCount" Classes="byline" x:DataType="vm:PlaylistItem" DataContext="{x:Null}"
+                               Text="{Binding Count, StringFormat='{}{0} 首歌曲'}"
+                               IsVisible="{Binding #Liked.CommandParameter, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    <Grid IsVisible="{Binding #Liked.CommandParameter, Converter={x:Static ObjectConverters.IsNull}}">
+                      <TextBlock Classes="byline" Text="登录同步我喜欢的音乐"
+                                 IsVisible="{Binding !$parent[views:MobileMainView].Shell.Profile.IsLoggedIn}" />
+                      <TextBlock Classes="byline" Text="同步我喜欢的音乐"
+                                 IsVisible="{Binding $parent[views:MobileMainView].Shell.Profile.IsLoggedIn}" />
+                    </Grid>
+                  </StackPanel>
+                </Grid>
+              </Button>
+              <Button x:Name="PlayLiked" Classes="ghost tile" Width="44" Height="44" CornerRadius="22" Padding="0"
+                      HorizontalAlignment="Right" Margin="0,0,12,0" AutomationProperties.Name="播放我喜欢的音乐" Click="OpenLiked">
+                <Border Background="#F14970" Width="36" Height="36" CornerRadius="18">
+                  <PathIcon Width="13" Height="15" Margin="2,0,0,0" Foreground="White" Data="{x:Static player:PlayerIcons.Play}" />
+                </Border>
+              </Button>
             </Grid>
-          </Button>
-          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-            <Button Classes="ghost tile ambient" Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLocalMusicCommand}">
-              <StackPanel Spacing="9" HorizontalAlignment="Center">
-                <PathIcon Width="21" Height="21" Foreground="{DynamicResource VelaAccentBrush}" Data="{x:Static icons:MobileIcons.Library}" />
-                <TextBlock Text="本地音乐" FontSize="13" />
-              </StackPanel>
+          </Border>
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="10" x:DataType="mobile:MobileProfileViewModel"
+                DataContext="{Binding $parent[views:MobileMainView].Shell.Profile}">
+            <Button Classes="ghost tile source" Command="{Binding OpenLocalMusicCommand}" AutomationProperties.Name="本地与 Jellyfin">
+              <Grid ColumnDefinitions="34,*,7" ColumnSpacing="8">
+                <Border Width="34" Height="34" CornerRadius="12" Background="#24F69D23">
+                  <PathIcon Width="17" Height="16" Foreground="#E89722" Data="{StaticResource VelaIconFolder}" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="本地与 Jellyfin" />
+                  <TextBlock Classes="byline" Text="{Binding LocalMusic.TotalTrackCount, StringFormat='{}{0} 首'}" />
+                </StackPanel>
+                <PathIcon Grid.Column="2" Classes="chevron" Data="{StaticResource Chevron}" />
+              </Grid>
             </Button>
-            <Button Grid.Column="1" Classes="ghost tile ambient" Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenCloudCommand}">
-              <StackPanel Spacing="9" HorizontalAlignment="Center">
-                <PathIcon Width="26" Height="21" Foreground="{DynamicResource VelaAccentBrush}"
-                          Data="M6 20C-1 20 -2 10 5 9C7 0 20 1 20 11C26 12 25 20 19 20Z" />
-                <TextBlock Text="我的云盘" FontSize="13" />
-              </StackPanel>
-            </Button>
-            <Button Grid.Column="2" Classes="ghost tile ambient" Command="{Binding ImportExternalPlaylistCommand}" IsEnabled="{Binding !IsImportingExternalPlaylist}">
-              <StackPanel Spacing="9" HorizontalAlignment="Center">
-                <PathIcon Width="21" Height="21" Foreground="{DynamicResource VelaAccentBrush}"
-                          Data="M11 1H13V12L18 7L20 9L12 17L4 9L6 7L11 12Z M2 15H4V20H20V15H22V22H2Z" />
-                <TextBlock Text="导入中…" FontSize="13" IsVisible="{Binding IsImportingExternalPlaylist}" />
-                <TextBlock Text="导入歌单" IsVisible="{Binding !IsImportingExternalPlaylist}" FontSize="13" />
-              </StackPanel>
+            <Button Grid.Column="1" Classes="ghost tile source" Command="{Binding OpenCloudCommand}" AutomationProperties.Name="我的云盘">
+              <Grid ColumnDefinitions="34,*,7" ColumnSpacing="8">
+                <Border Width="34" Height="34" CornerRadius="12" Background="#242CAAFD">
+                  <PathIcon Width="20" Height="16" Foreground="#269EE8" Data="M6 20C-1 20 -2 10 5 9C7 0 20 1 20 11C26 12 25 20 19 20Z" />
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                  <TextBlock Text="我的云盘" />
+                  <TextBlock Classes="byline" Text="{Binding Cloud.Songs.Count, StringFormat='{}{0} 首'}" IsVisible="{Binding IsLoggedIn}" />
+                  <TextBlock Classes="byline" Text="未登录" IsVisible="{Binding !IsLoggedIn}" />
+                </StackPanel>
+                <PathIcon Grid.Column="2" Classes="chevron" Data="{StaticResource Chevron}" />
+              </Grid>
             </Button>
           </Grid>
-          <v:VelaSegmentedControl Classes="tabs" x:Name="LibraryTabs" AutoScrollToSelectedItem="False"
-                                  Background="{DynamicResource MobileAmbientCardBrush}"
-                                  SelectedIndex="0" SelectionChanged="OnSectionChanged">
-            <v:VelaSegmentedItem Content="创建的歌单" />
-            <v:VelaSegmentedItem Content="收藏的歌单" />
-          </v:VelaSegmentedControl>
+          <Grid ColumnDefinitions="*,44" Margin="0,4,0,0">
+            <v:VelaSegmentedControl x:Name="LibraryTabs" AutoScrollToSelectedItem="False" HorizontalAlignment="Left"
+                                    Background="{DynamicResource MobileAmbientPillBrush}"
+                                    SelectedIndex="0" SelectionChanged="OnSectionChanged">
+              <v:VelaSegmentedItem x:Name="Created" Content="自建歌单" />
+              <v:VelaSegmentedItem x:Name="Collected" Content="收藏歌单" />
+            </v:VelaSegmentedControl>
+            <Button Grid.Column="1" x:Name="ViewToggle" Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44"
+                    CornerRadius="22" AutomationProperties.Name="切换视图" Click="ToggleView">
+              <Grid>
+                <PathIcon x:Name="ListIcon" Width="20" Height="17" Data="M1 2H5V6H1ZM8 3H23V5H8ZM1 10H5V14H1ZM8 11H23V13H8ZM1 18H5V22H1ZM8 19H23V21H8Z" />
+                <PathIcon x:Name="GridIcon" Width="18" Height="18" IsVisible="False" Data="M1 1H10V10H1ZM14 1H23V10H14ZM1 14H10V23H1ZM14 14H23V23H14Z" />
+              </Grid>
+            </Button>
+          </Grid>
           <Grid IsVisible="{Binding !#Playlists.ItemCount}">
-            <v:VelaSkeleton IsVisible="{Binding IsLoadingPlaylists}" Height="68" CornerRadius="14" />
-            <Border IsVisible="{Binding !IsLoadingPlaylists}" Padding="16,28" CornerRadius="20"
-                    Background="{DynamicResource MobileAmbientCardBrush}"
-                    BorderBrush="{DynamicResource MobileAmbientCardBorderBrush}" BorderThickness="1">
-              <StackPanel Spacing="12">
-                <PathIcon Width="28" Height="25" Data="{StaticResource VelaIconFolder}"
-                          Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                <TextBlock x:Name="EmptyTitle" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
-              </StackPanel>
-            </Border>
+            <v:VelaSkeleton IsVisible="{Binding IsLoadingPlaylists}" Height="68" CornerRadius="14" IsLoading="True" />
+            <StackPanel IsVisible="{Binding !IsLoadingPlaylists}" Spacing="12" Margin="0,34,0,0">
+              <PathIcon Width="32" Height="30" Data="{x:Static icons:MobileIcons.Library}" Opacity="0.6"
+                        Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+              <TextBlock x:Name="EmptyTitle" Classes="byline" FontSize="14" TextAlignment="Center" />
+              <Button Classes="primary touch" HorizontalAlignment="Center" Padding="22,0" Content="登录同步歌单"
+                      Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}"
+                      IsVisible="{Binding !$parent[views:MobileMainView].Shell.Profile.IsLoggedIn}" />
+              <Grid IsVisible="{Binding $parent[views:MobileMainView].Shell.Profile.IsLoggedIn}">
+                <Button Classes="primary touch" HorizontalAlignment="Center" Content="新建歌单"
+                        IsVisible="{Binding !#LibraryTabs.SelectedIndex}" Command="{Binding ShowCreatePlaylistDialogCommand}" />
+                <Button Classes="primary touch" HorizontalAlignment="Center" Content="去发现好歌"
+                        IsVisible="{Binding !!#LibraryTabs.SelectedIndex}" Click="GoDiscover" />
+              </Grid>
+            </StackPanel>
           </Grid>
-          <ItemsControl x:Name="Playlists" Classes="results">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:PlaylistItem">
-                <Button Classes="ghost tile" CommandParameter="{Binding}"
-                        Command="{Binding $parent[ItemsControl].((vm:MyPlaylistsViewModel)DataContext).OpenPlaylistCommand}">
-                  <core:MobileMediaInfo Artwork="{Binding Cover}" Title="{Binding Name}"
-                                        Subtitle="{Binding Count, StringFormat='{}{0} 首歌曲'}" />
-                </Button>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <ItemsControl x:Name="Playlists" Classes="tiles" Margin="-6,0" />
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>
-    <DockPanel IsVisible="{Binding IsShowingSongs}">
-      <v:VelaNavigationBar DockPanel.Dock="Top" ShowBackButton="True" BackCommand="{Binding GoBackCommand}"
-                           Title="曲库" UseGlassChrome="True" SurfaceMaterial="LiquidGlass" />
-      <core:MobileTrackList x:Name="TabTracks" v:VelaMobileChrome.TrackScroll="True"
-                            Songs="{Binding SelectedPlaylistSongs}"
-                            IsLoading="{Binding OpenPlaylistCommand.IsRunning}" LoadMoreCommand="{Binding LoadMoreCommand}" PageSize="50">
-        <core:MobileTrackList.Header>
-          <StackPanel Margin="4,8" Spacing="10">
-            <ComboBox HorizontalAlignment="Right" MinHeight="44" ItemsSource="{Binding SortOptions}"
-                      SelectedItem="{Binding CurrentSortText, Mode=TwoWay}" AutomationProperties.Name="歌曲排序" />
-            <core:MobileMediaInfo Classes="hero" DataContext="{Binding SelectedPlaylist}" Artwork="{Binding Cover}"
-                                  Title="{Binding Name}" Subtitle="{Binding Subtitle}" />
-          </StackPanel>
-        </core:MobileTrackList.Header>
-      </core:MobileTrackList>
-    </DockPanel>
   </Grid>
 </UserControl>

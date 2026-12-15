@@ -109,9 +109,10 @@ public partial class MobileApp : Application
     public MobileMainView CreateMainView() =>
         new() { DataContext = EnsureRootInitialized().ShellViewModel };
 
-    // The edge-to-edge player always has a dark backdrop, even in light mode.
+    // The player and immersive collection headers keep a dark scrim in both themes.
     public void SyncSystemBars() => _platform.SyncSystemBars(
-        ActualThemeVariant == ThemeVariant.Dark || _owned?.Value.ShellViewModel.IsNowPlayingExpanded == true);
+        ActualThemeVariant == ThemeVariant.Dark || _owned?.Value.ShellViewModel is
+            { IsNowPlayingExpanded: true } or { Navigation.IsImmersive: true });
 
     private void OnThemeChanged(object? sender, EventArgs e) => SyncSystemBars();
 

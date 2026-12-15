@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views.Player;
@@ -14,7 +15,12 @@ namespace KaMusic.Mobile.Views;
 public partial class MobileMainView : UserControl
 {
     private MobileShellViewModel? _attached;
-    private TopLevel? _top;
+
+    // Vela registers instance handlers on the TopLevel. A class handler runs
+    // first even if a replacement shell attaches to an existing TopLevel.
+    static MobileMainView() => TopLevel.BackRequestedEvent.AddClassHandler<TopLevel>(
+        static (top, args) => top.GetVisualDescendants().OfType<MobileMainView>()
+            .FirstOrDefault(view => view.IsEffectivelyVisible)?.OnBackRequested(args));
 
     public static readonly DirectProperty<MobileMainView, Control> ActiveScrollProperty =
         AvaloniaProperty.RegisterDirect<MobileMainView, Control>(nameof(ActiveScroll), view => view.ActiveScroll);
@@ -59,30 +65,20 @@ public partial class MobileMainView : UserControl
             return;
         _attached = shell;
         UpdatePlayerInsets();
-        _top = TopLevel.GetTopLevel(this);
-        if (_top is not null)
-            _top.BackRequested += OnBackRequested;
         (Application.Current as MobileApp)?.SyncSystemBars();
         shell.ToastManager.AttachHost(ToastHost);
         shell.DialogManager.AttachHost(DialogHost);
         shell.ActionSheets.AttachHost(SheetHost);
         shell.PropertyChanged += OnShellChanged;
-        shell.Discover.PropertyChanged += OnTabContentChanged;
-        shell.Library.PropertyChanged += OnTabContentChanged;
         shell.Navigation.AttachStack(MainNavStack);
         ActivateTab(shell);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_top is not null)
-            _top.BackRequested -= OnBackRequested;
-        _top = null;
         if (_attached is { } shell)
         {
             shell.PropertyChanged -= OnShellChanged;
-            shell.Discover.PropertyChanged -= OnTabContentChanged;
-            shell.Library.PropertyChanged -= OnTabContentChanged;
             shell.Navigation.DetachStack(MainNavStack);
             shell.DialogManager.DetachHost(DialogHost);
             shell.ActionSheets.DetachHost(SheetHost);
@@ -92,18 +88,32 @@ public partial class MobileMainView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnBackRequested(object? sender, RoutedEventArgs e)
+    private void OnBackRequested(RoutedEventArgs e)
     {
-        if (e.Handled || !DialogHost.IsDialogOpen)
+        if (e.Handled || _attached is null)
             return;
-        DialogHost.Close();
+        if (DialogHost.IsDialogOpen)
+            DialogHost.Close();
+        else if (SheetHost.IsSheetOpen)
+            SheetHost.Close();
+        else if (PlayerSheet.IsSheetVisible && PlayerSheet.IsExpanded)
+            PlayerSheet.Collapse();
+        else if (!_attached.Navigation.TryCloseInlinePlaylist())
+        {
+            if (!MainNavStack.CanGoBack)
+                return;
+            MainNavStack.Pop();
+        }
         e.Handled = true;
     }
 
     private void OnShellChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(Shell.SelectedTabIndex) && _attached is { } shell)
+        {
             ActivateTab(shell);
+            (Application.Current as MobileApp)?.SyncSystemBars();
+        }
         else if (e.PropertyName == nameof(Shell.HasActiveTrack))
             UpdateChromeInsets();
         else if (e.PropertyName == nameof(Shell.IsNowPlayingExpanded))
@@ -153,13 +163,6 @@ public partial class MobileMainView : UserControl
             safe + 84 + (shell.HasActiveTrack ? PlayerSheet.CollapsedHeight + 10 : 0));
     }
 
-    private void OnTabContentChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(Shell.Discover.IsShowingSongs) && _attached is { } shell &&
-            ReferenceEquals(sender, shell.Navigation.CurrentPage))
-            ActivateTab(shell);
-    }
-
     private void ActivateTab(MobileShellViewModel shell)
     {
         var index = shell.SelectedTabIndex;
@@ -172,11 +175,9 @@ public partial class MobileMainView : UserControl
             _ => throw new ArgumentOutOfRangeException(nameof(index))
         });
 
-        // KeepAlive preserves each tab's scroll position. Only the foreground
-        // scroller drives the dock, including an inline playlist on either tab.
+        // DetailProgress owns the dock while the tab scroller is offscreen.
         var page = PageDeck.Children.Single(child => child.IsVisible);
-        var showingTracks = index == 0 && shell.Discover.IsShowingSongs || index == 2 && shell.Library.IsShowingSongs;
-        var scroll = shell.Navigation.CanGoBack ? this : page.GetControl<Control>(showingTracks ? "TabTracks" : "TabScroll");
+        var scroll = shell.Navigation.CanGoBack ? this : page.GetControl<Control>("TabScroll");
         VelaMobileChrome.SetIsMinimized(ActiveScroll, false);
         VelaMobileChrome.SetIsMinimized(scroll, false);
         SetAndRaise(ActiveScrollProperty, ref _activeScroll, scroll);

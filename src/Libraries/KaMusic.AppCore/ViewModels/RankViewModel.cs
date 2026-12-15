@@ -44,6 +44,7 @@ public partial class RankViewModel : PageViewModelBase
 
     private int _currentPage = 1;
     private bool _hasMoreSongs = true;
+    private int _songRequestVersion;
     private RankDetailBackTarget _detailBackTarget = RankDetailBackTarget.RankList;
     [ObservableProperty]
     public partial bool IsLoadingMore { get; set; }
@@ -231,10 +232,17 @@ public partial class RankViewModel : PageViewModelBase
     {
         if (SelectedRank == null) return;
 
+        // A late page must not repopulate a closed detail or a newer selection.
+        var version = ++_songRequestVersion;
+        var selection = SelectedRank;
+        bool IsCurrent() => IsShowingSongs && version == _songRequestVersion && selection == SelectedRank;
         IsLoadingMore = true;
         try
         {
             var response = await _rankClient.GetRankSongsAsync((int)SelectedRank.RankId, _currentPage, 100);
+            if (!IsCurrent())
+                return;
+
             if (response == null || response.RankSongLists.Count == 0)
             {
                 _hasMoreSongs = false;
@@ -262,11 +270,13 @@ public partial class RankViewModel : PageViewModelBase
         }
         catch (Exception)
         {
-            _currentPage--;
+            if (IsCurrent())
+                _currentPage--;
         }
         finally
         {
-            IsLoadingMore = false;
+            if (version == _songRequestVersion)
+                IsLoadingMore = false;
         }
     }
 

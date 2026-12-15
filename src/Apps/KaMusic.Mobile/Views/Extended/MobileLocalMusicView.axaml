@@ -1,8 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:v="using:Vela.Avalonia.Controls"
-             xmlns:core="using:KaMusic.Mobile.Controls.Core"
-             xmlns:ext="using:KaMusic.Mobile.Controls.Extended"
              xmlns:images="using:AsyncImageLoader"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              x:Class="KaMusic.Mobile.Views.Extended.MobileLocalMusicView" x:DataType="vm:LocalMusicLibraryViewModel">
@@ -20,7 +18,7 @@
     </Style>
   </UserControl.Styles>
   <Grid Margin="0,8,0,0">
-    <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="16,0,16,12" IsVisible="{Binding IsLocalLibraryHome}">
+    <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="16,0,16,12">
       <StackPanel Spacing="10">
         <v:VelaSegmentedControl x:Name="Sources" HorizontalAlignment="Stretch"
                                 SelectedIndex="{Binding SelectedSourceFilterIndex, Mode=TwoWay}">
@@ -98,29 +96,6 @@
           </ListBox.ItemTemplate>
         </ListBox>
       </v:VelaPullToRefresh>
-    </Grid>
-    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8" IsVisible="{Binding IsShowingSongs}">
-      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="12,0">
-        <Button Classes="ghost" Content="全部歌单" Command="{Binding BackFromPlaylistCommand}" />
-        <TextBlock Grid.Column="1" Text="{Binding SelectedPlaylist.Name}" VerticalAlignment="Center"
-                   TextTrimming="CharacterEllipsis" FontSize="16" FontWeight="SemiBold" />
-        <Button Grid.Column="2" Classes="secondary" Content="添加歌曲" Command="{Binding AddLocalFilesCommand}"
-                IsVisible="{Binding SelectedPlaylist.IsManualSource}" />
-      </Grid>
-      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="16,0">
-        <TextBox x:Name="SongQuery" PlaceholderText="搜索歌名、歌手或专辑" />
-        <ComboBox Grid.Column="1" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding CurrentSortText, Mode=TwoWay}"
-                  AutomationProperties.Name="歌曲排序" />
-      </Grid>
-      <core:MobileTrackList Grid.Row="2" x:Name="LocalTracks" IsLoading="{Binding IsLoadingMore}" EmptyTitle="暂无匹配的歌曲">
-        <core:MobileTrackList.Songs>
-          <MultiBinding Converter="{x:Static ext:SongFilter.Matches}">
-            <Binding Path="SelectedPlaylistSongs" />
-            <Binding Path="SelectedPlaylistSongs.Count" />
-            <Binding Path="#SongQuery.Text" />
-          </MultiBinding>
-        </core:MobileTrackList.Songs>
-      </core:MobileTrackList>
     </Grid>
   </Grid>
 </UserControl>

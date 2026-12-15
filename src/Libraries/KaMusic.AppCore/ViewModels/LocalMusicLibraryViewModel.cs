@@ -251,6 +251,8 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             }
 
             await OpenPlaylist(playlist);
+            if (!IsShowingSongs || SelectedPlaylist != playlist)
+                return;
             if (!SelectedPlaylistSongs.AsValueEnumerable().Any(song => song.LocalTrackId == result.Track.Id))
             {
                 ShowSearchNavigationError("歌曲已不在对应歌单中，请重新搜索。");
@@ -382,6 +384,8 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         try
         {
             var tracks = await _localMusicLibraryService.GetPlaylistTracksAsync(playlistId);
+            if (!IsShowingSongs || SelectedPlaylist != item)
+                return;
             _selectedPlaylistSongsDefaultOrder.Clear();
             _selectedPlaylistSongsDefaultOrder.AddRange(tracks.AsValueEnumerable().Select(ToSongItem).ToArray());
             ApplySongSort();

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -19,6 +20,7 @@ using KaMusic.Mobile.Views.Core;
 using KaMusic.Mobile.Views.Extended;
 using KaMusic.Mobile.Views.Player;
 using KuGou.Net.Abstractions.Models;
+using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia;
 using Vela.Avalonia.Controls;
@@ -110,25 +112,173 @@ public sealed class MobileShellTests
     }
 
     [AvaloniaFact]
-    public void InlinePlaylistsHaveTheirOwnScrollTracker()
+    public async Task LibraryAndDiscoverPushDetailsAndBackRestoresExactlyOneTab()
     {
         using var host = new Host();
+        var shell = host.Shell;
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
         var tabs = host.Get<VelaBottomTabBar>("BottomTabBar");
-        var feed = host.View.ActiveScroll;
-        host.Shell.Discover.IsShowingSongs = true;
+        var platform = Assert.IsType<MobileTestApp.TestPlatform>(shell.Platform);
+        host.App.RequestedThemeVariant = ThemeVariant.Light;
+        foreach (var index in new[] { 0, 2 })
+        {
+            shell.SelectedTabIndex = index;
+            var feed = host.View.ActiveScroll;
+            VelaMobileChrome.SetIsMinimized(feed, true);
+            if (index == 0)
+                await shell.Discover.OpenPlaylistCommand.ExecuteAsync(new DiscoverPlaylist { Name = "推荐", GlobalId = "42" });
+            else
+                await shell.Library.OpenPlaylistCommand.ExecuteAsync(new PlaylistItem { Name = "喜欢", Type = PlaylistType.Online, Id = "7", IsLikePlaylist = true });
+            host.Layout();
+            Assert.Equal(2, stack.Depth);
+            var detail = Assert.IsType<MobileCollectionDetailView>(stack.CurrentContent);
+            Assert.True(platform.DarkSystemBarBackground);
+            Assert.Equal(1, tabs.HideProgress);
+            Assert.False(tabs.IsMinimized);
+            Assert.Equal(12, host.Get<VelaExpandableSheet>("PlayerSheet").BottomOffset);
+            Assert.DoesNotContain(detail.GetVisualDescendants(), child => child is VelaNavigationBar);
+            var pills = detail.GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("pill") && b.IsEffectivelyVisible);
+            Assert.Equal(["随机播放", "批量管理", index == 0 ? "收藏歌单" : "排序"], pills.Select(AutomationProperties.GetName));
+            Assert.True(host.Back());
+            Assert.False(platform.DarkSystemBarBackground);
+            Assert.Equal(1, stack.Depth);
+            Assert.False(shell.Discover.IsShowingSongs || shell.Library.IsShowingSongs);
+            Assert.Equal(index, shell.SelectedTabIndex);
+            Assert.Same(feed, host.View.ActiveScroll);
+            Assert.Equal(0, tabs.HideProgress);
+            Assert.False(host.Back());
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task TagRankAndLocalReturnToTheirOwnListAndSearchCollectionsReturnToSearch()
+    {
+        using var host = new Host();
+        var root = host.App.EnsureRootInitialized();
+        var shell = host.Shell;
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        var tag = root.Tags.Create();
+        var local = shell.Profile.LocalMusic;
+
+        shell.Navigation.NavigateTransient(tag);
+        await tag.OpenPlaylistCommand.ExecuteAsync(new DiscoverPlaylist { Name = "主题", GlobalId = "42" });
+        CheckReturn(tag);
+        Assert.False(tag.IsShowingSongs);
+        Assert.True(host.Back());
+
+        shell.Discover.OpenRanksPageCommand.Execute(null);
+        await shell.Rank.OpenRankCommand.ExecuteAsync(new RankItem { Name = "热榜", RankId = 1 });
+        CheckReturn(shell.Rank);
+        Assert.False(shell.Rank.IsShowingSongs);
+        Assert.True(host.Back());
+
+        await shell.Discover.OpenRankCardCommand.ExecuteAsync(new DiscoverRankCard { Name = "热榜", RankId = 1 });
         host.Layout();
-        var tracks = host.View.ActiveScroll;
-        Assert.NotSame(feed, tracks);
-        Assert.True(VelaMobileChrome.GetTrackScroll(tracks));
-        VelaMobileChrome.SetIsMinimized(feed, true);
-        Assert.False(tabs.IsMinimized);
-        VelaMobileChrome.SetIsMinimized(tracks, true);
-        Assert.True(tabs.IsMinimized);
-        host.Shell.Discover.IsShowingSongs = false;
+        Assert.Equal(2, stack.Depth);
+        Assert.True(host.Back());
+        Assert.False(shell.Rank.IsShowingSongs);
+        Assert.Same(shell.Discover, shell.Navigation.CurrentPage);
+
+        shell.Profile.OpenLocalMusicCommand.Execute(null);
+        await local.OpenPlaylistCommand.ExecuteAsync(new PlaylistItem { Name = "本地", Type = PlaylistType.Local });
         host.Layout();
-        Assert.Same(feed, host.View.ActiveScroll);
-        Assert.False(tabs.IsMinimized);
-        Assert.False(VelaMobileChrome.GetIsMinimized(tracks));
+        var detail = Assert.IsType<MobileCollectionDetailView>(stack.CurrentContent);
+        Assert.Contains(detail.GetVisualDescendants().OfType<Button>(), b => b.IsEffectivelyVisible && b.Command == local.AddLocalFilesCommand);
+        detail.GetControl<Button>("More").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        host.Layout();
+        var actions = Assert.Single(host.View.GetVisualDescendants().OfType<VelaActionSheet>());
+        Assert.Equal(local.SortOptions, actions.Items.Take(3).Select(a => a.Title));
+        Assert.True(host.Back());
+        CheckReturn(local);
+        Assert.False(local.IsShowingSongs);
+        Assert.True(host.Back());
+
+        shell.OpenSearchCommand.Execute(null);
+        var search = shell.Navigation.CurrentPage!;
+        shell.Navigation.NavigateTransient(root.Collections.CreatePlaylist(new SearchPlaylistItem { Name = "歌单", GlobalId = "22" }));
+        CheckReturn(search);
+        shell.Navigation.NavigateTransient(root.Collections.CreateAlbum(new SearchAlbumItem { Name = "专辑", AlbumId = 17 }));
+        CheckReturn(search);
+
+        void CheckReturn(PageViewModelBase page)
+        {
+            host.Layout();
+            Assert.Equal(3, stack.Depth);
+            Assert.IsType<MobileCollectionDetailView>(stack.CurrentContent);
+            Assert.True(host.Back());
+            Assert.Equal(2, stack.Depth);
+            Assert.Same(page, shell.Navigation.CurrentPage);
+            Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
+        }
+    }
+
+    [AvaloniaFact]
+    public void BackPrioritySurvivesHostRecreationAndStopsAtTheRoot()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        shell.Discover.IsShowingSongs = true;
+        host.Recreate();
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        var dialogs = host.Get<VelaDialogHost>("DialogHost");
+        var sheets = host.Get<VelaBottomSheetHost>("SheetHost");
+        shell.Player.CurrentPlayingSong = new SongItem { Name = "测试" };
+        shell.OpenNowPlayingCommand.Execute(null);
+        shell.ActionSheets.ShowActionSheet([new() { Title = "操作" }]);
+        Assert.True(shell.DialogManager.CreateDialog().WithTitle("确认").TryShow());
+        host.Layout();
+        Assert.True(host.Back());
+        Assert.False(dialogs.IsDialogOpen);
+        Assert.True(sheets.IsSheetOpen);
+        Assert.True(host.Back());
+        Assert.False(sheets.IsSheetOpen);
+        Assert.True(shell.IsNowPlayingExpanded);
+        Assert.True(host.Back());
+        Assert.False(shell.IsNowPlayingExpanded);
+        Assert.Equal(2, stack.Depth);
+        Assert.True(host.Back());
+        Assert.False(shell.Discover.IsShowingSongs);
+        Assert.Equal(1, stack.Depth);
+        Assert.False(host.Back());
+    }
+
+    [AvaloniaFact]
+    public void SwipeOverlayAndModelChangesSynchronizeWithoutPoppingAnotherPage()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        var rank = shell.Rank;
+        shell.Navigation.PushPage(rank);
+        rank.IsShowingSongs = true;
+        host.Layout();
+        using (var finger = host.Window.TouchBegin(new Point(6, 116)))
+        {
+            host.Window.TouchMove(finger, new Point(246, 116));
+            host.Window.TouchEnd(finger, new Point(246, 116));
+        }
+        Assert.False(rank.IsShowingSongs);
+        Assert.Equal(2, stack.Depth);
+        rank.IsShowingSongs = true;
+        host.Layout();
+        var detail = Assert.IsType<MobileCollectionDetailView>(stack.CurrentContent);
+        detail.GetControl<Button>("Back").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(rank.IsShowingSongs);
+        Assert.Equal(2, stack.Depth);
+        rank.IsShowingSongs = true;
+        rank.IsShowingSongs = false;
+        Assert.Equal(2, stack.Depth);
+        rank.IsShowingSongs = true;
+        shell.OpenSearchCommand.Execute(null);
+        rank.IsShowingSongs = false;
+        Assert.True(shell.Search.IsOpen);
+        Assert.True(host.Back());
+        Assert.Same(rank, shell.Navigation.CurrentPage);
+        Assert.Equal(2, stack.Depth);
+        rank.IsShowingSongs = true;
+        Assert.True(shell.Navigation.PopToRoot());
+        Assert.False(rank.IsShowingSongs);
+        Assert.False(host.Back());
     }
 
     [AvaloniaFact]
@@ -143,18 +293,13 @@ public sealed class MobileShellTests
         shell.Library.IsShowingSongs = true;
         shell.SelectedTabIndex = 2;
         host.Layout();
-        var scroll = host.View.ActiveScroll.GetVisualDescendants().OfType<ScrollViewer>().First();
+        var scroll = Assert.Single(host.View.GetVisualDescendants().OfType<MobileSongRow>().First()
+            .GetVisualAncestors().OfType<ScrollViewer>());
         scroll.ScrollToEnd();
         host.Layout();
         var tabs = host.Get<VelaBottomTabBar>("BottomTabBar");
-        Assert.True(tabs.IsMinimized);
-        var orb = Assert.Single(tabs.GetVisualDescendants().OfType<Button>(), b => b.Name == "PART_Expand");
-        var center = orb.TranslatePoint(new Point(28, 28), host.Window)!.Value;
-        host.Window.MouseDown(center, MouseButton.Left);
-        host.Window.MouseUp(center, MouseButton.Left);
-        host.Layout();
+        Assert.Equal(1, tabs.HideProgress);
         Assert.False(tabs.IsMinimized);
-        Assert.False(VelaMobileChrome.GetIsMinimized(host.View.ActiveScroll));
         AssertLastRowAbovePlayer();
 
         shell.Search.Songs.AddRange(songs);
@@ -492,7 +637,13 @@ public sealed class MobileShellTests
             host.Layout();
             var content = Assert.Single(stack.GetVisualDescendants().OfType<Control>(),
                 control => control.GetType() == view && control.DataContext == model);
-            if (model != shell.Library && model != shell.Profile)
+            if (model == collection)
+            {
+                Assert.Empty(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
+                Assert.Equal(0, content.TranslatePoint(default, stack)!.Value.Y);
+                Assert.True(content.GetControl<Button>("Back").TranslatePoint(default, stack)!.Value.Y >= 59);
+            }
+            else if (model != shell.Library && model != shell.Profile)
             {
                 var bar = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
                 Assert.True(bar.ShowBackButton && bar.UseGlassChrome && bar.ApplyTopSafeArea);
