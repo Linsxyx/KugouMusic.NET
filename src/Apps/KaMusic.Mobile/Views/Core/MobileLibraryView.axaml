@@ -5,6 +5,7 @@
              xmlns:icons="using:KaMusic.Mobile.Controls"
              xmlns:core="using:KaMusic.Mobile.Controls.Core"
              xmlns:v="using:Vela.Avalonia.Controls"
+             Background="Transparent"
              x:Class="KaMusic.Mobile.Views.Core.MobileLibraryView" x:DataType="vm:MyPlaylistsViewModel">
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
@@ -64,31 +65,31 @@
               <StackPanel Spacing="9" HorizontalAlignment="Center">
                 <PathIcon Width="21" Height="21" Foreground="{DynamicResource VelaAccentBrush}"
                           Data="M11 1H13V12L18 7L20 9L12 17L4 9L6 7L11 12Z M2 15H4V20H20V15H22V22H2Z" />
-                <TextBlock Text="导入歌单" FontSize="13" />
+                <TextBlock Text="导入中…" FontSize="13" IsVisible="{Binding IsImportingExternalPlaylist}" />
+                <TextBlock Text="导入歌单" IsVisible="{Binding !IsImportingExternalPlaylist}" FontSize="13" />
               </StackPanel>
             </Button>
           </Grid>
-          <v:VelaSkeleton IsLoading="True" IsVisible="{Binding IsImportingExternalPlaylist}" Height="8" CornerRadius="4" />
           <v:VelaSegmentedControl Classes="tabs" x:Name="LibraryTabs" AutoScrollToSelectedItem="False"
                                   SelectedIndex="0" SelectionChanged="OnSectionChanged">
             <v:VelaSegmentedItem Content="创建的歌单" />
             <v:VelaSegmentedItem Content="收藏的歌单" />
           </v:VelaSegmentedControl>
-          <v:VelaSkeleton IsLoading="True" IsVisible="{Binding LoadAllPlaylistsCommand.IsRunning}" Height="68" CornerRadius="14" />
-          <StackPanel IsVisible="{Binding !LoadAllPlaylistsCommand.IsRunning}">
-            <v:VelaEmptyState x:Name="Empty" IsVisible="{Binding !#Playlists.ItemCount}" />
-            <ItemsControl x:Name="Playlists" Classes="results">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="vm:PlaylistItem">
-                  <Button Classes="ghost tile" CommandParameter="{Binding}"
-                          Command="{Binding $parent[ItemsControl].((vm:MyPlaylistsViewModel)DataContext).OpenPlaylistCommand}">
-                    <core:MobileMediaInfo Artwork="{Binding Cover}" Title="{Binding Name}"
-                                          Subtitle="{Binding Count, StringFormat='{}{0} 首歌曲'}" />
-                  </Button>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
-          </StackPanel>
+          <Grid IsVisible="{Binding !#Playlists.ItemCount}">
+            <v:VelaSkeleton IsVisible="{Binding IsLoadingPlaylists}" Height="68" CornerRadius="14" />
+            <v:VelaEmptyState x:Name="Empty" IsVisible="{Binding !IsLoadingPlaylists}" />
+          </Grid>
+          <ItemsControl x:Name="Playlists" Classes="results">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:PlaylistItem">
+                <Button Classes="ghost tile" CommandParameter="{Binding}"
+                        Command="{Binding $parent[ItemsControl].((vm:MyPlaylistsViewModel)DataContext).OpenPlaylistCommand}">
+                  <core:MobileMediaInfo Artwork="{Binding Cover}" Title="{Binding Name}"
+                                        Subtitle="{Binding Count, StringFormat='{}{0} 首歌曲'}" />
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>

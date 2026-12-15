@@ -9,6 +9,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="../KugouAvaloniaPlayer/Shaders/SukiAmbientBubble.sksl"
+                      LogicalName="KaMusic.Mobile.Shaders.SukiAmbientBubble.sksl" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../../Libraries/KaMusic.AppCore/KaMusic.AppCore.csproj" />
     <ProjectReference Include="../../Libraries/AvaloniaLyrics/AvaloniaLyrics.csproj" />
     <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia/Vela.Avalonia.csproj" />

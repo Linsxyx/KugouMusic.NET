@@ -140,6 +140,7 @@ public partial class DiscoverViewModel : PageViewModelBase
     private bool _hasMoreSongs = true;
     private int _playlistLoadVersion;
     private int _playlistsChannelVersion;
+    private int _displayedPlaylistCategory;
     private int _songPage = 1;
 
     [ObservableProperty]
@@ -240,6 +241,8 @@ public partial class DiscoverViewModel : PageViewModelBase
 
     partial void OnSelectedPlaylistChannelIndexChanged(int value)
     {
+        if (value is not (0 or 1))
+            return;
         var channelVersion = ++_playlistsChannelVersion;
         _ = LoadRecommendedPlaylistsAsync(_playlistLoadVersion, channelVersion);
     }
@@ -505,6 +508,9 @@ public partial class DiscoverViewModel : PageViewModelBase
                 .Select(card => card!)
                 .ToList();
 
+            if (cards.Count == 0)
+                return;
+
             TopCards.Clear();
             TopCards.AddRange(cards);
 
@@ -552,12 +558,12 @@ public partial class DiscoverViewModel : PageViewModelBase
             if (version != _playlistLoadVersion || channelVersion != _playlistsChannelVersion)
                 return;
 
-            Playlists.Clear();
-
             if (result?.Playlists == null || result.Playlists.Count == 0)
                 return;
 
             var items = result.Playlists.AsValueEnumerable().Select(MapDiscoverPlaylist).ToList();
+            _displayedPlaylistCategory = categoryId;
+            Playlists.Clear();
             Playlists.AddRange(items);
         }
         catch (Exception ex)
@@ -570,6 +576,9 @@ public partial class DiscoverViewModel : PageViewModelBase
         {
             if (version == _playlistLoadVersion && channelVersion == _playlistsChannelVersion)
             {
+                // Keep the last good result on refresh, but never label another channel's tracks as Hi-Res.
+                if (_displayedPlaylistCategory != categoryId)
+                    Playlists.Clear();
                 IsPlaylistsLoading = false;
                 OnPropertyChanged(nameof(HasPlaylists));
                 OnPropertyChanged(nameof(ShowPlaylistsContent));
@@ -594,8 +603,6 @@ public partial class DiscoverViewModel : PageViewModelBase
             var recommended = recommendedTask.Result?.Info;
             var allRanks = allRanksTask.Result?.Info;
 
-            RankCards.Clear();
-
             if (recommended == null || recommended.Count == 0 || allRanks == null || allRanks.Count == 0)
                 return;
 
@@ -613,7 +620,11 @@ public partial class DiscoverViewModel : PageViewModelBase
                 .Take(6)
                 .ToList();
 
-            RankCards.AddRange(cards);
+            if (cards.Count > 0)
+            {
+                RankCards.Clear();
+                RankCards.AddRange(cards);
+            }
         }
         catch (Exception ex)
         {

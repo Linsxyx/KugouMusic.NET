@@ -27,10 +27,12 @@ public partial class MobileLibraryView : UserControl
         LikedCount.Text = liked is null ? "同步我的收藏" : $"{liked.Count} 首歌曲";
         var created = LibraryTabs.SelectedIndex == 0;
         Empty.Title = created ? "还没有创建歌单" : "还没有收藏歌单或专辑";
-        Playlists.ItemsSource = model.Items.Where(item => !item.IsLikePlaylist &&
+        var playlists = model.Items.Where(item => !item.IsLikePlaylist &&
             (created ? item.Type == PlaylistType.Online && item.UserPlaylistType == 0
                      : item.Type == PlaylistType.Album || item.Type == PlaylistType.Online && item.UserPlaylistType != 0))
             .ToArray();
+        if (Playlists.ItemsSource is not PlaylistItem[] previous || !previous.SequenceEqual(playlists))
+            Playlists.ItemsSource = playlists;
     }
 
     private async void OpenLiked(object? sender, RoutedEventArgs e)

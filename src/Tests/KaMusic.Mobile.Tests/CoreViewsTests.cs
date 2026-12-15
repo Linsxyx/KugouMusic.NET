@@ -5,6 +5,8 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Logging;
+using Avalonia.Media;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using KaMusic.Mobile.Controls.Core;
@@ -22,6 +24,202 @@ namespace KaMusic.Mobile.Tests;
 
 public sealed class CoreViewsTests
 {
+    [AvaloniaFact]
+    public void AmbientShaderCompilesFromTheMobileAssemblyAndDetailsStayOpaque()
+    {
+        using var host = new Host();
+        var main = Assert.IsType<MobileMainView>(host.Window.Content);
+        var ambient = Assert.Single(host.Visible<VelaShaderBackground>());
+        Assert.False(ambient.IsAnimated);
+        Assert.False(ambient.IsHitTestVisible);
+        Assert.Equal("SukiAmbientBubble.sksl", ambient.ShaderFile);
+        var shader = VelaShaderEffect.FromEmbeddedResource(ambient.ShaderFile!, typeof(MobileMainView).Assembly);
+        Assert.Equal(shader.RawSource, ambient.ShaderCode);
+        Assert.Contains("computeBubble", shader.RawSource);
+        Assert.True(ambient.Bounds.Width >= main.Bounds.Width);
+        var stack = Assert.Single(host.Visible<VelaNavigationStack>());
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(stack.Background).Color);
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(Assert.Single(host.Visible<VelaPageDeck>()).Background).Color);
+        host.Shell.OpenSearchCommand.Execute(null);
+        var detail = Assert.IsType<DockPanel>(stack.CurrentContent);
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            host.Window.RequestedThemeVariant = theme;
+            host.Layout();
+            Assert.Equal(255, Assert.IsAssignableFrom<ISolidColorBrush>(detail.Background).Color.A);
+            using var frame = host.Window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+        }
+    }
+
+    [AvaloniaFact]
+    public void HomeShowsFiveDailySongsWithFullQueueCommandsAndActions()
+    {
+        using var host = new Host();
+        var home = host.Check<MobileDiscoverView>(host.Shell.Discover);
+        var daily = host.Shell.DailyRecommend;
+        var preview = home.GetControl<Border>("DailyPreview");
+        Assert.False(preview.IsVisible);
+        var songs = Enumerable.Range(1, 8).Select(Track).ToArray();
+        daily.Songs.AddRange(songs);
+        daily.CurrentFmPreviewSong = Track(9);
+        host.Layout();
+        Assert.True(preview.IsEffectivelyVisible);
+        Assert.Same(host.Shell.OpenDailyRecommendCommand, home.GetControl<Button>("DailyHero").Command);
+        Assert.Same(songs[0], home.GetControl<Image>("DailyArtwork").DataContext);
+        Assert.True(home.GetControl<Button>("FmHero").IsEffectivelyVisible);
+        Assert.Same(daily.PlayPersonalFmCommand, home.GetControl<Button>("FmPlay").Command);
+        Assert.Contains(host.Visible<TextBlock>(), text => text.Text == daily.FmCardTagline);
+        foreach (var name in new[] { "PlayAll", "DailyPlay" })
+        {
+            var play = home.GetControl<Button>(name);
+            Assert.Same(daily.PlaySongCommand, play.Command);
+            Assert.Same(songs[0], play.CommandParameter);
+        }
+        var rows = home.GetControl<ItemsControl>("DailySongs");
+        Assert.Equal(songs.Take(5), rows.Items.Cast<SongItem>());
+        var buttons = rows.GetVisualDescendants().OfType<Button>().ToList();
+        Assert.Equal(songs.Take(5), buttons.Where(b => b.Command == daily.PlaySongCommand).Select(b => b.CommandParameter));
+        Assert.All(rows.GetVisualDescendants().OfType<MobileMediaInfo>(), info =>
+            Assert.Equal(new Size(44, 44), info.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("cover")).Bounds.Size));
+        var actions = buttons.Single(b => b.Command == host.Shell.ShowSongActionsCommand && ReferenceEquals(b.CommandParameter, songs[1]));
+        host.Tap(actions);
+        Assert.Single(host.Visible<VelaActionSheet>());
+    }
+
+    [AvaloniaFact]
+    public void PopulatedSectionsDoNotCollapseOrShowSkeletonsDuringRefresh()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        var discover = shell.Discover;
+        discover.IsPlaylistsLoading = discover.IsRanksLoading = discover.IsTopCardsLoading = true;
+        host.Layout();
+        Assert.NotEmpty(host.Visible<VelaSkeleton>());
+        PopulateHome(shell);
+        host.Layout();
+        Assert.Empty(host.Visible<VelaSkeleton>());
+        var scroll = Assert.IsType<ScrollViewer>(Assert.IsType<MobileMainView>(host.Window.Content).ActiveScroll);
+        var extent = scroll.Extent;
+        discover.IsPlaylistsLoading = discover.IsRanksLoading = discover.IsTopCardsLoading = false;
+        discover.IsLoading = shell.DailyRecommend.IsDailyRecommendationsLoading = true;
+        host.Layout();
+        Assert.Equal(extent, scroll.Extent);
+        Assert.False(Assert.Single(host.Visible<VelaPullToRefresh>()).IsRefreshing);
+        host.Tap(Assert.Single(host.Visible<MobileDiscoverView>()).GetControl<Button>("AllDaily"));
+        host.Check<MobileDailyRecommendView>(shell.DailyRecommend);
+        Assert.Empty(host.Visible<VelaSkeleton>());
+        Assert.False(Assert.Single(host.Visible<VelaPullToRefresh>()).IsRefreshing);
+        Assert.True(shell.Navigation.PopPage());
+        shell.SelectedTabIndex = 2;
+        shell.Library.IsLoadingPlaylists = true;
+        host.Layout();
+        Assert.Single(host.Visible<VelaSkeleton>());
+        shell.Library.Items.Add(new PlaylistItem { Name = "自建", Type = PlaylistType.Online });
+        host.Layout();
+        Assert.Empty(host.Visible<VelaSkeleton>());
+        Assert.True(Assert.Single(host.Visible<MobileLibraryView>()).GetControl<ItemsControl>("Playlists").IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task EmptyRefreshResponsesKeepTheLastGoodFeedForTheSameChannel()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        PopulateHome(shell);
+        host.Layout();
+        var firstPlaylist = shell.Discover.Playlists[0];
+        var firstSong = shell.DailyRecommend.Songs[0];
+        var firstChart = shell.Discover.RankCards[0];
+        var firstTheme = shell.Discover.TopCards[0];
+        // The headless HTTP handler returns an empty response for each request.
+        await shell.Discover.RefreshDiscoveryCommand.ExecuteAsync(null);
+        await shell.DailyRecommend.RefreshDailyRecommendationsCommand.ExecuteAsync(null);
+        host.Layout();
+        Assert.Same(firstSong, shell.DailyRecommend.Songs[0]);
+        Assert.Same(firstPlaylist, shell.Discover.Playlists[0]);
+        Assert.Same(firstChart, shell.Discover.RankCards[0]);
+        Assert.Same(firstTheme, shell.Discover.TopCards[0]);
+        Assert.Empty(host.Visible<VelaSkeleton>());
+        shell.Discover.SelectedPlaylistChannelIndex = 1;
+        await shell.Discover.RetryPlaylistsCommand.ExecuteAsync(null);
+        Assert.Empty(shell.Discover.Playlists);
+    }
+
+    [AvaloniaFact]
+    public void HomeDragBackFromBottomAndNavigationKeepLoadedContentUntilAFreshPull()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        PopulateHome(shell);
+        var home = host.Check<MobileDiscoverView>(shell.Discover);
+        var scroll = home.GetControl<ScrollViewer>("TabScroll");
+        // Keep independent drags deterministic without momentum from the previous release.
+        scroll.IsScrollInertiaEnabled = false;
+        var refresh = Assert.Single(host.Visible<VelaPullToRefresh>());
+        var command = shell.Discover.RefreshDiscoveryCommand;
+        Assert.Same(command, refresh.RefreshCommand);
+        var preview = home.GetControl<ItemsControl>("DailySongs").ItemsSource;
+        var albums = home.GetControl<ItemsControl>("Albums").ItemsSource;
+        Assert.True(scroll.ScrollBarMaximum.Y >= 500);
+        scroll.ScrollToEnd();
+        host.Layout();
+        DragDown();
+        Assert.True(scroll.Offset.Y < scroll.ScrollBarMaximum.Y);
+        scroll.Offset = new Vector(0, 500);
+        host.Layout();
+        Assert.Equal(500, scroll.Offset.Y);
+        var loading = new List<string?>();
+        shell.Discover.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName is nameof(DiscoverViewModel.IsLoading) or nameof(DiscoverViewModel.IsPlaylistsLoading)
+                or nameof(DiscoverViewModel.IsRanksLoading) or nameof(DiscoverViewModel.IsTopCardsLoading))
+                loading.Add(change.PropertyName);
+        };
+        shell.SelectedTabIndex = 3;
+        host.Layout();
+        shell.SelectedTabIndex = 0;
+        host.Layout();
+        shell.OpenDailyRecommendCommand.Execute(null);
+        host.Layout();
+        Assert.True(shell.Navigation.PopPage());
+        host.Layout();
+        Assert.Equal(500, scroll.Offset.Y);
+        Assert.Same(preview, home.GetControl<ItemsControl>("DailySongs").ItemsSource);
+        Assert.Same(albums, home.GetControl<ItemsControl>("Albums").ItemsSource);
+        DragDown();
+        Assert.True(scroll.Offset.Y < 500);
+        scroll.Offset = new Vector(0, 40);
+        host.Layout();
+        DragDown();
+        Assert.Equal(0, scroll.Offset.Y);
+        Assert.False(refresh.IsRefreshing);
+        Assert.Null(command.ExecutionTask);
+        Assert.Empty(loading);
+        // A new press starting at the top must still invoke the real refresh command.
+        DragDown();
+        Assert.NotNull(command.ExecutionTask);
+
+        void DragDown()
+        {
+            using var finger = host.Window.TouchBegin(new Point(110, 170));
+            host.Window.TouchMove(finger, new Point(110, 250));
+            host.Layout();
+            host.Window.TouchMove(finger, new Point(110, 390));
+            host.Layout();
+            host.Window.TouchEnd(finger, new Point(110, 390));
+            host.Layout();
+        }
+    }
+
+    private static void PopulateHome(MobileShellViewModel shell)
+    {
+        shell.DailyRecommend.Songs.AddRange(Enumerable.Range(1, 8).Select(Track));
+        shell.Discover.Playlists.AddRange(Enumerable.Range(1, 15).Select(i => new DiscoverPlaylist { Name = $"歌单 {i}" }));
+        shell.Discover.RankCards.Add(new DiscoverRankCard { Name = "热歌榜" });
+        shell.Discover.TopCards.Add(new DiscoverTopCard { Title = "今日精选", TagLabel = "新声", Songs = { Track(9) } });
+    }
+
     [AvaloniaFact]
     public void TabHeaderCollapseKeepsHeaderAndViewportLayoutValid()
     {
@@ -193,7 +391,9 @@ public sealed class CoreViewsTests
     public void SearchInputTabsAndClearUseTheRealModel()
     {
         using var host = new Host();
-        host.Tap(host.Visible<Button>().Single(button => button.Command == host.Shell.OpenSearchCommand));
+        var entry = Assert.Single(host.Visible<MobileDiscoverView>()).GetControl<Button>("SmartSearch");
+        Assert.Same(host.Shell.OpenSearchCommand, entry.Command);
+        host.Tap(entry);
         var search = host.Shell.Search;
         var view = host.Check<MobileSearchView>(search);
         var input = view.FindControl<TextBox>("Keyword")!;

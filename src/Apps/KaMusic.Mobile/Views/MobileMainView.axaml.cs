@@ -24,6 +24,10 @@ public partial class MobileMainView : UserControl
     {
         _activeScroll = this;
         InitializeComponent();
+        // ShaderFile searches the entry assembly and Vela.Glass. Both hosts load this view from a library.
+        if (VelaShaderEffect.TryFromEmbeddedResource(Ambient.ShaderFile!, out var effect, out _, typeof(MobileMainView).Assembly))
+            Ambient.ShaderCode = effect!.RawSource;
+
         MainNavStack.PropertyChanged += (_, change) =>
         {
             if (change.Property == VelaNavigationStack.DetailProgressProperty)

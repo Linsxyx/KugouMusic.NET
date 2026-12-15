@@ -2,21 +2,47 @@
         xmlns:v="using:Vela.Avalonia.Controls"
         xmlns:vm="using:KugouAvaloniaPlayer.ViewModels" xmlns:views="using:KaMusic.Mobile.Views">
   <Styles.Resources>
-    <DataTemplate x:Key="MobileSongTemplate" x:DataType="vm:SongItem">
-      <Grid ColumnDefinitions="*,Auto">
-        <Button Classes="ghost row" Command="{Binding $parent[views:MobileMainView].Shell.Player.PlaySongCommand}"
-                CommandParameter="{Binding}">
-          <StackPanel>
-            <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" FontWeight="Medium" />
-            <TextBlock Classes="caption" Text="{Binding Singer}" TextTrimming="CharacterEllipsis" MaxLines="1" />
-          </StackPanel>
-        </Button>
-        <Button Grid.Column="1" Classes="ghost" Content="···" MinWidth="44" MinHeight="44"
-                AutomationProperties.Name="歌曲操作"
-                Command="{Binding $parent[views:MobileMainView].Shell.ShowSongActionsCommand}" CommandParameter="{Binding}" />
-      </Grid>
-    </DataTemplate>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <LinearGradientBrush x:Key="MobileAmbientTintBrush" StartPoint="0%,0%" EndPoint="80%,100%">
+            <GradientStop Offset="0" Color="#140A59F7" />
+            <GradientStop Offset="0.56" Color="#078F6BEE" />
+            <GradientStop Offset="1" Color="#0EF7A80A" />
+          </LinearGradientBrush>
+          <SolidColorBrush x:Key="MobileAmbientCardBrush" Color="#B3FFFFFF" />
+          <SolidColorBrush x:Key="MobileAmbientCardBorderBrush" Color="#140F172A" />
+          <SolidColorBrush x:Key="MobileAmbientPillBrush" Color="#90FFFFFF" />
+          <SolidColorBrush x:Key="MobileDetailBrush" Color="#F6F6FB" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="MobileAmbientTintBrush" Color="#100D0B20" />
+          <SolidColorBrush x:Key="MobileAmbientCardBrush" Color="#14FFFFFF" />
+          <SolidColorBrush x:Key="MobileAmbientCardBorderBrush" Color="#1FFFFFFF" />
+          <SolidColorBrush x:Key="MobileAmbientPillBrush" Color="#1AFFFFFF" />
+          <SolidColorBrush x:Key="MobileDetailBrush" Color="#21192C" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <DataTemplate x:Key="MobileSongTemplate" x:DataType="vm:SongItem">
+        <Grid ColumnDefinitions="*,Auto">
+          <Button Classes="ghost row" Command="{Binding $parent[views:MobileMainView].Shell.Player.PlaySongCommand}"
+                  CommandParameter="{Binding}">
+            <StackPanel>
+              <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" FontWeight="Medium" />
+              <TextBlock Classes="caption" Text="{Binding Singer}" TextTrimming="CharacterEllipsis" MaxLines="1" />
+            </StackPanel>
+          </Button>
+          <Button Grid.Column="1" Classes="ghost" Content="···" MinWidth="44" MinHeight="44"
+                  AutomationProperties.Name="歌曲操作"
+                  Command="{Binding $parent[views:MobileMainView].Shell.ShowSongActionsCommand}" CommandParameter="{Binding}" />
+        </Grid>
+      </DataTemplate>
+    </ResourceDictionary>
   </Styles.Resources>
+  <!-- The front layer slides over a still-visible page during interactive navigation. -->
+  <Style Selector="DockPanel.mobile-detail">
+    <Setter Property="Background" Value="{DynamicResource MobileDetailBrush}" />
+  </Style>
   <Style Selector="views|MobileMainView.playing v|VelaSafeArea.detail">
     <Setter Property="Margin" Value="0,0,0,82" />
   </Style>

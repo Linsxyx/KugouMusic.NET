@@ -45,10 +45,14 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
     private int _currentPage = 1;
     private CancellationTokenSource? _playlistBackgroundLoadCts;
     private int _playlistLoadVersion;
+    private int _libraryLoadVersion;
     private bool _hasMoreSongs = true;
     private bool _isBackgroundLoading;
     [ObservableProperty]
     public partial bool IsImportingExternalPlaylist { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsLoadingPlaylists { get; set; }
 
     private bool _isLikePlaylistLocalMode;
     [ObservableProperty]
@@ -96,7 +100,7 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
 
         _ = LoadAllPlaylists();
 
-        _messenger.Register<AuthStateChangedEvent>(this, (_, _) => _ = LoadAllPlaylists());
+        _messenger.Register<AuthStateChangedEvent>(this, (_, _) => _ = ReloadPlaylistsAsync(accountChanged: true));
         _messenger.Register<PlaylistCollectionChangedEvent>(this,
             (_, message) => _ = SchedulePlaylistsRefreshAsync(
                 $"PlaylistCollectionChanged:{message.Kind}",
@@ -144,23 +148,33 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private async Task LoadAllPlaylists()
+    private Task LoadAllPlaylists() => ReloadPlaylistsAsync(accountChanged: false);
+
+    private async Task ReloadPlaylistsAsync(bool accountChanged)
     {
         if (_isDisposed)
             return;
 
+        var version = Interlocked.Increment(ref _libraryLoadVersion);
         try
         {
-            await Dispatcher.UIThread.InvokeAsync(Items.Clear);
-
-            if (!_userClient.IsLoggedIn())
+            var loggedIn = _userClient.IsLoggedIn();
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (version != _libraryLoadVersion)
+                    return;
+                IsLoadingPlaylists = loggedIn;
+                if (accountChanged || !loggedIn)
+                    Items.Clear();
+            });
+            if (!loggedIn)
             {
                 _userCreatedPlaylistCacheService.Clear();
                 return;
             }
 
             var onlinePlaylists = await LoadAllOnlinePlaylistsAsync();
-            if (_isDisposed)
+            if (_isDisposed || version != _libraryLoadVersion)
                 return;
 
             if (onlinePlaylists is not null && onlinePlaylists.Status == 1)
@@ -192,22 +206,39 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
                         });
                 }
 
-                if (onlineItems.Count > 0)
-                    await Dispatcher.UIThread.InvokeAsync(() => Items.AddRange(onlineItems));
+                // Keep the current list visible until its replacement is ready, including on slow refreshes.
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (version != _libraryLoadVersion)
+                        return;
+                    Items.Clear();
+                    Items.AddRange(onlineItems);
+                });
             }
             else
             {
                 _logger.LogError("加载失败,err_code{ErrorCode}", onlinePlaylists?.ErrorCode);
                 if (_favoritePlaylistService.TryGetLikePlaylistCache(out var cachedLike))
                 {
-                    await Dispatcher.UIThread.InvokeAsync(() => Items.Add(cachedLike.Playlist));
-                    _logger.LogInformation("歌单列表远端失败，已从本地缓存兜底显示“我喜欢”。 source={Source}", cachedLike.Source);
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (version == _libraryLoadVersion && Items.Count == 0)
+                            Items.Add(cachedLike.Playlist);
+                    });
                 }
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "加载歌单列表失败");
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (version == _libraryLoadVersion)
+                    IsLoadingPlaylists = false;
+            });
         }
     }
 

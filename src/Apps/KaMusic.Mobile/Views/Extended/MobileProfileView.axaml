@@ -4,6 +4,7 @@
              xmlns:icons="using:KaMusic.Mobile.Controls"
              xmlns:images="using:AsyncImageLoader"
              xmlns:vm="using:KaMusic.Mobile.ViewModels"
+             Background="Transparent"
              x:Class="KaMusic.Mobile.Views.Extended.MobileProfileView" x:DataType="vm:MobileProfileViewModel">
   <UserControl.Resources>
     <StreamGeometry x:Key="HistoryIcon">M12 2 A10 10 0 1 1 2 12 H4 A8 8 0 1 0 6.3 6.3 L9 9 H2 V2 L4.9 4.9 A10 10 0 0 1 12 2 Z M11 6 H13 V11.5 L17 14 L16 15.8 L11 12.6 Z</StreamGeometry>

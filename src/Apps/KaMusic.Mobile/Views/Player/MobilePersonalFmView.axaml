@@ -6,6 +6,7 @@
              xmlns:icons="using:KaMusic.Mobile.Controls"
              xmlns:player="using:KaMusic.Mobile.Controls.Player"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             Background="Transparent"
              x:Class="KaMusic.Mobile.Views.Player.MobilePersonalFmView" x:DataType="vm:DailyRecommendViewModel">
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Player/PlayerStyles.axaml" />
@@ -85,13 +86,26 @@
 
                 <Button Classes="primary" Content="登录并开启漫游" Height="48" CornerRadius="24" HorizontalAlignment="Center"
                         IsVisible="{Binding ShowFmLoginState}" Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}" />
-                <TextBlock Text="正在更新私人 FM…" Foreground="White" IsVisible="{Binding IsFmLoading}" TextAlignment="Center" />
+                <TextBlock Text="正在更新私人 FM…" Foreground="White" TextAlignment="Center">
+                  <TextBlock.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="IsFmLoading" />
+                      <Binding Path="!PersonalFmSongs.Count" />
+                    </MultiBinding>
+                  </TextBlock.IsVisible>
+                </TextBlock>
                 <StackPanel Spacing="6" IsVisible="{Binding ShowFmEmptyState}">
                   <TextBlock Text="{Binding FmEmptyText}" Foreground="White" TextAlignment="Center" />
                   <Button Classes="primary" Height="48" CornerRadius="24" HorizontalAlignment="Center" Content="重新获取"
                           Command="{Binding RefreshPersonalFmCommand}" />
                 </StackPanel>
-                <StackPanel IsVisible="{Binding ShowFmControls}">
+                <StackPanel IsEnabled="{Binding !IsFmLoading}">
+                  <StackPanel.IsVisible>
+                    <MultiBinding Converter="{x:Static BoolConverters.And}">
+                      <Binding Path="CanUsePersonalFm" />
+                      <Binding Path="!!PersonalFmSongs.Count" />
+                    </MultiBinding>
+                  </StackPanel.IsVisible>
                   <Button Classes="primary" Height="48" CornerRadius="24" HorizontalAlignment="Center" IsVisible="{Binding !IsFmActive}"
                           Command="{Binding PlayPersonalFmCommand}" Content="开启漫游" />
                   <Grid ColumnDefinitions="*,*,*,*" IsVisible="{Binding IsFmActive}">

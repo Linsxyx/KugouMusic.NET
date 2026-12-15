@@ -105,6 +105,7 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
         var model = page is MobilePage adapter ? adapter.Model : page;
         return new DockPanel
         {
+            Classes = { "mobile-detail" },
             DataContext = page,
             Children =
             {

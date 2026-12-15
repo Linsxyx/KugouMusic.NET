@@ -17,6 +17,20 @@
     <Style Selector="core|MobileMediaInfo.avatar Border.cover">
       <Setter Property="CornerRadius" Value="60" />
     </Style>
+    <Style Selector="core|MobileMediaInfo.compact Border.cover">
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="CornerRadius" Value="10" />
+    </Style>
+    <Style Selector="core|MobileMediaInfo.compact TextBlock.caption">
+      <Setter Property="TextWrapping" Value="NoWrap" />
+    </Style>
+    <Style Selector="core|MobileMediaInfo.compact TextBlock.title">
+      <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+    </Style>
+    <Style Selector="core|MobileMediaInfo.playing TextBlock.title">
+      <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+    </Style>
     <Style Selector="TextBlock.title">
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
       <Setter Property="FontSize" Value="15" />

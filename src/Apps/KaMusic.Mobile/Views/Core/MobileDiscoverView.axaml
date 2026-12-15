@@ -2,14 +2,73 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:views="using:KaMusic.Mobile.Views"
+             xmlns:local="using:KaMusic.Mobile.Views.Core"
              xmlns:icons="using:KaMusic.Mobile.Controls"
+             xmlns:player="using:KaMusic.Mobile.Controls.Player"
              xmlns:core="using:KaMusic.Mobile.Controls.Core"
              xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:api="using:KuGou.Net.Abstractions.Models"
              xmlns:asyncImageLoader="using:AsyncImageLoader"
+             Background="Transparent"
              x:Class="KaMusic.Mobile.Views.Core.MobileDiscoverView" x:DataType="vm:DiscoverViewModel">
+  <UserControl.Resources>
+    <LinearGradientBrush x:Key="ArtworkScrim" StartPoint="0%,0%" EndPoint="25%,100%">
+      <GradientStop Offset="0" Color="#AD100D24" />
+      <GradientStop Offset="0.48" Color="#70100D24" />
+      <GradientStop Offset="1" Color="#17100D24" />
+    </LinearGradientBrush>
+  </UserControl.Resources>
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+    <Style Selector="Button.tile.pill">
+      <Setter Property="Background" Value="{DynamicResource MobileAmbientPillBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="24" />
+      <Setter Property="Padding" Value="16,6" />
+      <Setter Property="MinHeight" Value="44" />
+    </Style>
+    <Style Selector="Button.tile.round">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+    </Style>
+    <Style Selector="Button.round.hero-play">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Bottom" />
+      <Setter Property="Margin" Value="8" />
+    </Style>
+    <Style Selector="Button.round Border.disc">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="Width" Value="36" />
+      <Setter Property="Height" Value="36" />
+      <Setter Property="CornerRadius" Value="18" />
+    </Style>
+    <Style Selector="Button.tile.ambient">
+      <Setter Property="Background" Value="{DynamicResource MobileAmbientCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="20" />
+    </Style>
+    <Style Selector="Border.shelf-card">
+      <Setter Property="Width" Value="144" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="Margin" Value="0,0,12,0" />
+      <Setter Property="Background" Value="{DynamicResource MobileAmbientCardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="20" />
+    </Style>
+    <Style Selector="Border.shelf-card Button.tile, Button.tile.ambient">
+      <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+    </Style>
+    <Style Selector="Button.ghost.more">
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+    </Style>
   </UserControl.Styles>
   <Grid>
     <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="发现" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
@@ -29,56 +88,129 @@
       </v:VelaNavigationBar.TrailingContent>
     </v:VelaNavigationBar>
     <v:VelaPullToRefresh IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding RefreshDiscoveryCommand}"
-                         IsRefreshing="{Binding IsLoading, Mode=OneWay}">
+                         IsRefreshing="{Binding RefreshDiscoveryCommand.IsRunning, Mode=OneWay}">
       <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
         <StackPanel Spacing="16">
           <Border Height="{Binding #Header.Bounds.Height}" />
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
-            <Button Classes="ghost tile" CornerRadius="22" Padding="15" Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}">
-              <Button.Background>
-                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                  <GradientStop Color="#8449C8" Offset="0" />
-                  <GradientStop Color="#5144AB" Offset="1" />
-                </LinearGradientBrush>
-              </Button.Background>
-              <StackPanel Spacing="5">
-                <Border CornerRadius="9" Background="#34FFFFFF" Width="40" Height="40" HorizontalAlignment="Left" Margin="0,0,0,10">
-                  <TextBlock x:Name="Day" FontSize="21" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
-                <TextBlock Text="每日推荐" FontSize="19" FontWeight="Bold" Foreground="White" />
-                <TextBlock Classes="byline" Foreground="#E6FFFFFF" Text="今天为你精选" />
-              </StackPanel>
-            </Button>
-            <Button Grid.Column="1" Classes="ghost tile" CornerRadius="22" Padding="15" Click="OpenFm">
-              <Button.Background>
-                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-                  <GradientStop Color="#187F83" Offset="0" />
-                  <GradientStop Color="#195481" Offset="1" />
-                </LinearGradientBrush>
-              </Button.Background>
-              <StackPanel Spacing="5">
-                <Border CornerRadius="20" Background="#34FFFFFF" Width="40" Height="40" HorizontalAlignment="Left" Margin="0,0,0,10">
-                  <PathIcon Data="{x:Static icons:MobileIcons.Radio}" Foreground="White" Width="23" Height="23" />
-                </Border>
-                <TextBlock Text="私人 FM" FontSize="19" FontWeight="Bold" Foreground="White" />
-                <TextBlock Classes="byline" Foreground="#E6FFFFFF" Text="{Binding $parent[views:MobileMainView].Shell.DailyRecommend.FmCardTagline}" />
-              </StackPanel>
-            </Button>
-          </Grid>
+          <Button x:Name="SmartSearch" Classes="ghost tile pill" Height="46" AutomationProperties.Name="搜索音乐"
+                  Command="{Binding $parent[views:MobileMainView].Shell.OpenSearchCommand}">
+            <Grid ColumnDefinitions="20,*" ColumnSpacing="10">
+              <PathIcon Width="18" Height="18" Data="{DynamicResource VelaIconSearch}" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+              <TextBlock Grid.Column="1" Classes="byline" FontSize="14" VerticalAlignment="Center" Text="输入歌曲、歌手、歌单或专辑..." />
+            </Grid>
+          </Button>
 
-          <ScrollViewer Classes="shelf">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <Button Classes="secondary touch" Content="全部主题  ›" Command="{Binding OpenPlaylistTagsCommand}" />
-              <ItemsControl Classes="shelf" ItemsSource="{Binding TopCards}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:DiscoverTopCard">
-                    <Button Classes="secondary touch" Command="{Binding $parent[ItemsControl].((vm:DiscoverViewModel)DataContext).OpenTopCardCommand}"
-                            CommandParameter="{Binding}" Content="{Binding TagLabel}" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </StackPanel>
-          </ScrollViewer>
+          <StackPanel x:Name="ForYou" Spacing="16" DataContext="{Binding $parent[views:MobileMainView].Shell.DailyRecommend}"
+                      x:DataType="vm:DailyRecommendViewModel">
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Height="152">
+              <Grid>
+                <Button x:Name="DailyHero" Classes="ghost tile" Padding="0" BorderThickness="0" CornerRadius="22"
+                        Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}" AutomationProperties.Name="每日推荐">
+                  <Border CornerRadius="22" Height="152" ClipToBounds="True">
+                    <Border.Background>
+                      <LinearGradientBrush StartPoint="0%,0%" EndPoint="95%,100%">
+                        <GradientStop Color="#BD8AFF" Offset="0" />
+                        <GradientStop Color="#5446BF" Offset="1" />
+                      </LinearGradientBrush>
+                    </Border.Background>
+                    <Grid>
+                      <Ellipse Width="156" Height="156" Margin="-52,68,0,-72" HorizontalAlignment="Left" Stroke="#30FFFFFF" StrokeThickness="22" />
+                      <Image x:Name="DailyArtwork" DataContext="{x:Null}" x:DataType="vm:SongItem" Stretch="UniformToFill"
+                             asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={x:Static local:MobileDiscoverView.HeroArtwork}}" />
+                      <Border Background="{StaticResource ArtworkScrim}" />
+                      <StackPanel Margin="14,16" Spacing="4">
+                        <TextBlock Text="每日推荐" Foreground="White" FontSize="20" FontWeight="Bold" />
+                        <TextBlock Classes="byline" Foreground="#F2FFFFFF" IsVisible="{Binding !!Songs.Count}"
+                                   Text="{Binding Songs.Count, StringFormat='今日为你精选 · {0} 首'}" />
+                        <TextBlock Classes="byline" Foreground="#F2FFFFFF" IsVisible="{Binding !Songs.Count}" Text="今日为你精选" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </Button>
+                <Button x:Name="DailyPlay" Classes="ghost tile round hero-play" Command="{Binding PlaySongCommand}"
+                        CommandParameter="{Binding #DailyArtwork.DataContext}" IsHitTestVisible="{Binding !!Songs.Count}"
+                        AutomationProperties.Name="播放每日推荐">
+                  <Border Classes="disc">
+                    <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="13" Height="15" Margin="2,0,0,0" Foreground="#433466" />
+                  </Border>
+                </Button>
+              </Grid>
+              <Grid Grid.Column="1">
+                <Button x:Name="FmHero" Classes="ghost tile" Padding="0" BorderThickness="0" CornerRadius="22"
+                        Click="OpenFm" AutomationProperties.Name="私人 FM">
+                  <Border CornerRadius="22" Height="152" ClipToBounds="True">
+                    <Border.Background>
+                      <LinearGradientBrush StartPoint="0%,0%" EndPoint="90%,100%">
+                        <GradientStop Color="#20C5AE" Offset="0" />
+                        <GradientStop Color="#147BBA" Offset="1" />
+                      </LinearGradientBrush>
+                    </Border.Background>
+                    <Grid>
+                      <Viewbox Stretch="UniformToFill" Opacity="0.4">
+                        <Canvas Width="180" Height="152">
+                          <Path Stroke="#6DEEEB" StrokeThickness="2" Data="M-10 103 Q24 49 66 102 T154 98 T230 95" />
+                          <Path Stroke="#BAEDFC" StrokeThickness="2" Data="M-10 112 Q26 72 66 108 T152 98 T230 84" />
+                          <Path Stroke="#8CEFFE" StrokeThickness="2" Data="M-10 119 Q32 90 68 112 T152 94 T230 80" />
+                          <Path Stroke="#80EDFF" StrokeThickness="2" Data="M-10 127 Q28 110 70 117 T156 90 T230 78" />
+                        </Canvas>
+                      </Viewbox>
+                      <Image x:Name="FmArtwork" Stretch="UniformToFill"
+                             asyncImageLoader:ImageLoader.Source="{Binding CurrentFmPreviewSong?.Cover, Converter={x:Static local:MobileDiscoverView.HeroArtwork}}" />
+                      <Border Background="{StaticResource ArtworkScrim}" />
+                      <StackPanel Margin="14,16" Spacing="4">
+                        <TextBlock Text="私人 FM" Foreground="White" FontSize="20" FontWeight="Bold" />
+                        <TextBlock Classes="byline" Foreground="#F2FFFFFF" Text="{Binding FmCardTagline}" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </Button>
+                <Button x:Name="FmPlay" Classes="ghost tile round hero-play" Command="{Binding PlayPersonalFmCommand}"
+                        IsHitTestVisible="{Binding CanUsePersonalFm}" IsEnabled="{Binding !IsFmLoading}"
+                        AutomationProperties.Name="播放或暂停私人 FM">
+                  <Border Classes="disc">
+                    <PathIcon Data="{Binding IsFmPlaying, Converter={x:Static player:PlayerIcons.PlayPause}}" Width="13" Height="15"
+                              Margin="2,0,0,0" Foreground="#165274" />
+                  </Border>
+                </Button>
+              </Grid>
+            </Grid>
+
+            <Border x:Name="DailyPreview" IsVisible="{Binding !!Songs.Count}" Padding="8,6,8,8" CornerRadius="22"
+                    Background="{DynamicResource MobileAmbientCardBrush}" BorderBrush="{DynamicResource MobileAmbientCardBorderBrush}"
+                    BorderThickness="1">
+              <StackPanel>
+                <Grid ColumnDefinitions="Auto,44,*,Auto" Margin="6,0,0,2">
+                  <TextBlock Classes="section" Text="每日推荐 · 精选" FontSize="18" />
+                  <Button x:Name="PlayAll" Grid.Column="1" Classes="ghost tile round" Command="{Binding PlaySongCommand}"
+                          CommandParameter="{Binding #DailyArtwork.DataContext}" AutomationProperties.Name="播放全部">
+                    <Border Width="29" Height="29" CornerRadius="15" Background="{DynamicResource VelaAccentBrush}">
+                      <PathIcon Width="11" Height="13" Margin="2,0,0,0" Data="{x:Static player:PlayerIcons.Play}"
+                                Foreground="{DynamicResource VelaAccentForegroundBrush}" />
+                    </Border>
+                  </Button>
+                  <Button x:Name="AllDaily" Grid.Column="3" Classes="ghost more" Content="全部  ›"
+                          Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}" />
+                </Grid>
+                <ItemsControl x:Name="DailySongs">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:SongItem">
+                      <Grid ColumnDefinitions="*,44">
+                        <Button Classes="ghost tile" Padding="6,7" CommandParameter="{Binding}" AutomationProperties.Name="{Binding DisplayTitle}"
+                                Command="{Binding $parent[views:MobileMainView].Shell.DailyRecommend.PlaySongCommand}">
+                          <core:MobileMediaInfo Classes="compact" Classes.playing="{Binding IsPlaying}"
+                                                Artwork="{Binding Cover}" Title="{Binding DisplayTitle}" Subtitle="{Binding Singer}" />
+                        </Button>
+                        <Button Grid.Column="1" Classes="ghost tile round" VerticalAlignment="Center" AutomationProperties.Name="歌曲操作"
+                                CommandParameter="{Binding}" Command="{Binding $parent[views:MobileMainView].Shell.ShowSongActionsCommand}">
+                          <PathIcon Width="18" Height="5" Data="{x:Static player:PlayerIcons.More}" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                        </Button>
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </Border>
+          </StackPanel>
 
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="section" Text="推荐歌单" />
@@ -88,18 +220,26 @@
               <v:VelaSegmentedItem Content="Hi-Res" />
             </v:VelaSegmentedControl>
           </Grid>
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="12" IsVisible="{Binding IsPlaylistsLoading}">
-            <v:VelaSkeleton Height="158" IsLoading="True" CornerRadius="16" />
-            <v:VelaSkeleton Grid.Column="1" Height="158" IsLoading="True" CornerRadius="16" />
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+            <Grid.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="IsPlaylistsLoading" />
+                <Binding Path="!Playlists.Count" />
+              </MultiBinding>
+            </Grid.IsVisible>
+            <v:VelaSkeleton Height="212" CornerRadius="20" />
+            <v:VelaSkeleton Grid.Column="1" Height="212" CornerRadius="20" />
           </Grid>
-          <ScrollViewer Classes="shelf" IsVisible="{Binding !!Playlists.Count}">
+          <ScrollViewer Classes="shelf" Height="212" IsVisible="{Binding !!Playlists.Count}">
             <ItemsControl Classes="covers" ItemsSource="{Binding Playlists}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:DiscoverPlaylist">
-                  <core:MobilePlaylistCard Width="144" Margin="0,0,12,0" Title="{Binding Name}" Artwork="{Binding Cover}"
-                                           Subtitle="{Binding Converter={x:Static core:MobilePlaylistCard.PlaylistCaption}}"
-                                           CommandParameter="{Binding}"
-                                           Command="{Binding $parent[ItemsControl].((vm:DiscoverViewModel)DataContext).OpenPlaylistCommand}" />
+                  <Border Classes="shelf-card">
+                    <core:MobilePlaylistCard Title="{Binding Name}" Artwork="{Binding Cover}"
+                                             Subtitle="{Binding Converter={x:Static core:MobilePlaylistCard.PlaylistCaption}}"
+                                             CommandParameter="{Binding}"
+                                             Command="{Binding $parent[ItemsControl].((vm:DiscoverViewModel)DataContext).OpenPlaylistCommand}" />
+                  </Border>
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
@@ -109,14 +249,21 @@
 
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Text="排行榜" Classes="section" />
-            <Button Grid.Column="1" Classes="ghost touch" Content="全部榜单  ›" Command="{Binding OpenRanksPageCommand}" />
+            <Button Grid.Column="1" Classes="ghost more" Content="全部榜单  ›" Command="{Binding OpenRanksPageCommand}" />
           </Grid>
-          <v:VelaSkeleton Height="118" CornerRadius="18" IsLoading="True" IsVisible="{Binding IsRanksLoading}" />
+          <v:VelaSkeleton Height="122" CornerRadius="20">
+            <v:VelaSkeleton.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="IsRanksLoading" />
+                <Binding Path="!RankCards.Count" />
+              </MultiBinding>
+            </v:VelaSkeleton.IsVisible>
+          </v:VelaSkeleton>
           <ScrollViewer Classes="shelf" IsVisible="{Binding !!RankCards.Count}">
             <ItemsControl Classes="shelf" ItemsSource="{Binding RankCards}">
               <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:DiscoverRankCard">
-                  <Button Classes="secondary tile" Width="283" Padding="12" CommandParameter="{Binding}"
+                  <Button Classes="ghost tile ambient" Width="283" MinHeight="122" Padding="12" CommandParameter="{Binding}"
                           Command="{Binding $parent[ItemsControl].((vm:DiscoverViewModel)DataContext).OpenRankCardCommand}">
                     <Grid ColumnDefinitions="82,*" ColumnSpacing="12">
                       <Border Classes="artwork" Height="82" VerticalAlignment="Center">
@@ -144,20 +291,44 @@
           <Button Classes="secondary touch" HorizontalAlignment="Stretch" IsVisible="{Binding ShowRanksEmpty}"
                   Command="{Binding RetryRanksCommand}" Content="重新加载排行榜" />
 
-          <v:VelaSkeleton Height="144" CornerRadius="16" IsLoading="True" IsVisible="{Binding IsTopCardsLoading}" />
+          <v:VelaSkeleton Height="212" CornerRadius="20">
+            <v:VelaSkeleton.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="IsTopCardsLoading" />
+                <Binding Path="!TopCards.Count" />
+              </MultiBinding>
+            </v:VelaSkeleton.IsVisible>
+          </v:VelaSkeleton>
           <StackPanel Spacing="14" IsVisible="{Binding !!#Albums.ItemCount}">
             <TextBlock Classes="section" Text="推荐专辑" />
-            <ScrollViewer Classes="shelf">
+            <ScrollViewer Classes="shelf" Height="212">
               <ItemsControl x:Name="Albums" Classes="covers">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="api:SearchAlbumItem">
-                    <core:MobilePlaylistCard Width="144" Margin="0,0,12,0" Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding SingerName}"
-                                             Command="{Binding $parent[views:MobileMainView].Shell.Search.OpenAlbumCommand}" CommandParameter="{Binding}" />
+                    <Border Classes="shelf-card">
+                      <core:MobilePlaylistCard Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding SingerName}"
+                                               Command="{Binding $parent[views:MobileMainView].Shell.Search.OpenAlbumCommand}" CommandParameter="{Binding}" />
+                    </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
             </ScrollViewer>
           </StackPanel>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Classes="section" Text="探索主题" />
+            <Button Grid.Column="1" Classes="ghost more" Content="全部主题  ›" Command="{Binding OpenPlaylistTagsCommand}" />
+          </Grid>
+          <ScrollViewer Classes="shelf" IsVisible="{Binding !!TopCards.Count}">
+            <ItemsControl Classes="shelf" ItemsSource="{Binding TopCards}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:DiscoverTopCard">
+                  <Button Classes="ghost tile pill" Command="{Binding $parent[ItemsControl].((vm:DiscoverViewModel)DataContext).OpenTopCardCommand}"
+                          CommandParameter="{Binding}" Content="{Binding TagLabel}" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>

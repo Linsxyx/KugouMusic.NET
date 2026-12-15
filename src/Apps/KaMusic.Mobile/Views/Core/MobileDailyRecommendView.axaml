@@ -8,7 +8,7 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
   <v:VelaPullToRefresh RefreshCommand="{Binding RefreshDailyRecommendationsCommand}"
-                       IsRefreshing="{Binding IsDailyRecommendationsLoading, Mode=OneWay}">
+                       IsRefreshing="{Binding RefreshDailyRecommendationsCommand.IsRunning, Mode=OneWay}">
     <core:MobileTrackList Songs="{Binding Songs}" IsLoading="{Binding IsDailyRecommendationsLoading}"
                           EmptyTitle="暂无推荐，试试下拉刷新">
       <core:MobileTrackList.Header>

@@ -7,7 +7,7 @@ namespace KaMusic.Mobile.Views.Core;
 // Page models can outlive an Android activity. Only observe them while their view is attached.
 internal static class CollectionObserver
 {
-    public static void Observe<T>(this UserControl view, Func<T, INotifyCollectionChanged> source, Action<T> update)
+    public static void Observe<T>(this Control view, Func<T, INotifyCollectionChanged> source, Action<T> update)
         where T : class
     {
         INotifyCollectionChanged? current = null;

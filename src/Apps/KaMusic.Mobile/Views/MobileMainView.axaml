@@ -6,68 +6,74 @@
              xmlns:player="using:KaMusic.Mobile.Views.Player"
              xmlns:images="using:AsyncImageLoader"
              x:Class="KaMusic.Mobile.Views.MobileMainView" x:Name="Root"
-             x:DataType="vm:MobileShellViewModel" Background="{DynamicResource VelaSurfaceBrush}"
+             x:DataType="vm:MobileShellViewModel" Background="Transparent"
              Classes.playing="{Binding HasActiveTrack}">
   <v:VelaDialogHost x:Name="DialogHost">
     <v:VelaBottomSheetHost x:Name="SheetHost">
-      <v:VelaSafeArea Edges="Horizontal">
-        <Grid ClipToBounds="True">
-          <v:VelaNavigationStack x:Name="MainNavStack">
-            <v:VelaPageDeck x:Name="PageDeck" PageCacheMode="KeepAlive" TransitionMode="CompositorFade" />
-          </v:VelaNavigationStack>
-          <v:VelaSafeArea x:Name="BottomInset" Edges="Bottom" AvoidKeyboard="True" IsHitTestVisible="False" />
-          <Border x:Name="TabBackdrop" Height="72" VerticalAlignment="Bottom" IsHitTestVisible="False">
-            <Border.Background>
-              <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                <GradientStop Color="Transparent" Offset="0" />
-                <GradientStop Color="{DynamicResource VelaSurfaceColor}" Offset="1" />
-              </LinearGradientBrush>
-            </Border.Background>
-          </Border>
-          <v:VelaBottomTabBar x:Name="BottomTabBar" Variant="Floating" SurfaceMaterial="LiquidGlass"
-                              ApplyBottomSafeArea="True"
-                              SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
-                              IsMinimized="{Binding #Root.ActiveScroll.(v:VelaMobileChrome.IsMinimized), Mode=TwoWay}">
-            <v:VelaBottomTabBar.TrailingOrbContent>
-              <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="56" Height="56" CornerRadius="28"
-                      Command="{Binding OpenSearchCommand}" AutomationProperties.Name="搜索">
-                <PathIcon Width="22" Height="22" Data="{DynamicResource VelaIconSearch}" />
-              </Button>
-            </v:VelaBottomTabBar.TrailingOrbContent>
-            <v:VelaBottomTabItem Header="发现" Icon="{x:Static icons:MobileIcons.Discover}" />
-            <v:VelaBottomTabItem Header="漫游" Icon="{x:Static icons:MobileIcons.Radio}" />
-            <v:VelaBottomTabItem Header="曲库" Icon="{x:Static icons:MobileIcons.Library}" />
-            <v:VelaBottomTabItem Header="我的" Icon="{x:Static icons:MobileIcons.Profile}" />
-          </v:VelaBottomTabBar>
-          <!-- Keep a single decoded cover alive between the sheet's lazy presenters. -->
-          <Image x:Name="CoverLoader" Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
-                 images:ImageLoader.Source="{Binding Player.CurrentPlayingSong?.Cover}" />
-          <v:VelaExpandableSheet x:Name="PlayerSheet" IsSheetVisible="{Binding HasActiveTrack}"
-                                 IsExpanded="{Binding IsNowPlayingExpanded, Mode=TwoWay}"
-                                 IsFloatingCollapsed="True" SurfaceMaterial="LiquidGlass" CollapsedHeight="58"
-                                 CollapsedCornerRadius="28" ExpandedCornerRadius="0"
-                                 MinimizeProgress="{Binding #BottomTabBar.MinimizeProgress}"
-                                 MinimizedLeadingOffset="76" MinimizedTrailingOffset="76"
-                                 BackdropTarget="{Binding #MainNavStack}"
-                                 CollapsedSharedCornerRadius="11" ExpandedSharedCornerRadius="28">
-            <v:VelaExpandableSheet.SharedElementContent>
-              <Grid Background="{DynamicResource VelaAccentSubtleBrush}">
-                <Viewbox Margin="8">
-                  <PathIcon Width="20" Height="20" Data="{x:Static icons:MobileIcons.Radio}" Foreground="{DynamicResource VelaAccentBrush}" />
-                </Viewbox>
-                <Image Stretch="UniformToFill" Source="{Binding #CoverLoader.Source}" />
-              </Grid>
-            </v:VelaExpandableSheet.SharedElementContent>
-            <v:VelaExpandableSheet.CollapsedContent>
-              <player:MobileMiniPlayerBar DataContext="{Binding Player}" />
-            </v:VelaExpandableSheet.CollapsedContent>
-            <v:VelaExpandableSheet.ExpandedContent>
-              <player:MobileNowPlayingView DataContext="{Binding NowPlaying}" />
-            </v:VelaExpandableSheet.ExpandedContent>
-          </v:VelaExpandableSheet>
-          <v:VelaToastHost x:Name="ToastHost" MaxVisible="2" />
-        </Grid>
-      </v:VelaSafeArea>
+      <Panel ClipToBounds="True">
+        <v:VelaShaderBackground x:Name="Ambient" ShaderFile="SukiAmbientBubble.sksl"
+                                PrimaryColor="#0A59F7" SecondaryColor="#F7A80A"
+                                IsAnimated="False" TransitionDuration="0.55" Margin="-150"
+                                IsHitTestVisible="False" />
+        <v:VelaSafeArea Edges="Horizontal" Background="{DynamicResource MobileAmbientTintBrush}">
+          <Grid ClipToBounds="True">
+            <v:VelaNavigationStack x:Name="MainNavStack" Background="Transparent">
+              <v:VelaPageDeck x:Name="PageDeck" Background="Transparent" PageCacheMode="KeepAlive" TransitionMode="CompositorFade" />
+            </v:VelaNavigationStack>
+            <v:VelaSafeArea x:Name="BottomInset" Edges="Bottom" AvoidKeyboard="True" IsHitTestVisible="False" />
+            <Border x:Name="TabBackdrop" Height="72" VerticalAlignment="Bottom" IsHitTestVisible="False">
+              <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%" Opacity="0.55">
+                  <GradientStop Color="Transparent" Offset="0" />
+                  <GradientStop Color="{DynamicResource VelaSurfaceColor}" Offset="1" />
+                </LinearGradientBrush>
+              </Border.Background>
+            </Border>
+            <v:VelaBottomTabBar x:Name="BottomTabBar" Variant="Floating" SurfaceMaterial="LiquidGlass"
+                                ApplyBottomSafeArea="True"
+                                SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                                IsMinimized="{Binding #Root.ActiveScroll.(v:VelaMobileChrome.IsMinimized), Mode=TwoWay}">
+              <v:VelaBottomTabBar.TrailingOrbContent>
+                <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="56" Height="56" CornerRadius="28"
+                        Command="{Binding OpenSearchCommand}" AutomationProperties.Name="搜索">
+                  <PathIcon Width="22" Height="22" Data="{DynamicResource VelaIconSearch}" />
+                </Button>
+              </v:VelaBottomTabBar.TrailingOrbContent>
+              <v:VelaBottomTabItem Header="发现" Icon="{x:Static icons:MobileIcons.Discover}" />
+              <v:VelaBottomTabItem Header="漫游" Icon="{x:Static icons:MobileIcons.Radio}" />
+              <v:VelaBottomTabItem Header="曲库" Icon="{x:Static icons:MobileIcons.Library}" />
+              <v:VelaBottomTabItem Header="我的" Icon="{x:Static icons:MobileIcons.Profile}" />
+            </v:VelaBottomTabBar>
+            <!-- Keep a single decoded cover alive between the sheet's lazy presenters. -->
+            <Image x:Name="CoverLoader" Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
+                   images:ImageLoader.Source="{Binding Player.CurrentPlayingSong?.Cover}" />
+            <v:VelaExpandableSheet x:Name="PlayerSheet" IsSheetVisible="{Binding HasActiveTrack}"
+                                   IsExpanded="{Binding IsNowPlayingExpanded, Mode=TwoWay}"
+                                   IsFloatingCollapsed="True" SurfaceMaterial="LiquidGlass" CollapsedHeight="58"
+                                   CollapsedCornerRadius="28" ExpandedCornerRadius="0"
+                                   MinimizeProgress="{Binding #BottomTabBar.MinimizeProgress}"
+                                   MinimizedLeadingOffset="76" MinimizedTrailingOffset="76"
+                                   BackdropTarget="{Binding #MainNavStack}"
+                                   CollapsedSharedCornerRadius="11" ExpandedSharedCornerRadius="28">
+              <v:VelaExpandableSheet.SharedElementContent>
+                <Grid Background="{DynamicResource VelaAccentSubtleBrush}">
+                  <Viewbox Margin="8">
+                    <PathIcon Width="20" Height="20" Data="{x:Static icons:MobileIcons.Radio}" Foreground="{DynamicResource VelaAccentBrush}" />
+                  </Viewbox>
+                  <Image Stretch="UniformToFill" Source="{Binding #CoverLoader.Source}" />
+                </Grid>
+              </v:VelaExpandableSheet.SharedElementContent>
+              <v:VelaExpandableSheet.CollapsedContent>
+                <player:MobileMiniPlayerBar DataContext="{Binding Player}" />
+              </v:VelaExpandableSheet.CollapsedContent>
+              <v:VelaExpandableSheet.ExpandedContent>
+                <player:MobileNowPlayingView DataContext="{Binding NowPlaying}" />
+              </v:VelaExpandableSheet.ExpandedContent>
+            </v:VelaExpandableSheet>
+            <v:VelaToastHost x:Name="ToastHost" MaxVisible="2" />
+          </Grid>
+        </v:VelaSafeArea>
+      </Panel>
     </v:VelaBottomSheetHost>
   </v:VelaDialogHost>
 </UserControl>

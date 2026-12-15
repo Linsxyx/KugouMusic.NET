@@ -225,8 +225,6 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     {
         await LoadDailyRecommendationsAsync();
         await LoadPersonalFmPreviewAsync(false, false);
-        if (!IsCustomDailySourceEnabled || SelectedDailySource == "kugou")
-            await LoadDailyRecommendationsAsync(forceRefresh: false);
     }
 
     public async Task OnAuthStateChangedAsync()
@@ -519,7 +517,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
                 }
             }
 
-            if (requestVersion != _dailyLoadVersion || response?.Songs == null)
+            if (requestVersion != _dailyLoadVersion || response?.Songs is not { Count: > 0 })
                 return;
 
             await ApplyDailyRecommendationsAsync(requestVersion, response, subtitle);
@@ -561,6 +559,8 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
                 return;
 
             DailyRecommendSubtitle = string.IsNullOrWhiteSpace(subtitle) ? DefaultDailySubtitle : subtitle;
+            // A cache hit can supersede an in-flight network request for another source.
+            IsDailyRecommendationsLoading = false;
             Songs.Clear();
             Songs.AddRange(songs);
         });
