@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+  <!-- The notes are cut out so the launcher's theme supplies both colors. -->
+  <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M28,51 L30,35 Q30,30 35,32 L46,38 Q54,36 62,38 L73,32 Q78,30 78,35 L80,51
+          Q82,55 82,60 C82,73 70,80 54,80 C38,80 26,73 26,60 Q26,55 28,51 Z
+          M46,51 Q46,49 48,48.6 L65,45 Q68,44.4 68,47.5 V62
+          C68,69 56,71 56,64 C56,60 60,58 64,58.5 V52 L50,55 V66
+          C50,73 38,75 38,68 C38,64 42,62 46,62.5 Z" />
+</vector>

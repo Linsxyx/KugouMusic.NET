@@ -651,6 +651,16 @@ public class LyricView : ItemsControl
         if (ItemCount == 0)
             return;
 
+        ScrollBy(e.Delta.Y * WheelScrollStep);
+        e.Handled = true;
+    }
+
+    /// <summary>Move the lyrics by a vertical drag distance in device-independent pixels.</summary>
+    public void ScrollBy(double offset)
+    {
+        if (ItemCount == 0 || offset == 0)
+            return;
+
         if (!_isUserScrolling)
             _lockedActiveIndex = ActiveIndex;
 
@@ -658,16 +668,14 @@ public class LyricView : ItemsControl
         _isManualOffsetReturning = false;
         ShowSeekIndicator();
 
-        var wheelOffset = e.Delta.Y * WheelScrollStep;
-        _manualOffset += wheelOffset;
+        _manualOffset += offset;
         _manualOffsetTarget = _manualOffset;
-        _manualOffsetVelocity = wheelOffset * 0.35d;
+        _manualOffsetVelocity = offset * 0.35d;
 
         _userScrollResetTimer.Stop();
         _userScrollResetTimer.Start();
 
         QueueLayoutUpdate();
-        e.Handled = true;
     }
 
     private FuncDataTemplate<LyricLine> CreateDefaultItemTemplate()

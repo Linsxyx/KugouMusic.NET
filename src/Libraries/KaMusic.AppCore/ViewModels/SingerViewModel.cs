@@ -48,6 +48,7 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
     public partial string CurrentSortText { get; set; } = HotSortText;
 
     private bool _hasMoreSongs = true;
+    private bool _hasOfficialAvatar;
 
     // 最新/热门切换
     [ObservableProperty]
@@ -173,14 +174,18 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
 
         try
         {
-            var json = await _artistClient.GetDetailAsync(_authorId);
-            if (!IsCurrentRequest(requestVersion, _songRequestVersion))
-                return;
+            if (!_hasOfficialAvatar)
+            {
+                var avatar = await LoadOfficialAvatarAsync();
+                if (!IsCurrentRequest(requestVersion, _songRequestVersion))
+                    return;
 
-            if (json != null && json.Status == 1)
-                SingerAvatar = string.IsNullOrWhiteSpace(json.Cover)
-                    ? Icon
-                    : json.Cover;
+                if (avatar is not null)
+                {
+                    _hasOfficialAvatar = true;
+                    SingerAvatar = avatar;
+                }
+            }
 
             Songs.Clear();
             _hasMoreSongs = true;
@@ -247,8 +252,13 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
                 })
                 .ToList();
 
-            if (songItems.AsValueEnumerable().Any())
+            if (songItems.Count > 0)
                 Songs.AddRange(songItems);
+
+            // Keep the first usable cover across pagination and sort changes.
+            if (!_hasOfficialAvatar && SingerAvatar == CoverAssets.Singer)
+                SingerAvatar = songItems.AsValueEnumerable().Select(song => NormalizeAvatar(song.Cover))
+                    .FirstOrDefault(cover => cover != null) ?? CoverAssets.Singer;
 
             return true;
         }
@@ -270,6 +280,30 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
         }
     }
 
+    private async Task<string?> LoadOfficialAvatarAsync()
+    {
+        try
+        {
+            var detail = await _artistClient.GetDetailAsync(_authorId);
+            return detail?.Status == 1 ? NormalizeAvatar(detail.Cover) : null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "加载歌手详情失败，authorId={AuthorId}", _authorId);
+            return null;
+        }
+    }
+
+    private static string? NormalizeAvatar(string? source)
+    {
+        // The shared URL normalizer rejects local resources (including all avares://
+        // defaults) and resolves KuGou's {size} template at the cover cache size.
+        var url = BoundedDiskCachedWebImageLoader.TryNormalizeRemoteUrl(source);
+        return url is null || url.Contains("nopic", StringComparison.OrdinalIgnoreCase) ||
+               url.Contains("default_singer", StringComparison.OrdinalIgnoreCase) ||
+               url.Contains("default_song", StringComparison.OrdinalIgnoreCase)
+            ? null : url;
+    }
 
     [RelayCommand]
     private void ToggleSort()

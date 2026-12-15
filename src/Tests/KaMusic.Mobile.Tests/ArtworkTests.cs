@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Headless.XUnit;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using KugouAvaloniaPlayer.Services;
 using Xunit;
@@ -7,6 +9,17 @@ namespace KaMusic.Mobile.Tests;
 
 public sealed class ArtworkTests
 {
+    [AvaloniaFact]
+    public void DefaultCoversDecodeAtFullResolution()
+    {
+        foreach (var name in new[] { "default_song", "default_singer", "default_listcard" })
+        {
+            using var asset = AssetLoader.Open(new Uri($"avares://KaMusic.AppCore/Assets/{name}.webp"));
+            using var bitmap = new Bitmap(asset);
+            Assert.Equal(new PixelSize(512, 512), bitmap.PixelSize);
+        }
+    }
+
     [Theory]
     [InlineData("  http://img.kugou.com/{SiZe}/cover.jpg  ", "http://img.kugou.com/400/cover.jpg")]
     [InlineData("HTTPS://IMG.KUGOU.COM/{size}/image?width={SIZE}", "https://img.kugou.com/400/image?width=400")]
@@ -54,7 +67,7 @@ public sealed class ArtworkTests
         }
     }
 
-    private sealed class CoverHandler(byte[] bytes) : HttpMessageHandler
+    internal sealed class CoverHandler(byte[] bytes) : HttpMessageHandler
     {
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public int Requests { get; private set; }

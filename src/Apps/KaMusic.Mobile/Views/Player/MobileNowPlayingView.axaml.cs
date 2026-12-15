@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
 using KaMusic.Mobile.Controls.Extended;
@@ -13,11 +14,37 @@ using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
+using Vela.Avalonia.Motion;
 
 namespace KaMusic.Mobile.Views.Player;
 
 public partial class MobileNowPlayingView : UserControl
 {
+    public static readonly StyledProperty<bool> IsLyricsPageActiveProperty =
+        AvaloniaProperty.Register<MobileNowPlayingView, bool>(nameof(IsLyricsPageActive));
+
+    private enum StageDrag { Pending, Paging, ScrollingLyrics }
+
+    private readonly TranslateTransform _coverOffset = new();
+    private readonly TranslateTransform _lyricsOffset = new();
+    private readonly SpringChannel _page = new(0, VelaMotionTokens.Springs.Smooth);
+    private readonly SpringRunner _pageRunner;
+    private InputElement? _gestureHost;
+    private IPointer? _pagePointer;
+    private StageDrag _drag;
+    private bool _overLyrics;
+    private Point _press;
+    private double _startPage;
+    private double _sampleX;
+    private ulong _sampleTime;
+    private double _velocity;
+
+    public bool IsLyricsPageActive
+    {
+        get => GetValue(IsLyricsPageActiveProperty);
+        private set => SetValue(IsLyricsPageActiveProperty, value);
+    }
+
     private NowPlayingViewModel? _model;
     private PlayerViewModel? _dragPlayer;
     private IMobileActionSheetService? Sheets => this.FindAncestorOfType<MobileMainView>()?.Shell.ActionSheets;
@@ -25,10 +52,29 @@ public partial class MobileNowPlayingView : UserControl
     public MobileNowPlayingView()
     {
         InitializeComponent();
+        _pageRunner = new SpringRunner(this, TickPage);
+        ArtworkStage.RenderTransform = _coverOffset;
+        LyricsStage.RenderTransform = _lyricsOffset;
+        StagePager.SizeChanged += (_, _) => PositionPages();
+        StagePager.AddHandler(PointerPressedEvent, OnPagePress, RoutingStrategies.Tunnel);
+        StagePager.AddHandler(PointerReleasedEvent, OnPageRelease, RoutingStrategies.Tunnel);
+        StagePager.PointerCaptureLost += OnPageCaptureLost;
         BindSeek(ProgressSlider);
         SizeChanged += (_, _) => UpdateStage();
-        AttachedToVisualTree += (_, _) => SetModel(DataContext as NowPlayingViewModel);
-        DetachedFromVisualTree += (_, _) => SetModel(null);
+        AttachedToVisualTree += (_, _) =>
+        {
+            // The sheet also captures in the tunnel. Decide ownership before it sees
+            // moves, but only for contacts that began inside the portrait pager.
+            _gestureHost = this.FindAncestorOfType<MobileMainView>() ?? (InputElement)StagePager;
+            _gestureHost.AddHandler(PointerMovedEvent, OnPageMove, RoutingStrategies.Tunnel);
+            SetModel(DataContext as NowPlayingViewModel);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _gestureHost?.RemoveHandler(PointerMovedEvent, OnPageMove);
+            _gestureHost = null;
+            SetModel(null);
+        };
         DataContextChanged += (_, _) =>
         {
             if (this.IsAttachedToVisualTree()) SetModel(DataContext as NowPlayingViewModel);
@@ -59,6 +105,7 @@ public partial class MobileNowPlayingView : UserControl
     {
         if (_model is not { IsOpen: true } || !IsLandscape(Bounds.Size))
         {
+            if (_model is not { IsOpen: true }) ResetPager();
             if (LandscapeHost.Child is not null) CancelSeek();
             LandscapeHost.Child = null;
             PortraitStage.IsVisible = true;
@@ -67,6 +114,7 @@ public partial class MobileNowPlayingView : UserControl
 
         if (LandscapeHost.Child is not MobileLandscapeView landscape)
         {
+            ResetPager();
             CancelSeek();
             PortraitStage.IsVisible = false;
             landscape = new MobileLandscapeView();
@@ -78,6 +126,148 @@ public partial class MobileNowPlayingView : UserControl
             LandscapeHost.Child = landscape;
         }
         landscape.ShowTheme(_model);
+    }
+
+    private void OnPageClick(object? sender, RoutedEventArgs e) => SnapPage(sender == LyricsDot);
+
+    private void OnPagePress(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.Pointer.IsPrimary || !e.GetCurrentPoint(StagePager).Properties.IsLeftButtonPressed)
+            return;
+
+        _pagePointer = e.Pointer;
+        _drag = StageDrag.Pending;
+        _overLyrics = Karaoke.IsActive && Karaoke.ItemCount > 0 &&
+            new Rect(Karaoke.Bounds.Size).Contains(e.GetPosition(Karaoke));
+        _press = e.GetPosition(StagePager);
+        _sampleX = _press.X;
+        _sampleTime = e.Timestamp;
+        _velocity = 0;
+    }
+
+    private void OnPageMove(object? sender, PointerEventArgs e)
+    {
+        if (e.Pointer != _pagePointer || StagePager.Bounds.Width <= 0)
+            return;
+
+        if (!e.GetCurrentPoint(StagePager).Properties.IsLeftButtonPressed)
+        {
+            ResetPager();
+            return;
+        }
+
+        var position = e.GetPosition(StagePager);
+        var delta = position - _press;
+        if (_drag == StageDrag.Pending)
+        {
+            // Wait out the touch slop without giving the sheet a premature lock.
+            if (Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y)) < 10)
+            {
+                e.Handled = true;
+                return;
+            }
+            var horizontal = Math.Abs(delta.X) > Math.Abs(delta.Y);
+            if (!horizontal && !_overLyrics)
+            {
+                _pagePointer = null;
+                return;
+            }
+
+            _drag = horizontal ? StageDrag.Paging : StageDrag.ScrollingLyrics;
+            if (horizontal)
+            {
+                _pageRunner.Stop();
+                _startPage = _page.Value;
+            }
+            e.PreventGestureRecognition();
+            e.Pointer.Capture(StagePager);
+        }
+
+        e.Handled = true;
+        if (_drag == StageDrag.ScrollingLyrics)
+        {
+            Karaoke.ScrollBy(delta.Y);
+            _press = position;
+            return;
+        }
+
+        var elapsed = e.Timestamp - _sampleTime;
+        if (elapsed >= 16)
+        {
+            _velocity = (position.X - _sampleX) * 1000 / elapsed;
+            _sampleX = position.X;
+            _sampleTime = e.Timestamp;
+        }
+
+        var page = _startPage - delta.X / StagePager.Bounds.Width;
+        var edge = Math.Clamp(page, 0, 1);
+        _page.Jump(edge + 0.12 * Math.Tanh((page - edge) * 2));
+        PositionPages();
+    }
+
+    private void OnPageRelease(object? sender, PointerReleasedEventArgs e)
+    {
+        if (e.Pointer != _pagePointer) return;
+        _pagePointer = null;
+        if (_drag == StageDrag.Pending) return;
+
+        e.Handled = true;
+        e.Pointer.Capture(null);
+        if (_drag == StageDrag.ScrollingLyrics) return;
+
+        var dx = e.GetPosition(StagePager).X - _press.X;
+        var velocity = e.Timestamp - _sampleTime <= 80 ? _velocity : 0;
+        if (Math.Abs(velocity) > 650)
+            SnapPage(velocity < 0);
+        else
+            SnapPage(Math.Abs(dx) > StagePager.Bounds.Width * 0.25 ? dx < 0 : IsLyricsPageActive);
+    }
+
+    private void OnPageCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (e.Pointer != _pagePointer || e.Pointer.Captured == StagePager) return;
+        _pagePointer = null;
+        if (_drag == StageDrag.Paging) SnapPage(IsLyricsPageActive);
+    }
+
+    private void ResetPager()
+    {
+        var pointer = _pagePointer;
+        _pagePointer = null;
+        if (pointer?.Captured == StagePager) pointer.Capture(null);
+        _pageRunner.Stop();
+        _page.Jump(IsLyricsPageActive ? 1 : 0);
+        PositionPages();
+    }
+
+    private void SnapPage(bool lyrics)
+    {
+        IsLyricsPageActive = lyrics;
+        CoverMark.Width = lyrics ? 6 : 16;
+        LyricsMark.Width = lyrics ? 16 : 6;
+        _page.SetTarget(lyrics ? 1 : 0);
+        PositionPages();
+        if (_page.IsAnimating) _pageRunner.Wake();
+    }
+
+    private bool TickPage(double elapsed)
+    {
+        var running = _page.Step(elapsed);
+        PositionPages();
+        return running;
+    }
+
+    private void PositionPages()
+    {
+        var progress = Math.Clamp(_page.Value, 0, 1);
+        var width = StagePager.Bounds.Width;
+        _coverOffset.X = -_page.Value * width;
+        _lyricsOffset.X = (1 - _page.Value) * width;
+        ArtworkStage.IsVisible = progress < 1 || !IsLyricsPageActive;
+        LyricsStage.IsVisible = progress > 0 || IsLyricsPageActive;
+        LyricsShade.Opacity = progress;
+        CoverMark.Opacity = 1 - 0.62 * progress;
+        LyricsMark.Opacity = 0.38 + 0.62 * progress;
     }
 
     private void BindSeek(VelaElasticSlider slider)

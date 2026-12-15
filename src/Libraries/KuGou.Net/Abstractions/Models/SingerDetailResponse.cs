@@ -26,6 +26,6 @@ public record SingerDetailResponse : KgBaseModel
     public string Cover
     {
         get;
-        set => field = value.Replace("{size}", "400");
+        set => field = value?.Replace("{size}", "400") ?? "";
     } = "";
 }

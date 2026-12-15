@@ -9,6 +9,7 @@
     <VelaRepoRoot Condition="'$(VelaRepoRoot)' == ''">../../../../arc/Vela.Avalonia</VelaRepoRoot>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../KaMusic.Tests/SingerTestTransport.cs" Link="SingerTestTransport.cs" />
     <ProjectReference Include="../../Apps/KaMusic.Mobile/KaMusic.Mobile.csproj" />
     <ProjectReference Include="../../Apps/KaMusic.Mobile.DesktopPreview/KaMusic.Mobile.DesktopPreview.csproj" />
     <PackageReference Include="Avalonia.Headless.XUnit" />

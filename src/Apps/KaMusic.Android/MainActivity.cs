@@ -10,7 +10,8 @@ using Serilog;
 
 namespace KaMusic.Android;
 
-[Activity(Label = "KaMusic", Theme = "@style/KaMusic.NoActionBar", Icon = "@drawable/ic_kamusic_launcher",
+[Activity(Label = "KaMusic", Theme = "@style/KaMusic.NoActionBar",
+    Icon = "@mipmap/ic_kamusic_launcher", RoundIcon = "@mipmap/ic_kamusic_launcher_round",
     MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTop,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode |
                            ConfigChanges.KeyboardHidden | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]

@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Logging;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -14,8 +15,10 @@ using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Core;
+using KaMusic.Tests;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 using Xunit;
@@ -371,6 +374,49 @@ public sealed class CoreViewsTests
         host.Tap(host.Visible<Button>().Single(button => button.Content as string == "批量"));
         var list = host.Visible<ListBox>().Single(box => box.DataContext is SongBatchActionDialogViewModel);
         Assert.Single(list.Items);
+    }
+
+    [AvaloniaFact]
+    public async Task SingerHeaderRendersFirstSongArtworkWhenTheArtistHasNoPhoto()
+    {
+        using var host = new Host();
+        const string url = "http://img.kugou.com/400/cover.jpg";
+        var token = TestContext.Current.CancellationToken;
+        using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+        using var buffer = new MemoryStream();
+        await asset.CopyToAsync(buffer, token);
+        var handler = new ArtworkTests.CoverHandler(buffer.ToArray());
+        handler.Release.SetResult();
+        using var http = new HttpClient(handler);
+        var previous = AsyncImageLoader.ImageLoader.AsyncImageLoader;
+        var cache = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var loader = new BoundedDiskCachedWebImageLoader(cache.FullName, TimeSpan.FromDays(1), http);
+            AsyncImageLoader.ImageLoader.AsyncImageLoader = loader;
+            using var singer = new SingerTestTransport(null, null, "http://img.kugou.com/{size}/cover.jpg").CreateSinger();
+            host.Shell.Navigation.PushPage(singer);
+            var view = host.Check<MobileSingerView>(singer);
+            var header = Assert.Single(view.GetVisualDescendants().OfType<MobileMediaInfo>(), info => info.Classes.Contains("avatar"));
+            Assert.Equal(url, header.Artwork);
+            var image = Assert.Single(header.GetVisualDescendants().OfType<Image>());
+            Assert.Equal(Stretch.UniformToFill, image.Stretch);
+            for (var i = 0; i < 100 && image.Source is null; i++)
+            {
+                await Task.Delay(10, token);
+                host.Layout();
+            }
+            Assert.NotNull(image.Source);
+            Assert.Equal(new Size(96, 96), image.Bounds.Size);
+            var frame = Assert.IsType<Border>(image.Parent);
+            Assert.True(frame.ClipToBounds);
+            Assert.True(frame.CornerRadius.TopLeft >= image.Bounds.Width / 2);
+        }
+        finally
+        {
+            AsyncImageLoader.ImageLoader.AsyncImageLoader = previous;
+            cache.Delete(recursive: true);
+        }
     }
 
     [AvaloniaFact]

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -41,7 +42,7 @@ public sealed class PlayerViewsTests
         host.Player.SetNowPlayingVisualizerEnabled(false);
         host.Sheet.Expand();
         host.Layout();
-        host.Click(host.Expanded.Get<VelaSegmentedItem>("LyricsTab"));
+        host.Click(host.Expanded.Get<Button>("LyricsDot"));
         var portrait = host.Expanded.Get<LyricView>("Karaoke");
         Assert.True(portrait.IsActive);
         Assert.Empty(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
@@ -400,7 +401,7 @@ public sealed class PlayerViewsTests
         Assert.Equal(new Point(0, 0), host.Expanded.TranslatePoint(default, host.View));
         Assert.True(host.Center(host.Expanded.Get<Button>("Collapse")).Y >= 59 + 22);
 
-        host.Click(host.Expanded.Get<VelaSegmentedItem>("LyricsTab"));
+        host.Click(host.Expanded.Get<Button>("LyricsDot"));
         var lyrics = Anchor(host.Expanded);
         Assert.True(lyrics.IsEffectivelyVisible);
         Assert.Equal(new Size(56, 56), lyrics.Bounds.Size);
@@ -483,10 +484,155 @@ public sealed class PlayerViewsTests
         var expanded = host.Expanded;
         Assert.Equal("暂无播放", expanded.Get<TextBlock>("SongTitle").Text);
         Assert.False(expanded.ButtonFor(host.View.Shell.ShowSongActionsCommand).IsEffectivelyEnabled);
-        host.Click(expanded.Get<VelaSegmentedItem>("LyricsTab"));
+        host.Click(expanded.Get<Button>("LyricsDot"));
         Assert.Empty(expanded.Get<LyricView>("Karaoke").Lines!);
-        host.Click(expanded.Get<VelaSegmentedItem>("CoverTab"));
+        host.Click(expanded.Get<Button>("CoverDot"));
         Assert.True(expanded.Get<Grid>("ArtworkStage").IsEffectivelyVisible);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void PortraitDotsAndTouchDragsMoveBothPagesAndTheirSharedAnchor()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        host.Sheet.Expand();
+        host.Layout();
+        var view = host.Expanded;
+        Assert.Empty(view.GetVisualDescendants().OfType<VelaSegmentedControl>());
+        var dots = view.Get<StackPanel>("PageIndicator");
+        Assert.True(dots.IsEffectivelyVisible);
+        Assert.Equal(["封面", "歌词"], dots.Children.OfType<Button>().Select(AutomationProperties.GetName));
+        var pager = view.Get<Grid>("StagePager");
+        var cover = view.Get<Grid>("ArtworkStage");
+        var lyrics = view.Get<Grid>("LyricsStage");
+        var karaoke = view.Get<LyricView>("Karaoke");
+        var coverOffset = Assert.IsType<TranslateTransform>(cover.RenderTransform);
+        var lyricsOffset = Assert.IsType<TranslateTransform>(lyrics.RenderTransform);
+        var shade = view.Get<Border>("LyricsShade");
+        var width = pager.Bounds.Width;
+        var start = host.Center(pager);
+        Assert.True(pager.ClipToBounds);
+        CheckPage(false);
+        host.Click(view.Get<Button>("LyricsDot"));
+        CheckPage(true);
+        host.Click(view.Get<Button>("CoverDot"));
+        CheckPage(false);
+
+        using (var finger = host.Window.TouchBegin(start))
+        {
+            host.Window.TouchMove(finger, start.WithX(start.X + 72));
+            Assert.InRange(coverOffset.X, 1, 30);
+            host.Window.TouchEnd(finger, start.WithX(start.X + 72));
+        }
+        CheckPage(false);
+        using (var finger = host.Window.TouchBegin(start))
+        {
+            host.Window.TouchMove(finger, start.WithX(start.X - 15));
+            Assert.Equal(-15, coverOffset.X, 2);
+            host.Window.TouchEnd(finger, start.WithX(start.X - 15));
+        }
+        CheckPage(false);
+
+        using (var finger = host.Window.TouchBegin(start))
+        {
+            var left = start.WithX(start.X - 120);
+            host.Window.TouchMove(finger, left);
+            host.Layout();
+            Assert.True(cover.IsEffectivelyVisible && lyrics.IsEffectivelyVisible);
+            Assert.Equal(-120, coverOffset.X, 2);
+            Assert.Equal(width - 120, lyricsOffset.X, 2);
+            Assert.Equal(120 / width, shade.Opacity, 3);
+            Assert.False(karaoke.IsActive);
+            // A diagonal finish after horizontal lock must not pull down the sheet.
+            host.Window.TouchMove(finger, left.WithY(left.Y + 160));
+            Assert.Equal(1, host.Sheet.ExpansionProgress);
+            host.Window.TouchEnd(finger, left.WithY(left.Y + 160));
+        }
+        CheckPage(true);
+        using (var finger = host.Window.TouchBegin(start))
+        {
+            var right = start.WithX(start.X + 125);
+            host.Window.TouchMove(finger, right);
+            host.Window.TouchEnd(finger, right);
+        }
+        CheckPage(false);
+        host.AssertClean();
+
+        void CheckPage(bool isLyrics)
+        {
+            host.Layout();
+            Assert.True(host.Sheet.IsExpanded);
+            Assert.Equal(isLyrics, view.IsLyricsPageActive);
+            Assert.Equal(isLyrics, karaoke.IsActive);
+            Assert.Equal(isLyrics ? -width : 0, coverOffset.X, 2);
+            Assert.Equal(isLyrics ? 0 : width, lyricsOffset.X, 2);
+            Assert.Equal(isLyrics ? 1 : 0, shade.Opacity);
+            var anchor = Assert.Single(view.GetVisualDescendants().OfType<Border>(), VelaExpandableSheet.GetIsSharedAnchor);
+            Assert.True((isLyrics ? lyrics : cover).IsVisualAncestorOf(anchor));
+            var active = view.Get<Border>(isLyrics ? "LyricsMark" : "CoverMark");
+            var inactive = view.Get<Border>(isLyrics ? "CoverMark" : "LyricsMark");
+            Assert.True(active.Width > inactive.Width && active.Opacity > inactive.Opacity);
+        }
+    }
+
+    [AvaloniaFact]
+    public void VerticalTouchScrollsPopulatedLyricsWithoutMovingThePagerOrSheet()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        for (var i = 0; i < 16; i++)
+            host.Player.RenderLyricLines.Add(new LyricLine
+            {
+                Start = TimeSpan.FromSeconds(i * 5), Duration = TimeSpan.FromSeconds(5), Text = $"第 {i} 行"
+            });
+        host.Sheet.Expand();
+        host.Layout();
+        var view = host.Expanded;
+        host.Click(view.Get<Button>("LyricsDot"));
+        var karaoke = view.Get<LyricView>("Karaoke");
+        var line = Assert.Single(karaoke.GetVisualDescendants().OfType<LyricLineControl>(), l => l.Line == karaoke.ActiveLine);
+        var start = host.Center(line);
+        using var finger = host.Window.TouchBegin(start);
+        var up = start.WithY(start.Y - 60);
+        host.Window.TouchMove(finger, up);
+        host.Layout();
+        Assert.Equal(up.Y, host.Center(line).Y, 1);
+        var down = start.WithY(start.Y + 50);
+        host.Window.TouchMove(finger, down);
+        host.Layout();
+        Assert.Equal(down.Y, host.Center(line).Y, 1);
+        Assert.Equal(1, host.Sheet.ExpansionProgress);
+        host.Window.TouchEnd(finger, down);
+        host.Layout();
+        Assert.True(view.IsLyricsPageActive && karaoke.IsActive);
+        Assert.Equal(30, host.Player.CurrentPositionSeconds);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void PortraitVerticalDragBelongsToTheSheetAndSeekStaysOutsideThePager()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        host.Sheet.Expand();
+        host.Layout();
+        var view = host.Expanded;
+        var slider = host.Center(view.Get<VelaElasticSlider>("ProgressSlider"));
+        host.Drag(slider.WithX(slider.X + 100), slider.WithX(slider.X - 100));
+        Assert.False(view.IsLyricsPageActive);
+        Assert.True(host.Sheet.IsExpanded);
+        var start = host.Center(view.Get<Grid>("StagePager")).WithY(220);
+        using var finger = host.Window.TouchBegin(start);
+        host.Window.TouchMove(finger, start.WithY(295));
+        Assert.InRange(host.Sheet.ExpansionProgress, 0.7, 0.99);
+        var end = new Point(start.X - 110, 730);
+        host.Window.TouchMove(finger, end);
+        host.Window.TouchEnd(finger, end);
+        host.Layout();
+        Assert.False(host.Sheet.IsExpanded);
+        Assert.False(view.IsLyricsPageActive);
+        Assert.False(view.Get<LyricView>("Karaoke").IsActive);
         host.AssertClean();
     }
 
@@ -516,7 +662,7 @@ public sealed class PlayerViewsTests
         Assert.False(artwork.IsPlaying);
         Assert.Same(player.CurrentPlayingSong, expanded.ButtonFor(host.View.Shell.ShowSongActionsCommand).CommandParameter);
         Assert.Equal(62, expanded.ButtonFor(player.TogglePlayPauseCommand).Bounds.Width);
-        host.Click(expanded.Get<VelaSegmentedItem>("LyricsTab"));
+        host.Click(expanded.Get<Button>("LyricsDot"));
         Assert.False(cover.IsVisible);
         Assert.True(lyrics.IsEffectivelyVisible);
         Assert.True(karaoke.IsActive);
@@ -544,7 +690,7 @@ public sealed class PlayerViewsTests
         Assert.NotEqual(originalMode, model.NowPlayingLyricDisplayMode);
         Assert.Equal(model.IsTranslationVisible, karaoke.ShowTranslation);
         Assert.Equal(model.IsRomanizationVisible, karaoke.ShowRomanization);
-        host.Click(expanded.Get<VelaSegmentedItem>("CoverTab"));
+        host.Click(expanded.Get<Button>("CoverDot"));
         Assert.True(cover.IsVisible);
         Assert.False(karaoke.IsActive);
         host.AssertClean();
