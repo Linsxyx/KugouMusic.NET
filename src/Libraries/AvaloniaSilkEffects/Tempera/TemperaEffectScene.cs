@@ -41,9 +41,9 @@ public sealed class TemperaEffectScene(TemperaSongContext song, TemperaSceneOpti
         public double Alpha;
     }
 
-    private readonly EffectParagraphCache<TemperaSceneView> _cache = [];
+    private EffectParagraphCache<TemperaSceneView> _cache = [];
     private readonly List<ScenePose> _poses = [];
-    private readonly TemperaOverlay _overlay = new();
+    private TemperaOverlay _overlay = new();
     private TemperaRenderer? _renderer;
     private TemperaSurface? _main;
     private TemperaSurface? _sceneSurface;
@@ -81,6 +81,20 @@ public sealed class TemperaEffectScene(TemperaSongContext song, TemperaSceneOpti
 
     public override void Initialize(EffectDevice device)
     {
+        // EGL may replace the context without deinit or a size change. Abandon
+        // all old handles (including retired paragraphs) without deleting them.
+        if (_renderer is not null)
+        {
+            _cache = [];
+            _staged = null;
+            _credits = null;
+            _activeIndex = -1;
+            _poses.Clear();
+            _renderer = null;
+            _main = _sceneSurface = null;
+            _overlay = new();
+            _overlayDrawn = false;
+        }
         base.Initialize(device);
         _renderer = new TemperaRenderer(device.Gpu, device.Primitives, device.Textures);
         _main = new TemperaSurface(device.Gpu);

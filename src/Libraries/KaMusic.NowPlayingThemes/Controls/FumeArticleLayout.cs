@@ -553,7 +553,10 @@ internal static class FumeArticleLayoutEngine
             {
                 if (typeface.ContainsGlyph(rune.Value))
                     continue;
-                _fallback = SKFontManager.Default.MatchCharacter(rune.Value);
+                _fallback = OperatingSystem.IsAndroid()
+                    ? SKFontManager.Default.MatchCharacter(null, typeface.FontStyle,
+                        EffectTextMetrics.IsKana(rune) ? ["ja"] : ["zh-Hans"], rune.Value)
+                    : SKFontManager.Default.MatchCharacter(rune.Value);
                 break;
             }
             Typeface = _fallback ?? typeface;

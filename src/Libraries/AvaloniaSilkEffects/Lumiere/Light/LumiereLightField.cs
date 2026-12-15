@@ -160,7 +160,7 @@ internal sealed class LumiereLightField : IDisposable
             float signedPerp = d.x * -A.w + d.y * A.z;
             float half_ = abs(B.x + along * B.y) + 1e-4;
             float s = abs(signedPerp) / half_;
-            float edge = smoothstep(1.0, 1.0 - max(B.z, 0.02), s);
+            float edge = (1.0 - smoothstep(1.0 - max(B.z, 0.02), 1.0, s));
             if (edge <= 0.0) return vec2(0.0);
             float signedS = s * sign(signedPerp);
             float streak = 1.0 - C.y + C.y * valueNoise1(signedS * C.z + C.w);
@@ -196,7 +196,7 @@ internal sealed class LumiereLightField : IDisposable
             vec2 d = p - uWaveB.xy;
             float radius = max(uWaveB.z, 1e-3);
             float r = length(d) / radius;
-            float mask = smoothstep(1.0, 0.55, r);
+            float mask = (1.0 - smoothstep(0.55, 1.0, r));
             float mode = uWave.x;
             float f = uWave.y;
             float phase = t * uWave.z;
@@ -208,7 +208,7 @@ internal sealed class LumiereLightField : IDisposable
                 float y = d.y / radius;
                 float xc = x * (1.0 + 0.35 * y * y);
                 v = pow(cos(xc * f * 3.0 - phase * 0.3), 2.0) * exp(-xc * xc * 2.5);
-                mask = smoothstep(1.0, 0.25, length(vec2(x * 0.85, y * 1.5)));
+                mask = (1.0 - smoothstep(0.25, 1.0, length(vec2(x * 0.85, y * 1.5))));
             } else if (mode < 3.5) {
                 vec2 s1 = vec2(-uWaveB.w * 0.5, 0.0);
                 float d1 = length(d - s1);
@@ -220,7 +220,7 @@ internal sealed class LumiereLightField : IDisposable
                 v = min(sc * sc * 4.0, 1.5);
             }
             vec2 q = (p - uShield.xy) / max(uShield.zw, vec2(1e-3));
-            float shield = 1.0 - uShieldB.x * smoothstep(1.0, 0.35, length(q));
+            float shield = 1.0 - uShieldB.x * (1.0 - smoothstep(0.35, 1.0, length(q)));
             return v * mask * shield * uWave.w;
         }
 
@@ -250,7 +250,7 @@ internal sealed class LumiereLightField : IDisposable
 
             if (uCaustic.w > 0.5 && uCausticB.x > 0.0) {
                 vec2 e = (p - uCausticFloor.xy) / max(uCausticFloor.zw, vec2(1e-3));
-                light += uFogColor * caustic * uCausticB.x * smoothstep(1.0, 0.6, length(e));
+                light += uFogColor * caustic * uCausticB.x * (1.0 - smoothstep(0.6, 1.0, length(e)));
             }
             if (uWave.x > 0.5) light += uFogColor * wavePattern(p, t);
 

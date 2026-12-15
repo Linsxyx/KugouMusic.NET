@@ -10,7 +10,11 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
 using AvaloniaSilkEffects;
+using AvaloniaSilkEffects.Engine;
 using AvaloniaSilkEffects.Koma;
+using AvaloniaSilkEffects.Lumiere;
+using AvaloniaSilkEffects.Sonnet;
+using AvaloniaSilkEffects.Tempera;
 using KugouAvaloniaPlayer.Controls;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
@@ -43,20 +47,21 @@ public sealed class PlayerViewsTests
         Assert.Empty(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
         AssertNoSurface();
 
-        model.SelectedThemePreset = NowPlayingThemePreset.Tempera;
+        model.SelectedThemePreset = NowPlayingThemePreset.Standard;
         host.Rotate(true);
         var stage = Assert.Single(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
         Assert.Equal(new Size(852, 393), stage.Bounds.Size);
         Assert.False(portrait.IsActive);
         Assert.True(stage.Get<LyricView>("Karaoke").IsActive);
         Assert.Equal("经典", stage.Get<TextBlock>("ThemeName").Text);
-        Assert.Equal(NowPlayingThemePreset.Tempera, SettingsManager.Settings.NowPlayingThemePreset);
+        Assert.Equal(NowPlayingThemePreset.Standard, SettingsManager.Settings.NowPlayingThemePreset);
         Assert.InRange(host.Center(stage.Get<Button>("ThemePicker")).X, 59, 852 - 59 - 22);
         AssertNoSurface();
 
         Choose("摆钟");
         var pendolo = Assert.Single(stage.GetVisualDescendants().OfType<PendoloVisualizerControl>());
         Assert.True(pendolo.IsActive);
+        Assert.Equal(120, pendolo.MaxFrameRate);
         Assert.False(pendolo.ParallaxEnabled);
         Assert.Same(host.Player, pendolo.Player);
         Assert.True(host.Player.IsNowPlayingVisualizerEnabled);
@@ -64,6 +69,7 @@ public sealed class PlayerViewsTests
         Assert.Equal("摆钟", stage.Get<TextBlock>("ThemeName").Text);
         var chrome = stage.Get<Grid>("Chrome");
         var canvas = stage.Get<Border>("VisualStage");
+        host.Player.IsPlayingAudio = true;
         host.Click(canvas);
         Assert.False(chrome.IsVisible);
         host.Click(canvas);
@@ -74,7 +80,7 @@ public sealed class PlayerViewsTests
         Assert.False(pendolo.IsAttachedToVisualTree());
         var silk = Assert.Single(stage.GetVisualDescendants().OfType<SilkEffectControl>());
         var scene = Assert.IsType<KomaEffectScene>(silk.Scene);
-        Assert.Equal(60, silk.TargetFrameRate);
+        Assert.Equal(120, silk.TargetFrameRate);
         Assert.Equal(KomaColorMode.PaperWhite, scene.Song.Theme.ColorMode);
         Assert.Equal(NowPlayingThemePreset.Koma, SettingsManager.Settings.NowPlayingThemePreset);
         Choose("切换到暗墨版画");
@@ -118,10 +124,165 @@ public sealed class PlayerViewsTests
         void Choose(string title)
         {
             host.Click(stage.Get<Button>("ThemePicker"));
-            Assert.Equal(["帧画", "摆钟", "经典"], host.Actions.Items.Take(3).Select(item => item.Title));
-            host.Actions.Items.Single(item => item.Title == title).OnClick!();
-            host.CloseActions();
+            Assert.Equal(["帧画", "凝彩", "绘光", "十四行诗", "浮名", "摆钟", "经典"],
+                host.Actions.Items.Take(7).Select(item => item.Title));
+            Assert.Equal(model.CurrentThemePresetName, Assert.Single(host.Actions.Items, item => item.Icon is not null).Title);
+            host.TapTheme(title);
         }
+    }
+
+    [AvaloniaFact]
+    public async Task LandscapeChromeWaitsForTheSheetThenHidesAfterFiveIdleSecondsAndWakesOnTapOrPause()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        var model = host.View.Shell.NowPlaying;
+        model.SelectedThemePreset = NowPlayingThemePreset.Pendolo;
+        host.Rotate(true);
+        host.Sheet.Expand();
+        host.Layout();
+        var stage = Assert.Single(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+        var chrome = stage.Get<Grid>("Chrome");
+        var canvas = stage.Get<Border>("VisualStage");
+        var picker = stage.Get<Button>("ThemePicker");
+        host.Player.IsPlayingAudio = true;
+        host.Click(picker);
+        await Task.Delay(5300, TestContext.Current.CancellationToken);
+        host.Layout();
+        Assert.True(chrome.IsVisible);
+        var cancel = Assert.Single(host.Actions.GetVisualDescendants().OfType<Button>(), b => b.Name == "PART_Cancel");
+        Assert.Equal("取消", cancel.Content);
+        host.Click(cancel);
+        Assert.Empty(host.View.GetVisualDescendants().OfType<VelaActionSheet>());
+        Assert.True(chrome.IsVisible);
+        await Task.Delay(5300, TestContext.Current.CancellationToken);
+        host.Layout();
+        Assert.False(chrome.IsVisible);
+        host.Click(canvas);
+        Assert.True(chrome.IsVisible);
+        host.Click(canvas);
+        Assert.False(chrome.IsVisible);
+        host.Player.IsPlayingAudio = false;
+        Assert.True(chrome.IsVisible);
+        host.Click(canvas);
+        Assert.True(chrome.IsVisible);
+        host.Click(picker);
+        host.Rotate(false);
+        Assert.Empty(host.View.GetVisualDescendants().OfType<VelaActionSheet>());
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void FoliaPresetsShareOneSurfaceWithLiveBackdropSwitchingAndReleaseItOnRotationAndCollapse()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        var model = host.View.Shell.NowPlaying;
+        host.Player.SetNowPlayingVisualizerEnabled(false);
+        model.SelectedThemePreset = NowPlayingThemePreset.Standard;
+        const string lyric = "星河落在远方";
+        host.Player.RenderLyricLines.Add(new LyricLine { Start = TimeSpan.Zero, Duration = TimeSpan.FromSeconds(40), Text = lyric });
+        host.Player.RenderLyricLines.Add(new LyricLine { Start = TimeSpan.FromSeconds(40), Duration = TimeSpan.FromSeconds(5), Text = "夜空に星が光る" });
+        host.Rotate(true);
+        host.Sheet.Expand();
+        host.Layout();
+        foreach (var option in model.ThemePresets.Where(item => item.UsesFoliaBackdrop))
+        {
+            model.FoliaBackgroundModeIndex = 0;
+            var stage = Assert.Single(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+            Choose(option.DisplayName);
+            Assert.Equal(option.Preset, SettingsManager.Settings.NowPlayingThemePreset);
+            Assert.Equal(option.DisplayName, stage.Get<TextBlock>("ThemeName").Text);
+            var silk = Assert.Single(stage.GetVisualDescendants().OfType<SilkEffectControl>());
+            Assert.Equal(120, silk.TargetFrameRate);
+            Assert.True(silk.CheckGlErrors);
+            Assert.True(silk.PaceExplicitRedraws);
+            Assert.True(silk.Bounds.Width > 0 && silk.Bounds.Width <= 1280);
+            Assert.Equal(option.Preset != NowPlayingThemePreset.Tempera, host.Player.IsNowPlayingVisualizerEnabled);
+            var backdrop = Assert.IsType<LatentBackdropPass>(silk.BackdropPass);
+            var scene = silk.Scene;
+            switch (option.Preset)
+            {
+                case NowPlayingThemePreset.Tempera:
+                    Assert.NotEmpty(Assert.IsType<TemperaEffectScene>(scene).Program.Paragraphs);
+                    break;
+                case NowPlayingThemePreset.Lumiere:
+                    Assert.NotEmpty(Assert.IsType<LumiereEffectScene>(scene).Program.Paragraphs);
+                    break;
+                case NowPlayingThemePreset.Sonnet:
+                    var sonnet = Assert.IsType<SonnetScene>(scene);
+                    Assert.Equal(1f, sonnet.Tuning.TextureResolution);
+                    var lines = sonnet.Program.Paragraphs.SelectMany(p => p.Lines).ToList();
+                    Assert.Contains(lines, line => line.Line.FullText == lyric && line.Segments.Count != 0);
+                    Assert.Contains(lines, line => line.Line.FullText == "夜空に星が光る" && line.Segments.Count != 0);
+                    break;
+                case NowPlayingThemePreset.Fume:
+                    var fume = Assert.IsType<FumeVisualizerControl>(silk);
+                    Assert.IsType<FumeEffectScene>(scene);
+                    Assert.Same(host.Player, fume.Player);
+                    Assert.True(fume.IsActive);
+                    Assert.False(fume.ParallaxEnabled);
+                    Assert.Equal(model.LyricColor, fume.LyricColor);
+                    Assert.Equal(model.LyricFontFamily, fume.LyricFontFamily);
+                    Assert.Equal(model.FumeTuning.HeroScale, fume.HeroScale);
+                    var article = FumeArticleLayoutEngine.Build(host.Player.RenderLyricLines, 852, 393,
+                        fume.LyricFontFamily.ToString(), 1, fume.HeroScale);
+                    Assert.NotNull(article);
+                    Assert.Equal(lyric, article.BlocksBySourceIndex[0].Line.Text);
+                    break;
+            }
+
+            Choose("切换到模糊封面");
+            Assert.Null(silk.BackdropPass);
+            Assert.True(model.IsBlurredCoverBackground);
+            Assert.True(Assert.Single(host.Expanded.GetVisualDescendants().OfType<AmbientCover>()).IsEffectivelyVisible);
+            Choose("切换到动态材质");
+            Assert.Same(backdrop, silk.BackdropPass);
+            Assert.Same(scene, silk.Scene);
+            Assert.True(model.IsLatentMaterialBackground);
+            host.Rotate(false);
+            AssertReleased(silk);
+            host.Rotate(true);
+            var next = Assert.Single(host.Expanded.GetVisualDescendants().OfType<SilkEffectControl>());
+            Assert.NotSame(silk, next);
+            Assert.IsType<LatentBackdropPass>(next.BackdropPass);
+            host.Sheet.Collapse();
+            host.Layout();
+            AssertReleased(next);
+            host.Sheet.Expand();
+            host.Layout();
+
+            void Choose(string title)
+            {
+                host.Click(stage.Get<Button>("ThemePicker"));
+                host.TapTheme(title);
+            }
+        }
+        host.AssertClean();
+
+        void AssertReleased(SilkEffectControl surface)
+        {
+            Assert.False(surface.IsAttachedToVisualTree());
+            Assert.Null(surface.Scene);
+            Assert.Null(surface.BackdropPass);
+            Assert.False(host.Player.IsNowPlayingVisualizerEnabled);
+            Assert.Empty(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+            Assert.Empty(host.Expanded.GetVisualDescendants().OfType<SilkEffectControl>());
+        }
+    }
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(120)]
+    [InlineData(144)]
+    [InlineData(165)]
+    [InlineData(240)]
+    public void LandscapeAnimationPacingRespectsRefreshAndFrameBudget(int refreshRate)
+    {
+        var pacer = new EffectFramePacer();
+        var frames = Enumerable.Range(0, refreshRate).Count(i =>
+            pacer.ShouldPresent(TimeSpan.FromSeconds((double)i / refreshRate), 120));
+        Assert.Equal(Math.Min(refreshRate, 120), frames);
     }
 
     [AvaloniaFact]
@@ -633,6 +794,22 @@ public sealed class PlayerViewsTests
             Window.MouseMove(to, RawInputModifiers.LeftMouseButton);
             Window.MouseUp(to, MouseButton.Left);
             Layout();
+        }
+
+        public void TapTheme(string title)
+        {
+            var sheet = Actions;
+            var options = sheet.GetVisualDescendants().OfType<Button>().Where(b => b.Name != "PART_Cancel").ToList();
+            Assert.Equal(sheet.Items.Count, options.Count);
+            foreach (var option in options)
+            {
+                Assert.True(option.Bounds.Height >= 44);
+                Assert.InRange(Center(option).X, 59 + 22, 852 - 59 - 22);
+                Assert.InRange(Center(option).Y, 22, 393 - 20 - 22);
+            }
+            var label = Assert.Single(sheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == title);
+            Click(label.FindAncestorOfType<Button>()!);
+            Assert.Empty(View.GetVisualDescendants().OfType<VelaActionSheet>());
         }
 
         public void CloseActions()

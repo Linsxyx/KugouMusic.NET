@@ -19,6 +19,9 @@ public sealed class PendoloVisualizerControl : Control
 {
     public AvaloniaSilkEffects.EffectCpuWorkMeter DrawingPerformance { get; } = new();
 
+    /// <summary>Zero follows the compositor, preserving desktop playback.</summary>
+    public int MaxFrameRate { get; set; }
+
     private const double ArcAngleRadians = 100d * Math.PI / 180d;
     private static readonly TimeSpan ManualAnchorTimeout = TimeSpan.FromSeconds(3);
     private static readonly Cursor LyricHandCursor = new(StandardCursorType.Hand);
@@ -93,6 +96,7 @@ public sealed class PendoloVisualizerControl : Control
     public static readonly StyledProperty<double> ParallaxOriginYProperty =
         MouseParallax3D.ParallaxOriginYProperty.AddOwner<PendoloVisualizerControl>();
 
+    private readonly EffectFramePacer _animationPacer = new();
     private bool _frameQueued;
     private bool _needsFrame = true;
     private bool _attached;
@@ -263,6 +267,7 @@ public sealed class PendoloVisualizerControl : Control
         foreach (var ancestor in _visibilityAncestors) ancestor.PropertyChanged -= OnAncestorPropertyChanged;
         _visibilityAncestors.Clear();
         _frameQueued = false;
+        _animationPacer.Reset();
         _hasFrameTimestamp = false;
         _parallax?.Detach();
         _textCache.Clear();
@@ -474,6 +479,12 @@ public sealed class PendoloVisualizerControl : Control
         if (!ShouldAnimate())
         {
             _hasFrameTimestamp = false;
+            return;
+        }
+
+        if (!_animationPacer.ShouldPresent(timestamp, MaxFrameRate))
+        {
+            RequestNextFrame();
             return;
         }
 

@@ -70,6 +70,10 @@ public class SilkEffectControl : OpenGlControlBase
     private bool _isAttached;
     private bool _renderFailed;
 
+    /// <summary>Include on-demand requests and seeks in the frame budget. By default,
+    /// explicit redraws remain immediate and only the continuous loop is paced.</summary>
+    public bool PaceExplicitRedraws { get; set; }
+
     /// <summary>Opt into checking driver errors after each submitted frame.</summary>
     public bool CheckGlErrors { get; set; }
     public int GlErrorCount { get; private set; }
@@ -163,8 +167,11 @@ public class SilkEffectControl : OpenGlControlBase
 
     public void RenderOnce()
     {
-        if (IsRenderingActive)
+        if (!IsRenderingActive) return;
+        if (!PaceExplicitRedraws)
             RequestNextFrameRendering();
+        else if (_nextFrameRequest is null)
+            ScheduleNextFrameRequest();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -304,10 +311,13 @@ public class SilkEffectControl : OpenGlControlBase
             return;
         }
 
+        if (PaceExplicitRedraws)
+            delay = TimeSpan.FromMilliseconds(Math.Ceiling(delay.TotalMilliseconds));
         _nextFrameRequest = DispatcherTimer.RunOnce(() =>
         {
             _nextFrameRequest = null;
-            if (_device is not null && !IsPaused && RenderMode == EffectRenderMode.Continuous)
+            // A timer can fire early. Recheck the deadline before acquiring a surface.
+            if (PaceExplicitRedraws || _device is not null && !IsPaused && RenderMode == EffectRenderMode.Continuous)
                 RenderOnce();
         }, delay, DispatcherPriority.Render);
     }

@@ -8,12 +8,66 @@
              xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              x:Class="KaMusic.Mobile.Views.Player.MobileLandscapeView" x:DataType="vm:NowPlayingViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button.player-icon">
+      <Setter Property="Width" Value="48" />
+      <Setter Property="Height" Value="48" />
+      <Setter Property="CornerRadius" Value="24" />
+    </Style>
+    <Style Selector="Button.quick">
+      <Setter Property="MinHeight" Value="44" />
+    </Style>
+    <Style Selector="Button:pressed">
+      <Setter Property="Opacity" Value="0.65" />
+    </Style>
+  </UserControl.Styles>
   <UserControl.Resources>
+    <!-- Keep the action sheet's own actions and dismissal gestures. Four columns
+         fit the entire picker above the gesture inset on a landscape phone. -->
+    <DataTemplate x:Key="ThemeSheet">
+      <v:VelaActionSheet CancelText="取消">
+        <v:VelaActionSheet.HeaderContent>
+          <TextBlock Text="横屏主题" FontSize="18" FontWeight="SemiBold" />
+        </v:VelaActionSheet.HeaderContent>
+        <v:VelaActionSheet.Template>
+          <ControlTemplate>
+            <v:VelaSafeArea Edges="Horizontal">
+              <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" Margin="16,0,16,12" RowSpacing="6" MaxWidth="920">
+                <Border x:Name="PART_Header" VerticalAlignment="Center" Margin="8,0" />
+                <Button x:Name="PART_Cancel" Grid.Column="1" Content="{TemplateBinding CancelText}" Classes="ghost" Height="48" MinWidth="72" CornerRadius="24" />
+                <UniformGrid x:Name="PART_Actions" Grid.Row="1" Grid.ColumnSpan="2" Columns="4">
+                  <UniformGrid.Styles>
+                    <Style Selector="Button">
+                      <Setter Property="Margin" Value="4" />
+                      <Setter Property="MinHeight" Value="52" />
+                      <Setter Property="CornerRadius" Value="16" />
+                      <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+                      <Setter Property="HorizontalContentAlignment" Value="Center" />
+                    </Style>
+                    <Style Selector="Button:pressed">
+                      <Setter Property="Opacity" Value="0.65" />
+                    </Style>
+                  </UniformGrid.Styles>
+                </UniformGrid>
+              </Grid>
+            </v:VelaSafeArea>
+          </ControlTemplate>
+        </v:VelaActionSheet.Template>
+      </v:VelaActionSheet>
+    </DataTemplate>
     <DataTemplate x:Key="Pendolo" x:DataType="vm:NowPlayingViewModel">
-      <themes:PendoloVisualizerControl Player="{Binding Player}" IsActive="{Binding IsOpen}"
+      <themes:PendoloVisualizerControl MaxFrameRate="120" Player="{Binding Player}" IsActive="{Binding IsOpen}"
           ShowTranslation="{Binding IsTranslationVisible}" ShowRomanization="{Binding IsRomanizationVisible}"
           LyricFontFamily="{Binding LyricFontFamily}" LyricColor="{Binding LyricColor}"
           TranslationColor="{Binding TranslationColor}" ParallaxEnabled="False" />
+    </DataTemplate>
+    <DataTemplate x:Key="Fume" x:DataType="vm:NowPlayingViewModel">
+      <themes:FumeVisualizerControl Player="{Binding Player}" IsActive="{Binding IsOpen}"
+          LyricFontFamily="{Binding LyricFontFamily}" LyricColor="{Binding LyricColor}"
+          BackgroundObjectOpacity="{Binding FumeTuning.BackgroundObjectOpacity}"
+          TextHoldRatio="{Binding FumeTuning.TextHoldRatio}" CameraTrackingMode="{Binding FumeTuning.CameraTrackingMode}"
+          CameraSpeed="{Binding FumeTuning.CameraSpeed}" GlowIntensity="{Binding FumeTuning.GlowIntensity}"
+          HeroScale="{Binding FumeTuning.HeroScale}" ParallaxEnabled="False" />
     </DataTemplate>
   </UserControl.Resources>
   <Grid ClipToBounds="True">
@@ -24,8 +78,8 @@
         <Grid x:Name="Chrome" RowDefinitions="Auto,*,Auto" ColumnDefinitions="2*,3*" ColumnSpacing="20"
               MaxWidth="1100" Margin="16,6,16,8">
           <Border x:Name="Header" Grid.ColumnSpan="2" CornerRadius="26" Padding="3,2,6,2" Margin="0,0,0,6">
-            <Grid ColumnDefinitions="44,*,Auto,44,Auto" ColumnSpacing="8">
-              <Button Classes="ghost player-icon" Command="{Binding CloseCommand}" AutomationProperties.Name="收起播放器">
+            <Grid ColumnDefinitions="48,*,Auto,48,Auto" ColumnSpacing="8">
+              <Button Theme="{DynamicResource VelaIconButtonTheme}" Classes="player-icon" Command="{Binding CloseCommand}" AutomationProperties.Name="收起播放器">
                 <PathIcon Data="{x:Static player:PlayerIcons.Collapse}" Width="18" Height="12" />
               </Button>
               <TextBlock Grid.Column="1" Text="正在播放" IsVisible="{Binding #Classic.IsVisible}" FontWeight="SemiBold" VerticalAlignment="Center" />
@@ -40,10 +94,10 @@
                              Content="{Binding $parent[views:MobileMainView].Shell.Profile.Settings.AudioEffectsBadge}"
                              IsVisible="{Binding #ActiveEffects.Content, Converter={x:Static ObjectConverters.IsNotNull}}" />
               </StackPanel>
-              <Button x:Name="AudioEffects" Grid.Column="3" Classes="ghost player-icon" AutomationProperties.Name="音效">
+              <Button x:Name="AudioEffects" Grid.Column="3" Theme="{DynamicResource VelaIconButtonTheme}" Classes="player-icon" AutomationProperties.Name="音效">
                 <PathIcon Width="19" Height="19" Data="{x:Static player:PlayerIcons.Equalizer}" />
               </Button>
-              <Button x:Name="ThemePicker" Grid.Column="4" Classes="ghost quick" Width="82" Click="OnThemeClick"
+              <Button x:Name="ThemePicker" Grid.Column="4" Classes="ghost quick" MinWidth="82" Padding="12,0" Click="OnThemeClick"
                       AutomationProperties.Name="横屏主题">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <TextBlock x:Name="ThemeName" FontWeight="SemiBold" />
@@ -98,20 +152,20 @@
                 <TextBlock Grid.Column="2" Classes="time" VerticalAlignment="Center" Text="{Binding Player.TotalDurationSeconds, Converter={StaticResource SecondsToTimeConverter}}" />
               </Grid>
               <Grid Grid.Row="1" ColumnDefinitions="*,*,56,*,*">
-                <Button Classes="ghost player-icon" Command="{Binding Player.CyclePlayModeCommand}" AutomationProperties.Name="{Binding Player.CurrentPlayModeDisplayText}">
+                <Button Theme="{DynamicResource VelaIconButtonTheme}" Classes="player-icon" Command="{Binding Player.CyclePlayModeCommand}" AutomationProperties.Name="{Binding Player.CurrentPlayModeDisplayText}">
                   <PathIcon Width="21" Height="20" Data="{Binding Player.CurrentPlayMode, Converter={x:Static player:PlayerIcons.Mode}}" />
                 </Button>
-                <Button Grid.Column="1" Classes="ghost player-icon" Command="{Binding Player.PlayPreviousCommand}" AutomationProperties.Name="上一首">
+                <Button Grid.Column="1" Theme="{DynamicResource VelaIconButtonTheme}" Classes="player-icon" Command="{Binding Player.PlayPreviousCommand}" AutomationProperties.Name="上一首">
                   <PathIcon Data="{x:Static player:PlayerIcons.Previous}" Width="20" Height="20" />
                 </Button>
-                <Button Grid.Column="2" Classes="ghost player-icon play" Width="48" Height="48"
+                <Button Grid.Column="2" Theme="{DynamicResource VelaIconButtonTheme}" Classes="player-icon play" Width="48" Height="48"
                         Command="{Binding Player.TogglePlayPauseCommand}" AutomationProperties.Name="播放或暂停">
                   <PathIcon Width="20" Height="22" Data="{Binding Player.IsPlayingAudio, Converter={x:Static player:PlayerIcons.PlayPause}}" />
                 </Button>
-                <Button Grid.Column="3" Classes="ghost player-icon" Command="{Binding Player.PlayNextCommand}" AutomationProperties.Name="下一首">
+                <Button Grid.Column="3" Theme="{DynamicResource VelaIconButtonTheme}" Classes="player-icon" Command="{Binding Player.PlayNextCommand}" AutomationProperties.Name="下一首">
                   <PathIcon Data="{x:Static player:PlayerIcons.Next}" Width="20" Height="20" />
                 </Button>
-                <Button Grid.Column="4" Classes="ghost player-icon" Command="{Binding $parent[views:MobileMainView].Shell.OpenQueueCommand}" AutomationProperties.Name="播放队列">
+                <Button Grid.Column="4" Theme="{DynamicResource VelaIconButtonTheme}" Classes="player-icon" Command="{Binding $parent[views:MobileMainView].Shell.OpenQueueCommand}" AutomationProperties.Name="播放队列">
                   <PathIcon Data="{x:Static player:PlayerIcons.Queue}" Width="21" Height="19" />
                 </Button>
               </Grid>

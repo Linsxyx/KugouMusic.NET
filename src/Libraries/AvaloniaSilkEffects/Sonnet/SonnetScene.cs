@@ -84,6 +84,13 @@ public sealed class SonnetScene : EffectScene
         _songSwap = new PendingSongSwap(song, Stopwatch.GetTimestamp(), false);
     }
 
+    public override void Initialize(EffectDevice device)
+    {
+        base.Initialize(device);
+        // Rebuild paragraph textures and chrome even after a same-size EGL restart.
+        _physicalSize = default;
+    }
+
     public override void Resize(PixelSize pixelSize, double renderScaling)
     {
         if (_physicalSize == pixelSize && Math.Abs(_scaling - renderScaling) < 0.001) return;

@@ -77,6 +77,21 @@ public sealed class EffectTextureCache : IDisposable
     /// </summary>
     internal static SKTypeface ResolveTypeface(string? fontFamily, SKFontStyle style, string? sampleText = null)
     {
+        // Android may expose its CJK collections only through character fallback.
+        // Pick a script-bearing rune, even when the line starts with punctuation.
+        if (OperatingSystem.IsAndroid() && sampleText is not null)
+        {
+            foreach (var rune in sampleText.EnumerateRunes())
+            {
+                var kana = EffectTextMetrics.IsKana(rune);
+                if (!kana && !EffectTextMetrics.IsHan(rune)) continue;
+                var face = SKFontManager.Default.MatchCharacter(fontFamily, style,
+                    kana ? ["ja"] : ["zh-Hans"], rune.Value);
+                if (face is not null) return face;
+                break;
+            }
+        }
+
         // 1. 尝试匹配用户指定的 fontFamily
         if (!string.IsNullOrWhiteSpace(fontFamily))
         {

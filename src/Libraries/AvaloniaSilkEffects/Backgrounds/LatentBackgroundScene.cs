@@ -95,7 +95,7 @@ public sealed class LatentBackgroundScene : EffectScene
             _meshBuffer!.EnsureSize(w,h);
             _ditherBuffer!.EnsureSize(w,h);
             DrawPass(_mesh,_meshBuffer,w,h,(float)_motion.MeshTime);
-            _mesh.Set("u_colorsCount",6);
+            _mesh.Set("u_colorsCount",6f);
             for (var i=0;i<6;i++) _mesh.Set(ColorUniforms[i],_colors[i]);
             _mesh.Set("u_distortion",.8f+_motion.Power*.62f);
             _mesh.Set("u_swirl",.1f+_motion.Mid*.38f);

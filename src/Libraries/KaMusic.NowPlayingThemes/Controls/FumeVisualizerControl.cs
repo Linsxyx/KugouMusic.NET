@@ -6,6 +6,7 @@ using ZLinq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using AvaloniaSilkEffects;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
@@ -92,6 +93,7 @@ public sealed class FumeVisualizerControl : SilkEffectControl
     private IReadOnlyList<FumeBackgroundShape> _backgroundShapes = [];
     private DateTimeOffset _layoutRebuildAt;
     private bool _layoutDirty = true;
+    private readonly EffectFramePacer _animationPacer = new();
     private bool _frameQueued;
     private bool _hasFrameTimestamp;
     private TimeSpan _lastFrameTimestamp;
@@ -242,6 +244,7 @@ public sealed class FumeVisualizerControl : SilkEffectControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        Scene = _fumeScene;
         AttachPlayer(Player);
         MarkLayoutDirty(false);
         _parallax ??= new MouseParallax3D(this);
@@ -253,8 +256,10 @@ public sealed class FumeVisualizerControl : SilkEffectControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         AttachPlayer(null);
+        Scene = null;
         _fumeScene.Clear();
         _frameQueued = false;
+        _animationPacer.Reset();
         _hasFrameTimestamp = false;
         _parallax?.Detach();
         base.OnDetachedFromVisualTree(e);
@@ -265,7 +270,7 @@ public sealed class FumeVisualizerControl : SilkEffectControl
         base.OnPropertyChanged(change);
         if (change.Property == PlayerProperty)
         {
-            AttachPlayer(change.NewValue as PlayerViewModel);
+            AttachPlayer(this.IsAttachedToVisualTree() ? Player : null);
             MarkLayoutDirty(false);
             ResetCamera();
         }
@@ -454,6 +459,12 @@ public sealed class FumeVisualizerControl : SilkEffectControl
         if (!IsRenderingActive || !IsActive || Player == null)
         {
             _hasFrameTimestamp = false;
+            return;
+        }
+
+        if (!_animationPacer.ShouldPresent(timestamp, TargetFrameRate))
+        {
+            RequestNextFrame();
             return;
         }
 

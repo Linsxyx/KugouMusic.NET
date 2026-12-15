@@ -34,7 +34,7 @@ public sealed class LumiereEffectScene(LumiereSongContext song, LumiereSceneOpti
     private const double AudioAttack = 0.06;
     private const double AudioRelease = 0.25;
 
-    private readonly EffectParagraphCache<LumiereUnit> _cache = [];
+    private EffectParagraphCache<LumiereUnit> _cache = [];
     private readonly List<LumiereLayerFrame> _layers = [];
     private readonly LumiereOverlay _overlay = new();
     private LumiereGpu? _gpu;
@@ -79,6 +79,17 @@ public sealed class LumiereEffectScene(LumiereSongContext song, LumiereSceneOpti
 
     public override void Initialize(EffectDevice device)
     {
+        // EGL may replace the context without deinit or a size change. Abandon
+        // all old handles (including retired paragraphs) without deleting them.
+        if (_gpu is not null)
+        {
+            _cache = [];
+            _staged = null;
+            _credits = null;
+            _activeIndex = -1;
+            _gpu = null;
+            _compositor = null;
+        }
         base.Initialize(device);
         _gpu = new LumiereGpu(device.Gpu, device.Textures);
         _compositor = new LumiereCompositor(device.Gpu);

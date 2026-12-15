@@ -113,10 +113,12 @@ internal sealed class FumeEffectScene : EffectScene
             $"fume-row:{block.TypefaceFamily.Length}:{block.TypefaceFamily}:{block.IsHero}:{block.FontSize:R}:{block.LineHeight:R}:{glow}:{line.Text}");
         texture = Device.Textures.GetOrCreateVector(key, size, _rasterScale, canvas =>
         {
-            using var typeface = SKTypeface.FromFamilyName(block.TypefaceFamily,
-                block.IsHero ? SKFontStyleWeight.SemiBold : SKFontStyleWeight.Normal,
+            // A fallback family name alone cannot reopen an Android CJK collection.
+            using var desktopFace = OperatingSystem.IsAndroid() ? null : SKTypeface.FromFamilyName(
+                block.TypefaceFamily, block.IsHero ? SKFontStyleWeight.SemiBold : SKFontStyleWeight.Normal,
                 SKFontStyleWidth.Normal, SKFontStyleSlant.Upright);
-            using var font = new SKFont(typeface, (float)block.FontSize);
+            var face = desktopFace ?? EffectTextMetrics.GetTypeface(block.TypefaceFamily, block.IsHero ? 600 : 400, line.Text);
+            using var font = new SKFont(face, (float)block.FontSize);
             using var paint = new SKPaint { IsAntialias = true, Color = SKColors.White };
             using var blur = glow ? SKMaskFilter.CreateBlur(SKBlurStyle.Normal, row.Sigma) : null;
             paint.MaskFilter = blur;

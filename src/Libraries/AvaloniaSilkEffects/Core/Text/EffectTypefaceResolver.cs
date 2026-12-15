@@ -27,11 +27,15 @@ public static class EffectTypefaceResolver
         string? sampleKey = null;
         if (!string.IsNullOrEmpty(sampleText))
         {
-            foreach (var ch in sampleText)
+            foreach (var rune in sampleText.EnumerateRunes())
             {
-                if (ch > 127 && !char.IsWhiteSpace(ch))
+                if (rune.IsAscii || System.Text.Rune.IsWhiteSpace(rune)) continue;
+                sampleKey ??= rune.ToString();
+                // Leading punctuation is often available in Roboto while Han glyphs are not.
+                if (!OperatingSystem.IsAndroid()) break;
+                if (EffectTextMetrics.IsHan(rune) || EffectTextMetrics.IsKana(rune))
                 {
-                    sampleKey = ch.ToString();
+                    sampleKey = rune.ToString();
                     break;
                 }
             }

@@ -10,5 +10,7 @@
     <ProjectReference Include="../AvaloniaSilkEffects/AvaloniaSilkEffects.csproj" />
     <ProjectReference Include="../AvaloniaLyrics/AvaloniaLyrics.csproj" />
     <PackageReference Include="Avalonia" />
+    <InternalsVisibleTo Include="KaMusic.Tests" />
+    <InternalsVisibleTo Include="KaMusic.Mobile.Tests" />
   </ItemGroup>
 </Project>

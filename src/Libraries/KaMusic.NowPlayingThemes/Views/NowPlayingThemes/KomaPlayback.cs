@@ -8,7 +8,7 @@ using KugouAvaloniaPlayer.ViewModels;
 namespace KugouAvaloniaPlayer.Views.NowPlayingThemes;
 
 /// <summary>Owns the scene, settings and spectrum subscriptions for one attached Koma host.</summary>
-public sealed class KomaPlayback
+public sealed class KomaPlayback : ISilkThemePlayback
 {
     public const string KomaThemeId = "koma";
     public const string KomaColorModeKey = "colorMode";
