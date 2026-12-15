@@ -27,7 +27,11 @@ public class PlaybackQueueManager
             OriginalQueue.Clear();
             PlaybackQueue.Clear();
 
-            var finalList = TakeWindowAround(contextList, song, MaxQueueSize);
+            // 随机播放需要覆盖完整的歌单上下文；否则歌单超过 MaxQueueSize 时，
+            // 只有当前歌曲附近窗口内的歌能进入随机池，窗口外的歌永远随机不到。
+            var finalList = IsShuffleMode
+                ? contextList.AsValueEnumerable().ToList()
+                : TakeWindowAround(contextList, song, MaxQueueSize);
 
             OriginalQueue.AddRange(finalList);
 
@@ -57,6 +61,15 @@ public class PlaybackQueueManager
     {
         if (PlaybackQueue.Count == 0) return null;
         var idx = currentPlaying != null ? PlaybackQueue.IndexOf(currentPlaying) : -1;
+
+        // 随机模式一轮播完（当前歌曲位于队尾）时重新洗牌，
+        // 避免每一轮都按同一份乱序列表无限循环。
+        if (IsShuffleMode && idx >= 0 && idx == PlaybackQueue.Count - 1 && PlaybackQueue.Count > 1)
+        {
+            ReshuffleWithCurrentFirst(idx);
+            return PlaybackQueue[1];
+        }
+
         var nextIdx = (idx + 1) % PlaybackQueue.Count;
         return PlaybackQueue[nextIdx];
     }
@@ -252,6 +265,28 @@ public class PlaybackQueueManager
             .ToList();
     }
     
+    /// <summary>
+    ///     随机模式一轮播完后重新洗牌：当前的最后一首保持在首位，其余歌曲重新随机排列。
+    ///     洗牌后当前歌曲位于索引 0，同一轮内再次调用 GetNext 会返回相同的下一首，
+    ///     因此预加载与真正切歌不会拿到不同的歌曲。
+    /// </summary>
+    private void ReshuffleWithCurrentFirst(int currentIndex)
+    {
+        var upcoming = new List<SongItem>(PlaybackQueue.Count - 1);
+        for (var i = 0; i < PlaybackQueue.Count; i++)
+        {
+            if (i != currentIndex)
+                upcoming.Add(PlaybackQueue[i]);
+        }
+
+        ShuffleInPlace(upcoming);
+
+        var current = PlaybackQueue[currentIndex];
+        PlaybackQueue.Clear();
+        PlaybackQueue.Add(current);
+        PlaybackQueue.AddRange(upcoming);
+    }
+
     private void ShuffleInPlace(List<SongItem> list)
     {
         for (var i = list.Count - 1; i > 0; i--)
