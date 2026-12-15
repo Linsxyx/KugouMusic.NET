@@ -179,11 +179,24 @@ mod tests {
     use crate::render::{Renderer, geometry};
 
     fn pixels(renderer: &mut Renderer, state: &State, ms: f64, scale: i32) -> Vec<u8> {
+        pixels_at(renderer, state, ms, scale, 0, 0)
+    }
+
+    fn pixels_at(
+        renderer: &mut Renderer,
+        state: &State,
+        ms: f64,
+        scale: i32,
+        x: i32,
+        y: i32,
+    ) -> Vec<u8> {
         let mut surface =
             cairo::ImageSurface::create(cairo::Format::ARgb32, 540 * scale, 248 * scale).unwrap();
         surface.set_device_scale(scale.into(), scale.into());
         let cr = cairo::Context::new(&surface).unwrap();
-        let g = geometry(state, 540, 248, 0, 0);
+        let g = geometry(state, 540, 248, x, y);
+        // The GTK drawing area moves with the content.
+        cr.translate(-g.content.x, -g.content.y);
         renderer.draw(&cr, state, ms, &g, scale);
         drop(cr);
         surface.data().unwrap().to_vec()
@@ -205,6 +218,35 @@ mod tests {
             double_line: true,
             font_size: 42.0,
             ..State::default()
+        }
+    }
+
+    #[test]
+    fn dragging_reuses_both_rows_and_keeps_the_highlight_in_place() {
+        for scale in [1, 2] {
+            for double_line in [true, false] {
+                let state = State {
+                    double_line,
+                    ..sample()
+                };
+                let mut renderer = Renderer::default();
+                let original = pixels(&mut renderer, &state, 700.0, scale);
+                let layouts = renderer
+                    .rows
+                    .each_ref()
+                    .map(|row| row.0.as_ref().unwrap().layout.clone());
+                // The bottom edge can clamp the panel to a fractional Y coordinate.
+                for (x, y) in [(13, 23), (300, 300), (0, 0)] {
+                    let moved = pixels_at(&mut renderer, &state, 700.0, scale, x, y);
+                    assert!(
+                        moved == original,
+                        "shifted text at ({x}, {y}), scale {scale}"
+                    );
+                    for (row, layout) in renderer.rows.iter().zip(&layouts) {
+                        assert_eq!(&row.0.as_ref().unwrap().layout, layout);
+                    }
+                }
+            }
         }
     }
 

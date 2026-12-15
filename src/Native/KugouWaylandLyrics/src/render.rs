@@ -102,15 +102,17 @@ impl Renderer {
         scale: i32,
     ) {
         let bounds = geometry.content;
-        let top = bounds.y
-            + if state.controls_below {
+        // Keep the output position out of the row cache, even when dragging
+        // against a screen edge clamps the panel to a fractional coordinate.
+        let _ = cr.save();
+        cr.translate(bounds.x, bounds.y);
+        let available = Rect {
+            x: 12.0,
+            y: if state.controls_below {
                 12.0
             } else {
                 geometry.controls.height + 20.0
-            };
-        let available = Rect {
-            x: bounds.x + 12.0,
-            y: top,
+            },
             width: (bounds.width - 24.0).max(1.0),
             height: (bounds.height - geometry.controls.height - 32.0).max(1.0),
         };
@@ -157,6 +159,7 @@ impl Renderer {
                 cache.draw(cr, row, active.then_some((line, position_ms)));
             }
         }
+        let _ = cr.restore();
     }
 }
 
