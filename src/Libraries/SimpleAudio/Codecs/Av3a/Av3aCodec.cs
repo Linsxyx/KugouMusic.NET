@@ -3,9 +3,11 @@ namespace SimpleAudio.Codecs.Av3a;
 // AV3A 自定义编解码器适配器：仅对 MP4/M4A 魔数触发容器扫描，匹配后构建按需多声道自适应流。
 internal sealed class Av3aCodec : IBassCustomCodec
 {
+    private static bool IsSupported => !OperatingSystem.IsAndroid() && !OperatingSystem.IsIOS();
+
     public bool MightMatch(ReadOnlySpan<byte> header)
     {
-        return header.Length >= 8 && header[4..8].SequenceEqual("ftyp"u8);
+        return IsSupported && header.Length >= 8 && header[4..8].SequenceEqual("ftyp"u8);
     }
 
     public bool TryOpen(
@@ -18,6 +20,8 @@ internal sealed class Av3aCodec : IBassCustomCodec
     {
         decoded = null;
         error = null;
+        if (!IsSupported)
+            return false;
 
         try
         {

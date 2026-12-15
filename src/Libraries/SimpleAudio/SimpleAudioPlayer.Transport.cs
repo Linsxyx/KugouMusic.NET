@@ -435,6 +435,12 @@ public partial class SimpleAudioPlayer : IDisposable
     {
         lock (BassDeviceGate)
         {
+            if (UsesSystemAudioRoute)
+            {
+                Bass.Free();
+                return;
+            }
+
             for (var deviceId = 1; Bass.GetDeviceInfo(deviceId, out var info); deviceId++)
             {
                 if (!info.IsInitialized)
@@ -457,6 +463,9 @@ public partial class SimpleAudioPlayer : IDisposable
 
     public bool SetOutputDevice(int deviceId)
     {
+        if (UsesSystemAudioRoute && deviceId != Bass.DefaultDevice)
+            return false;
+
         var switched = false;
         lock (BassDeviceGate)
         {

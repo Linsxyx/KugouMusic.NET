@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Net.Http;
 using AsyncImageLoader;
 using Avalonia;
@@ -22,6 +21,19 @@ namespace KugouAvaloniaPlayer;
 
 public partial class App : Application
 {
+#if KUGOU_SYSTEM_SQLITE
+    static App()
+    {
+        // Runtime packages provide libsqlite3.so.0; libsqlite3.so usually needs a development package.
+        System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(
+            typeof(SQLitePCL.SQLite3Provider_sqlite3).Assembly,
+            (name, assembly, searchPath) => name == "sqlite3"
+                ? System.Runtime.InteropServices.NativeLibrary.Load("libsqlite3.so.0", assembly, searchPath)
+                : IntPtr.Zero);
+        SQLitePCL.Batteries_V2.Init();
+    }
+#endif
+
     private SerilogLoggerFactory? _loggerFactory;
     private AvaloniaAppServiceProvider? _serviceProvider;
     private BoundedDiskCachedWebImageLoader? _imageLoader;
@@ -143,14 +155,9 @@ public partial class App : Application
 
     private void ConfigureImageLoader()
     {
-        var cacheFolder = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "kugou",
-            "image-cache");
-
         var previousLoader = ImageLoader.AsyncImageLoader;
         _imageLoader = new BoundedDiskCachedWebImageLoader(
-            cacheFolder,
+            BoundedDiskCachedWebImageLoader.DefaultCacheDirectory,
             TimeSpan.FromDays(7),
             httpClient: new HttpClient(KuGou.Net.Infrastructure.Http.KgPrimaryHandler.Create()),
             maxMemoryEntries: 200,

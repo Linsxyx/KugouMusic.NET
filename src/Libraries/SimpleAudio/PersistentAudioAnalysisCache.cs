@@ -11,10 +11,7 @@ internal static class PersistentAudioAnalysisCache
     private const int MaxCacheFiles = 8192;
     private const long MaxCacheBytes = 64L * 1024 * 1024;
 
-    private static readonly string CacheRoot = Path.Combine(
-        ResolveLocalCacheRoot(),
-        "kugou",
-        "simple-audio-cache");
+    private static string CacheRoot => RemoteAudioCache.CacheRoot;
 
     public static string? GetTrackAnalysisMemoryKey(string source, bool isLocal)
     {
@@ -316,14 +313,6 @@ internal static class PersistentAudioAnalysisCache
         var remoteHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(remoteIdentity)));
         identity = new SourceIdentity(remoteIdentity, 0, 0, remoteIdentity, remoteHash);
         return true;
-    }
-
-    private static string ResolveLocalCacheRoot()
-    {
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        return string.IsNullOrWhiteSpace(localAppData)
-            ? Path.GetTempPath()
-            : localAppData;
     }
 
     private readonly record struct SourceIdentity(

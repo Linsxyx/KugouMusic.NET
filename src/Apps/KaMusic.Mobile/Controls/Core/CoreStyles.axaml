@@ -1,0 +1,76 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:Vela.Avalonia.Controls">
+  <Style Selector="v|VelaSegmentedItem">
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Padding" Value="14,6" />
+  </Style>
+  <Style Selector="v|VelaSegmentedControl.tabs">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource VelaAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource VelaAccentForegroundBrush}" />
+  </Style>
+  <Style Selector="Button.touch">
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Padding" Value="14,6" />
+  </Style>
+  <Style Selector="Button.tile">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="8" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter" Padding="{TemplateBinding Padding}"
+                          Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}"
+                          BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.tile:pressed">
+    <Setter Property="Opacity" Value="0.7" />
+  </Style>
+  <Style Selector="TextBlock.section">
+    <Setter Property="FontSize" Value="19" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="TextBlock.byline">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+  <Style Selector="ScrollViewer.shelf">
+    <Setter Property="HorizontalScrollBarVisibility" Value="Hidden" />
+    <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+  </Style>
+  <Style Selector="ItemsControl.shelf">
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="12" /></ItemsPanelTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ItemsControl.tiles">
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate><UniformGrid Columns="2" /></ItemsPanelTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ItemsControl.results">
+    <Setter Property="ItemsPanel">
+      <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Border.artwork">
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+  </Style>
+</Styles>

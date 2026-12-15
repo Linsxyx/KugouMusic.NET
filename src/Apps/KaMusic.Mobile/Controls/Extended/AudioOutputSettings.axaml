@@ -1,0 +1,22 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:models="using:KugouAvaloniaPlayer.Models"
+             xmlns:vm="using:KaMusic.Mobile.ViewModels"
+             x:Class="KaMusic.Mobile.Controls.Extended.AudioOutputSettings" x:DataType="vm:MobileSettingsViewModel">
+  <v:VelaSettingsGroup Header="音频输出">
+    <v:VelaSettingsRow Title="音量均衡" Description="减小歌曲之间的音量差异">
+      <ToggleSwitch AutomationProperties.Name="音量均衡" MinHeight="44" IsChecked="{Binding NormalizeVolume, Mode=TwoWay}" />
+    </v:VelaSettingsRow>
+    <v:VelaSettingsRow Title="声道模式" Padding="12,10">
+      <ComboBox ItemsSource="{Binding ChannelModes}" SelectedItem="{Binding ChannelMode, Mode=TwoWay}"
+                AutomationProperties.Name="声道模式" MaxWidth="172" MinHeight="44">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="models:AudioChannelModeOption">
+            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+    </v:VelaSettingsRow>
+  </v:VelaSettingsGroup>
+</UserControl>

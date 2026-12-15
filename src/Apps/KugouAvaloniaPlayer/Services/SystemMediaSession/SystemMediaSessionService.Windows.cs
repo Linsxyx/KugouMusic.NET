@@ -37,9 +37,12 @@ public sealed class SystemMediaSessionService(
 
     public bool IsSupported => true;
 
-    public void Initialize(Window mainWindow, PlayerViewModel playerViewModel)
+    public void Initialize(object? platformHost, PlayerViewModel playerViewModel)
     {
         if (_isInitialized)
+            return;
+
+        if (platformHost is not Window mainWindow)
             return;
 
         var hwnd = mainWindow.TryGetPlatformHandle()?.Handle ?? IntPtr.Zero;

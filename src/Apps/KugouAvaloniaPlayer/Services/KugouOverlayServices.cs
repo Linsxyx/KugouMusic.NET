@@ -6,94 +6,12 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using KugouAvaloniaPlayer.Controls;
+using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.Services;
-
-public interface IKugouToast
-{
-    void Dismiss();
-}
-
-public interface IKugouToastManager
-{
-    void AttachHost(VelaToastHost host);
-    void DetachHost(VelaToastHost host);
-    KugouToastBuilder CreateToast();
-    void Dismiss(IKugouToast? toast);
-}
-
-public sealed class KugouToastBuilder
-{
-    private readonly KugouToastManager _manager;
-    private string _title = string.Empty;
-    private string? _description;
-    private Control? _customContent;
-    private NotificationType _type = NotificationType.Information;
-    private TimeSpan _duration = TimeSpan.Zero;
-    private bool _dismissOnClick;
-    private readonly List<(object ButtonContent, Action<IKugouToast> OnClick, bool DismissOnClick)> _actions = [];
-
-    internal KugouToastBuilder(KugouToastManager manager)
-    {
-        _manager = manager;
-    }
-
-    public KugouToastBuilder OfType(NotificationType type)
-    {
-        _type = type;
-        return this;
-    }
-
-    public KugouToastBuilder WithTitle(string title)
-    {
-        _title = title;
-        return this;
-    }
-
-    public KugouToastBuilder WithContent(object? content)
-    {
-        if (content is Control ctrl)
-            _customContent = ctrl;
-        else if (content is not null)
-            _description = content.ToString();
-        return this;
-    }
-
-    public KugouToastBuilder WithActionButton(object buttonContent, Action<IKugouToast> onClick, bool dismissOnClick = true)
-    {
-        _actions.Add((buttonContent, onClick, dismissOnClick));
-        return this;
-    }
-
-    public KugouToastDismissBuilder Dismiss() => new(this);
-
-    internal void SetDuration(TimeSpan duration) => _duration = duration;
-    internal void SetDismissOnClick() => _dismissOnClick = true;
-
-    public IKugouToast Queue()
-    {
-        var handle = new KugouToastHandle();
-        _manager.Enqueue(handle, _title, _description, _customContent, _type, _duration, _dismissOnClick, _actions);
-        return handle;
-    }
-}
-
-public readonly struct KugouToastDismissBuilder(KugouToastBuilder builder)
-{
-    public KugouToastBuilder After(TimeSpan delay)
-    {
-        builder.SetDuration(delay);
-        return builder;
-    }
-
-    public KugouToastBuilder ByClicking()
-    {
-        builder.SetDismissOnClick();
-        return builder;
-    }
-}
 
 internal sealed class KugouToastHandle : IKugouToast
 {
@@ -130,11 +48,17 @@ public sealed class KugouToastManager : IKugouToastManager
             _host = null;
     }
 
-    public KugouToastBuilder CreateToast() => new(this);
+    public KugouToastBuilder CreateToast() => new(options =>
+    {
+        var handle = new KugouToastHandle();
+        Enqueue(handle, options.Title, options.Description, options.CustomContent, options.Type,
+            options.Duration, options.DismissOnClick, options.Actions);
+        return handle;
+    });
 
     public void Dismiss(IKugouToast? toast) => toast?.Dismiss();
 
-    internal void Enqueue(
+    private void Enqueue(
         KugouToastHandle handle,
         string title,
         string? description,
@@ -142,7 +66,7 @@ public sealed class KugouToastManager : IKugouToastManager
         NotificationType type,
         TimeSpan duration,
         bool dismissOnClick,
-        List<(object ButtonContent, Action<IKugouToast> OnClick, bool DismissOnClick)> actions)
+        IReadOnlyList<(object ButtonContent, Action<IKugouToast> OnClick, bool DismissOnClick)> actions)
     {
         void ShowOnUi()
         {
@@ -225,105 +149,6 @@ public sealed class KugouToastManager : IKugouToastManager
     }
 }
 
-public interface IKugouDialog
-{
-    void Dismiss();
-}
-
-public sealed class KugouDialogManagerEventArgs(IKugouDialog dialog) : EventArgs
-{
-    public IKugouDialog Dialog { get; } = dialog;
-}
-
-public interface IKugouDialogManager
-{
-    event EventHandler<KugouDialogManagerEventArgs>? OnDialogShown;
-    event EventHandler<KugouDialogManagerEventArgs>? OnDialogDismissed;
-
-    void AttachHost(VelaDialogHost host);
-    void DetachHost(VelaDialogHost host);
-    KugouDialogBuilder CreateDialog();
-    void DismissDialog();
-    bool TryDismissDialog(IKugouDialog? dialog);
-}
-
-public sealed class KugouDialogBuilder
-{
-    private readonly KugouDialogManager _manager;
-    private readonly KugouDialogHandle _dialog;
-    private string? _title;
-    private object? _content;
-    private Func<IKugouDialog, object>? _viewModelFactory;
-    private NotificationType? _type;
-    private bool _showCardBackground = true;
-    private Action<IKugouDialog>? _onDismissed;
-    private readonly List<(object Content, Action<IKugouDialog> OnClick, bool DismissOnClick, string[] Classes)> _buttons = [];
-
-    internal KugouDialogBuilder(KugouDialogManager manager)
-    {
-        _manager = manager;
-        _dialog = new KugouDialogHandle(manager);
-    }
-
-    public IKugouDialog Dialog => _dialog;
-
-    public KugouDialogBuilder OfType(NotificationType type)
-    {
-        _type = type;
-        return this;
-    }
-
-    public KugouDialogBuilder WithTitle(string title)
-    {
-        _title = title;
-        return this;
-    }
-
-    public KugouDialogBuilder WithContent(object? content)
-    {
-        _content = content;
-        return this;
-    }
-
-    public KugouDialogBuilder WithViewModel(Func<IKugouDialog, object> factory)
-    {
-        _viewModelFactory = factory;
-        return this;
-    }
-
-    public KugouDialogBuilder ShowCardBackground(bool show)
-    {
-        _showCardBackground = show;
-        return this;
-    }
-
-    public KugouDialogBuilder OnDismissed(Action<IKugouDialog> callback)
-    {
-        _onDismissed = callback;
-        return this;
-    }
-
-    public KugouDialogBuilder WithActionButton(
-        object buttonContent,
-        Action<IKugouDialog> onClick,
-        bool dismissOnClick = true,
-        params string[] classes)
-    {
-        _buttons.Add((buttonContent, onClick, dismissOnClick, classes));
-        return this;
-    }
-
-    public bool TryShow()
-    {
-        return _manager.Show(_dialog, _title, _content, _viewModelFactory, _type, _showCardBackground, _onDismissed, _buttons);
-    }
-}
-
-internal sealed class KugouDialogHandle(KugouDialogManager manager) : IKugouDialog
-{
-    public void Dismiss() => manager.TryDismissDialog(this);
-}
-
 public sealed class KugouDialogManager : IKugouDialogManager
 {
     private VelaDialogHost? _host;
@@ -340,7 +165,9 @@ public sealed class KugouDialogManager : IKugouDialogManager
             _host = null;
     }
 
-    public KugouDialogBuilder CreateDialog() => new(this);
+    public KugouDialogBuilder CreateDialog() => new(this, options =>
+        Show(options.Dialog, options.Title, options.Content, options.ViewModelFactory, options.Type,
+            options.CardBackground, options.Dismissed, options.Buttons));
 
     public void DismissDialog()
     {
@@ -364,7 +191,7 @@ public sealed class KugouDialogManager : IKugouDialogManager
         return true;
     }
 
-    internal bool Show(
+    private bool Show(
         IKugouDialog dialog,
         string? title,
         object? content,
@@ -372,7 +199,7 @@ public sealed class KugouDialogManager : IKugouDialogManager
         NotificationType? type,
         bool showCardBackground,
         Action<IKugouDialog>? onDismissed,
-        List<(object Content, Action<IKugouDialog> OnClick, bool DismissOnClick, string[] Classes)> buttons)
+        IReadOnlyList<(object Content, Action<IKugouDialog> OnClick, bool DismissOnClick, string[] Classes)> buttons)
     {
         if (_host is null)
             return false;
@@ -382,7 +209,15 @@ public sealed class KugouDialogManager : IKugouDialogManager
             if (_host is null)
                 return;
 
-            var resolved = viewModelFactory is not null ? viewModelFactory(dialog) : content;
+            var model = viewModelFactory is not null ? viewModelFactory(dialog) : content;
+            var resolved = model switch
+            {
+                AddToPlaylistDialogViewModel vm => new AddToPlaylistDialog { DataContext = vm },
+                SongBatchActionDialogViewModel vm => new SongBatchActionDialog { DataContext = vm },
+                MultiPlaylistSelectionDialogViewModel vm => new MultiPlaylistSelectionDialog { DataContext = vm },
+                PlaylistProgress progress => CreateProgressContent(progress.Title, progress.Message),
+                _ => model
+            };
             Control bodyControl = resolved switch
             {
                 Control ctrl => ctrl,
@@ -487,5 +322,45 @@ public sealed class KugouDialogManager : IKugouDialogManager
             Dispatcher.UIThread.Post(ShowOnUi);
 
         return true;
+    }
+
+    private static Control CreateProgressContent(string title, string message)
+    {
+        return new Border
+        {
+            Padding = new Thickness(20, 18),
+            Child = new StackPanel
+            {
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = title,
+                        FontSize = 18,
+                        FontWeight = Avalonia.Media.FontWeight.SemiBold
+                    },
+                    new StackPanel
+                    {
+                        Orientation = Avalonia.Layout.Orientation.Horizontal,
+                        Spacing = 10,
+                        Children =
+                        {
+                            new KugouLoading
+                            {
+                                Width = 22,
+                                Height = 22,
+                                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                            },
+                            new TextBlock
+                            {
+                                Text = message,
+                                VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center
+                            }
+                        }
+                    }
+                }
+            }
+        };
     }
 }

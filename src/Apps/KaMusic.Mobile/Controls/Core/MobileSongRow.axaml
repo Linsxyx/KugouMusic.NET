@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:views="using:KaMusic.Mobile.Views"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:asyncImageLoader="using:AsyncImageLoader"
+             x:Class="KaMusic.Mobile.Controls.Core.MobileSongRow" x:DataType="vm:SongItem">
+  <UserControl.Styles>
+    <Style Selector="TextBlock.playing">
+      <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+  <v:VelaSwipeActionItem x:Name="Swipe" LeadingActionContent="下一首播放" TrailingActionContent="喜欢 / 取消">
+    <Grid ColumnDefinitions="Auto,*,44" MinHeight="64" Background="{DynamicResource VelaSurfaceBrush}">
+      <TextBlock x:Name="Rank" Width="34" FontSize="17" FontWeight="SemiBold" IsVisible="False"
+                 VerticalAlignment="Center" TextAlignment="Center" Classes="caption" />
+      <Button Grid.Column="1" Classes="ghost tile" Padding="6,8" CornerRadius="12" VerticalAlignment="Stretch"
+              HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding DisplayTitle}"
+              Command="{Binding $parent[views:MobileMainView].Shell.Player.PlaySongCommand}" CommandParameter="{Binding}">
+        <Grid ColumnDefinitions="44,*,Auto" ColumnSpacing="10">
+          <Border Height="44" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource VelaSurfaceMutedBrush}">
+            <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}" Stretch="UniformToFill" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <TextBlock FontWeight="Medium" FontSize="15" Text="{Binding DisplayTitle}" Classes.playing="{Binding IsPlaying}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock FontSize="12" Classes="caption" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis">
+              <TextBlock.Text>
+                <MultiBinding Converter="{x:Static core:MobileSongRow.SongSubtitle}">
+                  <Binding Path="Singer" />
+                  <Binding Path="AlbumName" />
+                </MultiBinding>
+              </TextBlock.Text>
+            </TextBlock>
+          </StackPanel>
+          <v:VelaBadge Grid.Column="2" Size="Small" Tone="Accent" VerticalAlignment="Center" IsVisible="{Binding IsPlaying}"
+                       Content="{Binding $parent[views:MobileMainView].Shell.Player.MusicQuality, Converter={StaticResource PlaybackQualityDisplayConverter}}" />
+        </Grid>
+      </Button>
+      <Button Grid.Column="2" Classes="ghost" Width="44" Height="44" MinWidth="44" Padding="0" CornerRadius="22"
+              VerticalAlignment="Center" AutomationProperties.Name="歌曲操作" CommandParameter="{Binding}"
+              Command="{Binding $parent[views:MobileMainView].Shell.ShowSongActionsCommand}">
+        <PathIcon Width="19" Height="5" Data="M0 2a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M8 2a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M16 2a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+      </Button>
+    </Grid>
+  </v:VelaSwipeActionItem>
+</UserControl>

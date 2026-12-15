@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>KugouAvaloniaPlayer</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/*" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../KuGou.Net/KuGou.Net.csproj" />
+    <ProjectReference Include="../SimpleAudio/SimpleAudio.csproj" />
+    <ProjectReference Include="../AvaloniaLyrics/AvaloniaLyrics.csproj" />
+    <ProjectReference Include="../KugouPlayer.ListeningHistory/KugouPlayer.ListeningHistory.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="AsyncImageLoader.Avalonia" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="MemoryPack" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="Serilog" />
+    <PackageReference Include="Serilog.Extensions.Logging" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="ZLinq" />
+    <PackageReference Include="z440.atl.core" />
+  </ItemGroup>
+</Project>

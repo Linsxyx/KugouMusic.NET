@@ -1,0 +1,71 @@
+using System.Windows.Input;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Data.Converters;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using KaMusic.Mobile.Views;
+using KugouAvaloniaPlayer.ViewModels;
+
+namespace KaMusic.Mobile.Controls.Core;
+
+public partial class MobileTrackList : UserControl
+{
+    public static readonly StyledProperty<IReadOnlyList<SongItem>?> SongsProperty =
+        AvaloniaProperty.Register<MobileTrackList, IReadOnlyList<SongItem>?>(nameof(Songs));
+    public static readonly StyledProperty<Control?> HeaderProperty =
+        AvaloniaProperty.Register<MobileTrackList, Control?>(nameof(Header));
+    public static readonly StyledProperty<bool> IsLoadingProperty =
+        AvaloniaProperty.Register<MobileTrackList, bool>(nameof(IsLoading));
+    public static readonly StyledProperty<string> EmptyTitleProperty =
+        AvaloniaProperty.Register<MobileTrackList, string>(nameof(EmptyTitle), "暂无歌曲");
+    public static readonly StyledProperty<ICommand?> CollectCommandProperty =
+        AvaloniaProperty.Register<MobileTrackList, ICommand?>(nameof(CollectCommand));
+    public static readonly StyledProperty<string> CollectLabelProperty =
+        AvaloniaProperty.Register<MobileTrackList, string>(nameof(CollectLabel), "收藏");
+    public static readonly StyledProperty<ICommand?> LoadMoreCommandProperty =
+        AvaloniaProperty.Register<MobileTrackList, ICommand?>(nameof(LoadMoreCommand));
+    public static readonly StyledProperty<int> PageSizeProperty =
+        AvaloniaProperty.Register<MobileTrackList, int>(nameof(PageSize));
+
+    public IReadOnlyList<SongItem>? Songs { get => GetValue(SongsProperty); set => SetValue(SongsProperty, value); }
+    public Control? Header { get => GetValue(HeaderProperty); set => SetValue(HeaderProperty, value); }
+    public bool IsLoading { get => GetValue(IsLoadingProperty); set => SetValue(IsLoadingProperty, value); }
+    public string EmptyTitle { get => GetValue(EmptyTitleProperty); set => SetValue(EmptyTitleProperty, value); }
+    public ICommand? CollectCommand { get => GetValue(CollectCommandProperty); set => SetValue(CollectCommandProperty, value); }
+    public string CollectLabel { get => GetValue(CollectLabelProperty); set => SetValue(CollectLabelProperty, value); }
+    public ICommand? LoadMoreCommand { get => GetValue(LoadMoreCommandProperty); set => SetValue(LoadMoreCommandProperty, value); }
+    public int PageSize { get => GetValue(PageSizeProperty); set => SetValue(PageSizeProperty, value); }
+    public bool IsRanked { get; set; }
+
+    // AppCore keeps its end-of-list flags private. A partial page is the last one.
+    public static readonly IValueConverter FullAlbumPage =
+        new FuncValueConverter<int, bool>(count => count > 0 && count % 50 == 0);
+
+    public static readonly IMultiValueConverter CanPage =
+        new FuncMultiValueConverter<object, bool>(values =>
+            values.ToArray() is [int count and > 0, int size and > 0, ICommand] && count % size == 0);
+
+    public MobileTrackList() => InitializeComponent();
+
+    private async void PlayAll(object? sender, RoutedEventArgs e)
+    {
+        if (Songs is { Count: > 0 } songs && this.FindAncestorOfType<MobileMainView>() is { } view)
+            await view.Shell.Player.ReplacePlaybackQueueAsync(songs);
+    }
+
+    private async void ShowBatch(object? sender, RoutedEventArgs e)
+    {
+        if (Songs is { Count: > 0 } songs && this.FindAncestorOfType<MobileMainView>() is { } view)
+            await view.Shell.SongInteractions.ShowBatchActionsAsync(songs);
+    }
+
+    internal int IndexOf(MobileSongRow row) => row.GetVisualAncestors().OfType<Control>()
+        .Select(Rows.IndexFromContainer).FirstOrDefault(index => index >= 0, -1);
+
+    private void OnIndexChanged(object? sender, ContainerIndexChangedEventArgs e)
+    {
+        if (IsRanked)
+            e.Container.GetVisualDescendants().OfType<MobileSongRow>().FirstOrDefault()?.UpdateRank();
+    }
+}

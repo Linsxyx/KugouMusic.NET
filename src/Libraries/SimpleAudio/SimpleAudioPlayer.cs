@@ -19,6 +19,7 @@ public partial class SimpleAudioPlayer
     private const float LiveHouseSaturation = 0.12f;
     private static readonly float[] EQFreqs = [32f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f];
     private static readonly Lock BassDeviceGate = new();
+    private static bool UsesSystemAudioRoute => OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
     private static bool _bassDeviceConfigurationApplied;
     private static int _actualSystemDefaultDeviceId = Bass.DefaultDevice;
     private static int _preferredOutputDeviceId = Bass.DefaultDevice;
@@ -202,6 +203,8 @@ public partial class SimpleAudioPlayer
         lock (BassDeviceGate)
         {
             ConfigureBassDeviceEnumeration();
+            if (UsesSystemAudioRoute)
+                preferredDeviceId = Bass.DefaultDevice;
             _preferredOutputDeviceId = preferredDeviceId;
 
             if (!TryInitializeOutputDevice(preferredDeviceId, out _))
@@ -214,7 +217,8 @@ public partial class SimpleAudioPlayer
             TryLoadBassPlugin("bassdsd");
             TryLoadBassPlugin("basswebm");
             TryLoadBassPlugin("bassape");
-            var usesSystemAacDecoder = OperatingSystem.IsMacOS() ||
+            var usesSystemAacDecoder = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() ||
+                                       OperatingSystem.IsMacOS() ||
                                        (OperatingSystem.IsWindows() &&
                                         System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture ==
                                         System.Runtime.InteropServices.Architecture.Arm64);
@@ -249,6 +253,9 @@ public partial class SimpleAudioPlayer
 
     public static IReadOnlyList<AudioOutputDevice> GetOutputDevices()
     {
+        if (UsesSystemAudioRoute)
+            return [AudioOutputDevice.SystemDefault];
+
         lock (BassDeviceGate)
         {
             ConfigureBassDeviceEnumeration();
@@ -278,6 +285,9 @@ public partial class SimpleAudioPlayer
         {
             return true;
         }
+
+        if (UsesSystemAudioRoute)
+            return false;
 
         lock (BassDeviceGate)
         {
@@ -324,6 +334,21 @@ public partial class SimpleAudioPlayer
 
     internal static bool TryInitializeOutputDevice(int requestedDeviceId, out int actualDeviceId)
     {
+        if (UsesSystemAudioRoute)
+        {
+            // The OS selects the route. Reuse it across loads and worker threads.
+            if (!Bass.GetInfo(out _) && !Bass.Init(-1, 44100, DeviceInitFlags.Default, IntPtr.Zero)
+                && Bass.LastError != Errors.Already)
+            {
+                Console.WriteLine($"[BASS Init Error] system output, error={Bass.LastError}");
+                actualDeviceId = Bass.DefaultDevice;
+                return false;
+            }
+
+            actualDeviceId = Bass.CurrentDevice;
+            return actualDeviceId != Bass.DefaultDevice;
+        }
+
         actualDeviceId = requestedDeviceId;
         var deviceId = ResolveOutputDeviceId(requestedDeviceId);
 
@@ -361,7 +386,7 @@ public partial class SimpleAudioPlayer
 
     private static void ConfigureBassDeviceEnumeration()
     {
-        if (_bassDeviceConfigurationApplied)
+        if (UsesSystemAudioRoute || _bassDeviceConfigurationApplied)
         {
             return;
         }
@@ -415,10 +440,15 @@ public partial class SimpleAudioPlayer
     private static void TryLoadBassPlugin(string baseName)
     {
         var pluginName = GetBassPluginName(baseName);
-        var handle = Bass.PluginLoad(pluginName);
-        if (handle == 0)
+        try
         {
-            Console.WriteLine($"[BASS PluginLoad Error] plugin={pluginName}, error={Bass.LastError}");
+            if (Bass.PluginLoad(pluginName) == 0 && Bass.LastError != Errors.Already)
+                Console.WriteLine($"[BASS] Optional plugin {pluginName} unavailable: {Bass.LastError}");
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or BadImageFormatException or
+                                   EntryPointNotFoundException or FileLoadException or FileNotFoundException)
+        {
+            Console.WriteLine($"[BASS] Optional plugin {pluginName} unavailable: {ex.Message}");
         }
     }
 }

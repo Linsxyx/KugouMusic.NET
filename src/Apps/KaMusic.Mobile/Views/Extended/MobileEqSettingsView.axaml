@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:views="using:KaMusic.Mobile.Views"
+             xmlns:ext="using:KaMusic.Mobile.Controls.Extended"
+             xmlns:mobile="using:KaMusic.Mobile.ViewModels"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             x:Class="KaMusic.Mobile.Views.Extended.MobileEqSettingsView" x:DataType="vm:EqSettingsViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button"><Setter Property="MinHeight" Value="44" /></Style>
+    <Style Selector="ToggleSwitch"><Setter Property="MinHeight" Value="44" /></Style>
+    <Style Selector="v|VelaElasticSlider /template/ Grid#PART_HitArea"><Setter Property="MinHeight" Value="44" /></Style>
+  </UserControl.Styles>
+  <ScrollViewer>
+    <StackPanel Classes="mobile-page" Spacing="18">
+      <v:VelaSettingsGroup Header="均衡器">
+        <v:VelaSettingsRow Title="启用均衡器" Description="关闭时使用原声" Icon="{StaticResource VelaIconSliders}">
+          <ToggleSwitch AutomationProperties.Name="启用均衡器"
+                        IsChecked="{Binding $parent[views:MobileMainView].Shell.Profile.Settings.EqualizerEnabled, Mode=TwoWay}" />
+        </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="音效预设">
+          <ComboBox x:Name="Preset" ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}"
+                    MinWidth="140" MinHeight="44" AutomationProperties.Name="音效预设" />
+        </v:VelaSettingsRow>
+      </v:VelaSettingsGroup>
+      <v:VelaSettingsGroup Header="10 段均衡" Description="−15 至 +15 dB">
+        <v:VelaSettingsGroup.HeaderAction>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Classes="ghost" Content="撤销" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" />
+            <Button Classes="secondary" Content="重置" Command="{Binding ResetCommand}" />
+          </StackPanel>
+        </v:VelaSettingsGroup.HeaderAction>
+        <ItemsControl x:Name="Bands" ItemsSource="{Binding Bands}" Margin="16,12,16,8">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:EqBandViewModel">
+              <v:VelaElasticSlider Label="{Binding Frequency}" AutomationProperties.Name="{Binding Frequency}"
+                                   Minimum="-15" Maximum="15" Step="0.5" ValueSuffix=" dB"
+                                   Value="{Binding Value, Mode=TwoWay}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </v:VelaSettingsGroup>
+      <StackPanel Spacing="18" x:Name="Effects" DataContext="{Binding $parent[views:MobileMainView].Shell.Profile.Settings}"
+                  x:DataType="mobile:MobileSettingsViewModel">
+        <v:VelaSettingsGroup Header="空间音效">
+          <v:VelaSettingsRow Title="环绕音效" Description="调节混响和立体声声场">
+            <ToggleSwitch AutomationProperties.Name="环绕音效" IsChecked="{Binding Surround, Mode=TwoWay}" />
+          </v:VelaSettingsRow>
+          <StackPanel Margin="16,12,16,8" IsEnabled="{Binding Surround}">
+            <v:VelaElasticSlider Label="混响量" Minimum="0" Maximum="100" Step="1" ValueSuffix="%"
+                                 Value="{Binding ReverbAmount, Mode=TwoWay}" />
+            <v:VelaElasticSlider Label="混响时间" Minimum="100" Maximum="3000" Step="50" ValueSuffix=" ms"
+                                 Value="{Binding ReverbTimeMs, Mode=TwoWay}" />
+            <v:VelaElasticSlider Label="立体声宽度" Minimum="0" Maximum="100" Step="1" ValueSuffix="%"
+                                 Value="{Binding StereoWidth, Mode=TwoWay}" />
+          </StackPanel>
+        </v:VelaSettingsGroup>
+        <ext:AudioOutputSettings />
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

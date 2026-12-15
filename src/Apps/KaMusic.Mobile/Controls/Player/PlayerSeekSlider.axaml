@@ -1,0 +1,23 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:Vela.Avalonia.Controls">
+  <Style Selector="v|VelaElasticSlider.seek">
+    <Setter Property="ShowValue" Value="False" />
+    <Setter Property="AnimateProgrammaticChanges" Value="False" />
+    <Setter Property="Step" Value="0.1" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Grid x:Name="PART_HitArea" Height="44" Background="Transparent">
+          <Grid Margin="12,0" Height="5" VerticalAlignment="Center">
+            <Border x:Name="PART_Track" CornerRadius="3" Background="#40FFFFFF" ClipToBounds="True">
+              <Border x:Name="PART_Fill" HorizontalAlignment="Left" CornerRadius="3" Background="White" />
+            </Border>
+            <Canvas x:Name="PART_Ticks" IsHitTestVisible="False" />
+          </Grid>
+          <Border x:Name="PART_Thumb" Width="24" Height="24" HorizontalAlignment="Left" IsHitTestVisible="False">
+            <Border x:Name="PART_ThumbVisual" Width="14" Height="14" Background="White" CornerRadius="7" />
+          </Border>
+        </Grid>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+</Styles>

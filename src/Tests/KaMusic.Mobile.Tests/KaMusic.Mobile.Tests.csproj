@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <VelaRepoRoot Condition="'$(VelaRepoRoot)' == ''">../../../../arc/Vela.Avalonia</VelaRepoRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../Apps/KaMusic.Mobile/KaMusic.Mobile.csproj" />
+    <ProjectReference Include="../../Apps/KaMusic.Mobile.DesktopPreview/KaMusic.Mobile.DesktopPreview.csproj" />
+    <PackageReference Include="Avalonia.Headless.XUnit" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

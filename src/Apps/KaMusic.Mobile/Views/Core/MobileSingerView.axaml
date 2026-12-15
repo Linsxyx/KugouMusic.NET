@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             x:Class="KaMusic.Mobile.Views.Core.MobileSingerView" x:DataType="vm:SingerViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*">
+    <StackPanel Spacing="14" Margin="16,12" IsVisible="{Binding !IsAlbumDetailVisible}">
+      <Border Classes="feature" Padding="14">
+        <core:MobileMediaInfo Classes="hero avatar" Artwork="{Binding SingerAvatar}" Title="{Binding SingerName}">
+          <core:MobileMediaInfo.Subtitle>
+            <MultiBinding StringFormat="已加载 {0} 首歌曲 · {1} 张专辑">
+              <Binding Path="Songs.Count" />
+              <Binding Path="Albums.Count" />
+            </MultiBinding>
+          </core:MobileMediaInfo.Subtitle>
+        </core:MobileMediaInfo>
+      </Border>
+      <v:VelaSegmentedControl Classes="tabs" x:Name="SingerTabs" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding CurrentSortText, Mode=TwoWay}" />
+    </StackPanel>
+    <core:MobileTrackList Grid.Row="1" IsVisible="{Binding IsSongListVisible}" Songs="{Binding Songs}"
+                          IsLoading="{Binding IsLoading}" PageSize="100" LoadMoreCommand="{Binding LoadMoreCommand}" />
+    <ScrollViewer Grid.Row="1" IsVisible="{Binding IsAlbumBrowserVisible}">
+      <StackPanel Margin="10,0,10,24">
+        <v:VelaSkeleton Height="156" Margin="6" IsLoading="True" IsVisible="{Binding IsLoadingAlbums}" CornerRadius="16" />
+        <Grid IsVisible="{Binding !IsLoadingAlbums}">
+          <v:VelaEmptyState Title="暂无专辑" IsVisible="{Binding !Albums.Count}" />
+        </Grid>
+        <ItemsControl Classes="tiles" ItemsSource="{Binding Albums}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SingerAlbumItem">
+              <core:MobilePlaylistCard Margin="6,4,6,12" Artwork="{Binding Cover}" Title="{Binding AlbumName}" Subtitle="{Binding Subtitle}"
+                                       Command="{Binding $parent[ItemsControl].((vm:SingerViewModel)DataContext).OpenAlbumCommand}"
+                                       CommandParameter="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button Classes="secondary touch" Margin="6,8" HorizontalAlignment="Stretch" Content="加载更多专辑"
+                IsVisible="{Binding Albums.Count, Converter={x:Static core:MobileTrackList.FullAlbumPage}}"
+                Command="{Binding LoadMoreAlbumsCommand}" />
+      </StackPanel>
+    </ScrollViewer>
+    <core:MobileTrackList Grid.Row="1" IsVisible="{Binding IsAlbumDetailVisible}" Songs="{Binding AlbumSongs}"
+                          IsLoading="{Binding IsLoadingAlbumSongs}" LoadMoreCommand="{Binding LoadMoreAlbumSongsCommand}" PageSize="50"
+                          CollectCommand="{Binding CollectAlbumCommand}" CollectLabel="收藏专辑">
+      <core:MobileTrackList.Header>
+        <StackPanel Margin="4,4,4,8" Spacing="6">
+          <Button Classes="ghost touch" Content="‹  全部专辑" Command="{Binding BackToAlbumsCommand}" />
+          <core:MobileMediaInfo Classes="hero" Artwork="{Binding AlbumDetailCover}" Title="{Binding AlbumDetailTitle}"
+                                Subtitle="{Binding AlbumDetailSubTitle}" />
+        </StackPanel>
+      </core:MobileTrackList.Header>
+    </core:MobileTrackList>
+  </Grid>
+</UserControl>

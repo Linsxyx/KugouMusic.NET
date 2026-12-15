@@ -1,0 +1,46 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:v="using:Vela.Avalonia.Controls"
+        xmlns:vm="using:KugouAvaloniaPlayer.ViewModels" xmlns:views="using:KaMusic.Mobile.Views">
+  <Styles.Resources>
+    <DataTemplate x:Key="MobileSongTemplate" x:DataType="vm:SongItem">
+      <Grid ColumnDefinitions="*,Auto">
+        <Button Classes="ghost row" Command="{Binding $parent[views:MobileMainView].Shell.Player.PlaySongCommand}"
+                CommandParameter="{Binding}">
+          <StackPanel>
+            <TextBlock Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" FontWeight="Medium" />
+            <TextBlock Classes="caption" Text="{Binding Singer}" TextTrimming="CharacterEllipsis" MaxLines="1" />
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="1" Classes="ghost" Content="···" MinWidth="44" MinHeight="44"
+                AutomationProperties.Name="歌曲操作"
+                Command="{Binding $parent[views:MobileMainView].Shell.ShowSongActionsCommand}" CommandParameter="{Binding}" />
+      </Grid>
+    </DataTemplate>
+  </Styles.Resources>
+  <Style Selector="v|VelaToastHost#ToastHost > StackPanel">
+    <Setter Property="Margin" Value="12,0,12,116" />
+  </Style>
+  <Style Selector="StackPanel.mobile-page">
+    <Setter Property="Margin" Value="20,16,20,24" />
+    <Setter Property="Spacing" Value="14" />
+  </Style>
+  <Style Selector="TextBlock.heading">
+    <Setter Property="FontSize" Value="28" />
+    <Setter Property="FontWeight" Value="Bold" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="TextBlock.caption">
+    <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+    <Setter Property="TextWrapping" Value="Wrap" />
+  </Style>
+  <Style Selector="Border.feature">
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Padding" Value="20" />
+    <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
+  </Style>
+  <Style Selector="Button.row">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Left" />
+    <Setter Property="MinHeight" Value="48" />
+  </Style>
+</Styles>

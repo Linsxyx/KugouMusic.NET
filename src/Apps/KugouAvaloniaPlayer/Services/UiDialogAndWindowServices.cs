@@ -19,12 +19,6 @@ using KugouAvaloniaPlayer.Views;
 
 namespace KugouAvaloniaPlayer.Services;
 
-public interface ILoginDialogService
-{
-    void ShowLoginDialog(LoginViewModel loginViewModel);
-    void ShowSessionExpiredDialog();
-}
-
 public interface IDesktopLyricWindowService
 {
     bool IsOpen { get; }
@@ -35,14 +29,9 @@ public interface IDesktopLyricWindowService
     void RefreshBackend();
 }
 
-public interface IMainWindowService
+public interface IDesktopMainWindowService : IMainWindowService
 {
     Window? MainWindow { get; }
-    void ShowMainWindow();
-    void Minimize();
-    void ToggleFullScreen();
-    void ToggleMaximize();
-    void Close();
     void ApplyLinuxWindowDecorations(bool useFullDecorations);
     void ApplyUiScale();
 }
@@ -584,7 +573,7 @@ public sealed class DesktopLyricWindowService(
     }
 }
 
-public sealed class MainWindowService(IUiDispatcherService uiDispatcher) : IMainWindowService
+public sealed class MainWindowService(IUiDispatcherService uiDispatcher) : IDesktopMainWindowService
 {
     public Window? MainWindow =>
         (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;

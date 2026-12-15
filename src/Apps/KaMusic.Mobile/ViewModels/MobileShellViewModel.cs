@@ -1,0 +1,182 @@
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using CommunityToolkit.Mvvm.Messaging;
+using KaMusic.Mobile.Services;
+using KaMusic.Mobile.Views.Player;
+using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.ViewModels;
+using Serilog;
+using Vela.Avalonia.Controls;
+
+namespace KaMusic.Mobile.ViewModels;
+
+public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
+{
+    private readonly IMessenger _messenger;
+    private readonly ILoginInitializationService _login;
+    private readonly MobilePage _searchPage;
+    private int _accountVersion;
+
+    public MobileShellViewModel(
+        IMobilePlatformServices platform, MobileNavigationService navigation,
+        MobileToastManager toasts, MobileDialogManager dialogs, MobileActionSheetService sheets,
+        MobileSongInteractionService interactions, PlayerViewModel player, NowPlayingViewModel nowPlaying,
+        DiscoverViewModel discover, DailyRecommendViewModel daily, MyPlaylistsViewModel library,
+        MobileProfileViewModel profile, SearchViewModel search, RankViewModel rank,
+        IMessenger messenger, ILoginInitializationService login, IAudioMatchDialogService audioMatch)
+    {
+        Platform = platform;
+        Navigation = navigation;
+        ToastManager = toasts;
+        DialogManager = dialogs;
+        ActionSheets = sheets;
+        SongInteractions = interactions;
+        Player = player;
+        NowPlaying = nowPlaying;
+        Discover = discover;
+        DailyRecommend = daily;
+        Library = library;
+        Profile = profile;
+        Search = search;
+        Rank = rank;
+        AudioMatch = audioMatch;
+        _messenger = messenger;
+        _login = login;
+        _searchPage = new MobilePage("搜索", Search);
+        Navigation.SetTabs(Discover, new MobilePage("漫游", daily), Library, Profile);
+        Navigation.CurrentPageChanged += OnPageChanged;
+        Player.PropertyChanged += OnPlayerChanged;
+        NowPlaying.PropertyChanged += OnNowPlayingChanged;
+        messenger.Register<MobileShellViewModel, AuthStateChangedEvent>(this,
+            static (shell, message) => _ = shell.UpdateAccountAsync(message.IsLoggedIn));
+    }
+
+    public IMobilePlatformServices Platform { get; }
+    public MobileNavigationService Navigation { get; }
+    public MobileToastManager ToastManager { get; }
+    public MobileDialogManager DialogManager { get; }
+    public MobileActionSheetService ActionSheets { get; }
+    public MobileSongInteractionService SongInteractions { get; }
+    public PlayerViewModel Player { get; }
+    public NowPlayingViewModel NowPlaying { get; }
+    public DiscoverViewModel Discover { get; }
+    public DailyRecommendViewModel DailyRecommend { get; }
+    public MyPlaylistsViewModel Library { get; }
+    public MobileProfileViewModel Profile { get; }
+    public SearchViewModel Search { get; }
+    public RankViewModel Rank { get; }
+    public IAudioMatchDialogService AudioMatch { get; }
+
+    public int SelectedTabIndex
+    {
+        get => Navigation.SelectedTabIndex;
+        set
+        {
+            if (value is >= 0 and < 4 && value != SelectedTabIndex)
+            {
+                Navigation.SelectTab(value);
+                Platform.TriggerHaptic();
+            }
+        }
+    }
+
+    public bool HasActiveTrack => Player.CurrentPlayingSong is not null;
+    public bool IsNowPlayingExpanded
+    {
+        get => NowPlaying.IsOpen;
+        set => NowPlaying.IsOpen = value;
+    }
+
+    internal async Task InitializeAsync()
+    {
+        try
+        {
+            var version = _accountVersion;
+            var account = await _login.InitializeLocalSessionAsync();
+            if (version == _accountVersion)
+                Profile.SetAccount(account.IsLoggedIn, account.Profile);
+            if (Platform.IsAudioEnabled)
+            {
+                await Player.RestoreCachedPlaybackQueueAsync();
+                Player.ApplySavedPlaybackModePreference();
+            }
+            await Task.WhenAll(DailyRecommend.LoadContentAsync(),
+                Profile.IsLoggedIn ? Player.LoadLikeListAsync() : Task.CompletedTask);
+        }
+        catch (Exception error)
+        {
+            Log.Error(error, "移动端初始化失败");
+        }
+    }
+
+    private async Task UpdateAccountAsync(bool loggedIn)
+    {
+        if (Navigation.CurrentPage is MobilePage { Model: LoginViewModel })
+            Navigation.PopPage();
+        var version = ++_accountVersion;
+        Profile.SetAccount(loggedIn, null);
+        try
+        {
+            if (loggedIn)
+            {
+                var account = await _login.LoadCurrentUserProfileAsync();
+                if (version != _accountVersion)
+                    return;
+                Profile.SetAccount(true, account.Profile);
+            }
+            await Task.WhenAll(DailyRecommend.OnAuthStateChangedAsync(),
+                loggedIn ? Player.LoadLikeListAsync() : Task.CompletedTask);
+        }
+        catch (Exception error)
+        {
+            Log.Error(error, "刷新账户信息失败");
+        }
+    }
+
+    private void OnPageChanged(PageViewModelBase? page)
+    {
+        IsNowPlayingExpanded = false;
+        OnPropertyChanged(nameof(SelectedTabIndex));
+    }
+
+    private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(Player.CurrentPlayingSong))
+            return;
+        if (!HasActiveTrack)
+            IsNowPlayingExpanded = false;
+        OnPropertyChanged(nameof(HasActiveTrack));
+    }
+
+    private void OnNowPlayingChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(NowPlaying.IsOpen))
+            OnPropertyChanged(nameof(IsNowPlayingExpanded));
+    }
+
+    [RelayCommand]
+    private void OpenSearch()
+    {
+        Search.IsOpen = true;
+        Navigation.PushPage(_searchPage);
+    }
+
+    [RelayCommand] private void OpenDailyRecommend() => Navigation.PushPage(DailyRecommend);
+    [RelayCommand] private void OpenNowPlaying() => IsNowPlayingExpanded = HasActiveTrack;
+    [RelayCommand] private void ShowSongActions(SongItem song) => SongInteractions.ShowSongActions(song);
+
+    [RelayCommand]
+    private void OpenQueue() => ActionSheets.ShowSheet(new MobilePlaybackQueueSheet { DataContext = Player },
+        new VelaBottomSheetOptions { Detents = [VelaSheetDetent.Fraction(0.7), VelaSheetDetent.Fraction(0.94)] });
+
+    public void Dispose()
+    {
+        _messenger.UnregisterAll(this);
+        Navigation.CurrentPageChanged -= OnPageChanged;
+        Player.PropertyChanged -= OnPlayerChanged;
+        NowPlaying.PropertyChanged -= OnNowPlayingChanged;
+        Profile.Login.StopQrPolling();
+    }
+}

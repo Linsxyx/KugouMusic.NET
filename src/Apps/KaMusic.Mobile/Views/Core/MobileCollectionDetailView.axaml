@@ -1,0 +1,19 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             x:Class="KaMusic.Mobile.Views.Core.MobileCollectionDetailView" x:DataType="vm:OnlineCollectionDetailViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+  </UserControl.Styles>
+  <core:MobileTrackList Songs="{Binding Songs}" IsLoading="{Binding IsLoading}"
+                        CollectCommand="{Binding CollectCommand}" CollectLabel="{Binding CollectTooltip}"
+                        LoadMoreCommand="{Binding LoadMoreCommand}" PageSize="50">
+    <core:MobileTrackList.Header>
+      <Border Classes="feature" Margin="4,14,4,6" Padding="14">
+        <core:MobileMediaInfo Classes="hero" Artwork="{Binding DetailCover}" Title="{Binding DetailTitle}"
+                              Subtitle="{Binding DetailSubTitle}" />
+      </Border>
+    </core:MobileTrackList.Header>
+  </core:MobileTrackList>
+</UserControl>

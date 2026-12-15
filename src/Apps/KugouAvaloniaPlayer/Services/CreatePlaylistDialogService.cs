@@ -13,22 +13,6 @@ using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.Services;
 
-public interface ICreatePlaylistDialogService
-{
-    Task<string?> PromptPlaylistNameAsync(string? defaultValue = null);
-
-    Task<string?> PromptTextAsync(string title, string watermark, string? defaultValue = null,
-        string confirmText = "确定");
-
-    Task<LocalPlaylistEditResult?> PromptLocalPlaylistEditAsync(string currentName, string? currentCoverPath);
-
-    Task<JellyfinConnectionOptions?> PromptJellyfinConnectionAsync(JellyfinServerSettings? currentSettings);
-
-    Task<JellyfinLibrary?> PromptJellyfinLibraryAsync(IReadOnlyList<JellyfinLibrary> libraries);
-}
-
-public sealed record LocalPlaylistEditResult(string Name, string? CoverPath);
-
 public sealed class CreatePlaylistDialogService(
     IKugouDialogManager dialogManager,
     IFolderPickerService folderPickerService,

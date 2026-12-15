@@ -18,11 +18,6 @@ using Velopack.Sources;
 
 namespace KugouAvaloniaPlayer.Services;
 
-public interface IAppUpdateService
-{
-    Task<UpdateCheckResult> CheckForUpdatesAsync(bool showNoUpdateToast = false);
-}
-
 public sealed class AppUpdateService(
     IKugouToastManager toastManager,
     ILogger<AppUpdateService> logger) : IAppUpdateService

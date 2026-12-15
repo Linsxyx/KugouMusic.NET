@@ -1,0 +1,24 @@
+<Button xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="using:KaMusic.Mobile.Controls.Core"
+        xmlns:asyncImageLoader="using:AsyncImageLoader"
+        x:Name="Card" x:Class="KaMusic.Mobile.Controls.Core.MobilePlaylistCard" x:DataType="core:MobilePlaylistCard"
+        Classes="ghost tile" Padding="0" BorderThickness="0" CornerRadius="16" HorizontalAlignment="Stretch" VerticalAlignment="Top"
+        HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding #Card.Title}">
+  <StackPanel Spacing="5">
+    <Border x:Name="ArtworkFrame" Height="{Binding $self.Bounds.Width}" CornerRadius="16" ClipToBounds="True" Margin="0,0,0,4"
+            Background="{DynamicResource VelaSurfaceMutedBrush}">
+      <Grid>
+        <Image asyncImageLoader:ImageLoader.Source="{Binding #Card.Artwork}" Stretch="UniformToFill" />
+        <Border Background="#96000000" Width="30" Height="30" CornerRadius="15" Margin="9"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom">
+          <PathIcon Foreground="White" Width="11" Height="13" Margin="2,0,0,0" Data="M1 1L13 8L1 15Z" />
+        </Border>
+      </Grid>
+    </Border>
+    <TextBlock FontSize="14" FontWeight="Medium" Text="{Binding #Card.Title}" TextWrapping="Wrap" MaxLines="2"
+               TextTrimming="CharacterEllipsis" />
+    <TextBlock FontSize="12" Classes="caption" Text="{Binding #Card.Subtitle}" MaxLines="1"
+               TextTrimming="CharacterEllipsis" IsVisible="{Binding #Card.Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+  </StackPanel>
+</Button>

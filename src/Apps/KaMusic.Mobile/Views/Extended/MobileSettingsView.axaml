@@ -1,0 +1,70 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:ext="using:KaMusic.Mobile.Controls.Extended"
+             xmlns:vm="using:KaMusic.Mobile.ViewModels"
+             x:Class="KaMusic.Mobile.Views.Extended.MobileSettingsView" x:DataType="vm:MobileSettingsViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button"><Setter Property="MinHeight" Value="44" /></Style>
+    <Style Selector="ComboBox"><Setter Property="MinHeight" Value="44" /></Style>
+    <Style Selector="ComboBoxItem"><Setter Property="MinHeight" Value="44" /></Style>
+  </UserControl.Styles>
+  <ScrollViewer>
+    <StackPanel Classes="mobile-page" Spacing="20">
+      <v:VelaSettingsGroup Header="外观">
+        <v:VelaSettingsRow Title="主题" Icon="{StaticResource VelaIconPalette}">
+          <ComboBox x:Name="ThemePicker" ItemsSource="{Binding ThemeOptions}" AutomationProperties.Name="主题" MinWidth="125"
+                    SelectedIndex="{Binding ThemeIndex, Mode=TwoWay}" />
+        </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="强调色" Icon="{StaticResource VelaIconSparkles}">
+          <ComboBox x:Name="Accent" ItemsSource="{Binding AccentOptions}" AutomationProperties.Name="强调色" MinWidth="125"
+                    SelectedItem="{Binding SelectedAccent, Mode=TwoWay}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:AccentOption">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Ellipse Fill="{Binding Swatch}" Width="16" Height="16" VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Name}" />
+                </StackPanel>
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </v:VelaSettingsRow>
+      </v:VelaSettingsGroup>
+      <v:VelaSettingsGroup Header="播放">
+        <v:VelaSettingsRow Title="在线播放音质">
+          <ComboBox x:Name="Quality" ItemsSource="{Binding Player.QualityOptions}" MinWidth="116"
+                    SelectedItem="{Binding Player.QualitySelection, Mode=TwoWay}" IsEnabled="{Binding !Player.IsSwitchingQuality}"
+                    AutomationProperties.Name="在线播放音质">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:String">
+                <TextBlock Text="{Binding ., Converter={StaticResource PlaybackQualityDisplayConverter}}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="无缝切歌" Description="在两首歌曲之间交叉淡入淡出">
+          <ToggleSwitch MinHeight="44" IsChecked="{Binding SeamlessTransition, Mode=TwoWay}" AutomationProperties.Name="无缝切歌" />
+        </v:VelaSettingsRow>
+      </v:VelaSettingsGroup>
+      <ext:AudioOutputSettings />
+      <v:VelaSettingsGroup Header="缓存" Description="清理后，封面和在线音乐会在需要时重新加载。">
+        <v:VelaSettingsGroup.HeaderAction>
+          <Button Classes="ghost" Content="刷新" Command="{Binding RefreshCacheSizesCommand}" />
+        </v:VelaSettingsGroup.HeaderAction>
+        <v:VelaSettingsRow Title="图片缓存" Description="{Binding ImageCacheSize}">
+          <Button Classes="secondary" Content="清理" AutomationProperties.Name="清理图片缓存" Command="{Binding ClearImageCacheCommand}" />
+        </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="音频缓存" Description="{Binding AudioCacheSize}">
+          <Button Classes="secondary" Content="清理" AutomationProperties.Name="清理音频缓存" Command="{Binding ClearAudioCacheCommand}" />
+        </v:VelaSettingsRow>
+      </v:VelaSettingsGroup>
+      <v:VelaSettingsGroup Header="关于">
+        <v:VelaSettingsRow Title="KaMusic" Description="{Binding VersionText}" Icon="{StaticResource VelaIconInfo}">
+          <Button Classes="secondary" Content="检查更新" Command="{Binding CheckForUpdatesCommand}" />
+        </v:VelaSettingsRow>
+        <TextBlock Classes="caption" Margin="16,12" Text="{Binding UpdateMessage}"
+                   IsVisible="{Binding UpdateMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </v:VelaSettingsGroup>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

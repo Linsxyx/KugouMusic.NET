@@ -55,12 +55,12 @@ public sealed class SystemMediaSessionService(
     public string Path => MediaObjectPath;
     public bool HandlesChildPaths => false;
 
-    public void Initialize(Window mainWindow, PlayerViewModel playerViewModel)
+    public void Initialize(object? platformHost, PlayerViewModel playerViewModel)
     {
         if (Volatile.Read(ref _disposeState) != 0 || _initializationTask != null)
             return;
 
-        _mainWindow = mainWindow;
+        _mainWindow = platformHost as Window;
         _playerViewModel = playerViewModel;
         _currentSong = playerViewModel.DisplayedPlayingSong;
         _currentTrackPath = CreateTrackPath(_currentSong);

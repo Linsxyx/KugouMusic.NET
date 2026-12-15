@@ -15,11 +15,17 @@ public static class RemoteAudioCache
     private const long MaxCachedBytes = 256L * 1024 * 1024;
     private const int MaxKnownLiveStreamEntries = 128;
 
-    internal static readonly string CacheDirectory = Path.Combine(
-        ResolveCacheRoot(),
-        "kugou",
-        "simple-audio-cache",
-        "remote-streams");
+    internal static string CacheRoot { get; private set; } =
+        Path.Combine(ResolveCacheRoot(), "kugou", "simple-audio-cache");
+
+    internal static string CacheDirectory => Path.Combine(CacheRoot, "remote-streams");
+
+    /// <summary>Override the remote and analysis cache root before first playback.</summary>
+    public static void ConfigureCacheRoot(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        CacheRoot = Path.GetFullPath(directory);
+    }
 
     private static readonly HttpClient DefaultHttpClient = CreateDefaultHttpClient();
     private static readonly ConcurrentDictionary<string, ProgressiveDownloadSession> Inflight = new(StringComparer.Ordinal);

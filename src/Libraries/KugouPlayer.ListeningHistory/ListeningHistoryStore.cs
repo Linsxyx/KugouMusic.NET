@@ -328,6 +328,7 @@ public sealed class ListeningHistoryStore
 public static class ListeningClients
 {
     public const string Desktop = "desktop";
+    public const string Mobile = "mobile";
     public const string Cli = "cli";
     public const string Migrated = "migrated";
 }

@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:asyncImageLoader="using:AsyncImageLoader"
+             x:Class="KaMusic.Mobile.Controls.Core.MobileMediaInfo" x:DataType="core:MobileMediaInfo" x:Name="Media">
+  <UserControl.Styles>
+    <Style Selector="Border.cover">
+      <Setter Property="Width" Value="52" />
+      <Setter Property="Height" Value="52" />
+      <Setter Property="CornerRadius" Value="12" />
+    </Style>
+    <Style Selector="core|MobileMediaInfo.hero Border.cover">
+      <Setter Property="Width" Value="96" />
+      <Setter Property="Height" Value="96" />
+      <Setter Property="CornerRadius" Value="20" />
+    </Style>
+    <Style Selector="core|MobileMediaInfo.avatar Border.cover">
+      <Setter Property="CornerRadius" Value="60" />
+    </Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="Medium" />
+    </Style>
+    <Style Selector="core|MobileMediaInfo.hero TextBlock.title">
+      <Setter Property="FontSize" Value="21" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="MaxLines" Value="2" />
+    </Style>
+  </UserControl.Styles>
+  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+    <Border Classes="cover" Background="{DynamicResource VelaSurfaceMutedBrush}" ClipToBounds="True">
+      <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding #Media.Artwork}" />
+    </Border>
+    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
+      <TextBlock Classes="title" Text="{Binding #Media.Title}" />
+      <TextBlock Classes="caption" FontSize="13" MaxLines="2" TextTrimming="CharacterEllipsis" Text="{Binding #Media.Subtitle}"
+                 IsVisible="{Binding #Media.Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    </StackPanel>
+  </Grid>
+</UserControl>

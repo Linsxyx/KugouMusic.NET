@@ -1,0 +1,47 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="KaMusic.Mobile.DesktopPreview.PreviewWindow"
+        Title="KaMusic · 移动端预览" Width="1000" Height="920" MinWidth="640" MinHeight="560"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource VelaBackgroundBrush}">
+  <Grid ColumnDefinitions="268,*">
+    <Border Background="{DynamicResource VelaSurfaceRaisedBrush}" BorderThickness="0,0,1,0"
+            BorderBrush="{DynamicResource VelaBorderBrush}">
+      <ScrollViewer>
+        <StackPanel Spacing="16" Margin="24,32">
+          <TextBlock FontSize="24" FontWeight="Bold" Text="KaMusic" />
+          <TextBlock Classes="caption" Text="移动端预览" Margin="0,-12,0,12" />
+          <TextBlock Text="设备" FontWeight="SemiBold" />
+          <ComboBox x:Name="Devices" HorizontalAlignment="Stretch" />
+          <TextBlock x:Name="Dimensions" Classes="caption" />
+          <ToggleSwitch x:Name="SafeAreas" Content="模拟安全区" IsChecked="True" />
+          <ToggleSwitch x:Name="Keyboard" Content="模拟键盘 · 300" />
+          <Button x:Name="HardwareBack" Classes="secondary row" Content="←  硬件返回" />
+          <Separator Margin="0,8" />
+          <TextBlock Text="外观" FontWeight="SemiBold" />
+          <ToggleSwitch x:Name="DarkMode" Content="深色模式" />
+          <TextBlock Classes="caption" Text="主题色" />
+          <ComboBox x:Name="Accents" HorizontalAlignment="Stretch" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+    <Viewbox Grid.Column="1" Margin="24" Stretch="Uniform" StretchDirection="DownOnly"
+             HorizontalAlignment="Center" VerticalAlignment="Center">
+      <Border Background="#19191F" Padding="8" CornerRadius="40" BoxShadow="0 12 36 0 #35000000">
+        <Border ClipToBounds="True" CornerRadius="33" Background="{DynamicResource VelaSurfaceBrush}">
+          <Grid x:Name="Viewport">
+            <ContentControl x:Name="Screen" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+            <Border x:Name="Camera" Background="#19191F" HorizontalAlignment="Center" VerticalAlignment="Top"
+                    Margin="0,12,0,0" Width="112" Height="30" CornerRadius="16" IsHitTestVisible="False" />
+            <Border x:Name="KeyboardOverlay" Height="300" VerticalAlignment="Bottom" IsVisible="False"
+                    Background="{DynamicResource VelaSurfaceRaisedBrush}" BorderThickness="0,1,0,0"
+                    BorderBrush="{DynamicResource VelaBorderBrush}">
+              <TextBlock Classes="caption" Text="模拟键盘 · 300" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <Border x:Name="HomeIndicator" Height="5" CornerRadius="3" Margin="0,0,0,8" Width="120"
+                    Background="{DynamicResource VelaForegroundBrush}" Opacity="0.7" HorizontalAlignment="Center"
+                    VerticalAlignment="Bottom" IsHitTestVisible="False" />
+          </Grid>
+        </Border>
+      </Border>
+    </Viewbox>
+  </Grid>
+</Window>

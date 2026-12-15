@@ -1,0 +1,126 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:ext="using:KaMusic.Mobile.Controls.Extended"
+             xmlns:images="using:AsyncImageLoader"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             x:Class="KaMusic.Mobile.Views.Extended.MobileLocalMusicView" x:DataType="vm:LocalMusicLibraryViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Extended/TrackRowStyles.axaml" />
+    <Style Selector="Button"><Setter Property="MinHeight" Value="44" /></Style>
+    <Style Selector="ComboBox"><Setter Property="MinHeight" Value="44" /></Style>
+    <Style Selector="TextBox"><Setter Property="MinHeight" Value="44" /></Style>
+    <Style Selector="v|VelaSegmentedItem">
+      <Setter Property="MinHeight" Value="44" />
+      <Setter Property="Padding" Value="5,0" />
+    </Style>
+    <Style Selector="ListBox.playlists ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+    </Style>
+  </UserControl.Styles>
+  <Grid Margin="0,8,0,0">
+    <Grid RowDefinitions="Auto,*" RowSpacing="8" Margin="16,0,16,12" IsVisible="{Binding IsLocalLibraryHome}">
+      <StackPanel Spacing="10">
+        <v:VelaSegmentedControl x:Name="Sources" HorizontalAlignment="Stretch"
+                                SelectedIndex="{Binding SelectedSourceFilterIndex, Mode=TwoWay}">
+          <v:VelaSegmentedControl.ItemsPanel>
+            <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+          </v:VelaSegmentedControl.ItemsPanel>
+          <x:String>全部</x:String>
+          <x:String>本地文件</x:String>
+          <x:String>Jellyfin</x:String>
+          <x:String>自建歌单</x:String>
+        </v:VelaSegmentedControl>
+        <Grid ColumnDefinitions="*,*,Auto" ColumnSpacing="6">
+          <Button Classes="primary" Content="添加文件夹" HorizontalAlignment="Stretch" Padding="6,0"
+                  Command="{Binding ImportLocalFolderCommand}" />
+          <Button Grid.Column="1" Classes="secondary" Content="连接 Jellyfin" HorizontalAlignment="Stretch" Padding="6,0"
+                  Command="{Binding ImportJellyfinLibraryCommand}" />
+          <Button Grid.Column="2" Classes="ghost" Content="扫描" Command="{Binding RefreshLocalLibraryCommand}" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox PlaceholderText="筛选歌单或来源" Text="{Binding FilterText, Mode=TwoWay}" />
+          <Button Grid.Column="1" Classes="secondary" Content="搜索歌曲" Command="{Binding ShowLocalMusicSearchDialogCommand}" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock FontWeight="SemiBold" Text="{Binding FilteredPlaylistCount, StringFormat='{}{0} 个歌单'}" />
+            <TextBlock Classes="caption" FontSize="12" Text="{Binding TotalTrackCount, StringFormat='全库 {0} 首'}" />
+          </StackPanel>
+          <ComboBox Grid.Column="1" ItemsSource="{Binding LibrarySortOptions}" AutomationProperties.Name="歌单排序"
+                    SelectedItem="{Binding SelectedLibrarySort, Mode=TwoWay}" />
+          <Button Grid.Column="2" Classes="ghost" Content="新建歌单" Padding="8,0" Command="{Binding ShowCreateLocalPlaylistDialogCommand}" />
+        </Grid>
+        <TextBlock Classes="caption" Text="正在导入 Jellyfin 音乐库…" IsVisible="{Binding IsImportingJellyfinLibrary}" />
+        <TextBlock Classes="caption" Text="正在读取音乐文件…" IsVisible="{Binding IsLoadingMore}" />
+      </StackPanel>
+      <v:VelaSkeleton Grid.Row="1" Height="120" VerticalAlignment="Top" IsVisible="{Binding IsInitialLoading}" IsLoading="True" />
+      <v:VelaEmptyState Grid.Row="1" Title="还没有本地音乐" Icon="{StaticResource VelaIconFolder}" VerticalAlignment="Center"
+                        Description="添加音乐文件夹，或连接 Jellyfin 媒体库。" IsVisible="{Binding ShowEmptyLibraryState}">
+        <v:VelaEmptyState.ActionContent>
+          <Button Classes="secondary" Content="选择音乐文件" Command="{Binding AddLocalFilesCommand}" />
+        </v:VelaEmptyState.ActionContent>
+      </v:VelaEmptyState>
+      <v:VelaEmptyState Grid.Row="1" Title="没有匹配的歌单" Icon="{StaticResource VelaIconSearch}" VerticalAlignment="Center"
+                        IsVisible="{Binding ShowEmptyFilterState}">
+        <v:VelaEmptyState.ActionContent>
+          <Button Classes="secondary" Content="清除筛选" Command="{Binding ClearFilterCommand}" />
+        </v:VelaEmptyState.ActionContent>
+      </v:VelaEmptyState>
+      <v:VelaPullToRefresh Grid.Row="1" RefreshCommand="{Binding RefreshLocalLibraryCommand}"
+                           IsRefreshing="{Binding IsRefreshingLocalLibrary, Mode=OneWay}" IsVisible="{Binding ShowContentArea}">
+        <ListBox Classes="playlists" ItemsSource="{Binding FilteredPlaylists}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:PlaylistItem">
+              <Grid ColumnDefinitions="*,Auto">
+                <Button Classes="ghost row" Padding="6,8" HorizontalContentAlignment="Stretch" CommandParameter="{Binding}"
+                        Command="{Binding $parent[ListBox].((vm:LocalMusicLibraryViewModel)DataContext).OpenPlaylistCommand}">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Width="48" Height="48" ClipToBounds="True" CornerRadius="10" Background="{DynamicResource VelaSurfaceMutedBrush}">
+                      <Image images:ImageLoader.Source="{Binding Cover}" Stretch="UniformToFill" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <v:VelaBadge Tone="Accent" Size="Small" Content="{Binding SourceBadgeText}" />
+                        <TextBlock Classes="caption" Text="{Binding Subtitle}" VerticalAlignment="Center" FontSize="12" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Grid>
+                </Button>
+                <Button Grid.Column="1" Classes="ghost" MinWidth="44" AutomationProperties.Name="播放全部" CommandParameter="{Binding}"
+                        Command="{Binding $parent[ListBox].((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}">
+                  <PathIcon Width="14" Height="16" Data="M1 1L14 9L1 17Z" />
+                </Button>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </v:VelaPullToRefresh>
+    </Grid>
+    <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8" IsVisible="{Binding IsShowingSongs}">
+      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="12,0">
+        <Button Classes="ghost" Content="全部歌单" Command="{Binding BackFromPlaylistCommand}" />
+        <TextBlock Grid.Column="1" Text="{Binding SelectedPlaylist.Name}" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" FontSize="16" FontWeight="SemiBold" />
+        <Button Grid.Column="2" Classes="secondary" Content="添加歌曲" Command="{Binding AddLocalFilesCommand}"
+                IsVisible="{Binding SelectedPlaylist.IsManualSource}" />
+      </Grid>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="16,0">
+        <TextBox x:Name="SongQuery" PlaceholderText="搜索歌名、歌手或专辑" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding SortOptions}" SelectedItem="{Binding CurrentSortText, Mode=TwoWay}"
+                  AutomationProperties.Name="歌曲排序" />
+      </Grid>
+      <core:MobileTrackList Grid.Row="2" x:Name="LocalTracks" IsLoading="{Binding IsLoadingMore}" EmptyTitle="暂无匹配的歌曲">
+        <core:MobileTrackList.Songs>
+          <MultiBinding Converter="{x:Static ext:SongFilter.Matches}">
+            <Binding Path="SelectedPlaylistSongs" />
+            <Binding Path="SelectedPlaylistSongs.Count" />
+            <Binding Path="#SongQuery.Text" />
+          </MultiBinding>
+        </core:MobileTrackList.Songs>
+      </core:MobileTrackList>
+    </Grid>
+  </Grid>
+</UserControl>

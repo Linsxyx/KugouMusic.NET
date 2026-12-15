@@ -1,0 +1,50 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:vm="using:KaMusic.Mobile.ViewModels"
+             xmlns:icons="using:KaMusic.Mobile.Controls"
+             xmlns:player="using:KaMusic.Mobile.Views.Player"
+             x:Class="KaMusic.Mobile.Views.MobileMainView"
+             x:DataType="vm:MobileShellViewModel" Background="{DynamicResource VelaSurfaceBrush}">
+  <v:VelaDialogHost x:Name="DialogHost">
+    <v:VelaBottomSheetHost x:Name="SheetHost">
+      <v:VelaToastHost x:Name="ToastHost" MaxVisible="2" Margin="0"
+                       HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+        <!-- The host creates its toast panel first. Keep the page below that panel. -->
+        <Grid ClipToBounds="True" ZIndex="-1">
+          <v:VelaSafeArea Edges="Top,Horizontal">
+            <Grid RowDefinitions="*,Auto,Auto" ClipToBounds="True">
+              <v:VelaNavigationStack x:Name="MainNavStack">
+                <v:VelaPageDeck x:Name="PageDeck" PageCacheMode="KeepAlive" />
+              </v:VelaNavigationStack>
+              <Border Grid.Row="1" Height="{DynamicResource VelaMobileMiniSheetHeight}" IsVisible="{Binding HasActiveTrack}" />
+              <v:VelaExpandableSheet x:Name="PlayerSheet" Grid.RowSpan="3"
+                                     IsSheetVisible="{Binding HasActiveTrack}"
+                                     IsExpanded="{Binding IsNowPlayingExpanded, Mode=TwoWay}"
+                                     BottomOffset="{Binding #BottomSpace.Bounds.Height}">
+                <v:VelaExpandableSheet.CollapsedContent>
+                  <player:MobileMiniPlayerBar DataContext="{Binding Player}" />
+                </v:VelaExpandableSheet.CollapsedContent>
+                <v:VelaExpandableSheet.ExpandedContent>
+                  <player:MobileNowPlayingView DataContext="{Binding NowPlaying}" />
+                </v:VelaExpandableSheet.ExpandedContent>
+              </v:VelaExpandableSheet>
+              <Grid Grid.Row="2" x:Name="BottomSpace">
+                <v:VelaSafeArea Edges="Bottom" AvoidKeyboard="True" IsHitTestVisible="False" />
+                <v:VelaBottomTabBar x:Name="BottomTabBar" Variant="Docked" ApplyBottomSafeArea="True"
+                                    IsVisible="{Binding !#MainNavStack.CanGoBack}"
+                                    SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                                    HideProgress="{Binding #PlayerSheet.ExpansionProgress}">
+                  <v:VelaBottomTabItem Header="发现" Icon="{x:Static icons:MobileIcons.Discover}" />
+                  <v:VelaBottomTabItem Header="漫游" Icon="{x:Static icons:MobileIcons.Radio}" />
+                  <v:VelaBottomTabItem Header="曲库" Icon="{x:Static icons:MobileIcons.Library}" />
+                  <v:VelaBottomTabItem Header="我的" Icon="{x:Static icons:MobileIcons.Profile}" />
+                </v:VelaBottomTabBar>
+              </Grid>
+            </Grid>
+          </v:VelaSafeArea>
+        </Grid>
+      </v:VelaToastHost>
+    </v:VelaBottomSheetHost>
+  </v:VelaDialogHost>
+</UserControl>

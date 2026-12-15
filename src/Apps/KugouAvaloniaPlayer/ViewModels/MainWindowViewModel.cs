@@ -148,9 +148,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public partial string UserName { get; set; } = "未登录";
 
     public MainWindowViewModel(
-        IKugouToastManager toastManager,
+        KugouToastManager toastManager,
         PlayerViewModel player,
-        IKugouDialogManager dialogManager,
+        KugouDialogManager dialogManager,
         KgSessionManager sessionManager,
         ISongInteractionService songInteractionService,
         IAppUpdateService appUpdateService,
@@ -217,7 +217,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         SelectedMenuPage = _dailyRecommendViewModel;
         IsDesktopLyricEnabled = _desktopLyricWindowService.IsOpen;
         ApplyCustomBackgroundImage(_uiPreferencesState.Current.AppBackground);
-        BottomPlaybackBarMaterial = _uiPreferencesState.Current.BottomPlaybackBarMaterial;
+        BottomPlaybackBarMaterial = (VelaSurfaceMaterial)_uiPreferencesState.Current.BottomPlaybackBarMaterial;
         _uiPreferencesState.PropertyChanged += OnUiPreferencesChanged;
 
         PlaylistsViewModel.Items.CollectionChanged += OnPlaylistItemsChanged;
@@ -391,8 +391,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public ISongInteractionService SongInteractions { get; }
     public NowPlayingViewModel NowPlaying { get; }
     public SearchViewModel Search { get; }
-    public IKugouToastManager ToastManager { get; }
-    public IKugouDialogManager DialogManager { get; }
+    public KugouToastManager ToastManager { get; }
+    public KugouDialogManager DialogManager { get; }
 
     public AvaloniaList<PageViewModelBase> Pages { get; } = new();
 
@@ -839,7 +839,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (e.PropertyName == nameof(IUiPreferencesState.Current))
         {
             ApplyCustomBackgroundImage(_uiPreferencesState.Current.AppBackground);
-            BottomPlaybackBarMaterial = _uiPreferencesState.Current.BottomPlaybackBarMaterial;
+            BottomPlaybackBarMaterial = (VelaSurfaceMaterial)_uiPreferencesState.Current.BottomPlaybackBarMaterial;
         }
     }
 

@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>24</SupportedOSPlatformVersion>
+    <ApplicationId>com.kamusic.android</ApplicationId>
+    <ApplicationTitle>KaMusic</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RuntimeIdentifiers>android-arm64;android-arm;android-x64</RuntimeIdentifiers>
+    <!-- Keep the debug APK independently installable with adb. -->
+    <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
+    <BassRuntimes>../../Libraries/SimpleAudio/runtimes</BassRuntimes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../KaMusic.Mobile/KaMusic.Mobile.csproj" />
+    <PackageReference Include="Avalonia.Android" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Avalonia.Skia" />
+    <!-- The shared 2.1.11 bundle pulls an affected Android native build (NU1903). -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" VersionOverride="3.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AndroidNativeLibrary Include="$(BassRuntimes)/android-arm64/native/*.so" Abi="arm64-v8a" />
+    <AndroidNativeLibrary Include="$(BassRuntimes)/android-arm/native/*.so" Abi="armeabi-v7a" />
+    <AndroidNativeLibrary Include="$(BassRuntimes)/android-x64/native/*.so" Abi="x86_64" />
+  </ItemGroup>
+
+  <Target Name="CheckAndroidBass" BeforeTargets="PrepareForBuild">
+    <Warning Condition="!Exists('$(BassRuntimes)/android-arm64/native/libbass.so') Or
+                        !Exists('$(BassRuntimes)/android-arm/native/libbass.so') Or
+                        !Exists('$(BassRuntimes)/android-x64/native/libbass.so')"
+             Text="Missing Android libbass.so. Run tools/fetch-bass-android.sh from the repository root before building KaMusic." />
+  </Target>
+</Project>

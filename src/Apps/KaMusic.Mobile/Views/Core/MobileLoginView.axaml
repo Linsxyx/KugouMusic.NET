@@ -1,0 +1,72 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:icons="using:KaMusic.Mobile.Controls"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:converters="using:KugouAvaloniaPlayer.Converters"
+             xmlns:text="using:Avalonia.Input.TextInput"
+             x:Class="KaMusic.Mobile.Views.Core.MobileLoginView" x:DataType="vm:LoginViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+  </UserControl.Styles>
+  <UserControl.Resources>
+    <converters:Base64ImageConverter x:Key="QrImage" />
+  </UserControl.Resources>
+  <v:VelaSafeArea Edges="Horizontal">
+    <ScrollViewer>
+      <StackPanel Margin="24,28,24,48" Spacing="20" MaxWidth="440">
+        <StackPanel Spacing="8">
+          <PathIcon Width="36" Height="36" HorizontalAlignment="Left" Foreground="{DynamicResource VelaAccentBrush}"
+                    Data="{x:Static icons:MobileIcons.Radio}" />
+          <TextBlock Classes="heading" Text="登录酷狗音乐" />
+          <TextBlock Classes="caption" Text="同步你的歌单、收藏和每日推荐" />
+        </StackPanel>
+        <v:VelaSegmentedControl Classes="tabs" x:Name="LoginModes" SelectedIndex="{Binding SelectedLoginModeIndex, Mode=TwoWay}">
+          <v:VelaSegmentedItem Content="扫码登录" />
+          <v:VelaSegmentedItem Content="手机号登录" />
+        </v:VelaSegmentedControl>
+        <StackPanel IsVisible="{Binding IsQrLoginSelected}" Spacing="18">
+          <Border Width="202" Height="202" CornerRadius="18" Background="White" Padding="12"
+                  HorizontalAlignment="Center" ClipToBounds="True">
+            <Grid>
+              <Image Source="{Binding QrCodeImageUrl, Converter={StaticResource QrImage}}" Stretch="Uniform"
+                     AutomationProperties.Name="登录二维码" />
+              <v:VelaSkeleton IsLoading="True" IsVisible="{Binding QrCodeImageUrl, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+              <Border Background="#DBFFFFFF" IsVisible="{Binding IsQrExpired}">
+                <TextBlock Text="二维码已失效" Foreground="#353342" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+            </Grid>
+          </Border>
+          <TextBlock Text="{Binding QrStatusMessage}" Classes="caption" TextAlignment="Center" />
+          <Button Classes="secondary touch" HorizontalAlignment="Stretch" Content="刷新二维码" Command="{Binding RefreshQrCodeCommand}" />
+        </StackPanel>
+        <StackPanel IsVisible="{Binding !IsQrLoginSelected}" Spacing="14">
+          <TextBox x:Name="Phone" Text="{Binding Mobile, Mode=TwoWay}" PlaceholderText="11 位手机号" MaxLength="11"
+                   MinHeight="52" CornerRadius="14" text:TextInputOptions.ContentType="Digits"
+                   text:TextInputOptions.ReturnKeyType="Next" AutomationProperties.Name="手机号" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBox Text="{Binding Code, Mode=TwoWay}" PlaceholderText="短信验证码" MinHeight="52" CornerRadius="14"
+                     text:TextInputOptions.ContentType="Digits" text:TextInputOptions.IsSensitive="True"
+                     text:TextInputOptions.ReturnKeyType="Done" AutomationProperties.Name="短信验证码" />
+            <Button Grid.Column="1" Classes="secondary" CornerRadius="14" MinHeight="52" MinWidth="112"
+                    Content="{Binding Countdown, Converter={StaticResource CountdownTextConverter}}"
+                    IsEnabled="{Binding Countdown, Converter={StaticResource CountdownEnabledConverter}}"
+                    Command="{Binding SendCodeCommand}" />
+          </Grid>
+          <TextBlock Text="{Binding StatusMessage}" Classes="caption" TextWrapping="Wrap"
+                     IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          <Button Classes="primary touch" HorizontalAlignment="Stretch" MinHeight="50" Content="登录"
+                  IsVisible="{Binding !HasLoginAccountChoices}" IsEnabled="{Binding !IsLoggingIn}" Command="{Binding LoginCommand}" />
+          <ItemsControl ItemsSource="{Binding LoginAccountChoices}" IsVisible="{Binding HasLoginAccountChoices}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:LoginAccountOptionViewModel">
+                <Button Classes="secondary row" Content="{Binding DisplayName}" Margin="0,4" CommandParameter="{Binding}"
+                        Command="{Binding $parent[ItemsControl].((vm:LoginViewModel)DataContext).SelectLoginAccountCommand}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </v:VelaSafeArea>
+</UserControl>

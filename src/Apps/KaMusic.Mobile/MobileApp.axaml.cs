@@ -1,0 +1,135 @@
+using AsyncImageLoader;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using KaMusic.Mobile.Services;
+using KaMusic.Mobile.Views;
+using KuGou.Net.Infrastructure.Http;
+using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
+using Pure.DI;
+using Serilog;
+using Serilog.Extensions.Logging;
+using SimpleAudio;
+
+namespace KaMusic.Mobile;
+
+public partial class MobileApp : Application
+{
+    private static IMobilePlatformServices _platform = new DefaultMobilePlatformServices();
+    private MobileAppServiceProvider? _provider;
+    private Owned<MobileAppRoot>? _owned;
+    private SerilogLoggerFactory? _logging;
+    private HttpClient? _images;
+    private BoundedDiskCachedWebImageLoader? _loader;
+    private bool _audioStarted;
+
+    public static void ConfigurePlatform(IMobilePlatformServices platform) =>
+        _platform = platform ?? throw new ArgumentNullException(nameof(platform));
+
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        EnsureRootInitialized();
+        if (ApplicationLifetime is IActivityApplicationLifetime activity)
+            activity.MainViewFactory = CreateMainView;
+        else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
+            single.MainView = CreateMainView();
+        else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.MainWindow = CreateDesktopWindow(CreateMainView());
+            desktop.Exit += (_, _) => Shutdown();
+        }
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    protected virtual Window CreateDesktopWindow(MobileMainView view) =>
+        new() { Content = view, Width = 393, Height = 852, Title = "KaMusic" };
+
+    // The application outlives individual Android activities. No visual belongs to this root.
+    public MobileAppRoot EnsureRootInitialized()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_owned is { } existing)
+            return existing.Value;
+
+        AppStoragePaths.Configure(_platform.DataDirectory, _platform.CacheDirectory);
+        Directory.CreateDirectory(AppStoragePaths.DataDirectory);
+        Directory.CreateDirectory(AppStoragePaths.CacheDirectory);
+        var log = new LoggerConfiguration().MinimumLevel.Information();
+        if (!_platform.IsHeadlessTest)
+            log.WriteTo.Async(s => s.Console().WriteTo.Debug().WriteTo.File(
+                Path.Combine(AppStoragePaths.CacheDirectory, "logs", "mobile-.log"),
+                rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7));
+        Log.Logger = log.CreateLogger();
+        _logging = new SerilogLoggerFactory(Log.Logger);
+
+        try
+        {
+            _images = new HttpClient(KgPrimaryHandler.Create());
+            _loader = new BoundedDiskCachedWebImageLoader(
+                BoundedDiskCachedWebImageLoader.DefaultCacheDirectory, TimeSpan.FromDays(7), _images);
+            var previous = ImageLoader.AsyncImageLoader;
+            ImageLoader.AsyncImageLoader = _loader;
+            previous.Dispose();
+
+            SettingsManager.Load();
+            RequestedThemeVariant = SettingsManager.Settings.AppTheme switch
+            {
+                AppSettings.ThemeDark => ThemeVariant.Dark,
+                AppSettings.ThemeLight => ThemeVariant.Light,
+                _ => ThemeVariant.Default
+            };
+            ActualThemeVariantChanged += OnThemeChanged;
+            if (!_platform.IsHeadlessTest && _platform.IsAudioEnabled)
+            {
+                _platform.InitializeAudioEngine();
+                _audioStarted = true;
+            }
+            _provider = new MobileAppServiceProvider();
+            var owned = _provider.CreateRoot(_logging, Dispatcher.UIThread, _platform);
+            _owned = owned;
+            var root = owned.Value;
+            root.MediaSession.Initialize(null, root.ShellViewModel.Player);
+            if (!_platform.IsHeadlessTest)
+                _ = root.ShellViewModel.InitializeAsync();
+            return root;
+        }
+        catch
+        {
+            Shutdown();
+            throw;
+        }
+    }
+
+    public MobileMainView CreateMainView() =>
+        new() { DataContext = EnsureRootInitialized().ShellViewModel };
+
+    private void OnThemeChanged(object? sender, EventArgs e) =>
+        _platform.SyncSystemBars(ActualThemeVariant == ThemeVariant.Dark);
+
+    public void Shutdown()
+    {
+        if (_logging is null)
+            return;
+        ActualThemeVariantChanged -= OnThemeChanged;
+        _owned?.Value.MediaSession.Shutdown();
+        _owned?.Dispose();
+        _owned = null;
+        _provider?.Dispose();
+        _provider = null;
+        if (_audioStarted)
+            SimpleAudioPlayer.Free();
+        _audioStarted = false;
+        AppDatabase.CloseAllPools();
+        _loader?.Dispose();
+        _images?.Dispose();
+        _logging.Dispose();
+        _logging = null;
+        Log.CloseAndFlush();
+    }
+}

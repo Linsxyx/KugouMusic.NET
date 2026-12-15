@@ -1,0 +1,52 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:views="using:KaMusic.Mobile.Views"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:ext="using:KaMusic.Mobile.Controls.Extended"
+             xmlns:images="using:AsyncImageLoader"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             x:Class="KaMusic.Mobile.Views.Extended.MobileUserCloudView" x:DataType="vm:UserCloudViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Extended/TrackRowStyles.axaml" />
+  </UserControl.Styles>
+  <Grid Margin="0,8,0,0">
+    <v:VelaEmptyState Margin="20,0" Icon="{StaticResource VelaIconInbox}" VerticalAlignment="Center"
+                      IsVisible="{Binding !$parent[views:MobileMainView].Shell.Profile.IsLoggedIn}"
+                      Title="登录后查看音乐云盘" Description="在这里播放你上传到酷狗云盘的歌曲。">
+      <v:VelaEmptyState.ActionContent>
+        <Button Classes="primary" Content="登录酷狗音乐" MinHeight="44"
+                Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}" />
+      </v:VelaEmptyState.ActionContent>
+    </v:VelaEmptyState>
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10"
+          IsVisible="{Binding $parent[views:MobileMainView].Shell.Profile.IsLoggedIn}">
+      <Border Classes="feature" Margin="16,0" Padding="14">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+          <Border Width="50" Height="50" ClipToBounds="True" CornerRadius="12" Background="{DynamicResource VelaSurfaceBrush}">
+            <Image Stretch="UniformToFill" images:ImageLoader.Source="{Binding Cover}" />
+          </Border>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+            <TextBlock FontWeight="SemiBold" FontSize="18" Text="{Binding Title}" />
+            <TextBlock Classes="caption" FontSize="12" Text="{Binding Subtitle}" />
+          </StackPanel>
+          <Button Grid.Column="2" Classes="ghost" MinHeight="44" Content="刷新" Command="{Binding LoadCloudCommand}" />
+        </Grid>
+      </Border>
+      <TextBox Grid.Row="1" x:Name="CloudQuery" Margin="16,0" MinHeight="44" PlaceholderText="搜索云盘歌曲、歌手或专辑" />
+      <v:VelaPullToRefresh Grid.Row="2" RefreshCommand="{Binding LoadCloudCommand}" IsRefreshing="{Binding IsLoading, Mode=OneWay}">
+        <core:MobileTrackList x:Name="CloudTracks" IsLoading="{Binding IsLoading}" EmptyTitle="暂无匹配的云盘歌曲">
+          <core:MobileTrackList.Songs>
+            <MultiBinding Converter="{x:Static ext:SongFilter.Matches}">
+              <Binding Path="Songs" />
+              <Binding Path="Songs.Count" />
+              <Binding Path="#CloudQuery.Text" />
+            </MultiBinding>
+          </core:MobileTrackList.Songs>
+        </core:MobileTrackList>
+      </v:VelaPullToRefresh>
+      <TextBlock Grid.Row="3" Classes="caption" HorizontalAlignment="Center" Margin="0,0,0,8"
+                 IsVisible="{Binding IsLoadingMore}" Text="正在加载更多歌曲…" />
+    </Grid>
+  </Grid>
+</UserControl>

@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using ATL;
-using Avalonia.Controls;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using KugouAvaloniaPlayer.Converters;
@@ -81,7 +80,7 @@ public sealed class SystemMediaSessionService(
 
     public bool IsSupported => OperatingSystem.IsMacOS();
 
-    public void Initialize(Window mainWindow, PlayerViewModel playerViewModel)
+    public void Initialize(object? platformHost, PlayerViewModel playerViewModel)
     {
         if (_isInitialized)
             return;

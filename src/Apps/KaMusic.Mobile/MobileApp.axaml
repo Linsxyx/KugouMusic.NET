@@ -1,0 +1,111 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vela="using:Vela.Avalonia"
+             xmlns:glass="using:Vela.Avalonia.Glass"
+             xmlns:mobile="using:Vela.Avalonia.Mobile"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:converters="clr-namespace:KugouAvaloniaPlayer.Converters;assembly=KaMusic.AppCore"
+             xmlns:services="using:KaMusic.Mobile.Services"
+             x:Class="KaMusic.Mobile.MobileApp" Name="KaMusic">
+  <Application.Resources>
+    <converters:SecondsToMinutesSecondsConverter x:Key="SecondsToTimeConverter" />
+    <converters:CountdownTextConverter x:Key="CountdownTextConverter" />
+    <converters:CountdownEnabledConverter x:Key="CountdownEnabledConverter" />
+    <converters:SingerNameConverter x:Key="SingerNameConverter" />
+    <converters:EnumEqualityConverter x:Key="EnumEqualityConverter" />
+    <converters:PlaybackQualityDisplayConverter x:Key="PlaybackQualityDisplayConverter" />
+    <converters:NowPlayingBackgroundSourceConverter x:Key="NowPlayingBackgroundSourceConverter" />
+    <converters:WordLiftTransformConverter x:Key="WordLiftTransformConverter" />
+    <converters:RemoteImageSourceConverter x:Key="RemoteImageSourceConverter" />
+  </Application.Resources>
+  <Application.DataTemplates>
+    <services:MobileViewLocator />
+    <DataTemplate DataType="vm:AddToPlaylistDialogViewModel">
+      <StackPanel Classes="mobile-page">
+        <TextBlock FontSize="20" FontWeight="SemiBold" Text="添加到歌单" />
+        <TextBox PlaceholderText="筛选歌单" Text="{Binding FilterText}" />
+        <ListBox ItemsSource="{Binding FilteredPlaylists}" SelectedItem="{Binding SelectedPlaylist}" MaxHeight="320">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:PlaylistDialogPlaylistItemViewModel">
+              <TextBlock Text="{Binding Name}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button Classes="primary row" Content="添加" Command="{Binding ConfirmCommand}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:MultiPlaylistSelectionDialogViewModel">
+      <StackPanel Classes="mobile-page">
+        <TextBlock FontSize="20" FontWeight="SemiBold" Text="选择歌单" />
+        <TextBox PlaceholderText="筛选歌单" Text="{Binding FilterText}" />
+        <ListBox ItemsSource="{Binding FilteredPlaylists}" MaxHeight="320">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:PlaylistDialogPlaylistItemViewModel">
+              <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button Classes="primary row" Content="添加到所选歌单" Command="{Binding ConfirmCommand}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:SongBatchActionDialogViewModel">
+      <StackPanel Classes="mobile-page">
+        <Button Classes="ghost" Content="全选" Command="{Binding SelectAllFilteredCommand}" />
+        <ListBox ItemsSource="{Binding FilteredSongs}" MaxHeight="300">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SelectableSongItemViewModel">
+              <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <WrapPanel>
+          <Button Classes="primary" Content="播放" Command="{Binding PlaySelectedCommand}" />
+          <Button Classes="secondary" Content="加入队列" Command="{Binding AddToQueueCommand}" />
+          <Button Classes="secondary" Content="加入歌单" Command="{Binding AddToPlaylistCommand}" IsVisible="{Binding AllowAddToPlaylist}" />
+        </WrapPanel>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:LocalMusicSearchDialogViewModel">
+      <StackPanel Spacing="8">
+        <TextBox Text="{Binding SearchText}" PlaceholderText="歌名或歌手" />
+        <Button Classes="primary" Content="搜索" Command="{Binding SearchCommand}" />
+        <TextBlock Classes="caption" Text="没有匹配的歌曲" IsVisible="{Binding ShowEmptyState}" />
+        <TextBlock Classes="caption" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+        <ListBox ItemsSource="{Binding Results}" MaxHeight="300">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:GroupedSearchResultItemViewModel">
+              <StackPanel>
+                <Button Classes="ghost row" Content="{Binding Title}" Command="{Binding ToggleExpandCommand}" />
+                <ItemsControl ItemsSource="{Binding Playlists}" IsVisible="{Binding IsExpanded}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PlaylistSummaryItem">
+                      <Button Classes="secondary row" Content="{Binding PlaylistName}" CommandParameter="{Binding}"
+                              Command="{Binding $parent[ItemsControl].((vm:GroupedSearchResultItemViewModel)DataContext).OpenPlaylistCommand}" />
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:TrackPlaylistSearchDialogViewModel">
+      <ListBox ItemsSource="{Binding Playlists}" MaxHeight="320">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:TrackPlaylistItem">
+            <Button Classes="ghost row" Content="{Binding PlaylistName}" CommandParameter="{Binding}"
+                    Command="{Binding $parent[ListBox].((vm:TrackPlaylistSearchDialogViewModel)DataContext).OpenPlaylistCommand}" />
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </DataTemplate>
+  </Application.DataTemplates>
+  <Application.Styles>
+    <vela:VelaTheme Accent="Violet" />
+    <glass:VelaGlassTheme />
+    <mobile:VelaMobileTheme />
+    <StyleInclude Source="avares://AvaloniaLyrics/Themes/AvaloniaLyrics.axaml" />
+    <StyleInclude Source="avares://KaMusic.Mobile/Styles/MobileStyles.axaml" />
+  </Application.Styles>
+</Application>

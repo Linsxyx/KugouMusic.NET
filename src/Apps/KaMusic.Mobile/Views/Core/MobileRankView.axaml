@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             x:Class="KaMusic.Mobile.Views.Core.MobileRankView" x:DataType="vm:RankViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+  </UserControl.Styles>
+  <Grid>
+    <Grid RowDefinitions="Auto,*" IsVisible="{Binding !IsShowingSongs}" Margin="12,12,12,0">
+      <ScrollViewer Classes="shelf" Margin="4,0,4,12" IsVisible="{Binding !!RankSections.Count}">
+        <v:VelaSegmentedControl x:Name="RankCategories" ItemsSource="{Binding RankSections}"
+                                SelectionMode="AlwaysSelected" SelectedIndex="0">
+          <v:VelaSegmentedControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:RankSection">
+              <TextBlock Text="{Binding Title}" />
+            </DataTemplate>
+          </v:VelaSegmentedControl.ItemTemplate>
+        </v:VelaSegmentedControl>
+      </ScrollViewer>
+      <ScrollViewer Grid.Row="1">
+        <ItemsControl Classes="tiles" ItemsSource="{Binding #RankCategories.((vm:RankSection)SelectedItem).Items}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:RankItem">
+              <core:MobilePlaylistCard Margin="6,4,6,12" Title="{Binding Name}" Artwork="{Binding Cover}"
+                                       Command="{Binding $parent[ItemsControl].((vm:RankViewModel)DataContext).OpenRankCommand}"
+                                       CommandParameter="{Binding}" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <Grid Grid.Row="1" IsVisible="{Binding !RankSections.Count}">
+        <v:VelaSkeleton Height="152" CornerRadius="18" VerticalAlignment="Top" IsLoading="True"
+                        IsVisible="{Binding LoadAllRanksCommand.IsRunning}" />
+        <v:VelaEmptyState Title="暂无榜单" Description="请检查网络连接后重试" IsVisible="{Binding !LoadAllRanksCommand.IsRunning}">
+          <v:VelaEmptyState.ActionContent>
+            <Button Classes="secondary touch" Content="重新加载" Command="{Binding LoadAllRanksCommand}" />
+          </v:VelaEmptyState.ActionContent>
+        </v:VelaEmptyState>
+      </Grid>
+    </Grid>
+    <core:MobileTrackList IsVisible="{Binding IsShowingSongs}" Songs="{Binding SelectedRankSongs}" IsRanked="True"
+                          IsLoading="{Binding IsLoadingMore}" LoadMoreCommand="{Binding LoadMoreCommand}" PageSize="100">
+      <core:MobileTrackList.Header>
+        <StackPanel Margin="4,4,4,6" Spacing="6">
+          <Button Classes="ghost touch" Content="‹  全部榜单" Command="{Binding GoBackCommand}" />
+          <Border Classes="feature" Padding="14">
+            <core:MobileMediaInfo Classes="hero" DataContext="{Binding SelectedRank}" Artwork="{Binding Cover}" Title="{Binding Name}"
+                                  Subtitle="{Binding $parent[core:MobileTrackList].Songs.Count, StringFormat='已加载 {0} 首'}" />
+          </Border>
+        </StackPanel>
+      </core:MobileTrackList.Header>
+    </core:MobileTrackList>
+  </Grid>
+</UserControl>

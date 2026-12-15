@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:api="using:KuGou.Net.Abstractions.Models"
+             xmlns:text="using:Avalonia.Input.TextInput"
+             x:Class="KaMusic.Mobile.Views.Core.MobileSearchView" x:DataType="vm:SearchViewModel">
+  <UserControl.Styles>
+    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+  </UserControl.Styles>
+  <Grid RowDefinitions="Auto,*">
+    <StackPanel Margin="16,12,16,4" Spacing="12">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBox x:Name="Keyword" Text="{Binding SearchKeyword, Mode=TwoWay}" CornerRadius="24" MinHeight="48"
+                 PlaceholderText="歌曲、歌单、专辑或歌手" AutomationProperties.Name="搜索关键词"
+                 text:TextInputOptions.ContentType="Search" text:TextInputOptions.ReturnKeyType="Search">
+          <TextBox.KeyBindings>
+            <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
+          </TextBox.KeyBindings>
+          <TextBox.InnerRightContent>
+            <Button Classes="ghost" Width="44" Height="44" Padding="0" CornerRadius="22"
+                    AutomationProperties.Name="清除搜索" x:Name="ClearSearch" Click="ClearKeyword" IsVisible="{Binding HasSearchKeyword}">
+              <PathIcon Width="13" Height="13" Data="M0 2L2 0L8 6L14 0L16 2L10 8L16 14L14 16L8 10L2 16L0 14L6 8Z" />
+            </Button>
+          </TextBox.InnerRightContent>
+        </TextBox>
+        <Button Grid.Column="1" Classes="primary touch" Content="搜索" Height="48" Command="{Binding SearchCommand}" />
+      </Grid>
+      <v:VelaSegmentedControl Classes="tabs" x:Name="SearchTabs" SelectedIndex="{Binding SelectedSearchTypeIndex, Mode=TwoWay}">
+        <v:VelaSegmentedItem Content="单曲" />
+        <v:VelaSegmentedItem Content="歌单" />
+        <v:VelaSegmentedItem Content="专辑" />
+        <v:VelaSegmentedItem Content="歌手" />
+      </v:VelaSegmentedControl>
+      <TextBlock Classes="byline" Text="{Binding ResultSummary}" IsVisible="{Binding HasSearched}" />
+    </StackPanel>
+    <Grid Grid.Row="1" Margin="12,0">
+      <StackPanel Margin="6,14" Spacing="14" IsVisible="{Binding IsSearching}">
+        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="True" />
+        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="True" />
+        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="True" />
+      </StackPanel>
+      <v:VelaEmptyState IsVisible="{Binding IsCurrentResultEmpty}" Title="没有找到匹配的结果" Description="试试其他关键词或切换分类" />
+      <Grid IsVisible="{Binding ShowInitialPrompt}" IsHitTestVisible="False">
+        <v:VelaEmptyState IsVisible="{Binding !Songs.Count}" Title="想听什么？" Description="输入歌名、歌手或专辑，开始搜索" />
+      </Grid>
+      <ScrollViewer IsVisible="{Binding IsSongType}">
+        <ItemsControl Classes="results" ItemsSource="{Binding Songs}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SongItem"><core:MobileSongRow /></DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <ScrollViewer IsVisible="{Binding IsPlaylistType}">
+        <ItemsControl Classes="results" ItemsSource="{Binding Playlists}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="api:SearchPlaylistItem">
+              <Button Classes="ghost tile" CommandParameter="{Binding}"
+                      Command="{Binding $parent[ItemsControl].((vm:SearchViewModel)DataContext).OpenPlaylistCommand}">
+                <core:MobileMediaInfo Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding CreatorName}" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <ScrollViewer IsVisible="{Binding IsAlbumType}">
+        <ItemsControl Classes="results" ItemsSource="{Binding Albums}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="api:SearchAlbumItem">
+              <Button Classes="ghost tile" CommandParameter="{Binding}"
+                      Command="{Binding $parent[ItemsControl].((vm:SearchViewModel)DataContext).OpenAlbumCommand}">
+                <core:MobileMediaInfo Artwork="{Binding Cover}" Title="{Binding Name}" Subtitle="{Binding SingerName}" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+      <ScrollViewer IsVisible="{Binding IsSingerType}">
+        <ItemsControl Classes="results" ItemsSource="{Binding Singers}">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="api:SearchAuthorItem">
+              <Button Classes="ghost tile" CommandParameter="{Binding}"
+                      Command="{Binding $parent[ItemsControl].((vm:SearchViewModel)DataContext).OpenSingerCommand}">
+                <core:MobileMediaInfo Classes="avatar" Artwork="{Binding Cover}" Title="{Binding Name}"
+                                      Subtitle="{Binding AudioCount, StringFormat='{}{0} 首歌曲'}" />
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Grid>
+  </Grid>
+</UserControl>

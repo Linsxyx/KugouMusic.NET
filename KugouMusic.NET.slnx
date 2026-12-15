@@ -1,13 +1,18 @@
 <Solution>
+    <Project Path="src/Apps/KaMusic.Android/KaMusic.Android.csproj" />
+    <Project Path="src/Apps/KaMusic.Mobile.DesktopPreview/KaMusic.Mobile.DesktopPreview.csproj" />
+    <Project Path="src/Apps/KaMusic.Mobile/KaMusic.Mobile.csproj" />
     <Project Path="src/Apps/KaMusic.Cli/KaMusic.Cli.csproj" />
     <Project Path="src/Apps/KgWebApi.Net/KgWebApi.Net.csproj" />
     <Project Path="src/Apps/AvaloniaSilkEffects.Showcase/AvaloniaSilkEffects.Showcase.csproj" />
     <Project Path="src/Native/KuGou.Net.Native/KuGou.Net.Native.csproj" />
     <Project Path="src/Libraries/AvaloniaLyrics/AvaloniaLyrics.csproj" />
     <Project Path="src/Libraries/AvaloniaSilkEffects/AvaloniaSilkEffects.csproj" />
+    <Project Path="src/Libraries/KaMusic.AppCore/KaMusic.AppCore.csproj" />
     <Project Path="src/Libraries/KuGou.Net/KuGou.Net.csproj" />
     <Project Path="src/Apps/KugouAvaloniaPlayer\KugouAvaloniaPlayer.csproj" />
     <Project Path="src/Libraries/SimpleAudio\SimpleAudio.csproj" />
+    <Project Path="src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj" />
     <Project Path="src/Tests/KaMusic.Tests/KaMusic.Tests.csproj" />
     <Project Path="src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj" />
     <Project Path="src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj" />

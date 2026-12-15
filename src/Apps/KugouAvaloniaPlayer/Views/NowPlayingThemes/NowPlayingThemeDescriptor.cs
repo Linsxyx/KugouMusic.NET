@@ -31,8 +31,6 @@ internal sealed class NowPlayingThemeDescriptor(
     string settingsTitle,
     string settingsSubtitle,
     string controlBarStyleClass,
-    bool usesFoliaBackdrop,
-    bool supportsPortraitMode,
     Func<Control> viewFactory,
     Func<NowPlayingViewModel?, IReadOnlyList<ThemeOptionDescriptor>>? optionsFactory = null) : INowPlayingThemeDescriptor
 {
@@ -42,8 +40,8 @@ internal sealed class NowPlayingThemeDescriptor(
     public string SettingsTitle { get; } = settingsTitle;
     public string SettingsSubtitle { get; } = settingsSubtitle;
     public string ControlBarStyleClass { get; } = controlBarStyleClass;
-    public bool UsesFoliaBackdrop { get; } = usesFoliaBackdrop;
-    public bool SupportsPortraitMode { get; } = supportsPortraitMode;
+    public bool UsesFoliaBackdrop => NowPlayingThemePresetRegistry.Get(Preset).UsesFoliaBackdrop;
+    public bool SupportsPortraitMode => NowPlayingThemePresetRegistry.Get(Preset).SupportsPortraitMode;
 
     public Control CreateView() => viewFactory();
 
@@ -71,8 +69,6 @@ public static class NowPlayingThemeCatalog
             settingsTitle: "帧画 设置",
             settingsSubtitle: "原生 OpenGL 平面排版与 3D 运镜",
             controlBarStyleClass: "Koma",
-            usesFoliaBackdrop: false,
-            supportsPortraitMode: false,
             viewFactory: static () => new KomaNowPlayingThemeView(),
             optionsFactory: static _ => BuildKomaOptions()),
         new NowPlayingThemeDescriptor(
@@ -82,8 +78,6 @@ public static class NowPlayingThemeCatalog
             settingsTitle: "凝彩 设置",
             settingsSubtitle: "背景材质与沉浸模式",
             controlBarStyleClass: "Tempera",
-            usesFoliaBackdrop: true,
-            supportsPortraitMode: false,
             viewFactory: static () => new TemperaNowPlayingThemeView(),
             optionsFactory: BuildFoliaBackdropOptions),
         new NowPlayingThemeDescriptor(
@@ -93,8 +87,6 @@ public static class NowPlayingThemeCatalog
             settingsTitle: "绘光 设置",
             settingsSubtitle: "背景材质与沉浸模式",
             controlBarStyleClass: "Lumiere",
-            usesFoliaBackdrop: true,
-            supportsPortraitMode: false,
             viewFactory: static () => new LumiereNowPlayingThemeView(),
             optionsFactory: BuildFoliaBackdropOptions),
         new NowPlayingThemeDescriptor(
@@ -104,8 +96,6 @@ public static class NowPlayingThemeCatalog
             settingsTitle: "十四行诗 设置",
             settingsSubtitle: "背景材质与沉浸模式",
             controlBarStyleClass: "Sonnet",
-            usesFoliaBackdrop: true,
-            supportsPortraitMode: false,
             viewFactory: static () => new SonnetNowPlayingThemeView(),
             optionsFactory: BuildFoliaBackdropOptions),
         new NowPlayingThemeDescriptor(
@@ -115,8 +105,6 @@ public static class NowPlayingThemeCatalog
             settingsTitle: "摆钟 设置",
             settingsSubtitle: "背景材质与沉浸模式",
             controlBarStyleClass: "Pendolo",
-            usesFoliaBackdrop: false,
-            supportsPortraitMode: false,
             viewFactory: static () => new PendoloNowPlayingThemeView()),
         new NowPlayingThemeDescriptor(
             preset: NowPlayingThemePreset.Fume,
@@ -125,8 +113,6 @@ public static class NowPlayingThemeCatalog
             settingsTitle: "浮名 设置",
             settingsSubtitle: "背景材质与沉浸模式",
             controlBarStyleClass: "Fume",
-            usesFoliaBackdrop: true,
-            supportsPortraitMode: false,
             viewFactory: static () => new FumeNowPlayingThemeView(),
             optionsFactory: BuildFoliaBackdropOptions),
         new NowPlayingThemeDescriptor(
@@ -136,8 +122,6 @@ public static class NowPlayingThemeCatalog
             settingsTitle: "经典 设置",
             settingsSubtitle: "默认播放页布局",
             controlBarStyleClass: "Standard",
-            usesFoliaBackdrop: false,
-            supportsPortraitMode: true,
             viewFactory: static () => new StandardNowPlayingThemeView()),
     ];
 

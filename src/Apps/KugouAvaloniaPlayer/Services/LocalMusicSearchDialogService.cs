@@ -6,11 +6,6 @@ using KugouAvaloniaPlayer.ViewModels;
 
 namespace KugouAvaloniaPlayer.Services;
 
-public interface ILocalMusicSearchDialogService
-{
-    void Show(Func<LocalTrackSearchResult, Task> openResultAction);
-}
-
 public sealed class LocalMusicSearchDialogService(
     IKugouDialogManager dialogManager,
     ILocalMusicLibraryService localMusicLibraryService,

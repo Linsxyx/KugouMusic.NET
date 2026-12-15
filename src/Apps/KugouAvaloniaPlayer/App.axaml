@@ -3,7 +3,7 @@
              x:Class="KugouAvaloniaPlayer.App"
              xmlns:local="using:KugouAvaloniaPlayer"
              xmlns:vela="using:Vela.Avalonia"
-             xmlns:converters="clr-namespace:KugouAvaloniaPlayer.Converters"
+             xmlns:converters="using:KugouAvaloniaPlayer.Converters"
              RequestedThemeVariant="Default">
 
     <Application.DataTemplates>

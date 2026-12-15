@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <style name="KaMusic.NoActionBar" parent="@android:style/Theme.Material.NoActionBar">
+    <!-- AvaloniaActivity's AppCompat delegate reads the unprefixed attributes. -->
+    <item name="windowActionBar">false</item>
+    <item name="windowNoTitle">true</item>
+    <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    <item name="android:statusBarColor">@android:color/transparent</item>
+    <item name="android:navigationBarColor">@android:color/transparent</item>
+    <item name="android:windowBackground">#101322</item>
+    <item name="android:colorAccent">#5FCBD2</item>
+  </style>
+</resources>

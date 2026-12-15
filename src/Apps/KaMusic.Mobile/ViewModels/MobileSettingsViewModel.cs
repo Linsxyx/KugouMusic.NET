@@ -1,0 +1,305 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls.Notifications;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using KaMusic.Mobile.Services;
+using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.ViewModels;
+using Serilog;
+using SimpleAudio;
+using Vela.Avalonia;
+using Vela.Avalonia.Tokens;
+
+namespace KaMusic.Mobile.ViewModels;
+
+public sealed record AccentOption(VelaAccent Accent, string Name)
+{
+    public IBrush Swatch { get; } = new SolidColorBrush(VelaAccentPalettes.Get(Accent, false).Accent);
+}
+
+public sealed partial class MobileSettingsViewModel : PageViewModelBase
+{
+    private const string AppearanceScope = "KaMusic.Mobile";
+    private readonly PlaybackSettingsService _playback;
+    private readonly IAppUpdateService _updates;
+    private readonly IKugouToastManager _toasts;
+    private readonly IMobilePlatformServices _platform;
+    private readonly DualTrackAudioPlayer _audio;
+    private readonly EqSettingsViewModel _equalizer;
+    private readonly DispatcherTimer _effectsSave = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    private readonly SemaphoreSlim _cacheGate = new(1, 1);
+    private string _previousPreset = "自定义";
+
+    public MobileSettingsViewModel(PlaybackSettingsService playback, IAppUpdateService updates,
+        IGitHubReleaseService releases, IKugouToastManager toasts, IMobilePlatformServices platform,
+        IPlaybackCoordinator coordinator, EqSettingsViewModel equalizer, PlayerViewModel player)
+    {
+        _playback = playback;
+        _updates = updates;
+        _toasts = toasts;
+        _platform = platform;
+        _audio = coordinator.Player;
+        _equalizer = equalizer;
+        Player = player;
+        Releases = releases;
+        _effectsSave.Tick += (_, _) => FlushEffects();
+        _equalizer.PresetChanged += () => OnPropertyChanged(nameof(EqualizerEnabled));
+        var stored = ThemeSettingsStore.GetString(AppearanceScope, "Accent", nameof(VelaAccent.Violet));
+        _selectedAccent = AccentOptions.FirstOrDefault(option => option.Accent.ToString() == stored) ?? AccentOptions[0];
+        ApplyAccent();
+        if (Surround)
+            ApplySpatialEffects();
+    }
+
+    public override string DisplayName => "设置";
+    public override string Icon => "";
+    public IGitHubReleaseService Releases { get; }
+    public PlayerViewModel Player { get; }
+    public string VersionText { get; } = $"版本 {typeof(MobileApp).Assembly.GetName().Version?.ToString(3)}";
+    public string[] ThemeOptions { get; } = ["跟随系统", "浅色", "深色"];
+    public AccentOption[] AccentOptions { get; } =
+    [
+        new(VelaAccent.Violet, "紫罗兰"), new(VelaAccent.Blue, "海蓝"),
+        new(VelaAccent.Green, "薄荷绿"), new(VelaAccent.Amber, "琥珀"),
+        new(VelaAccent.Orange, "橙色"), new(VelaAccent.Coral, "珊瑚红"),
+        new(VelaAccent.Rose, "玫瑰粉"), new(VelaAccent.Neutral, "中性灰")
+    ];
+    public AudioChannelModeOption[] ChannelModes => AudioChannelModeOption.Options;
+
+    [ObservableProperty]
+    public partial int ThemeIndex { get; set; } = SettingsManager.Settings.AppTheme switch
+    {
+        AppSettings.ThemeLight => 1,
+        AppSettings.ThemeDark => 2,
+        _ => 0
+    };
+
+    private AccentOption _selectedAccent;
+    public AccentOption SelectedAccent
+    {
+        get => _selectedAccent;
+        set
+        {
+            if (value is null || !SetProperty(ref _selectedAccent, value))
+                return;
+            ApplyAccent();
+            ThemeSettingsStore.Set(AppearanceScope, "Accent", value.Accent.ToString());
+        }
+    }
+
+    private void ApplyAccent()
+    {
+        if (Application.Current?.Styles.OfType<VelaTheme>().FirstOrDefault() is { } theme)
+            theme.Accent = SelectedAccent.Accent;
+    }
+
+    partial void OnThemeIndexChanged(int value)
+    {
+        if (value is < 0 or > 2)
+            return;
+        SettingsManager.Settings.AppTheme = value switch
+        {
+            1 => AppSettings.ThemeLight,
+            2 => AppSettings.ThemeDark,
+            _ => AppSettings.ThemeDefault
+        };
+        SettingsManager.Save();
+        if (Application.Current is { } app)
+        {
+            var previous = app.ActualThemeVariant;
+            app.RequestedThemeVariant = value switch
+            {
+                1 => ThemeVariant.Light,
+                2 => ThemeVariant.Dark,
+                _ => ThemeVariant.Default
+            };
+            // MobileApp also listens for actual OS theme changes.
+            if (previous == app.ActualThemeVariant || app is not MobileApp)
+                _platform.SyncSystemBars(app.ActualThemeVariant == ThemeVariant.Dark);
+        }
+    }
+
+    [ObservableProperty] public partial bool NormalizeVolume { get; set; } = SettingsManager.Settings.EnableVolumeNormalization;
+    [ObservableProperty] public partial bool SeamlessTransition { get; set; } = SettingsManager.Settings.EnableSeamlessTransition;
+    [ObservableProperty] public partial bool Surround { get; set; } = SettingsManager.Settings.EnableSurround;
+    [ObservableProperty] public partial AudioChannelModeOption ChannelMode { get; set; } =
+        AudioChannelModeOption.Find(SettingsManager.Settings.AudioChannelMode);
+
+    partial void OnNormalizeVolumeChanged(bool value) => _playback.SetVolumeNormalization(value);
+    partial void OnSeamlessTransitionChanged(bool value) => _playback.SetSeamlessTransition(value);
+    partial void OnChannelModeChanged(AudioChannelModeOption value)
+    {
+        if (value is not null)
+            _playback.SetChannelMode(value.Mode);
+    }
+
+    // A flat preset bypasses the EQ without losing the user's ten custom gains.
+    public bool EqualizerEnabled
+    {
+        get => _equalizer.SelectedPreset != "原声";
+        set
+        {
+            if (value == EqualizerEnabled)
+                return;
+            if (!value)
+                _previousPreset = _equalizer.SelectedPreset;
+            _equalizer.SelectedPreset = value ? _previousPreset : "原声";
+        }
+    }
+
+    // AppCore exposes the surround preset. The per-deck controls live on the shared coordinator.
+    [ObservableProperty] public partial int ReverbAmount { get; set; } = ReadEffect(nameof(ReverbAmount), 34, 0, 100);
+    [ObservableProperty] public partial int ReverbTimeMs { get; set; } = ReadEffect(nameof(ReverbTimeMs), 3000, 100, 3000);
+    [ObservableProperty] public partial int StereoWidth { get; set; } = ReadEffect(nameof(StereoWidth), 22, 0, 100);
+
+    partial void OnSurroundChanged(bool value)
+    {
+        _playback.SetSurround(value);
+        if (value)
+            ApplySpatialEffects();
+    }
+
+    partial void OnReverbAmountChanged(int value) => UpdateEffect(_audio.SetReverbAmount, value / 100f);
+    partial void OnReverbTimeMsChanged(int value) => UpdateEffect(_audio.SetReverbTime, value);
+    partial void OnStereoWidthChanged(int value) => UpdateEffect(_audio.SetStereoWidth, value / 100f);
+
+    private void ApplySpatialEffects()
+    {
+        _audio.SetReverbAmount(ReverbAmount / 100f);
+        _audio.SetReverbTime(ReverbTimeMs);
+        _audio.SetStereoWidth(StereoWidth / 100f);
+    }
+
+    private void UpdateEffect(Action<float> setter, float value)
+    {
+        if (Surround)
+            setter(value);
+        _effectsSave.Stop();
+        _effectsSave.Start();
+    }
+
+    private static int ReadEffect(string key, int fallback, int min, int max)
+    {
+        try
+        {
+            return int.TryParse(AppSqliteStore.LoadValue("mobile-fx", key), CultureInfo.InvariantCulture, out var value)
+                ? Math.Clamp(value, min, max) : fallback;
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "读取音效设置失败 {Key}", key);
+            return fallback;
+        }
+    }
+
+    public void FlushEffects()
+    {
+        if (!_effectsSave.IsEnabled)
+            return;
+        _effectsSave.Stop();
+        try
+        {
+            AppSqliteStore.SaveValue("mobile-fx", nameof(ReverbAmount), ReverbAmount.ToString(CultureInfo.InvariantCulture));
+            AppSqliteStore.SaveValue("mobile-fx", nameof(ReverbTimeMs), ReverbTimeMs.ToString(CultureInfo.InvariantCulture));
+            AppSqliteStore.SaveValue("mobile-fx", nameof(StereoWidth), StereoWidth.ToString(CultureInfo.InvariantCulture));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "保存音效设置失败");
+            Notify("音效设置未保存", NotificationType.Warning);
+        }
+    }
+
+    [ObservableProperty] public partial string ImageCacheSize { get; private set; } = "计算中…";
+    [ObservableProperty] public partial string AudioCacheSize { get; private set; } = "计算中…";
+    [ObservableProperty] public partial string? UpdateMessage { get; private set; }
+
+    [RelayCommand] private Task RefreshCacheSizesAsync() => UpdateCachesAsync(null);
+    [RelayCommand] private Task ClearImageCacheAsync() => UpdateCachesAsync(CacheKind.Image);
+    [RelayCommand] private Task ClearAudioCacheAsync() => UpdateCachesAsync(CacheKind.Audio);
+
+    private enum CacheKind { Image, Audio }
+
+    private async Task UpdateCachesAsync(CacheKind? clear)
+    {
+        await _cacheGate.WaitAsync();
+        try
+        {
+            var images = BoundedDiskCachedWebImageLoader.DefaultCacheDirectory;
+            // AppStoragePaths configures SimpleAudio's root. Its analysis files are separate from streams.
+            var streams = Path.Combine(AppStoragePaths.CacheDirectory, "simple-audio-cache", "remote-streams");
+            var (imageBytes, audioBytes) = await Task.Run(() =>
+            {
+                if (clear == CacheKind.Image && Directory.Exists(images))
+                {
+                    foreach (var file in Directory.EnumerateFiles(images))
+                        AppSqliteStore.DeleteFileIfExists(file);
+                }
+                if (clear == CacheKind.Audio)
+                    RemoteAudioCache.CleanupAll();
+                return (CacheBytes(images), CacheBytes(streams));
+            });
+            ImageCacheSize = FormatBytes(imageBytes);
+            AudioCacheSize = FormatBytes(audioBytes);
+            if (clear is not null)
+            {
+                var label = clear == CacheKind.Image ? "图片缓存" : "音频缓存";
+                var remaining = clear == CacheKind.Image ? imageBytes : audioBytes;
+                if (remaining == 0)
+                    Notify($"已清理{label}", NotificationType.Success);
+                else
+                    Notify($"{label}仍有 {FormatBytes(remaining)}，请稍后重试", NotificationType.Warning);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning(ex, "读取或清理移动端缓存失败");
+            ImageCacheSize = AudioCacheSize = "暂时无法读取";
+            Notify("无法访问缓存，请稍后重试", NotificationType.Warning);
+        }
+        finally
+        {
+            _cacheGate.Release();
+        }
+    }
+
+    private static long CacheBytes(string path)
+    {
+        if (!Directory.Exists(path))
+            return 0;
+        long size = 0;
+        foreach (var file in new DirectoryInfo(path).EnumerateFiles())
+        {
+            try { size += file.Length; }
+            catch (FileNotFoundException) { /* The streaming cache can evict files during enumeration. */ }
+        }
+        return size;
+    }
+
+    private static string FormatBytes(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.##} GB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.##} MB",
+        >= 1024 => $"{bytes / 1024d:0.##} KB",
+        _ => $"{bytes} B"
+    };
+
+    private void Notify(string title, NotificationType type) =>
+        _toasts.CreateToast().OfType(type).WithTitle(title).Dismiss().After(TimeSpan.FromSeconds(3)).Queue();
+
+    [RelayCommand]
+    private async Task CheckForUpdates()
+    {
+        UpdateMessage = "正在检查更新…";
+        var result = await _updates.CheckForUpdatesAsync(true);
+        UpdateMessage = result.Message;
+        if (result.State == UpdateCheckState.Unsupported && !_platform.IsHeadlessTest &&
+            (await Releases.GetRecentReleasesAsync(1)).FirstOrDefault() is { } release)
+            UpdateMessage = $"项目最新发布 · {release.Title}（{release.PublishedAt}）\n{result.Message}";
+    }
+}

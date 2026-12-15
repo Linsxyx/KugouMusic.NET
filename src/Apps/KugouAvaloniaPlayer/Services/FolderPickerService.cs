@@ -8,13 +8,6 @@ using Avalonia.Platform.Storage;
 
 namespace KugouAvaloniaPlayer.Services;
 
-public interface IFolderPickerService
-{
-    Task<string?> PickSingleFolderAsync(string title);
-    Task<string?> PickSingleImageFileAsync(string title);
-    Task<IReadOnlyList<string>> PickAudioFilesAsync(string title);
-}
-
 public sealed class FolderPickerService : IFolderPickerService
 {
     private static readonly FilePickerFileType ImageFiles = new("图片文件")

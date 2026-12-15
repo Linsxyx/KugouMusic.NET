@@ -20,7 +20,6 @@ using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.GlobalShortcutService;
 using SimpleAudio;
-using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
@@ -50,14 +49,15 @@ public partial class SettingViewModel : PageViewModelBase
     private static readonly Color DefaultTranslationLyricColor = Color.FromArgb(0xCC, 0xFF, 0xFF, 0xFF);
     private static readonly Color DefaultTaskbarUnplayedColorValue = Color.Parse(DefaultTaskbarUnplayedColor);
     private static readonly Color DefaultTaskbarPlayedColorValue = Color.Parse(DefaultTaskbarPlayedColor);
-    private static readonly VelaSurfaceMaterial[] BottomPlaybackBarMaterialOrder =
+    private static readonly PlaybackBarMaterial[] BottomPlaybackBarMaterialOrder =
     [
-        VelaSurfaceMaterial.LiquidGlass,
-        VelaSurfaceMaterial.GlassCard,
-        VelaSurfaceMaterial.Frosted,
-        VelaSurfaceMaterial.Solid
+        PlaybackBarMaterial.LiquidGlass,
+        PlaybackBarMaterial.GlassCard,
+        PlaybackBarMaterial.Frosted,
+        PlaybackBarMaterial.Solid
     ];
 
+    private readonly PlaybackSettingsService _playbackSettings;
     private readonly INavigationService _navigation;
     private readonly LoginClient _authClient;
     private readonly IKugouDialogManager _dialogManager;
@@ -66,7 +66,7 @@ public partial class SettingViewModel : PageViewModelBase
     private readonly IFolderPickerService _folderPickerService;
     private readonly IGitHubReleaseService _releaseService;
     private readonly KgSessionManager _sessionManager;
-    private readonly IMainWindowService _mainWindowService;
+    private readonly IDesktopMainWindowService _mainWindowService;
     private readonly IDesktopLyricWindowService _desktopLyricWindowService;
     private readonly IMessenger _messenger;
     private readonly ITaskbarLyricsService _taskbarLyricsService;
@@ -250,7 +250,7 @@ public partial class SettingViewModel : PageViewModelBase
         IKugouDialogManager dialogManager, EqSettingsViewModel eqSettingsViewModel, KgSessionManager sessionManager,
         IGlobalShortcutService globalShortcutService, IGitHubReleaseService releaseService,
         IFolderPickerService folderPickerService, IUiPreferencesState uiPreferencesState,
-        IMainWindowService mainWindowService, IMessenger messenger, ITaskbarLyricsService taskbarLyricsService,
+        IDesktopMainWindowService mainWindowService, IMessenger messenger, ITaskbarLyricsService taskbarLyricsService,
         IDesktopLyricWindowService desktopLyricWindowService, INavigationService navigation,
         CloudListeningSyncService cloudListeningSyncService,
         CustomDailyRecommendClient customDailyRecommendClient)
@@ -273,6 +273,7 @@ public partial class SettingViewModel : PageViewModelBase
         _taskbarLyricsService = taskbarLyricsService;
 
         Player = player;
+        _playbackSettings = new PlaybackSettingsService(player);
         EQPresetOptions = EqualizerPresets.Names;
         _eqSettingsViewModel.PresetChanged += SyncEqPreset;
         LyricFontFamilyOptions = AppFontService.LoadSystemFontFamilies();
@@ -692,7 +693,7 @@ public partial class SettingViewModel : PageViewModelBase
         SaveAndNotifyBackgroundSettings();
     }
 
-    private static int ToBottomPlaybackBarMaterialIndex(VelaSurfaceMaterial material)
+    private static int ToBottomPlaybackBarMaterialIndex(PlaybackBarMaterial material)
     {
         var index = Array.IndexOf(BottomPlaybackBarMaterialOrder, material);
         return index >= 0 ? index : 0;
@@ -723,45 +724,35 @@ public partial class SettingViewModel : PageViewModelBase
     {
         if (_isApplyingSettingsSnapshot) return;
 
-        SettingsManager.Settings.EQPreset = value;
-        SettingsManager.Save();
-        Player.UpdateAudioEffects(value, EnableSurround);
+        _playbackSettings.SetEqualizerPreset(value);
     }
 
     partial void OnEnableSurroundChanged(bool value)
     {
         if (_isApplyingSettingsSnapshot) return;
 
-        SettingsManager.Settings.EnableSurround = value;
-        SettingsManager.Save();
-        Player.UpdateAudioEffects(SelectedEQPreset, value);
+        _playbackSettings.SetSurround(value);
     }
 
     partial void OnEnableVolumeNormalizationChanged(bool value)
     {
         if (_isApplyingSettingsSnapshot) return;
 
-        SettingsManager.Settings.EnableVolumeNormalization = value;
-        SettingsManager.Save();
-        Player.SetVolumeNormalizationEnabled(value);
+        _playbackSettings.SetVolumeNormalization(value);
     }
 
     partial void OnEnableSeamlessTransitionChanged(bool value)
     {
         if (_isApplyingSettingsSnapshot) return;
 
-        SettingsManager.Settings.EnableSeamlessTransition = value;
-        SettingsManager.Save();
-        Player.SetSeamlessTransitionEnabled(value);
+        _playbackSettings.SetSeamlessTransition(value);
     }
 
     partial void OnEnableNowPlayingVisualizerChanged(bool value)
     {
         if (_isApplyingSettingsSnapshot) return;
 
-        SettingsManager.Settings.EnableNowPlayingVisualizer = value;
-        SettingsManager.Save();
-        Player.SetNowPlayingVisualizerEnabled(value);
+        _playbackSettings.SetNowPlayingVisualizer(value);
     }
 
     partial void OnSelectedOutputDeviceChanged(AudioOutputDevice? value)
@@ -794,9 +785,7 @@ public partial class SettingViewModel : PageViewModelBase
     {
         if (_isApplyingSettingsSnapshot || value == null) return;
 
-        SettingsManager.Settings.AudioChannelMode = value.Mode;
-        SettingsManager.Save();
-        Player.SetChannelMode(value.Mode);
+        _playbackSettings.SetChannelMode(value.Mode);
         RefreshDeviceChannelSummary();
     }
 

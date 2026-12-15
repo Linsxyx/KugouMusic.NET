@@ -1,0 +1,43 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Style Selector="Button.track-action">
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter" Background="Transparent" Padding="{TemplateBinding Padding}"
+                          HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" />
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Button.track-action:pressed">
+    <Setter Property="Opacity" Value="0.6" />
+  </Style>
+  <Style Selector="Button.player-icon">
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="MinWidth" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.player-icon.liked PathIcon">
+    <Setter Property="Foreground" Value="#FF7092" />
+  </Style>
+  <Style Selector="Button.player-icon.play PathIcon">
+    <Setter Property="Foreground" Value="#241933" />
+  </Style>
+  <Style Selector="Button.player-icon.play">
+    <Setter Property="Width" Value="62" />
+    <Setter Property="Height" Value="62" />
+    <Setter Property="CornerRadius" Value="31" />
+    <Setter Property="Background" Value="White" />
+    <Setter Property="Foreground" Value="#241933" />
+  </Style>
+  <Style Selector="TextBlock.track">
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="TextWrapping" Value="NoWrap" />
+    <Setter Property="MaxLines" Value="1" />
+  </Style>
+</Styles>

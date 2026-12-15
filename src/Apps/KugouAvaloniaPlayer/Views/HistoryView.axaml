@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="using:KugouAvaloniaPlayer.Views"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -305,7 +306,7 @@
                                                    FontFeatures="+tnum"
                                                    VerticalAlignment="Center"
                                                    Foreground="{DynamicResource VelaForegroundBrush}" />
-                                        <vela:VelaBadge Tone="{Binding ListenedMetric.DeltaTone}"
+                                        <vela:VelaBadge Tone="{Binding ListenedMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
                                                         Size="Small"
                                                         IsPill="True"
                                                         VerticalAlignment="Center"
@@ -446,28 +447,28 @@
                                                      Suffix="{Binding ListenedMetric.Suffix}"
                                                      Decimals="{Binding ListenedMetric.Decimals}"
                                                      Delta="{Binding ListenedMetric.Delta}"
-                                                     DeltaTone="{Binding ListenedMetric.DeltaTone}"
+                                                     DeltaTone="{Binding ListenedMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
                                                      Caption="{Binding ListenedMetric.Caption}" />
                                 <vela:VelaMetricCard Label="{Binding PlaysMetric.Label}"
                                                      Value="{Binding PlaysMetric.Value}"
                                                      Suffix="{Binding PlaysMetric.Suffix}"
                                                      Decimals="{Binding PlaysMetric.Decimals}"
                                                      Delta="{Binding PlaysMetric.Delta}"
-                                                     DeltaTone="{Binding PlaysMetric.DeltaTone}"
+                                                     DeltaTone="{Binding PlaysMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
                                                      Caption="{Binding PlaysMetric.Caption}" />
                                 <vela:VelaMetricCard Label="{Binding SongsMetric.Label}"
                                                      Value="{Binding SongsMetric.Value}"
                                                      Suffix="{Binding SongsMetric.Suffix}"
                                                      Decimals="{Binding SongsMetric.Decimals}"
                                                      Delta="{Binding SongsMetric.Delta}"
-                                                     DeltaTone="{Binding SongsMetric.DeltaTone}"
+                                                     DeltaTone="{Binding SongsMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
                                                      Caption="{Binding SongsMetric.Caption}" />
                                 <vela:VelaMetricCard Label="{Binding ArtistsMetric.Label}"
                                                      Value="{Binding ArtistsMetric.Value}"
                                                      Suffix="{Binding ArtistsMetric.Suffix}"
                                                      Decimals="{Binding ArtistsMetric.Decimals}"
                                                      Delta="{Binding ArtistsMetric.Delta}"
-                                                     DeltaTone="{Binding ArtistsMetric.DeltaTone}"
+                                                     DeltaTone="{Binding ArtistsMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
                                                      Caption="{Binding ArtistsMetric.Caption}" />
                             </UniformGrid>
 
@@ -484,7 +485,7 @@
                                     <Viewbox Stretch="Uniform"
                                              StretchDirection="DownOnly"
                                              HorizontalAlignment="Center">
-                                        <charts:VelaActivityHeatmap Entries="{Binding HeatmapEntries}"
+                                        <charts:VelaActivityHeatmap Entries="{Binding HeatmapEntries, Converter={x:Static views:HistoryView.ChartConverter}}"
                                                                     Weeks="{Binding HeatmapWeeks}"
                                                                     CellSize="{Binding HeatmapCellSize}"
                                                                     CellGap="{Binding HeatmapCellGap}"
@@ -645,7 +646,7 @@
                                         </Grid>
                                         <charts:VelaBarChart Grid.Row="1"
                                                              Height="216"
-                                                             Data="{Binding HourlyData}"
+                                                             Data="{Binding HourlyData, Converter={x:Static views:HistoryView.ChartConverter}}"
                                                              LabelStride="3"
                                                              ValueFormatter="{Binding HourlyValueFormatter}"
                                                              AxisLabelFormatter="{Binding HourlyAxisFormatter}" />
