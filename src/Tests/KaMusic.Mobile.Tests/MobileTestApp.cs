@@ -25,8 +25,10 @@ public sealed class MobileTestApp : MobileApp
         base.Initialize();
     }
 
-    private sealed class TestPlatform : DefaultMobilePlatformServices
+    internal sealed class TestPlatform : DefaultMobilePlatformServices
     {
+        public bool? DarkSystemBarBackground { get; private set; }
+        public override void SyncSystemBars(bool isDarkTheme) => DarkSystemBarBackground = isDarkTheme;
         public override string DataDirectory { get; } = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
         public override bool IsHeadlessTest => true;
         public override bool IsAudioEnabled => true;

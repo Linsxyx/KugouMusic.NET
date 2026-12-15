@@ -20,7 +20,16 @@ public partial class PreviewWindow : Window
         new("Tablet", 768, 1024, 24, 20)
     ];
 
-    public PreviewWindow(MobileMainView view) : this() => Screen.Content = view;
+    public PreviewWindow(MobileMainView view) : this()
+    {
+        Screen.Content = view;
+        var tabs = view.GetControl<VelaBottomTabBar>("BottomTabBar");
+        var sheet = view.GetControl<VelaExpandableSheet>("PlayerSheet");
+        ToggleTabs[!IsEnabledProperty] = tabs[!IsVisibleProperty];
+        ToggleTabs.Click += (_, _) => tabs.SetCurrentValue(VelaBottomTabBar.IsMinimizedProperty, !tabs.IsMinimized);
+        TogglePlayer[!IsEnabledProperty] = sheet[!VelaExpandableSheet.IsSheetVisibleProperty];
+        TogglePlayer.Click += (_, _) => sheet.Toggle();
+    }
 
     public PreviewWindow()
     {

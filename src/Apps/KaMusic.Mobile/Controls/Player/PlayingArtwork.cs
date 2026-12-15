@@ -1,24 +1,20 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Media;
 using Vela.Avalonia.Motion;
 
 namespace KaMusic.Mobile.Controls.Player;
 
-public sealed class PlayingArtwork : Border
+public sealed class PlayingArtwork : Decorator
 {
     public static readonly StyledProperty<bool> IsPlayingProperty =
         AvaloniaProperty.Register<PlayingArtwork, bool>(nameof(IsPlaying));
 
     private const double PausedScale = 0.92;
-    private readonly ScaleTransform _scale = new(PausedScale, PausedScale);
     private readonly SpringChannel _spring = new(PausedScale, VelaMotionTokens.Springs.Gentle);
     private readonly SpringRunner _runner;
 
     public PlayingArtwork()
     {
-        RenderTransform = _scale;
-        RenderTransformOrigin = RelativePoint.Center;
         _runner = new SpringRunner(this, OnTick);
         DetachedFromVisualTree += (_, _) => _runner.Stop();
     }
@@ -39,7 +35,7 @@ public sealed class PlayingArtwork : Border
         if (VelaMotionOptions.ReducedMotion || !IsEffectivelyVisible)
         {
             _spring.Jump(target);
-            _scale.ScaleX = _scale.ScaleY = target;
+            InvalidateArrange();
             return;
         }
 
@@ -47,10 +43,19 @@ public sealed class PlayingArtwork : Border
         _runner.Wake();
     }
 
+    // The sheet interpolates the anchor's layout bounds. A Viewbox or a
+    // render transform would leave it measuring the unscaled cover.
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        var side = Math.Min(400, Math.Min(finalSize.Width, finalSize.Height)) * _spring.Value;
+        Child?.Arrange(new Rect((finalSize.Width - side) / 2, (finalSize.Height - side) / 2, side, side));
+        return finalSize;
+    }
+
     private bool OnTick(double elapsed)
     {
         var active = _spring.Step(elapsed);
-        _scale.ScaleX = _scale.ScaleY = _spring.Value;
+        InvalidateArrange();
         return active;
     }
 }

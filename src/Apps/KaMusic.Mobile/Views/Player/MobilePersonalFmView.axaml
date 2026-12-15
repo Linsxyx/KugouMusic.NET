@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:views="using:KaMusic.Mobile.Views"
              xmlns:asyncImageLoader="using:AsyncImageLoader"
              xmlns:icons="using:KaMusic.Mobile.Controls"
@@ -9,151 +10,162 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Player/PlayerStyles.axaml" />
   </UserControl.Styles>
-  <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Classes="mobile-page">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Classes="heading" Text="漫游" VerticalAlignment="Center" />
-        <Button Grid.Column="1" Classes="ghost" Height="44" IsVisible="{Binding CanUsePersonalFm}"
-                IsEnabled="{Binding CanEditFmConfiguration}" Command="{Binding CyclePersonalFmModeCommand}"
-                Content="{Binding FmModeShortLabel, StringFormat='切换模式 · {0}'}" />
-      </Grid>
-      <ThemeVariantScope RequestedThemeVariant="Dark">
-        <Border CornerRadius="28" ClipToBounds="True">
-          <Border.Background>
-            <LinearGradientBrush StartPoint="0%,0%" EndPoint="78%,100%">
-              <GradientStop Offset="0" Color="#42296A" />
-              <GradientStop Offset="0.46" Color="#AA6090" />
-              <GradientStop Offset="1" Color="#242143" />
-            </LinearGradientBrush>
-          </Border.Background>
-          <Grid>
-            <player:AmbientCover Artwork="{Binding #FmArtwork.Source}" />
-            <Border>
-              <Border.Background>
-                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                  <GradientStop Offset="0" Color="#550E061B" />
-                  <GradientStop Offset="0.42" Color="#26120923" />
-                  <GradientStop Offset="1" Color="#C2110B22" />
-                </LinearGradientBrush>
-              </Border.Background>
-            </Border>
-            <StackPanel Margin="18,18,18,22" Spacing="12">
-              <Grid ColumnDefinitions="Auto,*,Auto">
-                <PathIcon Width="17" Height="17" Data="{x:Static icons:MobileIcons.Radio}" Foreground="White" />
-                <TextBlock Grid.Column="1" Margin="8,0" Text="私人 FM" Foreground="White" FontWeight="Bold" />
-                <TextBlock Grid.Column="2" Text="{Binding FmCardTagline}" FontSize="12" Foreground="#CAFFFFFF" VerticalAlignment="Center" />
-              </Grid>
+  <Grid RowDefinitions="Auto,*">
+    <v:VelaNavigationBar Title="漫游" DisplayMode="LargeTitle" UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+                         ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}">
+      <v:VelaNavigationBar.TrailingContent>
+        <Grid>
+          <Button Classes="ghost" Height="44" CornerRadius="22" IsVisible="{Binding CanUsePersonalFm}"
+                  IsEnabled="{Binding CanEditFmConfiguration}" Command="{Binding CyclePersonalFmModeCommand}"
+                  Content="{Binding FmModeShortLabel, StringFormat='切换模式 · {0}'}" />
+          <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"
+                  IsVisible="{Binding !CanUsePersonalFm}" AutomationProperties.Name="均衡器"
+                  Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenEqualizerCommand}">
+            <PathIcon Width="20" Height="20" Data="{DynamicResource VelaIconSliders}" />
+          </Button>
+        </Grid>
+      </v:VelaNavigationBar.TrailingContent>
+    </v:VelaNavigationBar>
+    <ScrollViewer x:Name="TabScroll" Grid.Row="1" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
+      <StackPanel Classes="mobile-page">
+        <ThemeVariantScope RequestedThemeVariant="Dark">
+          <Border CornerRadius="28" ClipToBounds="True">
+            <Border.Background>
+              <LinearGradientBrush StartPoint="0%,0%" EndPoint="78%,100%">
+                <GradientStop Offset="0" Color="#42296A" />
+                <GradientStop Offset="0.46" Color="#AA6090" />
+                <GradientStop Offset="1" Color="#242143" />
+              </LinearGradientBrush>
+            </Border.Background>
+            <Grid>
+              <player:AmbientCover Artwork="{Binding #FmArtwork.Source}" />
+              <Border>
+                <Border.Background>
+                  <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                    <GradientStop Offset="0" Color="#550E061B" />
+                    <GradientStop Offset="0.42" Color="#26120923" />
+                    <GradientStop Offset="1" Color="#C2110B22" />
+                  </LinearGradientBrush>
+                </Border.Background>
+              </Border>
+              <StackPanel Margin="18,18,18,22" Spacing="12">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                  <PathIcon Width="17" Height="17" Data="{x:Static icons:MobileIcons.Radio}" Foreground="White" />
+                  <TextBlock Grid.Column="1" Margin="8,0" Text="私人 FM" Foreground="White" FontWeight="Bold" />
+                  <TextBlock Grid.Column="2" Text="{Binding FmCardTagline}" FontSize="12" Foreground="#CAFFFFFF" VerticalAlignment="Center" />
+                </Grid>
 
-              <Grid Height="198">
-                <Ellipse Width="220" Height="220" Stroke="#23FFFFFF" StrokeThickness="1" VerticalAlignment="Center" />
-                <Ellipse Width="196" Height="196" Stroke="#38FFFFFF" StrokeThickness="1" VerticalAlignment="Center" />
-                <Border Width="174" Height="174" CornerRadius="28" Background="#30241544" BoxShadow="0 10 24 0 #44000000">
-                  <Border CornerRadius="28" ClipToBounds="True">
+                <Grid Height="198">
+                  <Ellipse Width="220" Height="220" Stroke="#23FFFFFF" StrokeThickness="1" VerticalAlignment="Center" />
+                  <Ellipse Width="196" Height="196" Stroke="#38FFFFFF" StrokeThickness="1" VerticalAlignment="Center" />
+                  <Border Width="174" Height="174" CornerRadius="28" Background="#30241544" BoxShadow="0 10 24 0 #44000000">
+                    <Border CornerRadius="28" ClipToBounds="True">
+                      <Grid>
+                        <PathIcon Width="78" Height="78" Data="{x:Static icons:MobileIcons.Radio}" Foreground="#BFFFFFFF" />
+                        <Image x:Name="FmArtwork" Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding CurrentFmPreviewSong?.Cover}" />
+                      </Grid>
+                    </Border>
+                  </Border>
+                </Grid>
+                <StackPanel Spacing="5">
+                  <TextBlock x:Name="FmTitle" Classes="track" Text="{Binding CurrentFmPreviewSong?.DisplayTitle}"
+                             IsVisible="{Binding CurrentFmPreviewSong, Converter={x:Static ObjectConverters.IsNotNull}}"
+                             FontSize="22" FontWeight="Bold" Foreground="White" TextAlignment="Center" />
+                  <TextBlock Classes="track" Text="{Binding FmCardTitle}" FontSize="22" FontWeight="Bold" Foreground="White" TextAlignment="Center"
+                             IsVisible="{Binding CurrentFmPreviewSong, Converter={x:Static ObjectConverters.IsNull}}" />
+                  <TextBlock Classes="track" Text="{Binding CurrentFmPreviewSong?.Singer}" Foreground="#CEFFFFFF" TextAlignment="Center"
+                             IsVisible="{Binding CurrentFmPreviewSong, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                  <TextBlock Classes="track" Text="{Binding FmCardSubtitle}" Foreground="#CEFFFFFF" TextAlignment="Center"
+                             IsVisible="{Binding CurrentFmPreviewSong, Converter={x:Static ObjectConverters.IsNull}}" />
+                  <TextBlock x:Name="FmLyric" Classes="track" Text="{Binding Player.CurrentLyricLine?.Content}"
+                             IsVisible="{Binding IsFmActive}" Foreground="White" TextAlignment="Center" Margin="0,6" />
+                </StackPanel>
+
+                <Button Classes="primary" Content="登录并开启漫游" Height="48" CornerRadius="24" HorizontalAlignment="Center"
+                        IsVisible="{Binding ShowFmLoginState}" Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}" />
+                <TextBlock Text="正在更新私人 FM…" Foreground="White" IsVisible="{Binding IsFmLoading}" TextAlignment="Center" />
+                <StackPanel Spacing="6" IsVisible="{Binding ShowFmEmptyState}">
+                  <TextBlock Text="{Binding FmEmptyText}" Foreground="White" TextAlignment="Center" />
+                  <Button Classes="primary" Height="48" CornerRadius="24" HorizontalAlignment="Center" Content="重新获取"
+                          Command="{Binding RefreshPersonalFmCommand}" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding ShowFmControls}">
+                  <Button Classes="primary" Height="48" CornerRadius="24" HorizontalAlignment="Center" IsVisible="{Binding !IsFmActive}"
+                          Command="{Binding PlayPersonalFmCommand}" Content="开启漫游" />
+                  <Grid ColumnDefinitions="*,*,*,*" IsVisible="{Binding IsFmActive}">
+                    <Button Classes="ghost player-icon" Command="{Binding DislikePersonalFmCommand}" AutomationProperties.Name="不喜欢并跳过">
+                      <PathIcon Data="{x:Static player:PlayerIcons.Trash}" Width="21" Height="22" />
+                    </Button>
+                    <Button Grid.Column="1" Classes="ghost player-icon play" Command="{Binding PlayPersonalFmCommand}" AutomationProperties.Name="播放或暂停私人 FM">
+                      <PathIcon Data="{Binding IsFmPlaying, Converter={x:Static player:PlayerIcons.PlayPause}}" Width="24" Height="26" />
+                    </Button>
+                    <Button Grid.Column="2" Classes="ghost player-icon" Command="{Binding Player.PlayNextCommand}" AutomationProperties.Name="下一首私人 FM">
+                      <PathIcon Data="{x:Static player:PlayerIcons.Next}" Width="22" Height="22" />
+                    </Button>
+                    <Button Grid.Column="3" Classes="ghost player-icon" Classes.liked="{Binding Player.IsLiked}"
+                            Command="{Binding Player.ToggleLikeCommand}" AutomationProperties.Name="喜欢或取消喜欢">
+                      <PathIcon Data="{Binding Player.IsLiked, Converter={x:Static player:PlayerIcons.Favorite}}" Width="24" Height="22" />
+                    </Button>
+                  </Grid>
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+          </Border>
+        </ThemeVariantScope>
+
+        <Grid ColumnDefinitions="*,Auto">
+          <Button x:Name="DailyPage" Classes="ghost" Height="44" Padding="0" Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="今日推荐" FontSize="21" FontWeight="Bold" />
+              <PathIcon Width="10" Height="14" Data="M2 0L10 8L2 16L0 14L6 8L0 2Z" Opacity="0.7" />
+            </StackPanel>
+          </Button>
+          <Button x:Name="PlayAll" Grid.Column="1" Classes="secondary" CornerRadius="22" Height="44" Click="OnPlayAll"
+                  IsEnabled="{Binding !!Songs.Count}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="13" Height="14" />
+              <TextBlock Text="播放全部" />
+            </StackPanel>
+          </Button>
+        </Grid>
+        <TextBlock Classes="caption track" Text="{Binding DailyRecommendSubtitle}" Margin="0,-10,0,0" />
+        <ListBox x:Name="Recommendations" Height="184" Margin="-4,0" ItemsSource="{Binding Songs}" IsVisible="{Binding !!Songs.Count}"
+                 Padding="0" Background="Transparent" BorderThickness="0"
+                 ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem">
+              <Setter Property="Padding" Value="0" />
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <VirtualizingStackPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SongItem">
+              <Button Classes="ghost" Padding="5" Command="{Binding $parent[ListBox].((vm:DailyRecommendViewModel)DataContext).PlaySongCommand}"
+                      CommandParameter="{Binding}">
+                <StackPanel Width="122" Spacing="4">
+                  <Border Height="122" Background="{DynamicResource VelaAccentSubtleBrush}" CornerRadius="16" ClipToBounds="True">
                     <Grid>
-                      <PathIcon Width="78" Height="78" Data="{x:Static icons:MobileIcons.Radio}" Foreground="#BFFFFFFF" />
-                      <Image x:Name="FmArtwork" Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding CurrentFmPreviewSong?.Cover}" />
+                      <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding Cover}" />
+                      <Border Height="28" Width="28" Margin="8" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                              Background="#990E0819" CornerRadius="14">
+                        <PathIcon Width="11" Height="12" Foreground="White" Data="{x:Static player:PlayerIcons.Play}" />
+                      </Border>
                     </Grid>
                   </Border>
-                </Border>
-              </Grid>
-              <StackPanel Spacing="5">
-                <TextBlock x:Name="FmTitle" Classes="track" Text="{Binding CurrentFmPreviewSong?.DisplayTitle}"
-                           IsVisible="{Binding CurrentFmPreviewSong, Converter={x:Static ObjectConverters.IsNotNull}}"
-                           FontSize="22" FontWeight="Bold" Foreground="White" TextAlignment="Center" />
-                <TextBlock Classes="track" Text="{Binding FmCardTitle}" FontSize="22" FontWeight="Bold" Foreground="White" TextAlignment="Center"
-                           IsVisible="{Binding CurrentFmPreviewSong, Converter={x:Static ObjectConverters.IsNull}}" />
-                <TextBlock Classes="track" Text="{Binding CurrentFmPreviewSong?.Singer}" Foreground="#CEFFFFFF" TextAlignment="Center"
-                           IsVisible="{Binding CurrentFmPreviewSong, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                <TextBlock Classes="track" Text="{Binding FmCardSubtitle}" Foreground="#CEFFFFFF" TextAlignment="Center"
-                           IsVisible="{Binding CurrentFmPreviewSong, Converter={x:Static ObjectConverters.IsNull}}" />
-                <TextBlock x:Name="FmLyric" Classes="track" Text="{Binding Player.CurrentLyricLine?.Content}"
-                           IsVisible="{Binding IsFmActive}" Foreground="White" TextAlignment="Center" Margin="0,6" />
-              </StackPanel>
-
-              <Button Classes="primary" Content="登录并开启漫游" Height="48" CornerRadius="24" HorizontalAlignment="Center"
-                      IsVisible="{Binding ShowFmLoginState}" Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}" />
-              <TextBlock Text="正在更新私人 FM…" Foreground="White" IsVisible="{Binding IsFmLoading}" TextAlignment="Center" />
-              <StackPanel Spacing="6" IsVisible="{Binding ShowFmEmptyState}">
-                <TextBlock Text="{Binding FmEmptyText}" Foreground="White" TextAlignment="Center" />
-                <Button Classes="primary" Height="48" CornerRadius="24" HorizontalAlignment="Center" Content="重新获取"
-                        Command="{Binding RefreshPersonalFmCommand}" />
-              </StackPanel>
-              <StackPanel IsVisible="{Binding ShowFmControls}">
-                <Button Classes="primary" Height="48" CornerRadius="24" HorizontalAlignment="Center" IsVisible="{Binding !IsFmActive}"
-                        Command="{Binding PlayPersonalFmCommand}" Content="开启漫游" />
-                <Grid ColumnDefinitions="*,*,*,*" IsVisible="{Binding IsFmActive}">
-                  <Button Classes="ghost player-icon" Command="{Binding DislikePersonalFmCommand}" AutomationProperties.Name="不喜欢并跳过">
-                    <PathIcon Data="{x:Static player:PlayerIcons.Trash}" Width="21" Height="22" />
-                  </Button>
-                  <Button Grid.Column="1" Classes="ghost player-icon play" Command="{Binding PlayPersonalFmCommand}" AutomationProperties.Name="播放或暂停私人 FM">
-                    <PathIcon Data="{Binding IsFmPlaying, Converter={x:Static player:PlayerIcons.PlayPause}}" Width="24" Height="26" />
-                  </Button>
-                  <Button Grid.Column="2" Classes="ghost player-icon" Command="{Binding Player.PlayNextCommand}" AutomationProperties.Name="下一首私人 FM">
-                    <PathIcon Data="{x:Static player:PlayerIcons.Next}" Width="22" Height="22" />
-                  </Button>
-                  <Button Grid.Column="3" Classes="ghost player-icon" Classes.liked="{Binding Player.IsLiked}"
-                          Command="{Binding Player.ToggleLikeCommand}" AutomationProperties.Name="喜欢或取消喜欢">
-                    <PathIcon Data="{Binding Player.IsLiked, Converter={x:Static player:PlayerIcons.Favorite}}" Width="24" Height="22" />
-                  </Button>
-                </Grid>
-              </StackPanel>
-            </StackPanel>
-          </Grid>
-        </Border>
-      </ThemeVariantScope>
-
-      <Grid ColumnDefinitions="*,Auto">
-        <Button x:Name="DailyPage" Classes="ghost" Height="44" Padding="0" Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}">
-          <StackPanel Orientation="Horizontal" Spacing="8">
-            <TextBlock Text="今日推荐" FontSize="21" FontWeight="Bold" />
-            <PathIcon Width="10" Height="14" Data="M2 0L10 8L2 16L0 14L6 8L0 2Z" Opacity="0.7" />
-          </StackPanel>
-        </Button>
-        <Button x:Name="PlayAll" Grid.Column="1" Classes="secondary" CornerRadius="22" Height="44" Click="OnPlayAll"
-                IsEnabled="{Binding !!Songs.Count}">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="13" Height="14" />
-            <TextBlock Text="播放全部" />
-          </StackPanel>
-        </Button>
-      </Grid>
-      <TextBlock Classes="caption track" Text="{Binding DailyRecommendSubtitle}" Margin="0,-10,0,0" />
-      <ListBox x:Name="Recommendations" Height="184" Margin="-4,0" ItemsSource="{Binding Songs}" IsVisible="{Binding !!Songs.Count}"
-               Padding="0" Background="Transparent" BorderThickness="0"
-               ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled">
-        <ListBox.Styles>
-          <Style Selector="ListBoxItem">
-            <Setter Property="Padding" Value="0" />
-          </Style>
-        </ListBox.Styles>
-        <ListBox.ItemsPanel>
-          <ItemsPanelTemplate>
-            <VirtualizingStackPanel Orientation="Horizontal" />
-          </ItemsPanelTemplate>
-        </ListBox.ItemsPanel>
-        <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:SongItem">
-            <Button Classes="ghost" Padding="5" Command="{Binding $parent[ListBox].((vm:DailyRecommendViewModel)DataContext).PlaySongCommand}"
-                    CommandParameter="{Binding}">
-              <StackPanel Width="122" Spacing="4">
-                <Border Height="122" Background="{DynamicResource VelaAccentSubtleBrush}" CornerRadius="16" ClipToBounds="True">
-                  <Grid>
-                    <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding Cover}" />
-                    <Border Height="28" Width="28" Margin="8" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                            Background="#990E0819" CornerRadius="14">
-                      <PathIcon Width="11" Height="12" Foreground="White" Data="{x:Static player:PlayerIcons.Play}" />
-                    </Border>
-                  </Grid>
-                </Border>
-                <TextBlock Classes="track" Text="{Binding DisplayTitle}" FontWeight="SemiBold" />
-                <TextBlock Classes="caption track" Text="{Binding Singer}" FontSize="12" />
-              </StackPanel>
-            </Button>
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
-      <Button Classes="ghost row" Content="刷新今日推荐" Height="48" IsVisible="{Binding !Songs.Count}"
-              IsEnabled="{Binding !IsDailyRecommendationsLoading}" Command="{Binding RefreshDailyRecommendationsCommand}" />
-    </StackPanel>
-  </ScrollViewer>
+                  <TextBlock Classes="track" Text="{Binding DisplayTitle}" FontWeight="SemiBold" />
+                  <TextBlock Classes="caption track" Text="{Binding Singer}" FontSize="12" />
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button Classes="ghost row" Content="刷新今日推荐" Height="48" IsVisible="{Binding !Songs.Count}"
+                IsEnabled="{Binding !IsDailyRecommendationsLoading}" Command="{Binding RefreshDailyRecommendationsCommand}" />
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

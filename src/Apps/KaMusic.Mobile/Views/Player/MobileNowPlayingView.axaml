@@ -3,7 +3,6 @@
              xmlns:views="using:KaMusic.Mobile.Views"
              xmlns:player="using:KaMusic.Mobile.Controls.Player"
              xmlns:icons="using:KaMusic.Mobile.Controls"
-             xmlns:asyncImageLoader="using:AsyncImageLoader"
              xmlns:lyrics="using:AvaloniaLyrics"
              xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
@@ -53,7 +52,7 @@
       </Border>
 
       <Border IsVisible="{Binding #LyricsTab.IsSelected}" Background="#380B0814" IsHitTestVisible="False" />
-      <v:VelaSafeArea Edges="Bottom">
+      <v:VelaSafeArea Edges="Vertical">
         <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16,8,16,16" MaxWidth="580">
           <Border Width="38" Height="4" CornerRadius="2" Background="#62FFFFFF" HorizontalAlignment="Center" />
           <Grid Grid.Row="1" ColumnDefinitions="44,*,44" Margin="0,4,0,0">
@@ -81,17 +80,17 @@
             </v:VelaSegmentedControl>
 
             <Grid x:Name="ArtworkStage" Grid.Row="1" RowDefinitions="*,Auto,Auto" IsVisible="{Binding !#LyricsTab.IsSelected}">
-              <Viewbox Stretch="Uniform" StretchDirection="DownOnly" Margin="0,12,0,10">
-                <player:PlayingArtwork Width="400" Height="400" Margin="10" IsPlaying="{Binding Player.IsPlayingAudio}"
-                                       BoxShadow="0 12 30 0 #52000000" CornerRadius="28" Background="#24FFFFFF">
+              <player:PlayingArtwork Margin="8,16,8,14" IsPlaying="{Binding Player.IsPlayingAudio}">
+                <Border BoxShadow="0 12 30 0 #52000000" CornerRadius="28" Background="#24FFFFFF"
+                        v:VelaExpandableSheet.IsSharedAnchor="{Binding #CoverTab.IsSelected}">
                   <Border CornerRadius="28" ClipToBounds="True">
                     <Grid>
                       <PathIcon Width="90" Height="90" Opacity="0.38" Data="{x:Static icons:MobileIcons.Radio}" />
-                      <Image x:Name="Artwork" Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding Player.CurrentPlayingSong?.Cover}" />
+                      <Image x:Name="Artwork" Stretch="UniformToFill" Source="{Binding $parent[views:MobileMainView].TrackCover.Source}" />
                     </Grid>
                   </Border>
-                </player:PlayingArtwork>
-              </Viewbox>
+                </Border>
+              </player:PlayingArtwork>
               <Grid Grid.Row="1" ColumnDefinitions="*,48" Margin="2,0,0,8">
                 <StackPanel VerticalAlignment="Center">
                   <TextBlock x:Name="SongTitle" Classes="track" Text="{Binding Player.CurrentPlayingSong?.DisplayTitle, TargetNullValue=暂无播放}"
@@ -144,8 +143,18 @@
                 </lyrics:LyricView.IsActive>
               </lyrics:LyricView>
               <TextBlock Text="暂无歌词" IsVisible="{Binding !Player.RenderLyricLines.Count}" HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.72" />
-              <Button Grid.Row="1" Classes="ghost" Content="{Binding CurrentLyricDisplayModeText}" Command="{Binding ToggleLyricDisplayModeCommand}"
-                      Height="44" HorizontalAlignment="Center" CornerRadius="22" Background="#19FFFFFF" />
+              <StackPanel Grid.Row="1" HorizontalAlignment="Center" Orientation="Horizontal" Spacing="12">
+                <!-- Give the morph a visible endpoint even when the main artwork is out of layout. -->
+                <Border Width="56" Height="56" CornerRadius="28" ClipToBounds="True" Background="#24FFFFFF"
+                        v:VelaExpandableSheet.IsSharedAnchor="{Binding #LyricsTab.IsSelected}">
+                  <Grid>
+                    <PathIcon Width="24" Height="24" Data="{x:Static icons:MobileIcons.Radio}" />
+                    <Image Source="{Binding #Artwork.Source}" Stretch="UniformToFill" />
+                  </Grid>
+                </Border>
+                <Button Classes="ghost" Content="{Binding CurrentLyricDisplayModeText}" Command="{Binding ToggleLyricDisplayModeCommand}"
+                        Height="44" VerticalAlignment="Center" CornerRadius="22" Background="#19FFFFFF" />
+              </StackPanel>
             </Grid>
           </Grid>
 

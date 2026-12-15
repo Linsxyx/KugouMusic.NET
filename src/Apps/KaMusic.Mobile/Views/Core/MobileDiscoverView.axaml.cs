@@ -40,4 +40,10 @@ public partial class MobileDiscoverView : UserControl
         if (this.FindAncestorOfType<MobileMainView>() is { } view)
             view.Shell.SelectedTabIndex = 1;
     }
+
+    private void OpenProfile(object? sender, RoutedEventArgs e)
+    {
+        if (this.FindAncestorOfType<MobileMainView>() is { } view)
+            view.Shell.SelectedTabIndex = 3;
+    }
 }

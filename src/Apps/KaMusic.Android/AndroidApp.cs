@@ -19,7 +19,9 @@ public sealed class AndroidApp(IntPtr handle, JniHandleOwnership ownership)
         MobileApp.ConfigurePlatform(AndroidPlatformServices.Instance);
         // MobileMainView already applies insets to its header and bottom bar.
         TopLevel.AutoSafeAreaPaddingProperty.OverrideDefaultValue<MobileMainView>(false);
-        return base.CustomizeAppBuilder(builder).WithInterFont();
+        return base.CustomizeAppBuilder(builder)
+            .WithInterFont()
+            .With(AndroidFontConfiguration.CreateOptions());
     }
 
     public override void OnTerminate()

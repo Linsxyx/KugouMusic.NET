@@ -4,8 +4,8 @@ using Android.Content.PM;
 using Android.OS;
 using Android.Views;
 using Avalonia.Android;
-using Avalonia.Styling;
 using KaMusic.Android.Services;
+using KaMusic.Mobile;
 
 namespace KaMusic.Android;
 
@@ -21,7 +21,16 @@ public sealed class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         Platform.Attach(this);
-        SetSystemBars(Avalonia.Application.Current?.ActualThemeVariant == ThemeVariant.Dark);
+        (Avalonia.Application.Current as MobileApp)?.SyncSystemBars();
+    }
+
+    public override void OnWindowFocusChanged(bool hasFocus)
+    {
+        base.OnWindowFocusChanged(hasFocus);
+        // The first inset dispatch can precede Avalonia's display scaling on
+        // cold start. Re-read the system bars once the surface has focus.
+        if (hasFocus)
+            Window?.DecorView.RequestApplyInsets();
     }
 
     protected override void OnPause()

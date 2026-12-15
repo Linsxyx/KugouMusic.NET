@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
+using Vela.Avalonia.Tokens;
 
 namespace KaMusic.Mobile.Services;
 
@@ -96,7 +97,8 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
     {
         var bar = new VelaNavigationBar
         {
-            Title = page.DisplayName, ShowBackButton = true, ApplyTopSafeArea = false,
+            Title = page.DisplayName, ShowBackButton = true,
+            UseGlassChrome = true, SurfaceMaterial = VelaSurfaceMaterial.LiquidGlass,
             BackCommand = new RelayCommand(() => PopPage())
         };
         DockPanel.SetDock(bar, Dock.Top);
@@ -107,8 +109,11 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
             Children =
             {
                 bar,
-                new ContentControl
+                new VelaSafeArea
                 {
+                    Classes = { "detail" },
+                    Edges = VelaSafeAreaEdges.Bottom,
+                    AvoidKeyboard = true,
                     Content = model,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     VerticalContentAlignment = VerticalAlignment.Stretch

@@ -11,19 +11,26 @@
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
-  <Grid>
-    <v:VelaPullToRefresh IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding RefreshDiscoveryCommand}"
+  <Grid RowDefinitions="Auto,*">
+    <v:VelaNavigationBar Title="发现" DisplayMode="LargeTitle" UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+                         ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}"
+                         IsVisible="{Binding !IsShowingSongs}">
+      <v:VelaNavigationBar.TrailingContent>
+        <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"
+                Click="OpenProfile" AutomationProperties.Name="我的账户">
+          <Grid>
+            <PathIcon Width="21" Height="21" Data="{DynamicResource VelaIconUser}" />
+            <Border Width="36" Height="36" CornerRadius="18" ClipToBounds="True">
+              <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding $parent[views:MobileMainView].Shell.Profile.UserAvatar}" />
+            </Border>
+          </Grid>
+        </Button>
+      </v:VelaNavigationBar.TrailingContent>
+    </v:VelaNavigationBar>
+    <v:VelaPullToRefresh Grid.Row="1" IsVisible="{Binding !IsShowingSongs}" RefreshCommand="{Binding RefreshDiscoveryCommand}"
                          IsRefreshing="{Binding IsLoading, Mode=OneWay}">
-      <ScrollViewer>
-        <StackPanel Margin="18,16,18,28" Spacing="16">
-          <Button Classes="secondary row" CornerRadius="26" Padding="16,8" AutomationProperties.Name="打开搜索"
-                  Command="{Binding $parent[views:MobileMainView].Shell.OpenSearchCommand}">
-            <StackPanel Spacing="10" Orientation="Horizontal">
-              <PathIcon Width="18" Height="18"
-                        Data="M10 1A9 9 0 1 0 15.5 17.1L21 22.6L22.6 21L17.1 15.5A9 9 0 0 0 10 1Z M10 3A7 7 0 1 1 10 17A7 7 0 1 1 10 3Z" />
-              <TextBlock Text="搜索歌曲、歌手、歌单或专辑" Classes="byline" VerticalAlignment="Center" />
-            </StackPanel>
-          </Button>
+      <ScrollViewer x:Name="TabScroll" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
+        <StackPanel Spacing="16">
           <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
             <v:VelaGlassCard Padding="0" CornerRadius="22" HorizontalContentAlignment="Stretch" BlurBackground="False">
               <Button Classes="ghost tile" CornerRadius="22" Padding="15" Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}">
@@ -77,7 +84,8 @@
 
           <Grid ColumnDefinitions="*,Auto">
             <TextBlock Classes="section" Text="推荐歌单" />
-            <v:VelaSegmentedControl Grid.Column="1" SelectedIndex="{Binding SelectedPlaylistChannelIndex, Mode=TwoWay}">
+            <v:VelaSegmentedControl Grid.Column="1" AutoScrollToSelectedItem="False"
+                                    SelectedIndex="{Binding SelectedPlaylistChannelIndex, Mode=TwoWay}">
               <v:VelaSegmentedItem Content="精选" />
               <v:VelaSegmentedItem Content="Hi-Res" />
             </v:VelaSegmentedControl>
@@ -155,15 +163,15 @@
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>
-    <core:MobileTrackList Songs="{Binding SelectedDetailSongs}" IsVisible="{Binding IsShowingSongs}"
+    <v:VelaNavigationBar IsVisible="{Binding IsShowingSongs}" ShowBackButton="True" BackCommand="{Binding GoBackCommand}"
+                         Title="发现" UseGlassChrome="True" SurfaceMaterial="LiquidGlass" />
+    <core:MobileTrackList x:Name="TabTracks" Grid.Row="1" v:VelaMobileChrome.TrackScroll="True"
+                          Songs="{Binding SelectedDetailSongs}" IsVisible="{Binding IsShowingSongs}"
                           IsLoading="{Binding IsLoadingMoreSongs}" LoadMoreCommand="{Binding LoadMoreSongsCommand}" PageSize="200">
       <core:MobileTrackList.Header>
         <StackPanel Margin="4,8" Spacing="10">
-          <Grid ColumnDefinitions="*,Auto">
-            <Button Classes="ghost touch" Content="‹  发现" Command="{Binding GoBackCommand}" />
-            <Button Grid.Column="1" Classes="secondary touch" Content="收藏歌单" Command="{Binding CollectPlaylistCommand}"
-                    IsVisible="{Binding CanCollectSelectedPlaylist}" />
-          </Grid>
+          <Button HorizontalAlignment="Right" Classes="secondary touch" Content="收藏歌单" Command="{Binding CollectPlaylistCommand}"
+                  IsVisible="{Binding CanCollectSelectedPlaylist}" />
           <core:MobileMediaInfo Classes="hero" Artwork="{Binding DetailCover}" Title="{Binding DetailTitle}" Subtitle="{Binding DetailSubtitle}" />
         </StackPanel>
       </core:MobileTrackList.Header>

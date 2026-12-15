@@ -30,94 +30,104 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
   </UserControl.Styles>
-  <ScrollViewer>
-    <StackPanel Classes="mobile-page" Spacing="18">
-      <TextBlock Classes="heading" Text="我的" />
-      <Grid>
-        <Border CornerRadius="24" Background="{DynamicResource VelaAccentSubtleBrush}" />
-        <v:VelaGlassCard Padding="16,20">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-            <Image x:Name="Portrait" IsVisible="False" images:ImageLoader.Source="{Binding UserAvatar}" />
-            <v:VelaAvatar Classes.guest="{Binding !IsLoggedIn}" DisplayName="{Binding UserName}" Size="XLarge" Tone="Accent" Source="{Binding #Portrait.Source}" />
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
-              <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding UserName}" TextTrimming="CharacterEllipsis" />
-              <TextBlock Classes="caption" FontSize="12" IsVisible="{Binding !IsLoggedIn}" Text="登录同步你的音乐" />
-              <StackPanel IsVisible="{Binding IsLoggedIn}">
-                <v:VelaBadge Tone="Accent" Size="Small" HorizontalAlignment="Left"
-                             IsVisible="{Binding History.HasCloudGrade}" Content="{Binding History.CloudGradeBadgeText}" />
-                <TextBlock Classes="summary" IsVisible="{Binding !History.HasCloudGrade}" Text="酷狗音乐" />
+  <Grid RowDefinitions="Auto,*">
+    <v:VelaNavigationBar Title="我的" DisplayMode="LargeTitle" UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+                         ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}">
+      <v:VelaNavigationBar.TrailingContent>
+        <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"
+                Command="{Binding OpenSettingsCommand}" AutomationProperties.Name="设置">
+          <PathIcon Width="21" Height="21" Data="{DynamicResource VelaIconSettings}" />
+        </Button>
+      </v:VelaNavigationBar.TrailingContent>
+    </v:VelaNavigationBar>
+    <ScrollViewer x:Name="TabScroll" Grid.Row="1" Classes="tab-scroll" v:VelaMobileChrome.TrackScroll="True">
+      <StackPanel Classes="mobile-page" Spacing="18">
+        <Grid>
+          <Border CornerRadius="24" Background="{DynamicResource VelaAccentSubtleBrush}" />
+          <v:VelaGlassCard Padding="16,20">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+              <Image x:Name="Portrait" IsVisible="False" images:ImageLoader.Source="{Binding UserAvatar}" />
+              <v:VelaAvatar Classes.guest="{Binding !IsLoggedIn}" DisplayName="{Binding UserName}" Size="XLarge" Tone="Accent" Source="{Binding #Portrait.Source}" />
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding UserName}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="caption" FontSize="12" IsVisible="{Binding !IsLoggedIn}" Text="登录同步你的音乐" />
+                <StackPanel IsVisible="{Binding IsLoggedIn}">
+                  <v:VelaBadge Tone="Accent" Size="Small" HorizontalAlignment="Left"
+                               IsVisible="{Binding History.HasCloudGrade}" Content="{Binding History.CloudGradeBadgeText}" />
+                  <TextBlock Classes="summary" IsVisible="{Binding !History.HasCloudGrade}" Text="酷狗音乐" />
+                </StackPanel>
               </StackPanel>
+              <Button Grid.Column="2" Classes="primary" Content="登录" AutomationProperties.Name="登录酷狗音乐"
+                      MinHeight="44" Command="{Binding OpenLoginCommand}" IsVisible="{Binding !IsLoggedIn}" />
+              <Button Grid.Column="2" Classes="ghost" Content="退出登录" Padding="8,0"
+                      MinHeight="44" Command="{Binding LogoutCommand}" IsVisible="{Binding IsLoggedIn}" />
+            </Grid>
+          </v:VelaGlassCard>
+        </Grid>
+        <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
+          <Button Classes="secondary shortcut" Command="{Binding OpenHistoryCommand}">
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource HistoryIcon}" />
+                <TextBlock Text="播放历史" FontWeight="SemiBold" />
+              </StackPanel>
+              <TextBlock Classes="summary" Text="{Binding History.Subtitle}" IsVisible="{Binding History.HasData}" />
+              <TextBlock Classes="summary" Text="查看听歌足迹" IsVisible="{Binding !History.HasData}" />
             </StackPanel>
-            <Button Grid.Column="2" Classes="primary" Content="登录" AutomationProperties.Name="登录酷狗音乐"
-                    MinHeight="44" Command="{Binding OpenLoginCommand}" IsVisible="{Binding !IsLoggedIn}" />
-            <Button Grid.Column="2" Classes="ghost" Content="退出登录" Padding="8,0"
-                    MinHeight="44" Command="{Binding LogoutCommand}" IsVisible="{Binding IsLoggedIn}" />
-          </Grid>
-        </v:VelaGlassCard>
-      </Grid>
-      <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="10" RowSpacing="10">
-        <Button Classes="secondary shortcut" Command="{Binding OpenHistoryCommand}">
-          <StackPanel Spacing="8">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <PathIcon Data="{StaticResource HistoryIcon}" />
-              <TextBlock Text="播放历史" FontWeight="SemiBold" />
+          </Button>
+          <Button Grid.Column="1" Classes="secondary shortcut" Command="{Binding OpenEqualizerCommand}">
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{x:Static icons:MobileIcons.Radio}" />
+                <TextBlock Text="均衡器 EQ" FontWeight="SemiBold" />
+              </StackPanel>
+              <TextBlock Classes="summary" Text="{Binding Equalizer.SelectedPreset, StringFormat='当前预设 · {0}'}" />
             </StackPanel>
-            <TextBlock Classes="summary" Text="{Binding History.Subtitle}" IsVisible="{Binding History.HasData}" />
-            <TextBlock Classes="summary" Text="查看听歌足迹" IsVisible="{Binding !History.HasData}" />
-          </StackPanel>
-        </Button>
-        <Button Grid.Column="1" Classes="secondary shortcut" Command="{Binding OpenEqualizerCommand}">
-          <StackPanel Spacing="8">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <PathIcon Data="{x:Static icons:MobileIcons.Radio}" />
-              <TextBlock Text="均衡器 EQ" FontWeight="SemiBold" />
+          </Button>
+          <Button Grid.Row="1" Classes="secondary shortcut" Command="{Binding OpenCloudCommand}">
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource CloudIcon}" />
+                <TextBlock Text="音乐云盘" FontWeight="SemiBold" />
+              </StackPanel>
+              <TextBlock Classes="summary" Text="登录后查看" IsVisible="{Binding !IsLoggedIn}" />
+              <TextBlock Classes="summary" Text="查看歌曲与容量" IsVisible="{Binding IsLoggedIn}" />
             </StackPanel>
-            <TextBlock Classes="summary" Text="{Binding Equalizer.SelectedPreset, StringFormat='当前预设 · {0}'}" />
-          </StackPanel>
-        </Button>
-        <Button Grid.Row="1" Classes="secondary shortcut" Command="{Binding OpenCloudCommand}">
-          <StackPanel Spacing="8">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <PathIcon Data="{StaticResource CloudIcon}" />
-              <TextBlock Text="音乐云盘" FontWeight="SemiBold" />
+          </Button>
+          <Button Grid.Row="1" Grid.Column="1" Classes="secondary shortcut" Command="{Binding OpenLocalMusicCommand}">
+            <StackPanel Spacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <PathIcon Data="{StaticResource VelaIconFolder}" />
+                <TextBlock Text="本地音乐" FontWeight="SemiBold" />
+              </StackPanel>
+              <TextBlock Classes="summary" Text="{Binding LocalMusic.TotalTrackCount, StringFormat='已收录 {0} 首'}" />
             </StackPanel>
-            <TextBlock Classes="summary" Text="登录后查看" IsVisible="{Binding !IsLoggedIn}" />
-            <TextBlock Classes="summary" Text="查看歌曲与容量" IsVisible="{Binding IsLoggedIn}" />
-          </StackPanel>
-        </Button>
-        <Button Grid.Row="1" Grid.Column="1" Classes="secondary shortcut" Command="{Binding OpenLocalMusicCommand}">
-          <StackPanel Spacing="8">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <PathIcon Data="{StaticResource VelaIconFolder}" />
-              <TextBlock Text="本地音乐" FontWeight="SemiBold" />
-            </StackPanel>
-            <TextBlock Classes="summary" Text="{Binding LocalMusic.TotalTrackCount, StringFormat='已收录 {0} 首'}" />
-          </StackPanel>
-        </Button>
-      </Grid>
-      <!-- Give each row a local origin for Vela's pointer-release bounds check. -->
-      <v:VelaSettingsGroup Header="音乐与偏好">
-        <Border>
-          <v:VelaSettingsRow Title="播放历史与听歌统计" Icon="{StaticResource HistoryIcon}"
-                             IsClickable="True" ShowChevron="True" Command="{Binding OpenHistoryCommand}" />
-        </Border>
-        <Border>
-          <v:VelaSettingsRow Title="均衡器与空间音效" Icon="{x:Static icons:MobileIcons.Radio}"
-                             IsClickable="True" ShowChevron="True" Command="{Binding OpenEqualizerCommand}" />
-        </Border>
-        <Border>
-          <v:VelaSettingsRow Title="音乐云盘" Icon="{StaticResource CloudIcon}"
-                             IsClickable="True" ShowChevron="True" Command="{Binding OpenCloudCommand}" />
-        </Border>
-        <Border>
-          <v:VelaSettingsRow Title="本地音乐与 Jellyfin" Icon="{StaticResource VelaIconFolder}"
-                             IsClickable="True" ShowChevron="True" Command="{Binding OpenLocalMusicCommand}" />
-        </Border>
-        <Border>
-          <v:VelaSettingsRow Title="设置" Icon="{StaticResource VelaIconSettings}"
-                             IsClickable="True" ShowChevron="True" Command="{Binding OpenSettingsCommand}" />
-        </Border>
-      </v:VelaSettingsGroup>
-    </StackPanel>
-  </ScrollViewer>
+          </Button>
+        </Grid>
+        <!-- Give each row a local origin for Vela's pointer-release bounds check. -->
+        <v:VelaSettingsGroup Header="音乐与偏好">
+          <Border>
+            <v:VelaSettingsRow Title="播放历史与听歌统计" Icon="{StaticResource HistoryIcon}"
+                               IsClickable="True" ShowChevron="True" Command="{Binding OpenHistoryCommand}" />
+          </Border>
+          <Border>
+            <v:VelaSettingsRow Title="均衡器与空间音效" Icon="{x:Static icons:MobileIcons.Radio}"
+                               IsClickable="True" ShowChevron="True" Command="{Binding OpenEqualizerCommand}" />
+          </Border>
+          <Border>
+            <v:VelaSettingsRow Title="音乐云盘" Icon="{StaticResource CloudIcon}"
+                               IsClickable="True" ShowChevron="True" Command="{Binding OpenCloudCommand}" />
+          </Border>
+          <Border>
+            <v:VelaSettingsRow Title="本地音乐与 Jellyfin" Icon="{StaticResource VelaIconFolder}"
+                               IsClickable="True" ShowChevron="True" Command="{Binding OpenLocalMusicCommand}" />
+          </Border>
+          <Border>
+            <v:VelaSettingsRow Title="设置" Icon="{StaticResource VelaIconSettings}"
+                               IsClickable="True" ShowChevron="True" Command="{Binding OpenSettingsCommand}" />
+          </Border>
+        </v:VelaSettingsGroup>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
 </UserControl>

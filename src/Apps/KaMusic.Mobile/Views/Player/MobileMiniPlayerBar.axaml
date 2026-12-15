@@ -1,36 +1,37 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:asyncImageLoader="using:AsyncImageLoader"
+             xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:mobile="using:KaMusic.Mobile.Controls"
              xmlns:icons="using:KaMusic.Mobile.Controls.Player"
              xmlns:views="using:KaMusic.Mobile.Views"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              x:Class="KaMusic.Mobile.Views.Player.MobileMiniPlayerBar" x:DataType="vm:PlayerViewModel"
-             Height="64" Background="Transparent">
+             Background="Transparent">
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Player/PlayerStyles.axaml" />
   </UserControl.Styles>
   <Grid>
-    <Grid ColumnDefinitions="44,*,44,44" Margin="14,0,10,2" ColumnSpacing="4">
-      <Border Height="44" CornerRadius="11" ClipToBounds="True" Background="{DynamicResource VelaAccentSubtleBrush}">
+    <Grid ColumnDefinitions="40,*,44,Auto" Margin="9,0,7,0" ColumnSpacing="2">
+      <Border Width="40" Height="40" CornerRadius="11" ClipToBounds="True" Background="{DynamicResource VelaAccentSubtleBrush}"
+              v:VelaExpandableSheet.IsSharedAnchor="True">
         <Grid>
           <PathIcon Width="20" Height="20" Data="{x:Static mobile:MobileIcons.Radio}" Foreground="{DynamicResource VelaAccentBrush}" />
-          <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding CurrentPlayingSong?.Cover}" />
+          <Image Stretch="UniformToFill" Source="{Binding $parent[views:MobileMainView].TrackCover.Source}" />
         </Grid>
       </Border>
-      <StackPanel Grid.Column="1" Spacing="2" Margin="7,0" VerticalAlignment="Center">
+      <StackPanel Grid.Column="1" Spacing="1" Margin="7,0,2,0" VerticalAlignment="Center">
         <TextBlock x:Name="MiniTitle" Classes="track" Text="{Binding CurrentPlayingSong?.DisplayTitle}" FontSize="15" FontWeight="Bold" />
         <TextBlock Classes="caption track" Text="{Binding CurrentPlayingSong?.Singer}" FontSize="12" />
       </StackPanel>
       <Button Grid.Column="2" Classes="ghost player-icon" Command="{Binding TogglePlayPauseCommand}" AutomationProperties.Name="播放或暂停">
         <PathIcon Data="{Binding IsPlayingAudio, Converter={x:Static icons:PlayerIcons.PlayPause}}" Width="20" Height="20" />
       </Button>
-      <Button Grid.Column="3" Classes="ghost player-icon" AutomationProperties.Name="播放队列"
+      <Button x:Name="Queue" Grid.Column="3" Classes="ghost player-icon" AutomationProperties.Name="播放队列"
               Command="{Binding $parent[views:MobileMainView].Shell.OpenQueueCommand}">
         <PathIcon Data="{x:Static icons:PlayerIcons.Queue}" Width="22" Height="20" />
       </Button>
     </Grid>
-    <ProgressBar x:Name="MiniProgress" Height="2" MinHeight="0" Margin="12,0" VerticalAlignment="Bottom"
+    <ProgressBar x:Name="MiniProgress" Height="2" MinHeight="0" Margin="26,0,26,2" VerticalAlignment="Bottom"
                  IsHitTestVisible="False" Foreground="{DynamicResource VelaAccentBrush}"
                  Maximum="{Binding TotalDurationSeconds}" Value="{Binding CurrentPositionSeconds, Mode=OneWay}" />
   </Grid>

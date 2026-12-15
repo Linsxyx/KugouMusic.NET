@@ -4,10 +4,13 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using KaMusic.Mobile.Controls.Core;
 using KaMusic.Mobile.DesktopPreview;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
@@ -26,6 +29,137 @@ namespace KaMusic.Mobile.Tests;
 
 public sealed class MobileShellTests
 {
+    [AvaloniaFact]
+    public void OnlyTheCurrentTabDrivesGlassChromeAndSearchIsAlwaysReachable()
+    {
+        using var host = new Host();
+        var tabs = host.Get<VelaBottomTabBar>("BottomTabBar");
+        var player = host.Get<VelaExpandableSheet>("PlayerSheet");
+        var search = Assert.IsType<Button>(tabs.TrailingOrbContent);
+        Assert.Equal(VelaBottomTabBarVariant.Floating, tabs.Variant);
+        Assert.Equal(VelaSurfaceMaterial.LiquidGlass, tabs.SurfaceMaterial);
+        Assert.True(tabs.ApplyBottomSafeArea);
+        Assert.Same(host.Shell.OpenSearchCommand, search.Command);
+        host.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试歌曲" };
+        host.Window.Height = 480;
+        for (var index = 0; index < 4; index++)
+        {
+            var last = host.View.ActiveScroll;
+            host.Shell.SelectedTabIndex = index;
+            host.Layout();
+            Assert.False(tabs.IsMinimized);
+            Assert.False(VelaMobileChrome.GetIsMinimized(last));
+            var scroll = Assert.IsType<ScrollViewer>(host.View.ActiveScroll);
+            Assert.True(VelaMobileChrome.GetTrackScroll(scroll));
+            var bar = Assert.Single(host.View.GetVisualDescendants().OfType<VelaNavigationBar>(), b => b.IsEffectivelyVisible);
+            Assert.Equal(tabs.Items[index].Header, bar.Title);
+            Assert.Equal(VelaNavigationBarDisplayMode.LargeTitle, bar.DisplayMode);
+            Assert.True(bar.UseGlassChrome);
+            Assert.Equal(VelaSurfaceMaterial.LiquidGlass, bar.SurfaceMaterial);
+            Assert.Equal(0, bar.CollapseProgress);
+            Assert.Equal(158, Assert.IsType<StackPanel>(scroll.Content).Margin.Bottom);
+            scroll.Offset = new Vector(0, 64);
+            host.Layout();
+            Assert.Equal(1, bar.CollapseProgress);
+            Assert.Equal(scroll.Offset.Y, bar.ScrollOffset);
+            Assert.True(tabs.IsMinimized);
+            Assert.Equal(1, player.MinimizeProgress);
+            Assert.True(search.IsEffectivelyVisible);
+            var pill = Assert.IsType<MobileMiniPlayerBar>(player.CollapsedContent);
+            Assert.Equal(new Point(76, 480 - 11 - 58), pill.TranslatePoint(default, host.View));
+            Assert.Equal(393 - 152, pill.Bounds.Width);
+            Assert.False(pill.GetControl<Button>("Queue").IsVisible);
+            tabs.SetCurrentValue(VelaBottomTabBar.IsMinimizedProperty, false);
+            Assert.False(VelaMobileChrome.GetIsMinimized(scroll));
+            scroll.ScrollToHome();
+            host.Layout();
+            Assert.Equal(0, bar.CollapseProgress);
+            scroll.Offset = new Vector(0, 64);
+            host.Layout();
+            Assert.True(tabs.IsMinimized);
+        }
+
+        var center = search.TranslatePoint(new Point(28, 28), host.Window)!.Value;
+        host.Window.MouseDown(center, MouseButton.Left);
+        host.Window.MouseUp(center, MouseButton.Left);
+        host.Layout();
+        Assert.True(host.Shell.Search.IsOpen);
+        Assert.False(tabs.IsMinimized);
+        Assert.False(tabs.IsVisible);
+        Assert.Equal(0, player.MinimizeProgress);
+        Assert.True(host.Back());
+        Assert.False(tabs.IsMinimized);
+        Assert.True(tabs.IsVisible);
+        Assert.Equal(3, host.Shell.SelectedTabIndex);
+    }
+
+    [AvaloniaFact]
+    public void InlinePlaylistsHaveTheirOwnScrollTracker()
+    {
+        using var host = new Host();
+        var tabs = host.Get<VelaBottomTabBar>("BottomTabBar");
+        var feed = host.View.ActiveScroll;
+        host.Shell.Discover.IsShowingSongs = true;
+        host.Layout();
+        var tracks = host.View.ActiveScroll;
+        Assert.NotSame(feed, tracks);
+        Assert.True(VelaMobileChrome.GetTrackScroll(tracks));
+        VelaMobileChrome.SetIsMinimized(feed, true);
+        Assert.False(tabs.IsMinimized);
+        VelaMobileChrome.SetIsMinimized(tracks, true);
+        Assert.True(tabs.IsMinimized);
+        host.Shell.Discover.IsShowingSongs = false;
+        host.Layout();
+        Assert.Same(feed, host.View.ActiveScroll);
+        Assert.False(tabs.IsMinimized);
+        Assert.False(VelaMobileChrome.GetIsMinimized(tracks));
+    }
+
+    [AvaloniaFact]
+    public void FinalSongClearsBothTheRestoredDockAndTheDetailPlayer()
+    {
+        using var host = new Host();
+        VelaSafeArea.SetSimulatedInsets(host.View, new Thickness(0, 59, 0, 34));
+        var shell = host.Shell;
+        var songs = Enumerable.Range(1, 20).Select(n => new SongItem { Name = $"歌曲 {n}" }).ToArray();
+        shell.Player.CurrentPlayingSong = songs[0];
+        shell.Library.SelectedPlaylistSongs.AddRange(songs);
+        shell.Library.IsShowingSongs = true;
+        shell.SelectedTabIndex = 2;
+        host.Layout();
+        var scroll = host.View.ActiveScroll.GetVisualDescendants().OfType<ScrollViewer>().First();
+        scroll.ScrollToEnd();
+        host.Layout();
+        var tabs = host.Get<VelaBottomTabBar>("BottomTabBar");
+        Assert.True(tabs.IsMinimized);
+        var orb = Assert.Single(tabs.GetVisualDescendants().OfType<Button>(), b => b.Name == "PART_Expand");
+        var center = orb.TranslatePoint(new Point(28, 28), host.Window)!.Value;
+        host.Window.MouseDown(center, MouseButton.Left);
+        host.Window.MouseUp(center, MouseButton.Left);
+        host.Layout();
+        Assert.False(tabs.IsMinimized);
+        Assert.False(VelaMobileChrome.GetIsMinimized(host.View.ActiveScroll));
+        AssertLastRowAbovePlayer();
+
+        shell.Search.Songs.AddRange(songs);
+        shell.OpenSearchCommand.Execute(null);
+        host.Layout();
+        var search = Assert.Single(host.View.GetVisualDescendants().OfType<MobileSearchView>());
+        var rows = search.GetVisualDescendants().OfType<MobileSongRow>();
+        rows.First().FindAncestorOfType<ScrollViewer>()!.ScrollToEnd();
+        host.Layout();
+        AssertLastRowAbovePlayer();
+
+        void AssertLastRowAbovePlayer()
+        {
+            var last = Assert.Single(host.View.GetVisualDescendants().OfType<MobileSongRow>(),
+                row => ReferenceEquals(row.DataContext, songs[^1]));
+            var bottom = last.TranslatePoint(new Point(0, last.Bounds.Height), host.View)!.Value.Y;
+            var mini = Assert.IsType<MobileMiniPlayerBar>(host.Get<VelaExpandableSheet>("PlayerSheet").CollapsedContent);
+            Assert.InRange(bottom, 1, mini.TranslatePoint(default, host.View)!.Value.Y - 8);
+        }
+    }
+
     [AvaloniaFact]
     public void TabsKeepTheirViewsAndModels()
     {
@@ -78,6 +212,25 @@ public sealed class MobileShellTests
         Assert.True(shell.Navigation.PopToRoot());
         Assert.False(stack.CanGoBack);
         Assert.Same(shell.Discover, shell.Navigation.CurrentPage);
+    }
+
+    [AvaloniaFact]
+    public void SystemBarsFollowThePlayerAcrossThemeChangesAndRecreation()
+    {
+        using var host = new Host();
+        var platform = Assert.IsType<MobileTestApp.TestPlatform>(host.Shell.Platform);
+        host.App.RequestedThemeVariant = ThemeVariant.Light;
+        Assert.False(platform.DarkSystemBarBackground);
+        host.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试" };
+        host.Shell.OpenNowPlayingCommand.Execute(null);
+        Assert.True(platform.DarkSystemBarBackground);
+        host.App.RequestedThemeVariant = ThemeVariant.Dark;
+        host.App.RequestedThemeVariant = ThemeVariant.Light;
+        Assert.True(platform.DarkSystemBarBackground);
+        host.Recreate();
+        Assert.True(platform.DarkSystemBarBackground);
+        Assert.True(host.Back());
+        Assert.False(platform.DarkSystemBarBackground);
     }
 
     [AvaloniaFact]
@@ -224,18 +377,35 @@ public sealed class MobileShellTests
         var tabs = host.Get<VelaBottomTabBar>("BottomTabBar");
         VelaSafeArea.SetSimulatedInsets(host.View, new Thickness(0, 59, 0, 34));
         host.Layout();
-        Assert.Equal(94, tabs.Bounds.Height);
-        Assert.Equal(852 - 59 - 94, stack.Bounds.Height);
+        var player = host.Get<VelaExpandableSheet>("PlayerSheet");
+        Assert.Equal(114, tabs.Bounds.Height);
+        Assert.Equal(852, stack.Bounds.Height);
+        var bar = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>(), b => b.IsEffectivelyVisible);
+        Assert.Equal(59 + 52 + 48, bar.Bounds.Height);
+        Assert.Equal(84 + 34, player.BottomOffset);
+        Assert.Equal(11 + 34, player.MinimizedBottomOffset);
+        host.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试" };
+        host.Layout();
+        Assert.Equal(158 + 34, ((StackPanel)((ScrollViewer)host.View.ActiveScroll).Content!).Margin.Bottom);
+        Assert.True(host.Get<VelaToastHost>("ToastHost").Margin.Bottom > player.BottomOffset + player.CollapsedHeight);
         host.Shell.OpenSearchCommand.Execute(null);
         host.Layout();
-        Assert.Equal(852 - 59 - 34, stack.Bounds.Height);
+        var detail = Assert.Single(stack.GetVisualDescendants().OfType<MobileSearchView>());
+        var header = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
+        Assert.True(header.ApplyTopSafeArea && header.UseGlassChrome);
+        Assert.Equal(VelaSurfaceMaterial.LiquidGlass, header.SurfaceMaterial);
+        Assert.Equal(59 + 52, header.Bounds.Height);
+        Assert.Equal(852 - 59 - 52 - 34 - 82, detail.Bounds.Height);
+        Assert.Equal(34 + 12, player.BottomOffset);
         VelaSafeArea.SetSimulatedKeyboardHeight(host.View, 300);
         host.Layout();
-        Assert.Equal(852 - 59 - 300, stack.Bounds.Height);
+        Assert.Equal(852 - 59 - 52 - 300 - 82, detail.Bounds.Height);
+        Assert.Equal(300 + 12, player.BottomOffset);
         VelaSafeArea.SetSimulatedKeyboardHeight(host.View, 0);
         VelaSafeArea.SetSimulatedInsets(host.View, new Thickness());
+        host.Shell.Player.CurrentPlayingSong = null;
         host.Layout();
-        Assert.Equal(852, stack.Bounds.Height);
+        Assert.Equal(852 - 52, detail.Bounds.Height);
     }
 
     [AvaloniaFact]
@@ -259,11 +429,18 @@ public sealed class MobileShellTests
         Assert.False(sheet.IsSheetOpen);
     }
 
-    [AvaloniaFact]
-    public void OldActivityCanBeCollectedWhileTheRootAndReplacementAreAlive()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OldActivityCanBeCollectedWhileTheRootAndReplacementAreAlive(bool drag)
     {
         using var host = new Host();
-        var old = ReplaceView(host);
+        var old = ReplaceView(host, drag);
+        // Avalonia's one-shot long-press timer retains the original pointer
+        // event (and its source) until the platform's hold interval elapses.
+        if (drag)
+            await Task.Delay(host.App.PlatformSettings!.HoldWaitDuration + TimeSpan.FromMilliseconds(50),
+                TestContext.Current.CancellationToken);
         for (var i = 0; i < 3; i++)
         {
             host.Layout();
@@ -276,16 +453,40 @@ public sealed class MobileShellTests
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference ReplaceView(Host host)
+    private static WeakReference ReplaceView(Host host, bool drag)
     {
+        host.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试" };
+        host.Shell.SelectedTabIndex = 2;
+        VelaMobileChrome.SetIsMinimized(host.View.ActiveScroll, true);
         host.Shell.OpenSearchCommand.Execute(null);
+        host.Layout();
+        var player = host.Get<VelaExpandableSheet>("PlayerSheet");
+        if (drag)
+        {
+            var mini = Assert.IsType<MobileMiniPlayerBar>(player.CollapsedContent);
+            var start = mini.TranslatePoint(new Point(100, 29), host.Window)!.Value;
+            host.Window.MouseDown(start, MouseButton.Left);
+            host.Window.MouseMove(start.WithY(330), RawInputModifiers.LeftMouseButton);
+            host.Layout();
+            Assert.True(Assert.IsType<Grid>(player.SharedElementContent).IsEffectivelyVisible);
+            host.Window.MouseUp(start.WithY(330), MouseButton.Left);
+        }
+        else
+            player.Expand();
+        Assert.True(player.IsExpanded);
         host.Shell.DialogManager.CreateDialog().WithTitle("测试").TryShow();
         host.Shell.ActionSheets.ShowSheet(new TextBlock());
         host.Shell.ToastManager.CreateToast().WithTitle("测试").Queue();
         host.Layout();
         var weak = new WeakReference(host.View);
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        Assert.IsType<TransformGroup>(stack.RenderTransform);
         host.Window.Content = null;
+        Assert.Null(stack.RenderTransform);
+        Assert.Null(stack.Clip);
         host.Recreate();
+        Assert.True(host.Get<VelaExpandableSheet>("PlayerSheet").IsExpanded);
+        Assert.IsType<TransformGroup>(host.Get<VelaNavigationStack>("MainNavStack").RenderTransform);
         return weak;
     }
 
@@ -316,6 +517,17 @@ public sealed class MobileShellTests
             Assert.Equal(300, VelaSafeArea.GetSimulatedKeyboardHeight(view));
             preview.FindControl<ToggleSwitch>("Keyboard")!.IsChecked = false;
             Assert.Equal(0, VelaSafeArea.GetSimulatedKeyboardHeight(view));
+            var toggleTabs = preview.GetControl<Button>("ToggleTabs");
+            toggleTabs.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(view.GetControl<VelaBottomTabBar>("BottomTabBar").IsMinimized);
+            var togglePlayer = preview.GetControl<Button>("TogglePlayer");
+            Assert.False(togglePlayer.IsEnabled);
+            view.Shell.Player.CurrentPlayingSong = new SongItem { Name = "测试" };
+            Assert.True(togglePlayer.IsEnabled);
+            togglePlayer.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(view.Shell.IsNowPlayingExpanded);
+            togglePlayer.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(view.Shell.IsNowPlayingExpanded);
             preview.FindControl<ToggleSwitch>("DarkMode")!.IsChecked = true;
             Assert.Equal(ThemeVariant.Dark, view.ActualThemeVariant);
             preview.FindControl<ComboBox>("Accents")!.SelectedItem = VelaAccent.Green;
@@ -337,9 +549,8 @@ public sealed class MobileShellTests
     {
         using var host = new Host();
         var shell = host.Shell;
-        var discover = Assert.Single(host.View.GetVisualDescendants().OfType<MobileDiscoverView>());
-        var button = Assert.Single(discover.GetVisualDescendants().OfType<Button>(),
-            candidate => candidate.Command == shell.OpenSearchCommand);
+        var button = Assert.IsType<Button>(host.Get<VelaBottomTabBar>("BottomTabBar").TrailingOrbContent);
+        Assert.Same(shell.OpenSearchCommand, button.Command);
         button.Command!.Execute(null);
         var song = new SongItem { Name = "测试单曲", Singer = "测试歌手", Hash = "abcd" };
         shell.Search.Songs.Add(song);

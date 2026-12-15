@@ -15,6 +15,10 @@
           <ToggleSwitch x:Name="SafeAreas" Content="模拟安全区" IsChecked="True" />
           <ToggleSwitch x:Name="Keyboard" Content="模拟键盘 · 300" />
           <Button x:Name="HardwareBack" Classes="secondary row" Content="←  硬件返回" />
+          <TextBlock Text="播放与导航" FontWeight="SemiBold" />
+          <Button x:Name="ToggleTabs" Classes="secondary row" Content="收起 / 展开标签栏" />
+          <Button x:Name="TogglePlayer" Classes="secondary row" Content="展开 / 收起播放器" />
+          <TextBlock Classes="caption" Text="选择歌曲后可预览封面过渡" />
           <Separator Margin="0,8" />
           <TextBlock Text="外观" FontWeight="SemiBold" />
           <ToggleSwitch x:Name="DarkMode" Content="深色模式" />

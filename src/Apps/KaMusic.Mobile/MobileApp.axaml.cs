@@ -109,8 +109,11 @@ public partial class MobileApp : Application
     public MobileMainView CreateMainView() =>
         new() { DataContext = EnsureRootInitialized().ShellViewModel };
 
-    private void OnThemeChanged(object? sender, EventArgs e) =>
-        _platform.SyncSystemBars(ActualThemeVariant == ThemeVariant.Dark);
+    // The edge-to-edge player always has a dark backdrop, even in light mode.
+    public void SyncSystemBars() => _platform.SyncSystemBars(
+        ActualThemeVariant == ThemeVariant.Dark || _owned?.Value.ShellViewModel.IsNowPlayingExpanded == true);
+
+    private void OnThemeChanged(object? sender, EventArgs e) => SyncSystemBars();
 
     public void Shutdown()
     {

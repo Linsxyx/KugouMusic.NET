@@ -5,6 +5,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Logging;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
@@ -13,12 +14,90 @@ using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Player;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
+using Vela.Avalonia.Tokens;
 using Xunit;
 
 namespace KaMusic.Mobile.Tests;
 
 public sealed class PlayerViewsTests
 {
+    [AvaloniaFact]
+    public void DragInterpolatesArtworkAndDepthFromBothPlayerTabs()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        var sheet = host.Sheet;
+        var mini = Assert.IsType<MobileMiniPlayerBar>(sheet.CollapsedContent);
+        var stack = host.View.Get<VelaNavigationStack>("MainNavStack");
+        Assert.True(sheet.IsFloatingCollapsed);
+        Assert.Equal(VelaSurfaceMaterial.LiquidGlass, sheet.SurfaceMaterial);
+        Assert.Equal(new CornerRadius(28), sheet.CollapsedCornerRadius);
+        Assert.Equal(default, sheet.ExpandedCornerRadius);
+        Assert.Equal(new CornerRadius(11), sheet.CollapsedSharedCornerRadius);
+        Assert.Equal(new CornerRadius(28), sheet.ExpandedSharedCornerRadius);
+        Assert.Same(stack, sheet.BackdropTarget);
+        Assert.Equal(new Size(393, 852), sheet.Bounds.Size);
+        Assert.IsType<Grid>(sheet.SharedElementContent);
+        var shared = Assert.Single(sheet.GetVisualDescendants().OfType<Border>(), b => b.Name == "PART_SharedElement");
+        var from = Anchor(mini);
+        Assert.Equal(new Size(40, 40), from.Bounds.Size);
+        Assert.Equal(new CornerRadius(11), from.CornerRadius);
+        Assert.False(shared.IsVisible);
+
+        var start = host.Center(mini);
+        var middle = start.WithY(start.Y - 338);
+        host.Window.MouseDown(start, MouseButton.Left);
+        host.Window.MouseMove(middle, RawInputModifiers.LeftMouseButton);
+        host.Layout();
+        var cover = Anchor(host.Expanded);
+        Assert.Equal(new CornerRadius(28), cover.CornerRadius);
+        Assert.InRange(cover.Bounds.Width, 200, 350);
+        Assert.Equal(cover.Bounds.Width, cover.Bounds.Height, 1);
+        Assert.Equal(0.5, sheet.ExpansionProgress, 3);
+        Assert.True(shared.IsEffectivelyVisible);
+        Assert.Equal((40 + cover.Bounds.Width) / 2, shared.Width, 2);
+        Assert.Equal(new CornerRadius(19.5), shared.CornerRadius);
+        Assert.Equal(0, from.Opacity);
+        Assert.Equal(0, cover.Opacity);
+        var transform = Assert.IsType<TransformGroup>(stack.RenderTransform);
+        var scale = Assert.Single(transform.Children.OfType<ScaleTransform>());
+        Assert.Equal(0.97, scale.ScaleX, 3);
+        Assert.Equal(13, Assert.IsType<RectangleGeometry>(stack.Clip).RadiusX, 2);
+        host.Window.MouseUp(middle, MouseButton.Left);
+        host.Layout();
+        Assert.True(sheet.IsExpanded);
+        Assert.Equal(0.94, scale.ScaleY, 3);
+        Assert.False(shared.IsVisible);
+        Assert.Equal(1, cover.Opacity);
+        Assert.Equal(new Point(0, 0), host.Expanded.TranslatePoint(default, host.View));
+        Assert.True(host.Center(host.Expanded.Get<Button>("Collapse")).Y >= 59 + 22);
+
+        host.Click(host.Expanded.Get<VelaSegmentedItem>("LyricsTab"));
+        var lyrics = Anchor(host.Expanded);
+        Assert.True(lyrics.IsEffectivelyVisible);
+        Assert.Equal(new Size(56, 56), lyrics.Bounds.Size);
+        var grip = new Point(196, 69);
+        host.Window.MouseDown(grip, MouseButton.Left);
+        host.Window.MouseMove(grip.WithY(407), RawInputModifiers.LeftMouseButton);
+        host.Layout();
+        Assert.True(shared.IsEffectivelyVisible);
+        Assert.Equal(48, shared.Width, 2);
+        Assert.Equal(0, lyrics.Opacity);
+        host.Window.MouseMove(grip.WithY(650), RawInputModifiers.LeftMouseButton);
+        host.Window.MouseUp(grip.WithY(650), MouseButton.Left);
+        host.Layout();
+        Assert.False(sheet.IsExpanded);
+        Assert.False(shared.IsVisible);
+        Assert.Equal(1, from.Opacity);
+        Assert.Equal(1, lyrics.Opacity);
+        Assert.Null(stack.RenderTransform);
+        Assert.Null(stack.Clip);
+        host.AssertClean();
+
+        static Border Anchor(Control view) =>
+            Assert.Single(view.GetVisualDescendants().OfType<Border>(), VelaExpandableSheet.GetIsSharedAnchor);
+    }
+
     [AvaloniaFact]
     public void MiniPlayerDistinguishesSwipesTapsAndVerticalDrags()
     {
@@ -30,7 +109,7 @@ public sealed class PlayerViewsTests
         host.SetTrack();
         Assert.True(sheet.IsSheetVisible);
         Assert.Same(player, mini.DataContext);
-        Assert.Equal(64, mini.Bounds.Height);
+        Assert.Equal(58, mini.Bounds.Height);
         Assert.Equal("起风了", mini.Get<TextBlock>("MiniTitle").Text);
         var progress = mini.Get<ProgressBar>("MiniProgress");
         Assert.Equal(210, progress.Maximum);
@@ -160,9 +239,20 @@ public sealed class PlayerViewsTests
         }
         Assert.NotNull(backdrop.Source);
         Assert.NotSame(host.Expanded.Get<Image>("Artwork").Source, backdrop.Source);
+        var start = new Point(196, 69);
+        host.Window.MouseDown(start, MouseButton.Left);
+        host.Window.MouseMove(start.WithY(407), RawInputModifiers.LeftMouseButton);
+        host.Layout();
+        var shared = Assert.Single(Assert.IsType<Grid>(host.Sheet.SharedElementContent).Children.OfType<Image>());
+        var mini = Assert.IsType<MobileMiniPlayerBar>(host.Sheet.CollapsedContent);
+        Assert.NotNull(shared.Source);
+        Assert.Same(host.Expanded.Get<Image>("Artwork").Source, shared.Source);
+        Assert.Same(Assert.Single(mini.GetVisualDescendants().OfType<Image>()).Source, shared.Source);
         host.Player.CurrentPlayingSong = null;
         host.Layout();
+        host.Window.MouseUp(start.WithY(407), MouseButton.Left);
         Assert.Null(backdrop.Source);
+        Assert.Null(shared.Source);
         host.AssertClean();
     }
 

@@ -15,6 +15,9 @@ public partial class MobileMiniPlayerBar : UserControl
     public MobileMiniPlayerBar()
     {
         InitializeComponent();
+        // Leave room for the title between the two orbs. The full player
+        // keeps the queue action available on compact phones.
+        SizeChanged += (_, e) => Queue.IsVisible = e.NewSize.Width >= 260;
         AddHandler(PointerPressedEvent, OnPress, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, OnMove, RoutingStrategies.Tunnel);
     }
