@@ -1,5 +1,4 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:KugouAvaloniaPlayer.ViewModels" xmlns:models="using:KugouAvaloniaPlayer.Models" xmlns:localControls="using:KugouAvaloniaPlayer.Controls" xmlns:simpleAudio="clr-namespace:SimpleAudio;assembly=SimpleAudio" x:Class="KugouAvaloniaPlayer.Views.Settings.PlaybackSection" x:Name="UserRoot" x:DataType="vm:SettingViewModel">
     <StackPanel>
         <TextBlock Classes="GroupHeader" Text="输出" />
@@ -10,18 +9,18 @@
                     <TextBlock Classes="RowHint" Text="{Binding OutputDeviceStatus}" IsVisible="{Binding IsOutputDeviceStatusVisible}" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                    <vela:VelaSelect Size="Small" MinWidth="200" ItemsSource="{Binding OutputDeviceOptions}" SelectedItem="{Binding SelectedOutputDevice}">
-                        <vela:VelaSelect.ItemTemplate>
+                    <ComboBox Classes="sm" MinWidth="200" ItemsSource="{Binding OutputDeviceOptions}" SelectedItem="{Binding SelectedOutputDevice}">
+                        <ComboBox.ItemTemplate>
                             <DataTemplate DataType="simpleAudio:AudioOutputDevice">
                                 <TextBlock Text="{Binding Name}" TextWrapping="Wrap" />
                             </DataTemplate>
-                        </vela:VelaSelect.ItemTemplate>
-                        <vela:VelaSelect.SelectionBoxItemTemplate>
+                        </ComboBox.ItemTemplate>
+                        <ComboBox.SelectionBoxItemTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                             </DataTemplate>
-                        </vela:VelaSelect.SelectionBoxItemTemplate>
-                    </vela:VelaSelect>
+                        </ComboBox.SelectionBoxItemTemplate>
+                    </ComboBox>
                     <Button Classes="Basic" Cursor="Hand" Command="{Binding RefreshOutputDevicesCommand}" ToolTip.Tip="刷新输出设备列表">
                         <PathIcon Data="{x:Static kc:KugouIcons.Refresh}" Width="16" Height="16" />
                     </Button>
@@ -32,43 +31,43 @@
                     <TextBlock Classes="RowTitle" Text="多声道适配" />
                     <TextBlock Classes="RowHint" Text="{Binding CurrentDeviceChannelSummary}" />
                 </StackPanel>
-                <vela:VelaSelect Size="Small" Grid.Column="1" MinWidth="170" ItemsSource="{Binding AudioChannelModeOptions}" SelectedItem="{Binding SelectedAudioChannelMode}">
-                    <vela:VelaSelect.ItemTemplate>
+                <ComboBox Classes="sm" Grid.Column="1" MinWidth="170" ItemsSource="{Binding AudioChannelModeOptions}" SelectedItem="{Binding SelectedAudioChannelMode}">
+                    <ComboBox.ItemTemplate>
                         <DataTemplate DataType="models:AudioChannelModeOption">
                             <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
                         </DataTemplate>
-                    </vela:VelaSelect.ItemTemplate>
-                    <vela:VelaSelect.SelectionBoxItemTemplate>
+                    </ComboBox.ItemTemplate>
+                    <ComboBox.SelectionBoxItemTemplate>
                         <DataTemplate DataType="models:AudioChannelModeOption">
                             <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
                         </DataTemplate>
-                    </vela:VelaSelect.SelectionBoxItemTemplate>
-                </vela:VelaSelect>
+                    </ComboBox.SelectionBoxItemTemplate>
+                </ComboBox>
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="播放音质" />
                     <TextBlock Classes="RowHint" Text="可用音质取决于音源。" />
                 </StackPanel>
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding Player.QualityOptions}" SelectedItem="{Binding Player.QualitySelection}">
-                    <vela:VelaSelect.ItemTemplate>
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding Player.QualityOptions}" SelectedItem="{Binding Player.QualitySelection}">
+                    <ComboBox.ItemTemplate>
                         <DataTemplate DataType="x:String">
                             <TextBlock Text="{Binding ., Converter={StaticResource PlaybackQualityDisplayConverter}}" TextWrapping="Wrap" />
                         </DataTemplate>
-                    </vela:VelaSelect.ItemTemplate>
-                    <vela:VelaSelect.SelectionBoxItemTemplate>
+                    </ComboBox.ItemTemplate>
+                    <ComboBox.SelectionBoxItemTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding ., Converter={StaticResource PlaybackQualityDisplayConverter}}" TextWrapping="Wrap" />
                         </DataTemplate>
-                    </vela:VelaSelect.SelectionBoxItemTemplate>
-                </vela:VelaSelect>
+                    </ComboBox.SelectionBoxItemTemplate>
+                </ComboBox>
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="智能过渡" />
                     <TextBlock Classes="RowHint" Text="在歌曲尾段平滑切换到下一首。" />
                 </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding EnableSeamlessTransition, Mode=TwoWay}" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableSeamlessTransition, Mode=TwoWay}" />
             </localControls:SettingsRow>
         </localControls:SettingsCard>
 
@@ -80,7 +79,7 @@
                     <TextBlock Classes="RowHint" Text="选择预设，或手动绘制频响曲线。" />
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                    <vela:VelaSelect Size="Small" ItemsSource="{Binding EQPresetOptions}" SelectedItem="{Binding SelectedEQPreset}" />
+                    <ComboBox Classes="sm" ItemsSource="{Binding EQPresetOptions}" SelectedItem="{Binding SelectedEQPreset}" />
                     <Button Classes="Basic" Content="调整曲线" Command="{Binding OpenEqSettingsCommand}" />
                 </StackPanel>
             </localControls:SettingsRow>
@@ -89,14 +88,14 @@
                     <TextBlock Classes="RowTitle" Text="音量平衡" />
                     <TextBlock Classes="RowHint" Text="减小歌曲之间的音量差异。" />
                 </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding EnableVolumeNormalization, Mode=TwoWay}" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableVolumeNormalization, Mode=TwoWay}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="空间音效" />
                     <TextBlock Classes="RowHint" Text="增强声音的空间感。" />
                 </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding EnableSurround, Mode=TwoWay}" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableSurround, Mode=TwoWay}" />
             </localControls:SettingsRow>
         </localControls:SettingsCard>
     </StackPanel>

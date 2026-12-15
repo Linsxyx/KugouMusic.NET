@@ -33,10 +33,10 @@
             <Setter Property="GlassTint" Value="{DynamicResource KugouBottomBarFrostedTintBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
-        <Style Selector=":is(ComboBox).QualityCombo">
+        <Style Selector="ComboBox.QualityCombo">
             <Setter Property="MinWidth" Value="96" />
         </Style>
-        <Style Selector=":is(ComboBox).QualityCombo ComboBoxItem">
+        <Style Selector="ComboBox.QualityCombo ComboBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         </Style>
         <Style Selector="Button.QueueDependent.empty">
@@ -103,24 +103,24 @@
                                     ClipToBounds="True"
                                     Width="48"
                                     Height="48">
-                                <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
+                                <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover}"
                                        behaviors:LocalArtworkImageBehavior.DecodePixelWidth="96"
-                                       asyncImageLoader:ImageLoader.Source="{Binding Player.DisplayedPlayingSong.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
-                                       behaviors:ImageRenderOptions.InterpolationSource="{Binding Player.DisplayedPlayingSong.Cover}"
+                                       asyncImageLoader:ImageLoader.Source="{Binding Player.DisplayedPlayingSong?.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
+                                       behaviors:ImageRenderOptions.InterpolationSource="{Binding Player.DisplayedPlayingSong?.Cover}"
                                        Stretch="UniformToFill" />
                             </Border>
                             <StackPanel Grid.Column="1"
                                         VerticalAlignment="Center"
                                         Margin="12,0,0,0"
                                         Spacing="4">
-                                <local:ScrollingTextBlock Text="{Binding Player.DisplayedPlayingSong.DisplayTitle, TargetNullValue='KA Music'}"
+                                <local:ScrollingTextBlock Text="{Binding Player.DisplayedPlayingSong?.DisplayTitle, TargetNullValue='KA Music'}"
                                                           IsScrollingEnabled="{Binding Player.IsPlayingAudio}"
                                                           Width="200"
                                                           Height="18"
                                                           FontWeight="SemiBold"
                                                           FontSize="{StaticResource KaTextBodySm}"
                                                           Foreground="{DynamicResource VelaForegroundBrush}" />
-                                <TextBlock Text="{Binding Player.DisplayedPlayingSong.Singer, TargetNullValue='Ready'}"
+                                <TextBlock Text="{Binding Player.DisplayedPlayingSong?.Singer, TargetNullValue='Ready'}"
                                            FontSize="{StaticResource VelaTextXs}"
                                            Width="200"
                                            TextTrimming="CharacterEllipsis"
@@ -289,25 +289,25 @@
                         </StackPanel>
                     </Button>
                     
-                    <vela:VelaSelect Size="Small" Classes="QualityCombo"
-                              ItemsSource="{Binding Player.QualityOptions}"
-                              SelectedItem="{Binding Player.QualitySelection}"
-                              IsEnabled="{Binding Player.IsSwitchingQuality, Converter={x:Static BoolConverters.Not}}"
-                              VerticalAlignment="Center">
-                        <vela:VelaSelect.ItemTemplate>
+                    <ComboBox Classes="sm QualityCombo"
+                       ItemsSource="{Binding Player.QualityOptions}"
+                       SelectedItem="{Binding Player.QualitySelection}"
+                       IsEnabled="{Binding Player.IsSwitchingQuality, Converter={x:Static BoolConverters.Not}}"
+                       VerticalAlignment="Center">
+                        <ComboBox.ItemTemplate>
                             <DataTemplate DataType="x:String">
                                 <TextBlock
                                     Text="{Binding ., Converter={StaticResource PlaybackQualityDisplayConverter}}" />
 
                             </DataTemplate>
-                        </vela:VelaSelect.ItemTemplate>
-                        <vela:VelaSelect.SelectionBoxItemTemplate>
+                        </ComboBox.ItemTemplate>
+                        <ComboBox.SelectionBoxItemTemplate>
                             <DataTemplate>
                                 <TextBlock
                                     Text="{Binding ., Converter={StaticResource PlaybackQualityDisplayConverter}}" />
                             </DataTemplate>
-                        </vela:VelaSelect.SelectionBoxItemTemplate>
-                    </vela:VelaSelect>
+                        </ComboBox.SelectionBoxItemTemplate>
+                    </ComboBox>
                     
                     <!-- 队列按钮：打开 Vela 右侧滑出抽屉 -->
                     <Button x:Name="QueueButton"

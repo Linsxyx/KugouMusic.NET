@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
@@ -8,13 +9,13 @@
              x:DataType="vm:AudioMatchDialogViewModel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaListBox.AudioMatchList">
+        <Style Selector="ListBox.AudioMatchList">
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
 
-        <Style Selector="vela|VelaListBox.AudioMatchList vela|VelaListBoxItem">
+        <Style Selector="ListBox.AudioMatchList ListBoxItem">
             <Setter Property="Padding" Value="12,8" />
             <Setter Property="Margin" Value="0,1" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
@@ -90,14 +91,14 @@
         <Panel Grid.Row="2"
                MinHeight="120"
                MaxHeight="360">
-            <vela:VelaListBox Classes="AudioMatchList"
-                              Variant="Card"
-                              ShowSelectionIndicator="False"
-                              ShowCheckmarks="False"
-                              SelectionMode="Single"
-                              ItemsSource="{Binding Results}"
-                              IsVisible="{Binding HasResults}">
-                <vela:VelaListBox.ItemTemplate>
+            <ListBox Classes="AudioMatchList"
+                     assist:VelaListAssist.Variant="Card"
+                     assist:VelaListAssist.ShowSelectionIndicator="False"
+                     assist:VelaListAssist.ShowCheckmarks="False"
+                     SelectionMode="Single"
+                     ItemsSource="{Binding Results}"
+                     IsVisible="{Binding HasResults}">
+                <ListBox.ItemTemplate>
                     <DataTemplate DataType="vm:SongItem">
                         <Grid ColumnDefinitions="Auto,*,Auto"
                               ColumnSpacing="12">
@@ -180,8 +181,8 @@
                             </StackPanel>
                         </Grid>
                     </DataTemplate>
-                </vela:VelaListBox.ItemTemplate>
-            </vela:VelaListBox>
+                </ListBox.ItemTemplate>
+            </ListBox>
 
             <StackPanel VerticalAlignment="Center"
                         HorizontalAlignment="Center"
@@ -201,13 +202,12 @@
                     HorizontalAlignment="Right"
                     Spacing="10"
                     Margin="0,16,0,0">
-            <vela:VelaButton Variant="Ghost"
-                             Classes="EscapeDialogCancelButton"
-                             Command="{Binding CloseCommand}"
-                             Content="关闭" />
-            <vela:VelaButton Variant="Primary"
-                             Command="{Binding StartRecognizeCommand}"
-                             Content="重新识别" />
+            <Button Classes="ghost md EscapeDialogCancelButton"
+                    Command="{Binding CloseCommand}"
+                    Content="关闭" />
+            <Button Classes="primary md"
+                    Command="{Binding StartRecognizeCommand}"
+                    Content="重新识别" />
         </StackPanel>
     </Grid>
 </UserControl>

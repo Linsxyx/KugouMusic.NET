@@ -1,0 +1,26 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vela="using:Vela.Avalonia.Controls"
+             x:Class="KugouAvaloniaPlayer.Controls.HoldToClearButton"
+             Focusable="True" Cursor="Hand" HorizontalAlignment="Left" VerticalAlignment="Center">
+    <Border x:Name="Shell" MinHeight="40" CornerRadius="12" ClipToBounds="True"
+            Background="{DynamicResource VelaDangerSubtleBrush}"
+            BorderBrush="{DynamicResource VelaDangerMutedBrush}" BorderThickness="1">
+        <Grid>
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="15,0" VerticalAlignment="Center">
+                <PathIcon x:Name="IdleIcon" Width="15" Height="15" Foreground="{DynamicResource VelaDangerBrush}" />
+                <vela:VelaMorphSlotPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="IdleLabel" FontSize="13.5" FontWeight="Medium"
+                               Foreground="{DynamicResource VelaDangerBrush}" />
+                </vela:VelaMorphSlotPanel>
+            </StackPanel>
+            <!-- Reveal the inverted face without changing the measured width while holding. -->
+            <Border x:Name="Fill" Background="{DynamicResource VelaDangerBrush}" IsHitTestVisible="False">
+                <StackPanel Orientation="Horizontal" Spacing="8" Margin="15,0" VerticalAlignment="Center">
+                    <PathIcon x:Name="FillIcon" Width="15" Height="15" Foreground="White" />
+                    <TextBlock x:Name="FillLabel" FontSize="13.5" FontWeight="Medium" Foreground="White" />
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</UserControl>

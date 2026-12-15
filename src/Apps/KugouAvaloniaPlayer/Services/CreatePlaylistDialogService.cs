@@ -8,8 +8,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services.Jellyfin;
-using Vela.Avalonia.Controls;
-using Vela.Avalonia.Tokens;
+using Vela.Avalonia.Primitives;
 
 namespace KugouAvaloniaPlayer.Services;
 
@@ -33,7 +32,7 @@ public sealed class CreatePlaylistDialogService(
 
         void ShowDialog()
         {
-            var textBox = new VelaInput
+            var textBox = new TextBox
             {
                 PlaceholderText = watermark,
                 Text = defaultValue ?? string.Empty,
@@ -64,9 +63,9 @@ public sealed class CreatePlaylistDialogService(
         void ShowDialog()
         {
             var selectedCoverPath = currentCoverPath;
-            var nameBox = new VelaInput
+            var nameBox = new TextBox
             {
-                Label = "歌单名称",
+                [VelaAssist.LabelProperty] = "歌单名称",
                 PlaceholderText = "请输入歌单名称",
                 Text = currentName,
                 Width = 340
@@ -81,10 +80,9 @@ public sealed class CreatePlaylistDialogService(
             };
             coverText[!TextBlock.ForegroundProperty] = new DynamicResourceExtension("VelaTextSecondaryBrush");
 
-            var pickCoverButton = new VelaButton
+            var pickCoverButton = new Button
             {
-                Variant = VelaButtonVariant.Secondary,
-                Size = VelaControlSize.Small,
+                Classes = { "secondary", "sm" },
                 Content = "选择封面图片...",
                 HorizontalAlignment = HorizontalAlignment.Left
             };
@@ -143,23 +141,23 @@ public sealed class CreatePlaylistDialogService(
 
         void ShowDialog()
         {
-            var serverBox = new VelaInput
+            var serverBox = new TextBox
             {
-                Label = "服务器地址",
+                [VelaAssist.LabelProperty] = "服务器地址",
                 PlaceholderText = "http://127.0.0.1:8096",
                 Text = currentSettings?.ServerUrl ?? string.Empty,
                 Width = 360
             };
-            var userIdBox = new VelaInput
+            var userIdBox = new TextBox
             {
-                Label = "UserId",
+                [VelaAssist.LabelProperty] = "UserId",
                 PlaceholderText = "Jellyfin UserId",
                 Text = currentSettings?.UserId ?? string.Empty,
                 Width = 360
             };
-            var apiKeyBox = new VelaInput
+            var apiKeyBox = new TextBox
             {
-                Label = "API Key",
+                [VelaAssist.LabelProperty] = "API Key",
                 PlaceholderText = "API Key",
                 Text = currentSettings?.ApiKey ?? string.Empty,
                 PasswordChar = '*',
@@ -206,9 +204,9 @@ public sealed class CreatePlaylistDialogService(
 
         void ShowDialog()
         {
-            var comboBox = new VelaSelect
+            var comboBox = new ComboBox
             {
-                Label = "选择要导入的 Jellyfin 音乐媒体库",
+                [VelaAssist.LabelProperty] = "选择要导入的 Jellyfin 音乐媒体库",
                 ItemsSource = libraries,
                 SelectedIndex = libraries.Count > 0 ? 0 : -1,
                 Width = 360

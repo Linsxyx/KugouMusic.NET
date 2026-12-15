@@ -35,9 +35,9 @@
                             <TextBlock Text="{Binding SelectedCategory.Title}" FontSize="{StaticResource VelaTextXl}" FontWeight="SemiBold" TextWrapping="Wrap" />
                             <TextBlock Text="{Binding SelectedCategory.Description}" FontSize="{StaticResource VelaTextXs}" Foreground="{DynamicResource VelaTextSecondaryBrush}" TextWrapping="Wrap" />
                         </StackPanel>
-                        <vela:VelaSelect Size="Small" Grid.Column="1" x:Name="CompactNavigation" Classes="SettingsCategoryPicker" IsVisible="False" MaxWidth="Infinity" HorizontalAlignment="Stretch" VerticalAlignment="Center" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}">
-                            <vela:VelaSelect.ItemTemplate><DataTemplate x:DataType="models:SettingsCategory"><TextBlock Text="{Binding Title}" /></DataTemplate></vela:VelaSelect.ItemTemplate>
-                        </vela:VelaSelect>
+                        <ComboBox Classes="sm SettingsCategoryPicker" Grid.Column="1" x:Name="CompactNavigation" IsVisible="False" MaxWidth="Infinity" HorizontalAlignment="Stretch" VerticalAlignment="Center" ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}">
+                            <ComboBox.ItemTemplate><DataTemplate x:DataType="models:SettingsCategory"><TextBlock Text="{Binding Title}" /></DataTemplate></ComboBox.ItemTemplate>
+                        </ComboBox>
                         <Button Grid.Column="2" Classes="Basic EscapeBackButton" ToolTip.Tip="返回" VerticalAlignment="Center" Command="{Binding $parent[local:KugouWindow].((vm:MainWindowViewModel)DataContext).NavigateBackCommand}">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <PathIcon Data="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z" Width="14" Height="14" />

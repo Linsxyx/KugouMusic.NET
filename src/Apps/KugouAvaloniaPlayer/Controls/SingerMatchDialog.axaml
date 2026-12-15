@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:vela="using:Vela.Avalonia.Controls"
+             xmlns:behaviors="using:KugouAvaloniaPlayer.Behaviors"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
@@ -9,13 +10,13 @@
              x:DataType="vm:SingerMatchDialogViewModel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaListBox.SingerMatch">
+        <Style Selector="ListBox.SingerMatch">
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
 
-        <Style Selector="vela|VelaListBox.SingerMatch vela|VelaListBoxItem">
+        <Style Selector="ListBox.SingerMatch ListBoxItem">
             <Setter Property="Padding" Value="12,8" />
             <Setter Property="Margin" Value="0,1" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
@@ -32,17 +33,19 @@
                    Margin="0,0,0,14" />
 
         <!-- 歌手列表 -->
-        <vela:VelaListBox Grid.Row="1"
-                          Classes="SingerMatch"
-                          Variant="Card"
-                          ShowSelectionIndicator="False"
-                          ShowCheckmarks="False"
-                          SelectionMode="Single"
-                          ItemsSource="{Binding Results}"
-                          MaxHeight="400"
-                          Tapped="OnSingerTapped"
-                          ItemInvoked="OnSingerItemInvoked">
-            <vela:VelaListBox.ItemTemplate>
+        <ListBox Grid.Row="1"
+                 Classes="SingerMatch"
+                 assist:VelaListAssist.Variant="Card"
+                 assist:VelaListAssist.ShowSelectionIndicator="False"
+                 assist:VelaListAssist.ShowCheckmarks="False"
+                 SelectionMode="Single"
+                 ItemsSource="{Binding Results}"
+                 MaxHeight="400"
+                 Tapped="OnSingerTapped"
+                 DoubleTapped="OnSingerTapped"
+                 behaviors:InteractionBehaviors.EnterKeyCommand="{Binding SelectCommand}"
+                 behaviors:InteractionBehaviors.EnterKeyCommandParameter="{Binding $self.SelectedItem}">
+            <ListBox.ItemTemplate>
                 <DataTemplate DataType="models:SearchAuthorItem">
                     <Grid ColumnDefinitions="Auto,*,Auto"
                           ColumnSpacing="12">
@@ -82,16 +85,15 @@
                                   VerticalAlignment="Center" />
                     </Grid>
                 </DataTemplate>
-            </vela:VelaListBox.ItemTemplate>
-        </vela:VelaListBox>
+            </ListBox.ItemTemplate>
+        </ListBox>
 
         <!-- 关闭按钮 -->
-        <vela:VelaButton Grid.Row="2"
-                         Variant="Ghost"
-                         Classes="EscapeDialogCancelButton"
-                         Command="{Binding CancelCommand}"
-                         HorizontalAlignment="Right"
-                         Margin="0,14,0,0"
-                         Content="关闭" />
+        <Button Grid.Row="2"
+                Classes="ghost md EscapeDialogCancelButton"
+                Command="{Binding CancelCommand}"
+                HorizontalAlignment="Right"
+                Margin="0,14,0,0"
+                Content="关闭" />
     </Grid>
 </UserControl>

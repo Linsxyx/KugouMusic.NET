@@ -1,6 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using KugouAvaloniaPlayer.ViewModels;
-using Vela.Avalonia.Controls;
 
 namespace KugouAvaloniaPlayer.Controls;
 
@@ -11,13 +13,16 @@ public partial class AddToPlaylistDialog : UserControl
         InitializeComponent();
     }
 
-    private void OnPlaylistItemInvoked(object? sender, VelaDataItemEventArgs e)
+    private void OnPlaylistDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is not AddToPlaylistDialogViewModel viewModel ||
-            e.Item is not PlaylistDialogPlaylistItemViewModel playlist ||
+            e.Source is not Visual source ||
+            (source as ListBoxItem ?? source.FindAncestorOfType<ListBoxItem>())?.DataContext
+                is not PlaylistDialogPlaylistItemViewModel playlist ||
             viewModel.IsSubmitting)
             return;
 
+        e.Handled = true;
         viewModel.SelectedPlaylist = playlist;
         if (viewModel.ConfirmCommand.CanExecute(null))
             viewModel.ConfirmCommand.Execute(null);

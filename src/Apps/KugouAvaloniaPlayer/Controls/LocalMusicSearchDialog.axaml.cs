@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using KugouAvaloniaPlayer.ViewModels;
-using Vela.Avalonia.Controls;
 
 namespace KugouAvaloniaPlayer.Controls;
 
@@ -17,27 +16,17 @@ public partial class LocalMusicSearchDialog : UserControl
 
     private void OnNestedPlaylistTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is not VelaListBox listBox ||
+        if (sender is not ListBox listBox ||
             listBox.DataContext is not GroupedSearchResultItemViewModel groupViewModel ||
             e.Source is not Visual sourceVisual)
             return;
 
-        var container = sourceVisual as VelaListBoxItem ?? sourceVisual.FindAncestorOfType<VelaListBoxItem>();
+        var container = sourceVisual as ListBoxItem ?? sourceVisual.FindAncestorOfType<ListBoxItem>();
         if (container?.DataContext is PlaylistSummaryItem playlist &&
             groupViewModel.OpenPlaylistCommand.CanExecute(playlist))
         {
             groupViewModel.OpenPlaylistCommand.Execute(playlist);
             e.Handled = true;
-        }
-    }
-
-    private void OnNestedPlaylistItemInvoked(object? sender, VelaDataItemEventArgs e)
-    {
-        if (sender is VelaListBox { DataContext: GroupedSearchResultItemViewModel groupViewModel } &&
-            e.Item is PlaylistSummaryItem playlist &&
-            groupViewModel.OpenPlaylistCommand.CanExecute(playlist))
-        {
-            groupViewModel.OpenPlaylistCommand.Execute(playlist);
         }
     }
 }

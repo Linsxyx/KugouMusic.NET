@@ -3,6 +3,7 @@
              x:Class="KugouAvaloniaPlayer.App"
              xmlns:local="using:KugouAvaloniaPlayer"
              xmlns:vela="using:Vela.Avalonia"
+             xmlns:velaGlass="using:Vela.Avalonia.Glass"
              xmlns:converters="using:KugouAvaloniaPlayer.Converters"
              RequestedThemeVariant="Default">
 
@@ -11,8 +12,10 @@
     </Application.DataTemplates>
 
     <Application.Styles>
+        <!-- EQ band editors still use Fluent's NumericUpDown and ButtonSpinner templates. -->
         <FluentTheme />
         <vela:VelaTheme Accent="Blue" />
+        <velaGlass:VelaGlassTheme />
         <StyleInclude Source="avares://KugouAvaloniaPlayer/Styles/VelaCompatResources.axaml" />
         <Style Selector=":is(TemplatedControl)">
             <Setter Property="FontFamily" Value="{DynamicResource AppDefaultFontFamily}" />

@@ -110,10 +110,9 @@ public sealed class KugouToastManager : IKugouToastManager
                     }
                     else
                     {
-                        var velaBtn = new VelaButton
+                        var velaBtn = new Button
                         {
-                            Variant = VelaButtonVariant.Secondary,
-                            Size = VelaControlSize.Small,
+                            Classes = { "secondary", "sm" },
                             Content = btnContent,
                         };
                         velaBtn.Click += (_, _) =>
@@ -252,10 +251,9 @@ public sealed class KugouDialogManager : IKugouDialogManager
                     var isBasic = Array.Exists(classes, c =>
                         c.Equals("Basic", StringComparison.OrdinalIgnoreCase));
 
-                    var btn = new VelaButton
+                    var btn = new Button
                     {
-                        Variant = isAccent ? VelaButtonVariant.Primary : (isBasic ? VelaButtonVariant.Ghost : VelaButtonVariant.Secondary),
-                        Size = VelaControlSize.Small,
+                        Classes = { isAccent ? "primary" : isBasic ? "ghost" : "secondary", "sm" },
                         Content = btnContent,
                         MinWidth = 76,
                     };

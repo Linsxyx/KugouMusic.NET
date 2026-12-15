@@ -268,12 +268,12 @@
                             VerticalAlignment="Center"
                             Margin="4,0,8,0"
                             Spacing="1">
-                    <TextBlock Text="{Binding Player.DisplayedPlayingSong.DisplayTitle, FallbackValue=''}"
+                    <TextBlock Text="{Binding Player.DisplayedPlayingSong?.DisplayTitle, FallbackValue=''}"
                                FontSize="12"
                                FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"
                                Classes="BarTitle" />
-                    <TextBlock Text="{Binding Player.DisplayedPlayingSong.Singer, FallbackValue=''}"
+                    <TextBlock Text="{Binding Player.DisplayedPlayingSong?.Singer, FallbackValue=''}"
                                FontSize="10"
                                Opacity="0.75"
                                TextTrimming="CharacterEllipsis"

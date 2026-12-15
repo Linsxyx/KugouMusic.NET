@@ -1,5 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:vela="using:Vela.Avalonia.Controls"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:models="using:KuGou.Net.Abstractions.Models"
@@ -8,13 +8,13 @@
              x:DataType="vm:LyricMatchDialogViewModel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaListBox.LyricMatchList">
+        <Style Selector="ListBox.LyricMatchList">
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
 
-        <Style Selector="vela|VelaListBox.LyricMatchList vela|VelaListBoxItem">
+        <Style Selector="ListBox.LyricMatchList ListBoxItem">
             <Setter Property="Padding" Value="14,9" />
             <Setter Property="Margin" Value="0,1" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
@@ -29,16 +29,16 @@
                    FontWeight="SemiBold"
                    Margin="0,0,0,14" />
 
-        <vela:VelaListBox Grid.Row="1"
-                          Classes="LyricMatchList"
-                          Variant="Card"
-                          ShowSelectionIndicator="True"
-                          ShowCheckmarks="True"
-                          SelectionMode="Single"
-                          ItemsSource="{Binding Results}"
-                          SelectedItem="{Binding SelectedSong, Mode=TwoWay}"
-                          MaxHeight="430">
-            <vela:VelaListBox.ItemTemplate>
+        <ListBox Grid.Row="1"
+                 Classes="LyricMatchList"
+                 assist:VelaListAssist.Variant="Card"
+                 assist:VelaListAssist.ShowSelectionIndicator="True"
+                 assist:VelaListAssist.ShowCheckmarks="True"
+                 SelectionMode="Single"
+                 ItemsSource="{Binding Results}"
+                 SelectedItem="{Binding SelectedSong, Mode=TwoWay}"
+                 MaxHeight="430">
+            <ListBox.ItemTemplate>
                 <DataTemplate DataType="models:SongInfo">
                     <Grid ColumnDefinitions="Auto,*,Auto"
                           ColumnSpacing="12">
@@ -82,24 +82,23 @@
                                    Foreground="{DynamicResource VelaTextMutedBrush}" />
                     </Grid>
                 </DataTemplate>
-            </vela:VelaListBox.ItemTemplate>
-        </vela:VelaListBox>
+            </ListBox.ItemTemplate>
+        </ListBox>
 
         <StackPanel Grid.Row="2"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     Spacing="10"
                     Margin="0,16,0,0">
-            <vela:VelaButton Variant="Ghost"
-                             Classes="EscapeDialogCancelButton"
-                             Command="{Binding CancelCommand}"
-                             Content="关闭" />
-            <vela:VelaButton Variant="Secondary"
-                             Command="{Binding UseTemporaryCommand}"
-                             Content="临时匹配" />
-            <vela:VelaButton Variant="Primary"
-                             Command="{Binding EmbedCommand}"
-                             Content="内嵌到文件" />
+            <Button Classes="ghost md EscapeDialogCancelButton"
+                    Command="{Binding CancelCommand}"
+                    Content="关闭" />
+            <Button Classes="secondary md"
+                    Command="{Binding UseTemporaryCommand}"
+                    Content="临时匹配" />
+            <Button Classes="primary md"
+                    Command="{Binding EmbedCommand}"
+                    Content="内嵌到文件" />
         </StackPanel>
     </Grid>
 </UserControl>

@@ -193,11 +193,10 @@
                                                            FontSize="11.5"
                                                            Foreground="#8FF2EBDD" />
                                             </StackPanel>
-                                            <vela:VelaButton Grid.Column="1"
-                                                             Variant="Secondary"
-                                                             Size="Small"
-                                                             Command="{Binding FumeTuning.ResetCommand}"
-                                                             Content="恢复默认" />
+                                            <Button Grid.Column="1"
+                                                    Classes="secondary sm"
+                                                    Command="{Binding FumeTuning.ResetCommand}"
+                                                    Content="恢复默认" />
                                         </Grid>
 
                                         <StackPanel Spacing="6">
@@ -216,9 +215,9 @@
                                                            FontSize="11"
                                                            Foreground="#8FF2EBDD" />
                                             </StackPanel>
-                                            <vela:VelaSwitch Grid.Column="1"
-                                                             VerticalAlignment="Center"
-                                                             IsChecked="{Binding IsImmersiveModeEnabled, Mode=TwoWay}" />
+                                            <ToggleSwitch Grid.Column="1"
+                                                          VerticalAlignment="Center"
+                                                          IsChecked="{Binding IsImmersiveModeEnabled, Mode=TwoWay}" />
                                         </Grid>
 
                                         <Border Height="1" Background="{DynamicResource VelaGlassDividerBrush}" Margin="0,2" />
@@ -317,20 +316,19 @@
                                                            FontSize="11.5"
                                                            Foreground="#8FF2EBDD" />
                                             </StackPanel>
-                                            <vela:VelaButton Grid.Column="1"
-                                                             Variant="Secondary"
-                                                             Size="Small"
-                                                             Command="{Binding FumeParallaxTuning.ResetCommand}"
-                                                             Content="恢复默认"
-                                                             IsEnabled="{Binding FumeParallaxTuning.Enabled}" />
+                                            <Button Grid.Column="1"
+                                                    Classes="secondary sm"
+                                                    Command="{Binding FumeParallaxTuning.ResetCommand}"
+                                                    Content="恢复默认"
+                                                    IsEnabled="{Binding FumeParallaxTuning.Enabled}" />
                                         </Grid>
 
                                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                             <TextBlock Classes="FumeSettingsLabel"
                                                        Text="启用视差效果"
                                                        VerticalAlignment="Center" />
-                                            <vela:VelaSwitch Grid.Column="1"
-                                                             IsChecked="{Binding FumeParallaxTuning.Enabled, Mode=TwoWay}" />
+                                            <ToggleSwitch Grid.Column="1"
+                                                          IsChecked="{Binding FumeParallaxTuning.Enabled, Mode=TwoWay}" />
                                         </Grid>
 
                                         <Border IsEnabled="{Binding FumeParallaxTuning.Enabled}">

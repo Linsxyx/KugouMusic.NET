@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media;
 using Vela.Avalonia.Controls;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.Controls;
 

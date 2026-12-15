@@ -123,20 +123,19 @@
                                                        FontSize="11.5"
                                                        Foreground="#8FE6F5FF" />
                                         </StackPanel>
-                                        <vela:VelaButton Grid.Column="1"
-                                                         Variant="Secondary"
-                                                         Size="Small"
-                                                         Command="{Binding PendoloParallaxTuning.ResetCommand}"
-                                                         Content="恢复默认"
-                                                         IsEnabled="{Binding PendoloParallaxTuning.Enabled}" />
+                                        <Button Grid.Column="1"
+                                                Classes="secondary sm"
+                                                Command="{Binding PendoloParallaxTuning.ResetCommand}"
+                                                Content="恢复默认"
+                                                IsEnabled="{Binding PendoloParallaxTuning.Enabled}" />
                                     </Grid>
 
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                         <TextBlock Classes="PendoloSettingsLabel"
                                                    Text="启用视差效果"
                                                    VerticalAlignment="Center" />
-                                        <vela:VelaSwitch Grid.Column="1"
-                                                         IsChecked="{Binding PendoloParallaxTuning.Enabled, Mode=TwoWay}" />
+                                        <ToggleSwitch Grid.Column="1"
+                                                      IsChecked="{Binding PendoloParallaxTuning.Enabled, Mode=TwoWay}" />
                                     </Grid>
 
                                     <Border IsEnabled="{Binding PendoloParallaxTuning.Enabled}">
@@ -209,9 +208,9 @@
                                                        FontSize="11"
                                                        Foreground="#8FE6F5FF" />
                                         </StackPanel>
-                                        <vela:VelaSwitch Grid.Column="1"
-                                                         VerticalAlignment="Center"
-                                                         IsChecked="{Binding IsImmersiveModeEnabled, Mode=TwoWay}" />
+                                        <ToggleSwitch Grid.Column="1"
+                                                      VerticalAlignment="Center"
+                                                      IsChecked="{Binding IsImmersiveModeEnabled, Mode=TwoWay}" />
                                     </Grid>
                                 </StackPanel>
                             </vela:VelaGlassCard>

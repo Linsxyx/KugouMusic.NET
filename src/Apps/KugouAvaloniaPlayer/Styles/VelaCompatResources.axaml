@@ -196,8 +196,8 @@
                 </Setter>
             </ControlTheme>
 
-            <!-- Clean Vela-aligned Button ControlTheme replacing FluentTheme's PART_ContentPresenter hover/press hijack -->
-            <ControlTheme x:Key="{x:Type Button}" TargetType="Button">
+            <!-- Keep the player chrome and its PART_StateLayer separate from Vela button variants. -->
+            <ControlTheme x:Key="KugouButtonTheme" TargetType="Button">
                 <Setter Property="ClipToBounds" Value="False" />
                 <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
                 <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
@@ -247,18 +247,35 @@
         </ResourceDictionary>
     </Styles.Resources>
 
+    <Style Selector="Button:not(.primary):not(.secondary):not(.ghost):not(.danger)">
+        <Setter Property="Theme" Value="{StaticResource KugouButtonTheme}" />
+    </Style>
+
+    <!-- Keep auto-hiding scrollbars over the content, as in the original desktop layout. -->
+    <Style Selector="ScrollViewer[AllowAutoHide=True] /template/ ScrollContentPresenter#PART_ContentPresenter">
+        <Setter Property="Grid.ColumnSpan" Value="2" />
+        <Setter Property="Grid.RowSpan" Value="2" />
+    </Style>
+
+    <!-- Card lists using all the default assist values do not get item classes until a value changes. -->
+    <Style Selector="ListBox.BatchSelectionList ListBoxItem:selected /template/ Border#PART_SelectionBar,
+                     ListBox.PlaylistPickerList ListBoxItem:selected /template/ Border#PART_SelectionBar">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="RenderTransform" Value="scaleY(1)" />
+    </Style>
+
     <!-- Disable Avalonia linear sRGB BrushTransition on transparent/surface Vela borders to prevent dark/light hover flash.
          [IsVisible=True] elevates priority to StyleTrigger so it overrides template LocalValue <Border.Transitions>. -->
     <Style Selector="vela|VelaNavItem /template/ Border#PART_RowBorder[IsVisible=True],
-                     vela|VelaListBoxItem /template/ Border#PART_Row[IsVisible=True],
+                     ListBoxItem /template/ Border#PART_Row[IsVisible=True],
                      vela|VelaAccordionItem /template/ Button#PART_Trigger /template/ Border#PART_TriggerSurface[IsVisible=True],
-                     vela|VelaSelect /template/ Border#Background[IsVisible=True],
-                     vela|VelaComboBox /template/ Border#Background[IsVisible=True],
+                     ComboBox /template/ Border#Background[IsVisible=True],
+                     vela|VelaComboBox /template/ Border#PART_Anchor[IsVisible=True],
                      vela|VelaSettingsRow /template/ Border#PART_Root[IsVisible=True],
-                     vela|VelaInput /template/ Border#PART_Border[IsVisible=True],
-                     vela|VelaSwitch /template/ Border#PART_TrackOff[IsVisible=True],
-                     vela|VelaCheckBox /template/ Border#PART_Box[IsVisible=True],
-                     vela|VelaButton /template/ Border#PART_Border[IsVisible=True],
+                     TextBox /template/ Border#PART_Border[IsVisible=True],
+                     ToggleSwitch /template/ Border#PART_TrackOff[IsVisible=True],
+                     CheckBox /template/ Border#PART_Box[IsVisible=True],
+                     Button /template/ Border#PART_Border[IsVisible=True],
                      vela|VelaSplitButton /template/ Button#PART_PrimaryButton /template/ Border#PART_Bg[IsVisible=True],
                      vela|VelaSplitButton /template/ Button#PART_MenuTrigger /template/ Border#PART_Bg[IsVisible=True]">
         <Setter Property="Transitions" Value="{x:Null}" />
@@ -270,7 +287,7 @@
     </Style>
 
     <!-- Clean Vela-aligned Button classes -->
-    <Style Selector="Button.Basic">
+    <Style Selector="Button.Basic:not(.ghost)">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
@@ -339,12 +356,12 @@
     </Style>
 
     <!-- Translucent input & interactive controls so selects, inputs, switches, sliders, and segmented controls blend naturally over the ambient/custom glass surface -->
-    <Style Selector="Border#WindowHost vela|VelaSelect">
+    <Style Selector="Border#WindowHost ComboBox">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaSelect:pointerover /template/ Border#Background,
-                     Border#WindowHost vela|VelaSelect:dropdownopen /template/ Border#Background">
+    <Style Selector="Border#WindowHost ComboBox:pointerover /template/ Border#Background,
+                     Border#WindowHost ComboBox:dropdownopen /template/ Border#Background">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientControlBorderHoverBrush}" />
     </Style>
@@ -354,24 +371,24 @@
         <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
     </Style>
     <Style Selector="Border#WindowHost vela|VelaComboBox:pointerover /template/ Border#PART_Anchor,
-                     Border#WindowHost vela|VelaComboBox:dropdownopen /template/ Border#PART_Anchor">
+                     Border#WindowHost vela|VelaComboBox:open /template/ Border#PART_Anchor">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientControlBorderHoverBrush}" />
     </Style>
 
-    <Style Selector="Border#WindowHost vela|VelaInput">
+    <Style Selector="Border#WindowHost TextBox">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaInput:pointerover:not(:error) /template/ Border#PART_Border">
+    <Style Selector="Border#WindowHost TextBox:pointerover:not(.error) /template/ Border#PART_Border">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientControlBorderHoverBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaInput:focus:not(:error) /template/ Border#PART_Border">
+    <Style Selector="Border#WindowHost TextBox:focus:not(.error) /template/ Border#PART_Border">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaInput:disabled /template/ Border#PART_Border">
+    <Style Selector="Border#WindowHost TextBox:disabled /template/ Border#PART_Border">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
     </Style>
 
@@ -384,10 +401,10 @@
         <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
     </Style>
 
-    <Style Selector="Border#WindowHost vela|VelaSwitch /template/ Border#PART_TrackOff[IsVisible=True]">
+    <Style Selector="Border#WindowHost ToggleSwitch /template/ Border#PART_TrackOff[IsVisible=True]">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientTrackBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaSwitch:pointerover /template/ Border#PART_TrackOff">
+    <Style Selector="Border#WindowHost ToggleSwitch:pointerover /template/ Border#PART_TrackOff">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientTrackHoverBrush}" />
     </Style>
 
@@ -395,27 +412,28 @@
         <Setter Property="Background" Value="{DynamicResource KugouAmbientTrackBrush}" />
     </Style>
 
-    <Style Selector="Border#WindowHost vela|VelaCheckBox /template/ Border#PART_Box[IsVisible=True]">
+    <Style Selector="Border#WindowHost CheckBox /template/ Border#PART_Box[IsVisible=True]">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientControlBorderHoverBrush}" />
     </Style>
 
-    <Style Selector="Border#WindowHost vela|VelaButton:secondary">
+    <Style Selector="Border#WindowHost Button.secondary">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaButton:secondary:pointerover /template/ Border#PART_Border">
+    <Style Selector="Border#WindowHost Button.secondary:pointerover /template/ Border#PART_Border">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientControlBorderHoverBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaButton:ghost:pointerover /template/ Border#PART_Border">
+    <Style Selector="Border#WindowHost Button.ghost:pointerover /template/ Border#PART_Border">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaButton:danger">
+    <Style Selector="Border#WindowHost Button.danger">
+        <Setter Property="Foreground" Value="{DynamicResource VelaDangerBrush}" />
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlSurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
     </Style>
-    <Style Selector="Border#WindowHost vela|VelaButton:danger:pointerover /template/ Border#PART_Border">
+    <Style Selector="Border#WindowHost Button.danger:pointerover /template/ Border#PART_Border">
         <Setter Property="Background" Value="{DynamicResource KugouAmbientControlHoverBrush}" />
     </Style>
 

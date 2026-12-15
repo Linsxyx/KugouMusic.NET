@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
-             xmlns:vela="using:Vela.Avalonia.Controls"
+             xmlns:behaviors="using:KugouAvaloniaPlayer.Behaviors"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
@@ -9,13 +10,13 @@
              x:DataType="vm:TrackPlaylistSearchDialogViewModel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaListBox.TrackPlaylistSearchList">
+        <Style Selector="ListBox.TrackPlaylistSearchList">
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
 
-        <Style Selector="vela|VelaListBox.TrackPlaylistSearchList vela|VelaListBoxItem">
+        <Style Selector="ListBox.TrackPlaylistSearchList ListBoxItem">
             <Setter Property="Padding" Value="12,8" />
             <Setter Property="Margin" Value="0,1" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
@@ -94,18 +95,20 @@
                    Foreground="{DynamicResource VelaTextSecondaryBrush}"
                    Margin="0,0,0,8" />
 
-        <vela:VelaListBox x:Name="PlaylistListBox"
-                          Grid.Row="3"
-                          Classes="TrackPlaylistSearchList"
-                          Variant="Card"
-                          ShowSelectionIndicator="False"
-                          ShowCheckmarks="False"
-                          SelectionMode="Single"
-                          ItemsSource="{Binding Playlists}"
-                          MaxHeight="340"
-                          Tapped="OnPlaylistTapped"
-                          ItemInvoked="OnPlaylistItemInvoked">
-            <vela:VelaListBox.ItemTemplate>
+        <ListBox x:Name="PlaylistListBox"
+                 Grid.Row="3"
+                 Classes="TrackPlaylistSearchList"
+                 assist:VelaListAssist.Variant="Card"
+                 assist:VelaListAssist.ShowSelectionIndicator="False"
+                 assist:VelaListAssist.ShowCheckmarks="False"
+                 SelectionMode="Single"
+                 ItemsSource="{Binding Playlists}"
+                 MaxHeight="340"
+                 Tapped="OnPlaylistTapped"
+                 DoubleTapped="OnPlaylistTapped"
+                 behaviors:InteractionBehaviors.EnterKeyCommand="{Binding OpenPlaylistCommand}"
+                 behaviors:InteractionBehaviors.EnterKeyCommandParameter="{Binding $self.SelectedItem}">
+            <ListBox.ItemTemplate>
                 <DataTemplate DataType="vm:TrackPlaylistItem">
                     <Grid ColumnDefinitions="Auto,*,Auto"
                           ColumnSpacing="12">
@@ -136,15 +139,14 @@
                                   VerticalAlignment="Center" />
                     </Grid>
                 </DataTemplate>
-            </vela:VelaListBox.ItemTemplate>
-        </vela:VelaListBox>
+            </ListBox.ItemTemplate>
+        </ListBox>
 
-        <vela:VelaButton Grid.Row="4"
-                         Variant="Ghost"
-                         Classes="EscapeDialogCancelButton"
-                         Command="{Binding CancelCommand}"
-                         HorizontalAlignment="Right"
-                         Margin="0,14,0,0"
-                         Content="关闭" />
+        <Button Grid.Row="4"
+                Classes="ghost md EscapeDialogCancelButton"
+                Command="{Binding CancelCommand}"
+                HorizontalAlignment="Right"
+                Margin="0,14,0,0"
+                Content="关闭" />
     </Grid>
 </UserControl>

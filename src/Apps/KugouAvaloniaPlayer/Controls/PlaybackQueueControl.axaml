@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -9,7 +10,7 @@
              x:DataType="vm:MainWindowViewModel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaListBox.QueueList vela|VelaListBoxItem" x:DataType="vm:SongItem">
+        <Style Selector="ListBox.QueueList ListBoxItem" x:DataType="vm:SongItem">
             <Setter Property="MinHeight" Value="52" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="0,1" />
@@ -33,14 +34,14 @@
                 </ControlTemplate>
             </Setter>
         </Style>
-        <Style Selector="vela|VelaListBox.QueueList vela|VelaListBoxItem:pointerover /template/ Border#PART_Row">
+        <Style Selector="ListBox.QueueList ListBoxItem:pointerover /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
         </Style>
-        <Style Selector="vela|VelaListBox.QueueList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
+        <Style Selector="ListBox.QueueList ListBoxItem:selected /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
         </Style>
 
-        <Style Selector="vela|VelaListBox.QueueList vela|VelaListBoxItem.dragging">
+        <Style Selector="ListBox.QueueList ListBoxItem.dragging">
             <Setter Property="Opacity" Value="0.28" />
         </Style>
 
@@ -53,7 +54,7 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="vela|VelaListBox.QueueList vela|VelaListBoxItem:pointerover PathIcon.QueueDragHandle">
+        <Style Selector="ListBox.QueueList ListBoxItem:pointerover PathIcon.QueueDragHandle">
             <Setter Property="Opacity" Value="0.78" />
         </Style>
 
@@ -75,7 +76,7 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="vela|VelaListBox.QueueList:not(.is-dragging) vela|VelaListBoxItem:pointerover Button.QueueAction">
+        <Style Selector="ListBox.QueueList:not(.is-dragging) ListBoxItem:pointerover Button.QueueAction">
             <Setter Property="Opacity" Value="1" />
         </Style>
         <Style Selector="Button.QueueAction:pointerover">
@@ -153,14 +154,14 @@
         <Panel Grid.Row="1"
                x:Name="QueueListHost"
                ClipToBounds="True">
-            <vela:VelaListBox x:Name="QueueListBox"
-                              Classes="QueueList"
-                              Variant="Plain"
-                              ShowSelectionIndicator="True"
-                              EmptyContent="播放队列为空"
-                              ItemsSource="{Binding Player.DisplayPlaybackQueue}"
-                              Padding="10,2,10,16">
-                <vela:VelaListBox.ItemTemplate>
+            <ListBox x:Name="QueueListBox"
+                     Classes="QueueList"
+                     assist:VelaListAssist.Variant="Plain"
+                     assist:VelaListAssist.ShowSelectionIndicator="True"
+                     assist:VelaListAssist.EmptyContent="播放队列为空"
+                     ItemsSource="{Binding Player.DisplayPlaybackQueue}"
+                     Padding="10,2,10,16">
+                <ListBox.ItemTemplate>
                     <DataTemplate DataType="vm:SongItem">
                         <Border x:Name="QueueItemRoot"
                                 Padding="8,6,10,6"
@@ -246,8 +247,8 @@
                             </Grid>
                         </Border>
                     </DataTemplate>
-                </vela:VelaListBox.ItemTemplate>
-            </vela:VelaListBox>
+                </ListBox.ItemTemplate>
+            </ListBox>
 
             <Canvas x:Name="DragOverlayCanvas"
                     IsHitTestVisible="False">

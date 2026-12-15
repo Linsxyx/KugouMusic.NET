@@ -8,13 +8,13 @@
                     <TextBlock Classes="RowTitle" Text="界面缩放" />
                     <TextBlock Classes="RowHint" Text="放大文字和控件（包括播放页）。自动会在大屏或高分辨率下按屏幕尺寸放大。" />
                 </StackPanel>
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding UiScaleOptions}" SelectedItem="{Binding SelectedUiScaleOption}">
-                    <vela:VelaSelect.ItemTemplate>
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding UiScaleOptions}" SelectedItem="{Binding SelectedUiScaleOption}">
+                    <ComboBox.ItemTemplate>
                         <DataTemplate DataType="services:UiScaleOption">
                             <TextBlock Text="{Binding Label}" />
                         </DataTemplate>
-                    </vela:VelaSelect.ItemTemplate>
-                </vela:VelaSelect>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
@@ -28,13 +28,7 @@
                     <TextBlock Classes="RowTitle" Text="界面字体" />
                     <TextBlock Classes="RowHint" Text="未自定义字体的歌词也会使用此字体。" />
                 </StackPanel>
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding AppFontFamilyOptions}" SelectedItem="{Binding SelectedAppFontFamily}">
-                    <vela:VelaSelect.ItemTemplate>
-                        <DataTemplate DataType="x:String">
-                            <TextBlock Text="{Binding .}" FontFamily="{Binding .}" TextWrapping="Wrap" />
-                        </DataTemplate>
-                    </vela:VelaSelect.ItemTemplate>
-                </vela:VelaSelect>
+                <ComboBox Classes="sm FontPicker" Grid.Column="1" ItemsSource="{Binding AppFontFamilyOptions}" SelectedItem="{Binding SelectedAppFontFamily}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
@@ -59,7 +53,7 @@
                     <TextBlock Classes="RowTitle" Text="使用自定义背景" />
                     <TextBlock Classes="RowHint" Text="用一张图片作为主界面背景。" />
                 </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding UseCustomBackgroundImage, Mode=TwoWay}" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding UseCustomBackgroundImage, Mode=TwoWay}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
@@ -113,18 +107,18 @@
                     <TextBlock Classes="RowTitle" Text="播放页背景" />
                     <TextBlock Classes="RowHint" Text="打开播放页时显示的背景来源。" />
                 </StackPanel>
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding NowPlayingBackgroundSourceOptions}" SelectedItem="{Binding SelectedNowPlayingBackgroundSource}">
-                    <vela:VelaSelect.ItemTemplate>
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding NowPlayingBackgroundSourceOptions}" SelectedItem="{Binding SelectedNowPlayingBackgroundSource}">
+                    <ComboBox.ItemTemplate>
                         <DataTemplate DataType="models:NowPlayingBackgroundSource">
                             <TextBlock Text="{Binding Converter={StaticResource NowPlayingBackgroundSourceConverter}}" TextWrapping="Wrap" />
                         </DataTemplate>
-                    </vela:VelaSelect.ItemTemplate>
-                    <vela:VelaSelect.SelectionBoxItemTemplate>
+                    </ComboBox.ItemTemplate>
+                    <ComboBox.SelectionBoxItemTemplate>
                         <DataTemplate>
                             <TextBlock Text="{Binding Converter={StaticResource NowPlayingBackgroundSourceConverter}}" TextWrapping="Wrap" />
                         </DataTemplate>
-                    </vela:VelaSelect.SelectionBoxItemTemplate>
-                </vela:VelaSelect>
+                    </ComboBox.SelectionBoxItemTemplate>
+                </ComboBox>
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>

@@ -1,6 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vela="using:Vela.Avalonia.Controls"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:models="using:KuGou.Net.Abstractions.Models"
@@ -70,29 +70,29 @@
         </StackPanel>
 
         <!-- Songs -->
-        <vela:VelaListBox Classes="SongList"
-                          Variant="Plain"
-                          ShowSelectionIndicator="False"
-                          ShowDividers="False"
-                          ItemsSource="{Binding Songs}"
-                          Padding="6,4,6,12">
-            <vela:VelaListBox.IsVisible>
+        <ListBox Classes="SongList"
+                 assist:VelaListAssist.Variant="Plain"
+                 assist:VelaListAssist.ShowSelectionIndicator="False"
+                 assist:VelaListAssist.ShowDividers="False"
+                 ItemsSource="{Binding Songs}"
+                 Padding="6,4,6,12">
+            <ListBox.IsVisible>
                 <MultiBinding Converter="{x:Static BoolConverters.And}">
                     <Binding Path="HasSearched" />
                     <Binding Path="!IsSearching" />
                     <Binding Path="!IsCurrentResultEmpty" />
                     <Binding Path="IsSongType" />
                 </MultiBinding>
-            </vela:VelaListBox.IsVisible>
-            <vela:VelaListBox.Header>
+            </ListBox.IsVisible>
+            <assist:VelaListAssist.Header>
                 <Grid ColumnDefinitions="56, *, 160, 76, 88" Margin="18,6,18,2">
                     <TextBlock Grid.Column="1" Text="歌曲" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" Text="专辑" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="3" Text="时长" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="4" Text="操作" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" />
                 </Grid>
-            </vela:VelaListBox.Header>
-            <vela:VelaListBox.ItemTemplate>
+            </assist:VelaListAssist.Header>
+            <ListBox.ItemTemplate>
                 <DataTemplate DataType="vm:SongItem">
                     <kc:SongListItemControl
                         PlayCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).PlaySongCommand}"
@@ -100,8 +100,8 @@
                         ShowPlaylistDialogCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ShowSongPlaylistDialogCommand}"
                         ViewSingerCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ViewSongSingerCommand}" />
                 </DataTemplate>
-            </vela:VelaListBox.ItemTemplate>
-        </vela:VelaListBox>
+            </ListBox.ItemTemplate>
+        </ListBox>
 
         <!-- Playlists -->
         <ScrollViewer Padding="12,8,12,14"

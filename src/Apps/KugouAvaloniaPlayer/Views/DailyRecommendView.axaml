@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -433,7 +434,7 @@
                                             HorizontalAlignment="Center"
                                             VerticalAlignment="Center"
                                             Background="#20FFFFFF">
-                                        <Image asyncImageLoader:ImageLoader.Source="{Binding CurrentFmPreviewSong.Cover, FallbackValue=avares://KugouAvaloniaPlayer/Assets/Default.webp, TargetNullValue=avares://KugouAvaloniaPlayer/Assets/Default.webp}"
+                                        <Image asyncImageLoader:ImageLoader.Source="{Binding CurrentFmPreviewSong?.Cover, FallbackValue=avares://KugouAvaloniaPlayer/Assets/Default.webp, TargetNullValue=avares://KugouAvaloniaPlayer/Assets/Default.webp}"
                                                              Stretch="UniformToFill" />
                                     </Border>
                                     <Button Classes="fm-play-fab"
@@ -492,21 +493,21 @@
                             Padding="14,10,14,0"
                             CornerRadius="{StaticResource KaRadiusCard}">
                 <Grid>
-                    <vela:VelaListBox Classes="SongList"
-                                      Variant="Plain"
-                                      ShowSelectionIndicator="False"
-                                      ShowDividers="False"
-                                      ItemsSource="{Binding Songs}"
-                                      Padding="0,0,0,96">
-                        <vela:VelaListBox.Header>
+                    <ListBox Classes="SongList"
+                             assist:VelaListAssist.Variant="Plain"
+                             assist:VelaListAssist.ShowSelectionIndicator="False"
+                             assist:VelaListAssist.ShowDividers="False"
+                             ItemsSource="{Binding Songs}"
+                             Padding="0,0,0,96">
+                        <assist:VelaListAssist.Header>
                             <Grid ColumnDefinitions="56, *, 160, 76, 88">
                                 <TextBlock Grid.Column="1" Classes="daily-table-heading" Text="歌曲" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="2" Classes="daily-table-heading" Text="专辑" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="3" Classes="daily-table-heading" Text="时长" VerticalAlignment="Center" />
                                 <TextBlock Grid.Column="4" Classes="daily-table-heading" Text="操作" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" />
                             </Grid>
-                        </vela:VelaListBox.Header>
-                        <vela:VelaListBox.ItemTemplate>
+                        </assist:VelaListAssist.Header>
+                        <ListBox.ItemTemplate>
                             <DataTemplate DataType="vm:SongItem">
                                 <localControls:SongListItemControl
                                     PlayCommand="{Binding #DailyRecommendRoot.((vm:DailyRecommendViewModel)DataContext).PlaySongCommand}"
@@ -514,8 +515,8 @@
                                     ShowPlaylistDialogCommand="{Binding #DailyRecommendRoot.((vm:DailyRecommendViewModel)DataContext).ShowSongPlaylistDialogCommand}"
                                     ViewSingerCommand="{Binding #DailyRecommendRoot.((vm:DailyRecommendViewModel)DataContext).ViewSongSingerCommand}" />
                             </DataTemplate>
-                        </vela:VelaListBox.ItemTemplate>
-                    </vela:VelaListBox>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
 
                     <StackPanel VerticalAlignment="Center"
                                 HorizontalAlignment="Center"

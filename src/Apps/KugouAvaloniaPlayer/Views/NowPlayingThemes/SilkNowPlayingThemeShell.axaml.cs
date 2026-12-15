@@ -331,7 +331,7 @@ public partial class SilkNowPlayingThemeShell : UserControl
         }
         grid.Children.Add(labels);
 
-        var toggle = new VelaSwitch
+        var toggle = new ToggleSwitch
         {
             VerticalAlignment = VerticalAlignment.Center,
             IsChecked = option.GetValue(),

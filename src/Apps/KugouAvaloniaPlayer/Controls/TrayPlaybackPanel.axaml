@@ -79,22 +79,22 @@
                                   HorizontalAlignment="Center"
                                   VerticalAlignment="Center"
                                   IsVisible="{Binding !Player.HasDisplayPlaybackQueue}" />
-                        <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
+                        <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover}"
                                behaviors:LocalArtworkImageBehavior.DecodePixelWidth="96"
-                               asyncImageLoader:ImageLoader.Source="{Binding Player.DisplayedPlayingSong.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
-                               behaviors:ImageRenderOptions.InterpolationSource="{Binding Player.DisplayedPlayingSong.Cover}"
+                               asyncImageLoader:ImageLoader.Source="{Binding Player.DisplayedPlayingSong?.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
+                               behaviors:ImageRenderOptions.InterpolationSource="{Binding Player.DisplayedPlayingSong?.Cover}"
                                Stretch="UniformToFill"
                                IsVisible="{Binding Player.HasDisplayPlaybackQueue}" />
                     </Panel>
                 </Border>
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                    <TextBlock Text="{Binding Player.DisplayedPlayingSong.DisplayTitle, TargetNullValue='KA Music'}"
+                    <TextBlock Text="{Binding Player.DisplayedPlayingSong?.DisplayTitle, TargetNullValue='KA Music'}"
                                FontSize="{StaticResource KaTextBodySm}"
                                FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource VelaForegroundBrush}" />
-                    <TextBlock Text="{Binding Player.DisplayedPlayingSong.Singer, TargetNullValue='未在播放'}"
+                    <TextBlock Text="{Binding Player.DisplayedPlayingSong?.Singer, TargetNullValue='未在播放'}"
                                FontSize="{StaticResource VelaTextXs}"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource VelaTextSecondaryBrush}" />

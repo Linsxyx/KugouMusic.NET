@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -71,14 +72,14 @@
         </Style>
 
         <!-- Header icon button / circular shelf scroll buttons -->
-        <Style Selector="vela|VelaButton.DiscoverIconBtn">
+        <Style Selector="Button.DiscoverIconBtn">
             <Setter Property="Width" Value="34" />
             <Setter Property="Height" Value="34" />
             <Setter Property="MinHeight" Value="34" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
         </Style>
-        <Style Selector="vela|VelaButton.DiscoverScrollButton">
+        <Style Selector="Button.DiscoverScrollButton">
             <Setter Property="Width" Value="30" />
             <Setter Property="Height" Value="30" />
             <Setter Property="MinHeight" Value="30" />
@@ -103,7 +104,7 @@
         <!-- ═══════════ Section 1: Channel Stage ═══════════ -->
 
         <!-- Hero Primary Liquid Glass CTA -->
-        <Style Selector="vela|VelaButton.DiscoverHeroPrimaryBtn">
+        <Style Selector="Button.DiscoverHeroPrimaryBtn">
             <Setter Property="Height" Value="36" />
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="Padding" Value="0" />
@@ -115,23 +116,23 @@
             <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
-        <Style Selector="Border#WindowHost vela|VelaButton.DiscoverHeroPrimaryBtn:pointerover /template/ Border#PART_Border,
-                         Border#WindowHost vela|VelaButton.DiscoverHeroPrimaryBtn:pressed /template/ Border#PART_Border">
+        <Style Selector="Border#WindowHost Button.DiscoverHeroPrimaryBtn:pointerover /template/ Border#PART_Border,
+                         Border#WindowHost Button.DiscoverHeroPrimaryBtn:pressed /template/ Border#PART_Border">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
         </Style>
-        <Style Selector="vela|VelaButton.DiscoverHeroPrimaryBtn vela|VelaLiquidGlass.DiscoverHeroCtaGlass">
+        <Style Selector="Button.DiscoverHeroPrimaryBtn vela|VelaLiquidGlass.DiscoverHeroCtaGlass">
             <Setter Property="GlassTint" Value="#38FFFFFF" />
             <Setter Property="BorderBrush" Value="#66FFFFFF" />
         </Style>
-        <Style Selector="vela|VelaButton.DiscoverHeroPrimaryBtn:pointerover vela|VelaLiquidGlass.DiscoverHeroCtaGlass">
+        <Style Selector="Button.DiscoverHeroPrimaryBtn:pointerover vela|VelaLiquidGlass.DiscoverHeroCtaGlass">
             <Setter Property="GlassTint" Value="#52FFFFFF" />
             <Setter Property="BorderBrush" Value="#88FFFFFF" />
         </Style>
 
         <!-- Hero Secondary Glass Pill Button -->
-        <Style Selector="vela|VelaButton.DiscoverHeroGhostBtn">
+        <Style Selector="Button.DiscoverHeroGhostBtn">
             <Setter Property="Height" Value="36" />
             <Setter Property="MinHeight" Value="36" />
             <Setter Property="Padding" Value="14,0" />
@@ -143,7 +144,7 @@
             <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
             <Setter Property="FontWeight" Value="Medium" />
         </Style>
-        <Style Selector="Border#WindowHost vela|VelaButton.DiscoverHeroGhostBtn:pointerover /template/ Border#PART_Border">
+        <Style Selector="Border#WindowHost Button.DiscoverHeroGhostBtn:pointerover /template/ Border#PART_Border">
             <Setter Property="Background" Value="#38FFFFFF" />
             <Setter Property="BorderBrush" Value="#60FFFFFF" />
         </Style>
@@ -443,44 +444,41 @@
                                 Orientation="Horizontal"
                                 Spacing="8"
                                 VerticalAlignment="Center">
-                        <vela:VelaButton Variant="Secondary"
-                                         Size="Small"
-                                         MinHeight="34"
-                                         Padding="12,0"
-                                         Command="{Binding OpenPlaylistTagsCommand}">
+                        <Button Classes="secondary sm"
+                                MinHeight="34"
+                                Padding="12,0"
+                                Command="{Binding OpenPlaylistTagsCommand}">
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <PathIcon Data="{DynamicResource VelaIconTag}"
                                           Width="13"
                                           Height="13"
-                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                          Foreground="{Binding $parent[Button].Foreground}" />
                                 <TextBlock Text="歌单广场" VerticalAlignment="Center" />
                             </StackPanel>
-                        </vela:VelaButton>
+                        </Button>
 
-                        <vela:VelaButton Variant="Secondary"
-                                         Size="Small"
-                                         MinHeight="34"
-                                         Padding="12,0"
-                                         Command="{Binding OpenRanksPageCommand}">
+                        <Button Classes="secondary sm"
+                                MinHeight="34"
+                                Padding="12,0"
+                                Command="{Binding OpenRanksPageCommand}">
                             <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                 <PathIcon Data="{DynamicResource VelaIconTrendingUp}"
                                           Width="13"
                                           Height="13"
-                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                          Foreground="{Binding $parent[Button].Foreground}" />
                                 <TextBlock Text="全部榜单" VerticalAlignment="Center" />
                             </StackPanel>
-                        </vela:VelaButton>
+                        </Button>
 
-                        <vela:VelaButton Variant="Secondary"
-                                         Classes="DiscoverIconBtn"
-                                         Command="{Binding RefreshDiscoveryCommand}"
-                                         IsLoading="{Binding IsLoading}"
-                                         ToolTip.Tip="刷新探索发现">
+                        <Button Classes="secondary md DiscoverIconBtn"
+                                Command="{Binding RefreshDiscoveryCommand}"
+                                assist:VelaAssist.IsLoading="{Binding IsLoading}"
+                                ToolTip.Tip="刷新探索发现">
                             <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
                                       Width="15"
                                       Height="15"
-                                      Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
-                        </vela:VelaButton>
+                                      Foreground="{Binding $parent[Button].Foreground}" />
+                        </Button>
                     </StackPanel>
                 </Grid>
 
@@ -523,10 +521,9 @@
                                                      Icon="{DynamicResource VelaIconCompass}"
                                                      Title="暂时无法加载推荐频道"
                                                      Description="请检查网络连接后重新尝试获取推荐内容。">
-                                    <vela:VelaButton Variant="Secondary"
-                                                     Size="Small"
-                                                     Command="{Binding RetryTopCardsCommand}"
-                                                     Content="重新加载" />
+                                    <Button Classes="secondary sm"
+                                            Command="{Binding RetryTopCardsCommand}"
+                                            Content="重新加载" />
                                 </vela:VelaEmptyState>
 
                                 <!-- Active Stage -->
@@ -548,7 +545,7 @@
                                                 Background="{DynamicResource VelaSurfaceMutedBrush}">
                                             <Panel>
                                                 <!-- Atmospheric blurred backdrop -->
-                                                <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard.Cover}"
+                                                <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard?.Cover}"
                                                        Stretch="UniformToFill"
                                                        Margin="-80"
                                                        IsHitTestVisible="False">
@@ -596,8 +593,8 @@
                                                                 BorderBrush="#40FFFFFF"
                                                                 BorderThickness="1"
                                                                 Background="#26FFFFFF">
-                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard.Cover}"
-                                                                   behaviors:ImageRenderOptions.InterpolationSource="{Binding ActiveTopCard.Cover}"
+                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard?.Cover}"
+                                                                   behaviors:ImageRenderOptions.InterpolationSource="{Binding ActiveTopCard?.Cover}"
                                                                    Stretch="UniformToFill" />
                                                         </Border>
                                                     </Border>
@@ -611,25 +608,25 @@
                                                                         BorderThickness="1"
                                                                         CornerRadius="{StaticResource VelaRadiusPill}"
                                                                         Padding="8,2">
-                                                                    <TextBlock Text="{Binding ActiveTopCard.TagLabel}"
+                                                                    <TextBlock Text="{Binding ActiveTopCard?.TagLabel}"
                                                                                FontSize="10.5"
                                                                                FontWeight="SemiBold"
                                                                                Foreground="White" />
                                                                 </Border>
-                                                                <TextBlock Text="{Binding ActiveTopCard.TrackCountText}"
+                                                                <TextBlock Text="{Binding ActiveTopCard?.TrackCountText}"
                                                                            FontSize="{StaticResource VelaTextXs}"
                                                                            Foreground="#CCFFFFFF"
                                                                            VerticalAlignment="Center" />
                                                             </StackPanel>
 
-                                                            <TextBlock Text="{Binding ActiveTopCard.Title}"
+                                                            <TextBlock Text="{Binding ActiveTopCard?.Title}"
                                                                        FontSize="{StaticResource VelaTextXl}"
                                                                        FontWeight="Bold"
                                                                        Foreground="White"
                                                                        TextTrimming="CharacterEllipsis"
                                                                        MaxLines="1" />
 
-                                                            <TextBlock Text="{Binding ActiveTopCard.Description}"
+                                                            <TextBlock Text="{Binding ActiveTopCard?.Description}"
                                                                        FontSize="{StaticResource VelaTextXs}"
                                                                        Foreground="#C8FFFFFF"
                                                                        TextTrimming="CharacterEllipsis"
@@ -638,7 +635,7 @@
 
                                                         <!-- Top 3 direct-play preview songs -->
                                                         <ItemsControl Grid.Row="1"
-                                                                      ItemsSource="{Binding ActiveTopCard.PreviewSongs}"
+                                                                      ItemsSource="{Binding ActiveTopCard?.PreviewSongs}"
                                                                       VerticalAlignment="Center">
                                                             <ItemsControl.ItemsPanel>
                                                                 <ItemsPanelTemplate>
@@ -695,9 +692,8 @@
                                                         <StackPanel Grid.Row="2"
                                                                     Orientation="Horizontal"
                                                                     Spacing="10">
-                                                            <vela:VelaButton Variant="Ghost"
-                                                                             Classes="DiscoverHeroPrimaryBtn"
-                                                                             Command="{Binding PlayActiveTopCardCommand}">
+                                                            <Button Classes="ghost md DiscoverHeroPrimaryBtn"
+                                                                    Command="{Binding PlayActiveTopCardCommand}">
                                                                 <vela:VelaLiquidGlass Classes="DiscoverHeroCtaGlass"
                                                                                       Height="36"
                                                                                       Padding="16,0"
@@ -718,11 +714,10 @@
                                                                                    VerticalAlignment="Center" />
                                                                     </StackPanel>
                                                                 </vela:VelaLiquidGlass>
-                                                            </vela:VelaButton>
+                                                            </Button>
 
-                                                            <vela:VelaButton Variant="Ghost"
-                                                                             Classes="DiscoverHeroGhostBtn"
-                                                                             Command="{Binding OpenActiveTopCardCommand}">
+                                                            <Button Classes="ghost md DiscoverHeroGhostBtn"
+                                                                    Command="{Binding OpenActiveTopCardCommand}">
                                                                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                                                     <TextBlock Text="全部歌曲" VerticalAlignment="Center" />
                                                                     <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
@@ -731,7 +726,7 @@
                                                                               Foreground="White"
                                                                               VerticalAlignment="Center" />
                                                                 </StackPanel>
-                                                            </vela:VelaButton>
+                                                            </Button>
                                                         </StackPanel>
                                                     </Grid>
                                                 </Grid>
@@ -817,11 +812,10 @@
                                 </vela:VelaSegmentedControl>
 
                                 <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                                    <vela:VelaButton Variant="Ghost"
-                                                     Size="Small"
-                                                     MinHeight="30"
-                                                     Padding="10,0"
-                                                     Command="{Binding OpenPlaylistTagsCommand}">
+                                    <Button Classes="ghost sm"
+                                            MinHeight="30"
+                                            Padding="10,0"
+                                            Command="{Binding OpenPlaylistTagsCommand}">
                                         <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                             <TextBlock Text="更多"
                                                        FontSize="{StaticResource VelaTextXs}"
@@ -829,30 +823,28 @@
                                             <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
                                                       Width="13"
                                                       Height="13"
-                                                      Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                                      Foreground="{Binding $parent[Button].Foreground}"
                                                       VerticalAlignment="Center" />
                                         </StackPanel>
-                                    </vela:VelaButton>
+                                    </Button>
 
-                                    <vela:VelaButton Variant="Secondary"
-                                                     Classes="DiscoverScrollButton"
-                                                     Click="OnPlaylistsScrollLeft"
-                                                     ToolTip.Tip="向左滑动">
+                                    <Button Classes="secondary md DiscoverScrollButton"
+                                            Click="OnPlaylistsScrollLeft"
+                                            ToolTip.Tip="向左滑动">
                                         <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
                                                   Width="13"
                                                   Height="13"
-                                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
-                                    </vela:VelaButton>
+                                                  Foreground="{Binding $parent[Button].Foreground}" />
+                                    </Button>
 
-                                    <vela:VelaButton Variant="Secondary"
-                                                     Classes="DiscoverScrollButton"
-                                                     Click="OnPlaylistsScrollRight"
-                                                     ToolTip.Tip="向右滑动">
+                                    <Button Classes="secondary md DiscoverScrollButton"
+                                            Click="OnPlaylistsScrollRight"
+                                            ToolTip.Tip="向右滑动">
                                         <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
                                                   Width="13"
                                                   Height="13"
-                                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
-                                    </vela:VelaButton>
+                                                  Foreground="{Binding $parent[Button].Foreground}" />
+                                    </Button>
                                 </StackPanel>
                             </Grid>
 
@@ -902,10 +894,9 @@
                                                      Icon="{DynamicResource VelaIconTag}"
                                                      Title="暂无推荐歌单"
                                                      Description="当前分类暂时没有拉取到歌单内容，点击下方重试。">
-                                    <vela:VelaButton Variant="Secondary"
-                                                     Size="Small"
-                                                     Command="{Binding RetryPlaylistsCommand}"
-                                                     Content="重新加载" />
+                                    <Button Classes="secondary sm"
+                                            Command="{Binding RetryPlaylistsCommand}"
+                                            Content="重新加载" />
                                 </vela:VelaEmptyState>
 
                                 <!-- Playlists Horizontal Scroll Gallery -->
@@ -1040,12 +1031,11 @@
                                     <TextBlock Classes="DiscoverSectionCaption" Text="实时热歌风向标" />
                                 </StackPanel>
 
-                                <vela:VelaButton Grid.Column="1"
-                                                 Variant="Ghost"
-                                                 Size="Small"
-                                                 MinHeight="30"
-                                                 Padding="10,0"
-                                                 Command="{Binding OpenRanksPageCommand}">
+                                <Button Grid.Column="1"
+                                        Classes="ghost sm"
+                                        MinHeight="30"
+                                        Padding="10,0"
+                                        Command="{Binding OpenRanksPageCommand}">
                                     <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                         <TextBlock Text="更多"
                                                    FontSize="{StaticResource VelaTextXs}"
@@ -1053,10 +1043,10 @@
                                         <PathIcon Data="{x:Static kc:KugouIcons.ChevronRight}"
                                                   Width="13"
                                                   Height="13"
-                                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                                  Foreground="{Binding $parent[Button].Foreground}"
                                                   VerticalAlignment="Center" />
                                     </StackPanel>
-                                </vela:VelaButton>
+                                </Button>
                             </Grid>
 
                             <Panel>
@@ -1077,10 +1067,9 @@
                                                      Icon="{DynamicResource VelaIconTrendingUp}"
                                                      Title="暂时无法加载榜单精选"
                                                      Description="获取排行榜数据失败，点击下方重新尝试。">
-                                    <vela:VelaButton Variant="Secondary"
-                                                     Size="Small"
-                                                     Command="{Binding RetryRanksCommand}"
-                                                     Content="重新加载" />
+                                    <Button Classes="secondary sm"
+                                            Command="{Binding RetryRanksCommand}"
+                                            Content="重新加载" />
                                 </vela:VelaEmptyState>
 
                                 <!-- Responsive Rank Cards Grid (3 / 2 / 1 columns) -->
@@ -1114,7 +1103,7 @@
                                                         <Grid Grid.Column="1" RowDefinitions="Auto,*" RowSpacing="8">
                                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                                                 <TextBlock Text="{Binding Name}"
-                                                                           FontSize="{StaticResource VelaTextMd}"
+                                                                           FontSize="{StaticResource VelaTextBase}"
                                                                            FontWeight="SemiBold"
                                                                            Foreground="{DynamicResource VelaForegroundBrush}"
                                                                            MaxLines="1"

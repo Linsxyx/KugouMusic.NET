@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -107,7 +108,7 @@
             <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
         </Style>
 
-        <Style Selector="vela|VelaListBox.LocalPlaylistList vela|VelaListBoxItem">
+        <Style Selector="ListBox.LocalPlaylistList ListBoxItem">
             <Setter Property="Padding" Value="6,6" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -126,7 +127,7 @@
             <Setter Property="IsVisible" Value="False" />
         </Style>
 
-        <Style Selector="vela|VelaButton.LocalRowIconBtn">
+        <Style Selector="Button.LocalRowIconBtn">
             <Setter Property="Width" Value="30" />
             <Setter Property="Height" Value="30" />
             <Setter Property="MinHeight" Value="30" />
@@ -228,35 +229,33 @@
                                 Orientation="Horizontal"
                                 Spacing="8"
                                 VerticalAlignment="Center">
-                        <vela:VelaButton Variant="Secondary"
-                                         Size="Medium"
-                                         MinHeight="36"
-                                         Padding="13,0"
-                                         Command="{Binding ShowLocalMusicSearchDialogCommand}"
-                                         ToolTip.Tip="在所有本地歌单中搜索单曲">
+                        <Button Classes="secondary md"
+                                MinHeight="36"
+                                Padding="13,0"
+                                Command="{Binding ShowLocalMusicSearchDialogCommand}"
+                                ToolTip.Tip="在所有本地歌单中搜索单曲">
                             <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                                 <PathIcon Data="{x:Static kc:KugouIcons.Search}"
                                           Width="14"
                                           Height="14"
-                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                          Foreground="{Binding $parent[Button].Foreground}" />
                                 <TextBlock Text="搜索歌曲" VerticalAlignment="Center" />
                             </StackPanel>
-                        </vela:VelaButton>
+                        </Button>
 
-                        <vela:VelaButton Variant="Secondary"
-                                         Size="Medium"
-                                         MinHeight="36"
-                                         Width="36"
-                                         Padding="0"
-                                         Command="{Binding RefreshLocalLibraryCommand}"
-                                         IsLoading="{Binding IsRefreshingLocalLibrary}"
-                                         IsEnabled="{Binding !IsRefreshingLocalLibrary}"
-                                         ToolTip.Tip="重新扫描已导入的文件夹与 Jellyfin 媒体库">
+                        <Button Classes="secondary md"
+                                MinHeight="36"
+                                Width="36"
+                                Padding="0"
+                                Command="{Binding RefreshLocalLibraryCommand}"
+                                assist:VelaAssist.IsLoading="{Binding IsRefreshingLocalLibrary}"
+                                IsEnabled="{Binding !IsRefreshingLocalLibrary}"
+                                ToolTip.Tip="重新扫描已导入的文件夹与 Jellyfin 媒体库">
                             <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
                                       Width="15"
                                       Height="15"
-                                      Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
-                        </vela:VelaButton>
+                                      Foreground="{Binding $parent[Button].Foreground}" />
+                        </Button>
 
                         <vela:VelaSplitButton Variant="Primary"
                                               MinHeight="36"
@@ -300,17 +299,17 @@
                                 Orientation="Horizontal"
                                 Spacing="8"
                                 VerticalAlignment="Center">
-                        <vela:VelaInput Width="196"
-                                        Size="Small"
-                                        PlaceholderText="筛选歌单..."
-                                        Text="{Binding FilterText, Mode=TwoWay}"
-                                        LeadingIcon="{x:Static kc:KugouIcons.Search}"
-                                        IsClearable="True" />
+                        <TextBox Width="196"
+                                 Classes="sm"
+                                 PlaceholderText="筛选歌单..."
+                                 Text="{Binding FilterText, Mode=TwoWay}"
+                                 assist:VelaAssist.LeadingIcon="{x:Static kc:KugouIcons.Search}"
+                                 assist:VelaAssist.IsClearable="True" />
 
-                        <vela:VelaSelect Size="Small"
-                                         MinWidth="112"
-                                         ItemsSource="{Binding LibrarySortOptions}"
-                                         SelectedItem="{Binding SelectedLibrarySort, Mode=TwoWay}" />
+                        <ComboBox Classes="sm"
+                                  MinWidth="112"
+                                  ItemsSource="{Binding LibrarySortOptions}"
+                                  SelectedItem="{Binding SelectedLibrarySort, Mode=TwoWay}" />
 
                         <vela:VelaSegmentedControl Classes="ViewModeSwitch"
                                                    SelectedIndex="{Binding SelectedViewModeIndex, Mode=TwoWay}"
@@ -481,14 +480,14 @@
                         </ScrollViewer>
 
                         <!-- Compact List View -->
-                        <vela:VelaListBox Classes="LocalPlaylistList"
-                                          IsVisible="{Binding IsListViewMode}"
-                                          Variant="Plain"
-                                          ShowSelectionIndicator="False"
-                                          ShowDividers="True"
-                                          ItemsSource="{Binding FilteredPlaylists}"
-                                          Padding="0,0,0,96">
-                            <vela:VelaListBox.Header>
+                        <ListBox Classes="LocalPlaylistList"
+                                 IsVisible="{Binding IsListViewMode}"
+                                 assist:VelaListAssist.Variant="Plain"
+                                 assist:VelaListAssist.ShowSelectionIndicator="False"
+                                 assist:VelaListAssist.ShowDividers="True"
+                                 ItemsSource="{Binding FilteredPlaylists}"
+                                 Padding="0,0,0,96">
+                            <assist:VelaListAssist.Header>
                                 <Border BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
                                         BorderThickness="0,0,0,1"
                                         Padding="10,4,10,10">
@@ -500,8 +499,8 @@
                                         <TextBlock Grid.Column="4" Classes="LibraryListHeading" Text="操作" HorizontalAlignment="Right" />
                                     </Grid>
                                 </Border>
-                            </vela:VelaListBox.Header>
-                            <vela:VelaListBox.ItemTemplate>
+                            </assist:VelaListAssist.Header>
+                            <ListBox.ItemTemplate>
                                 <DataTemplate DataType="vm:PlaylistItem">
                                     <Grid ColumnDefinitions="*,112,88,116,76"
                                           Margin="4,0"
@@ -564,31 +563,29 @@
                                                     Spacing="4"
                                                     HorizontalAlignment="Right"
                                                     VerticalAlignment="Center">
-                                            <vela:VelaButton Variant="Ghost"
-                                                             Classes="LocalRowIconBtn"
-                                                             ToolTip.Tip="播放歌单"
-                                                             Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}"
-                                                             CommandParameter="{Binding .}">
+                                            <Button Classes="ghost md LocalRowIconBtn"
+                                                    ToolTip.Tip="播放歌单"
+                                                    Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).PlayPlaylistCommand}"
+                                                    CommandParameter="{Binding .}">
                                                 <PathIcon Data="{x:Static kc:KugouIcons.Play}"
                                                           Width="13"
                                                           Height="13"
-                                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
-                                            </vela:VelaButton>
-                                            <vela:VelaButton Variant="Ghost"
-                                                             Classes="LocalRowIconBtn"
-                                                             ToolTip.Tip="编辑歌单"
-                                                             Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).EditLocalPlaylistCommand}"
-                                                             CommandParameter="{Binding .}">
+                                                          Foreground="{Binding $parent[Button].Foreground}" />
+                                            </Button>
+                                            <Button Classes="ghost md LocalRowIconBtn"
+                                                    ToolTip.Tip="编辑歌单"
+                                                    Command="{Binding #LocalMusicRoot.((vm:LocalMusicLibraryViewModel)DataContext).EditLocalPlaylistCommand}"
+                                                    CommandParameter="{Binding .}">
                                                 <PathIcon Data="{x:Static kc:KugouIcons.Edit}"
                                                           Width="13"
                                                           Height="13"
-                                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
-                                            </vela:VelaButton>
+                                                          Foreground="{Binding $parent[Button].Foreground}" />
+                                            </Button>
                                         </StackPanel>
                                     </Grid>
                                 </DataTemplate>
-                            </vela:VelaListBox.ItemTemplate>
-                        </vela:VelaListBox>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </Panel>
 
                     <!-- Empty Library Onboarding State -->
@@ -600,40 +597,37 @@
                                          Title="开启你的本地音乐库"
                                          Description="导入本地无损文件夹、同步 Jellyfin 媒体库，或新建专属本地歌单开始聆听。">
                         <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
-                            <vela:VelaButton Variant="Primary"
-                                             Size="Medium"
-                                             Command="{Binding ImportLocalFolderCommand}">
+                            <Button Classes="primary md"
+                                    Command="{Binding ImportLocalFolderCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="7">
                                     <PathIcon Data="{DynamicResource VelaIconFolder}"
                                               Width="14"
                                               Height="14"
-                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                              Foreground="{Binding $parent[Button].Foreground}" />
                                     <TextBlock Text="导入文件夹" />
                                 </StackPanel>
-                            </vela:VelaButton>
-                            <vela:VelaButton Variant="Secondary"
-                                             Size="Medium"
-                                             Command="{Binding ImportJellyfinLibraryCommand}"
-                                             IsEnabled="{Binding !IsImportingJellyfinLibrary}">
+                            </Button>
+                            <Button Classes="secondary md"
+                                    Command="{Binding ImportJellyfinLibraryCommand}"
+                                    IsEnabled="{Binding !IsImportingJellyfinLibrary}">
                                 <StackPanel Orientation="Horizontal" Spacing="7">
                                     <PathIcon Data="{DynamicResource VelaIconGlobe}"
                                               Width="14"
                                               Height="14"
-                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                              Foreground="{Binding $parent[Button].Foreground}" />
                                     <TextBlock Text="导入 Jellyfin" />
                                 </StackPanel>
-                            </vela:VelaButton>
-                            <vela:VelaButton Variant="Secondary"
-                                             Size="Medium"
-                                             Command="{Binding ShowCreateLocalPlaylistDialogCommand}">
+                            </Button>
+                            <Button Classes="secondary md"
+                                    Command="{Binding ShowCreateLocalPlaylistDialogCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="7">
                                     <PathIcon Data="{DynamicResource VelaIconPlus}"
                                               Width="14"
                                               Height="14"
-                                              Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
+                                              Foreground="{Binding $parent[Button].Foreground}" />
                                     <TextBlock Text="新建歌单" />
                                 </StackPanel>
-                            </vela:VelaButton>
+                            </Button>
                         </StackPanel>
                     </vela:VelaEmptyState>
 
@@ -645,10 +639,9 @@
                                          Icon="{DynamicResource VelaIconSearch}"
                                          Title="未找到匹配的本地歌单"
                                          Description="当前来源分组或关键词下没有对应歌单，试试重置筛选条件。">
-                        <vela:VelaButton Variant="Secondary"
-                                         Size="Medium"
-                                         Command="{Binding ClearFilterCommand}"
-                                         Content="清除筛选" />
+                        <Button Classes="secondary md"
+                                Command="{Binding ClearFilterCommand}"
+                                Content="清除筛选" />
                     </vela:VelaEmptyState>
                 </Grid>
             </Grid>

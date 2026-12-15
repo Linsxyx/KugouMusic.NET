@@ -74,11 +74,11 @@
             <!-- 单上下文内联动态背景的轻量化封面采样节点（仅在当前主题使用内置动态材质背景时激活） -->
             <Image x:Name="BackdropCoverProbe"
                    Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
-                   behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
+                   behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover}"
                    behaviors:LocalArtworkImageBehavior.DecodePixelWidth="50"
                    behaviors:LocalArtworkImageBehavior.UseDefaultFallback="False"
                    behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsFoliaLatentMaterialActive}"
-                   behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
+                   behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
                    behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsFoliaLatentMaterialActive}" />
             <controls:NativeResolutionHost>
                 <effects:SilkEffectControl x:Name="EffectSurface"
@@ -155,9 +155,9 @@
                                                        FontSize="11"
                                                        Foreground="#8FE8ECF3" />
                                         </StackPanel>
-                                        <vela:VelaSwitch Grid.Column="1"
-                                                         VerticalAlignment="Center"
-                                                         IsChecked="{Binding IsImmersiveModeEnabled, Mode=TwoWay}" />
+                                        <ToggleSwitch Grid.Column="1"
+                                                      VerticalAlignment="Center"
+                                                      IsChecked="{Binding IsImmersiveModeEnabled, Mode=TwoWay}" />
                                     </Grid>
                                 </StackPanel>
                             </vela:VelaGlassCard>

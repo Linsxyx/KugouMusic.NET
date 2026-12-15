@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -9,7 +10,7 @@
              x:DataType="vm:DiscoverTagViewModel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaButton.TagHeaderIconBtn">
+        <Style Selector="Button.TagHeaderIconBtn">
             <Setter Property="Width" Value="34" />
             <Setter Property="Height" Value="34" />
             <Setter Property="MinHeight" Value="34" />
@@ -30,16 +31,15 @@
             <Grid RowDefinitions="Auto,Auto,*">
                 <!-- Header -->
                 <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="0,0,0,16">
-                    <vela:VelaButton Grid.Column="0"
-                                     Variant="Secondary"
-                                     Classes="TagHeaderIconBtn EscapeBackButton"
-                                     Command="{Binding NavigateBackCommand}"
-                                     ToolTip.Tip="返回探索发现">
+                    <Button Grid.Column="0"
+                            Classes="secondary md TagHeaderIconBtn EscapeBackButton"
+                            Command="{Binding NavigateBackCommand}"
+                            ToolTip.Tip="返回探索发现">
                         <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
                                   Width="16"
                                   Height="16"
-                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
-                    </vela:VelaButton>
+                                  Foreground="{Binding $parent[Button].Foreground}" />
+                    </Button>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                         <TextBlock Text="歌单广场"
@@ -51,17 +51,16 @@
                                    Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                     </StackPanel>
 
-                    <vela:VelaButton Grid.Column="2"
-                                     Variant="Secondary"
-                                     Classes="TagHeaderIconBtn"
-                                     Command="{Binding LoadTagsCommand}"
-                                     IsLoading="{Binding IsLoading}"
-                                     ToolTip.Tip="刷新分类歌单">
+                    <Button Grid.Column="2"
+                            Classes="secondary md TagHeaderIconBtn"
+                            Command="{Binding LoadTagsCommand}"
+                            assist:VelaAssist.IsLoading="{Binding IsLoading}"
+                            ToolTip.Tip="刷新分类歌单">
                         <PathIcon Data="{x:Static kc:KugouIcons.Refresh}"
                                   Width="15"
                                   Height="15"
-                                  Foreground="{Binding $parent[vela:VelaButton].Foreground}" />
-                    </vela:VelaButton>
+                                  Foreground="{Binding $parent[Button].Foreground}" />
+                    </Button>
                 </Grid>
 
                 <!-- Horizontally Scrollable Category & Sub-category Segments -->

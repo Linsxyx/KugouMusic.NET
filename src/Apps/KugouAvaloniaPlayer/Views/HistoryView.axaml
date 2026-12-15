@@ -4,6 +4,7 @@
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:charts="using:Vela.Avalonia.Charts"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
@@ -97,7 +98,7 @@
         </Style>
 
         <!-- 时间线列表：解除 SongList 固定 58px 最小高度，让日期分组头保持紧凑 -->
-        <Style Selector="vela|VelaListBox.HistoryTimelineList vela|VelaListBoxItem">
+        <Style Selector="ListBox.HistoryTimelineList ListBoxItem">
             <Setter Property="MinHeight" Value="0" />
         </Style>
 
@@ -180,61 +181,53 @@
                                 Orientation="Horizontal"
                                 Spacing="8"
                                 VerticalAlignment="Center">
-                        <vela:VelaButton Variant="Primary"
-                                         Size="Small"
-                                         VerticalAlignment="Center"
-                                         IsEnabled="{Binding CanPlayAll}"
-                                         Command="{Binding PlayAllCommand}"
-                                         Content="播放全部" />
+                        <Button Classes="primary sm"
+                                VerticalAlignment="Center"
+                                IsEnabled="{Binding CanPlayAll}"
+                                Command="{Binding PlayAllCommand}"
+                                Content="播放全部" />
 
-                        <vela:VelaButton Variant="Secondary"
-                                         Size="Small"
-                                         VerticalAlignment="Center"
-                                         IsVisible="{Binding CanRefreshCloud}"
-                                         IsEnabled="{Binding !IsUploadingLocalToCloud}"
-                                         Command="{Binding UploadLocalHistoryToCloudCommand}"
-                                         ToolTip.Tip="将本地酷狗在线记录按每批 30 首分批同步到酷狗云端"
-                                         Content="{Binding CloudUploadButtonText}" />
+                        <Button Classes="secondary sm"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding CanRefreshCloud}"
+                                IsEnabled="{Binding !IsUploadingLocalToCloud}"
+                                Command="{Binding UploadLocalHistoryToCloudCommand}"
+                                ToolTip.Tip="将本地酷狗在线记录按每批 30 首分批同步到酷狗云端"
+                                Content="{Binding CloudUploadButtonText}" />
 
-                        <vela:VelaButton Variant="Ghost"
-                                         Size="Small"
-                                         VerticalAlignment="Center"
-                                         IsVisible="{Binding CanRefreshCloud}"
-                                         IsEnabled="{Binding !IsCloudLoading}"
-                                         Command="{Binding RefreshCloudHistoryCommand}"
-                                         Content="刷新云端" />
+                        <Button Classes="ghost sm"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding CanRefreshCloud}"
+                                IsEnabled="{Binding !IsCloudLoading}"
+                                Command="{Binding RefreshCloudHistoryCommand}"
+                                Content="刷新云端" />
 
-                        <vela:VelaButton x:Name="ClearButton"
-                                         Variant="Ghost"
-                                         Size="Small"
-                                         VerticalAlignment="Center"
-                                         IsVisible="{Binding IsLocalTab}"
-                                         IsEnabled="{Binding HasData}"
-                                         ToolTip.Tip="清空播放历史">
+                        <Button x:Name="ClearButton"
+                                Classes="ghost sm"
+                                VerticalAlignment="Center"
+                                IsVisible="{Binding IsLocalTab}"
+                                IsEnabled="{Binding HasData}"
+                                ToolTip.Tip="清空播放历史">
                             <kc:KugouIcon Path="/Assets/trash-svgrepo-com.svg"
-                                          Foreground="{Binding $parent[vela:VelaButton].Foreground}"
+                                          Foreground="{Binding $parent[Button].Foreground}"
                                           Width="16"
                                           Height="16" />
-                            <vela:VelaButton.Flyout>
+                            <Button.Flyout>
                                 <Flyout Placement="BottomEdgeAlignedRight">
                                     <StackPanel Spacing="10" Width="240" Margin="4">
                                         <TextBlock Classes="HistoryCaption"
                                                    TextWrapping="Wrap"
                                                    Text="播放历史和听歌统计会一起删除，无法恢复。" />
-                                        <vela:VelaHoldToConfirm x:Name="ClearRangeHold"
-                                                                Tone="Danger"
-                                                                Label="按住清空当前范围"
-                                                                ConfirmedLabel="已清空"
-                                                                Confirmed="ClearRangeHold_OnConfirmed" />
-                                        <vela:VelaHoldToConfirm x:Name="ClearAllHold"
-                                                                Tone="Danger"
-                                                                Label="按住清空全部记录"
-                                                                ConfirmedLabel="已清空"
-                                                                Confirmed="ClearAllHold_OnConfirmed" />
+                                        <kc:HoldToClearButton x:Name="ClearRangeHold"
+                                                               Label="按住清空当前范围"
+                                                               Confirmed="ClearRangeHold_OnConfirmed" />
+                                        <kc:HoldToClearButton x:Name="ClearAllHold"
+                                                               Label="按住清空全部记录"
+                                                               Confirmed="ClearAllHold_OnConfirmed" />
                                     </StackPanel>
                                 </Flyout>
-                            </vela:VelaButton.Flyout>
-                        </vela:VelaButton>
+                            </Button.Flyout>
+                        </Button>
                     </StackPanel>
                 </Grid>
 
@@ -300,24 +293,24 @@
                                            VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,14,2">
                                         <TextBlock Classes="HistoryCaption" Text="实听" />
-                                        <TextBlock Text="{Binding ListenedMetric.DisplayValue}"
+                                        <TextBlock Text="{Binding ListenedMetric?.DisplayValue}"
                                                    FontSize="{StaticResource VelaTextXs}"
                                                    FontWeight="SemiBold"
                                                    FontFeatures="+tnum"
                                                    VerticalAlignment="Center"
                                                    Foreground="{DynamicResource VelaForegroundBrush}" />
-                                        <vela:VelaBadge Tone="{Binding ListenedMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
+                                        <vela:VelaBadge Tone="{Binding ListenedMetric?.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
                                                         Size="Small"
                                                         IsPill="True"
                                                         VerticalAlignment="Center"
-                                                        IsVisible="{Binding ListenedMetric.HasDelta}">
-                                            <TextBlock Text="{Binding ListenedMetric.Delta}" />
+                                                        IsVisible="{Binding ListenedMetric?.HasDelta, TargetNullValue=False}">
+                                            <TextBlock Text="{Binding ListenedMetric?.Delta}" />
                                         </vela:VelaBadge>
                                     </StackPanel>
 
                                     <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,14,2">
                                         <TextBlock Classes="HistoryCaption" Text="播放" />
-                                        <TextBlock Text="{Binding PlaysMetric.DisplayValue}"
+                                        <TextBlock Text="{Binding PlaysMetric?.DisplayValue}"
                                                    FontSize="{StaticResource VelaTextXs}"
                                                    FontWeight="SemiBold"
                                                    FontFeatures="+tnum"
@@ -327,7 +320,7 @@
 
                                     <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,14,2">
                                         <TextBlock Classes="HistoryCaption" Text="曲目" />
-                                        <TextBlock Text="{Binding SongsMetric.DisplayValue}"
+                                        <TextBlock Text="{Binding SongsMetric?.DisplayValue}"
                                                    FontSize="{StaticResource VelaTextXs}"
                                                    FontWeight="SemiBold"
                                                    FontFeatures="+tnum"
@@ -337,7 +330,7 @@
 
                                     <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,2,0,2">
                                         <TextBlock Classes="HistoryCaption" Text="歌手" />
-                                        <TextBlock Text="{Binding ArtistsMetric.DisplayValue}"
+                                        <TextBlock Text="{Binding ArtistsMetric?.DisplayValue}"
                                                    FontSize="{StaticResource VelaTextXs}"
                                                    FontWeight="SemiBold"
                                                    FontFeatures="+tnum"
@@ -355,16 +348,16 @@
 
                         <!-- 独立占满视口高度的虚拟化时间线 -->
                         <Grid Grid.Row="1">
-                            <vela:VelaListBox x:Name="TimelineList"
-                                              Classes="SongList HistoryTimelineList"
-                                              Variant="Plain"
-                                              ShowSelectionIndicator="False"
-                                              ShowDividers="False"
-                                              Padding="0,0,0,96"
-                                              ItemsSource="{Binding TimelineItems}"
-                                              behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding LoadMoreCommand}"
-                                              behaviors:InteractionBehaviors.ScrollNearBottomThreshold="400">
-                                <vela:VelaListBox.DataTemplates>
+                            <ListBox x:Name="TimelineList"
+                                     Classes="SongList HistoryTimelineList"
+                                     assist:VelaListAssist.Variant="Plain"
+                                     assist:VelaListAssist.ShowSelectionIndicator="False"
+                                     assist:VelaListAssist.ShowDividers="False"
+                                     Padding="0,0,0,96"
+                                     ItemsSource="{Binding TimelineItems}"
+                                     behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding LoadMoreCommand}"
+                                     behaviors:InteractionBehaviors.ScrollNearBottomThreshold="400">
+                                <ListBox.DataTemplates>
                                     <DataTemplate DataType="vm:HistoryDayHeaderItem">
                                         <Grid ColumnDefinitions="Auto,Auto,*"
                                               ColumnSpacing="10"
@@ -411,8 +404,8 @@
                                                 RemoveFromHistoryCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).RemoveFromHistoryCommand}" />
                                         </Grid>
                                     </DataTemplate>
-                                </vela:VelaListBox.DataTemplates>
-                            </vela:VelaListBox>
+                                </ListBox.DataTemplates>
+                            </ListBox>
 
                             <Border Classes="HistoryLoadingMorePill"
                                     HorizontalAlignment="Center"
@@ -442,34 +435,34 @@
                                          Columns="4"
                                          ColumnSpacing="12"
                                          RowSpacing="12">
-                                <vela:VelaMetricCard Label="{Binding ListenedMetric.Label}"
-                                                     Value="{Binding ListenedMetric.Value}"
-                                                     Suffix="{Binding ListenedMetric.Suffix}"
-                                                     Decimals="{Binding ListenedMetric.Decimals}"
-                                                     Delta="{Binding ListenedMetric.Delta}"
-                                                     DeltaTone="{Binding ListenedMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
-                                                     Caption="{Binding ListenedMetric.Caption}" />
-                                <vela:VelaMetricCard Label="{Binding PlaysMetric.Label}"
-                                                     Value="{Binding PlaysMetric.Value}"
-                                                     Suffix="{Binding PlaysMetric.Suffix}"
-                                                     Decimals="{Binding PlaysMetric.Decimals}"
-                                                     Delta="{Binding PlaysMetric.Delta}"
-                                                     DeltaTone="{Binding PlaysMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
-                                                     Caption="{Binding PlaysMetric.Caption}" />
-                                <vela:VelaMetricCard Label="{Binding SongsMetric.Label}"
-                                                     Value="{Binding SongsMetric.Value}"
-                                                     Suffix="{Binding SongsMetric.Suffix}"
-                                                     Decimals="{Binding SongsMetric.Decimals}"
-                                                     Delta="{Binding SongsMetric.Delta}"
-                                                     DeltaTone="{Binding SongsMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
-                                                     Caption="{Binding SongsMetric.Caption}" />
-                                <vela:VelaMetricCard Label="{Binding ArtistsMetric.Label}"
-                                                     Value="{Binding ArtistsMetric.Value}"
-                                                     Suffix="{Binding ArtistsMetric.Suffix}"
-                                                     Decimals="{Binding ArtistsMetric.Decimals}"
-                                                     Delta="{Binding ArtistsMetric.Delta}"
-                                                     DeltaTone="{Binding ArtistsMetric.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
-                                                     Caption="{Binding ArtistsMetric.Caption}" />
+                                <vela:VelaMetricCard Label="{Binding ListenedMetric?.Label}"
+                                                     Value="{Binding ListenedMetric?.Value, TargetNullValue=0}"
+                                                     Suffix="{Binding ListenedMetric?.Suffix}"
+                                                     Decimals="{Binding ListenedMetric?.Decimals, TargetNullValue=0}"
+                                                     Delta="{Binding ListenedMetric?.Delta}"
+                                                     DeltaTone="{Binding ListenedMetric?.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
+                                                     Caption="{Binding ListenedMetric?.Caption}" />
+                                <vela:VelaMetricCard Label="{Binding PlaysMetric?.Label}"
+                                                     Value="{Binding PlaysMetric?.Value, TargetNullValue=0}"
+                                                     Suffix="{Binding PlaysMetric?.Suffix}"
+                                                     Decimals="{Binding PlaysMetric?.Decimals, TargetNullValue=0}"
+                                                     Delta="{Binding PlaysMetric?.Delta}"
+                                                     DeltaTone="{Binding PlaysMetric?.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
+                                                     Caption="{Binding PlaysMetric?.Caption}" />
+                                <vela:VelaMetricCard Label="{Binding SongsMetric?.Label}"
+                                                     Value="{Binding SongsMetric?.Value, TargetNullValue=0}"
+                                                     Suffix="{Binding SongsMetric?.Suffix}"
+                                                     Decimals="{Binding SongsMetric?.Decimals, TargetNullValue=0}"
+                                                     Delta="{Binding SongsMetric?.Delta}"
+                                                     DeltaTone="{Binding SongsMetric?.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
+                                                     Caption="{Binding SongsMetric?.Caption}" />
+                                <vela:VelaMetricCard Label="{Binding ArtistsMetric?.Label}"
+                                                     Value="{Binding ArtistsMetric?.Value, TargetNullValue=0}"
+                                                     Suffix="{Binding ArtistsMetric?.Suffix}"
+                                                     Decimals="{Binding ArtistsMetric?.Decimals, TargetNullValue=0}"
+                                                     Delta="{Binding ArtistsMetric?.Delta}"
+                                                     DeltaTone="{Binding ArtistsMetric?.DeltaTone, Converter={x:Static views:HistoryView.ChartConverter}}"
+                                                     Caption="{Binding ArtistsMetric?.Caption}" />
                             </UniformGrid>
 
                             <!-- Row 2：活跃日历（居中展示，53 周下依然清晰） -->
@@ -761,16 +754,16 @@
                         </Border>
 
                         <Grid Grid.Row="1">
-                            <vela:VelaListBox x:Name="CloudHistoryList"
-                                              Classes="SongList HistoryTimelineList"
-                                              Variant="Plain"
-                                              ShowSelectionIndicator="False"
-                                              ShowDividers="False"
-                                              Padding="0,0,0,96"
-                                              ItemsSource="{Binding CloudHistoryItems}"
-                                              behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding LoadMoreCloudHistoryCommand}"
-                                              behaviors:InteractionBehaviors.ScrollNearBottomThreshold="400">
-                                <vela:VelaListBox.ItemTemplate>
+                            <ListBox x:Name="CloudHistoryList"
+                                     Classes="SongList HistoryTimelineList"
+                                     assist:VelaListAssist.Variant="Plain"
+                                     assist:VelaListAssist.ShowSelectionIndicator="False"
+                                     assist:VelaListAssist.ShowDividers="False"
+                                     Padding="0,0,0,96"
+                                     ItemsSource="{Binding CloudHistoryItems}"
+                                     behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding LoadMoreCloudHistoryCommand}"
+                                     behaviors:InteractionBehaviors.ScrollNearBottomThreshold="400">
+                                <ListBox.ItemTemplate>
                                     <DataTemplate DataType="vm:HistorySongRowItem">
                                         <Grid ColumnDefinitions="56,*">
                                             <StackPanel Grid.Column="0"
@@ -799,8 +792,8 @@
                                                 ViewSingerCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ViewSingerCommand}" />
                                         </Grid>
                                     </DataTemplate>
-                                </vela:VelaListBox.ItemTemplate>
-                            </vela:VelaListBox>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
 
                             <Border Classes="HistoryLoadingMorePill"
                                     HorizontalAlignment="Center"

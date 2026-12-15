@@ -4,6 +4,7 @@
                  xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
                  xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                  xmlns:local="using:KugouAvaloniaPlayer"
+                 xmlns:assist="using:Vela.Avalonia.Primitives"
                  xmlns:vela="using:Vela.Avalonia.Controls"
                  xmlns:chrome="clr-namespace:Avalonia.Controls.Chrome;assembly=Avalonia.Controls"
                  xmlns:views="clr-namespace:KugouAvaloniaPlayer.Views"
@@ -42,11 +43,11 @@
         <Style Selector="vela|VelaNavigationView#AppNav /template/ ScrollViewer#PART_ItemsScroller[IsVisible=True]">
             <Setter Property="VerticalScrollBarVisibility" Value="Hidden" />
         </Style>
-        <Style Selector="vela|VelaListBox.SidebarPlaylistList">
+        <Style Selector="ListBox.SidebarPlaylistList">
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Hidden" />
             <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
-        <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem" x:DataType="vm:PlaylistItem">
+        <Style Selector="ListBox.SidebarPlaylistList ListBoxItem" x:DataType="vm:PlaylistItem">
             <Setter Property="MinHeight" Value="40" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Margin" Value="0,1" />
@@ -71,16 +72,16 @@
                 </ControlTemplate>
             </Setter>
         </Style>
-        <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:pointerover">
+        <Style Selector="ListBox.SidebarPlaylistList ListBoxItem:pointerover">
             <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
         </Style>
-        <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:pointerover /template/ Border#PART_Row">
+        <Style Selector="ListBox.SidebarPlaylistList ListBoxItem:pointerover /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource KugouNavHoverPillBrush}" />
         </Style>
-        <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected">
+        <Style Selector="ListBox.SidebarPlaylistList ListBoxItem:selected">
             <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
         </Style>
-        <Style Selector="vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
+        <Style Selector="ListBox.SidebarPlaylistList ListBoxItem:selected /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource KugouNavSelectedPillBrush}" />
         </Style>
         <Style Selector="PathIcon#MaximizeIcon">
@@ -118,10 +119,10 @@
         <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaNavigationView#AppNav vela|VelaNavItem:not(:selected) /template/ Border#PART_RowBorder:pointerover">
             <Setter Property="Background" Value="{DynamicResource KugouAmbientNavHoverPillBrush}" />
         </Style>
-        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:pointerover /template/ Border#PART_Row">
+        <Style Selector="Border#WindowHost:not(.custom-bg) ListBox.SidebarPlaylistList ListBoxItem:pointerover /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource KugouAmbientNavHoverPillBrush}" />
         </Style>
-        <Style Selector="Border#WindowHost:not(.custom-bg) vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
+        <Style Selector="Border#WindowHost:not(.custom-bg) ListBox.SidebarPlaylistList ListBoxItem:selected /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource KugouAmbientNavSelectedPillBrush}" />
         </Style>
 
@@ -162,10 +163,10 @@
         <Style Selector="Border#WindowHost.custom-bg vela|VelaNavigationView#AppNav /template/ Border#PART_FooterSection">
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassDividerBrush}" />
         </Style>
-        <Style Selector="Border#WindowHost.custom-bg vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:pointerover /template/ Border#PART_Row">
+        <Style Selector="Border#WindowHost.custom-bg ListBox.SidebarPlaylistList ListBoxItem:pointerover /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource KugouGlassNavHoverPillBrush}" />
         </Style>
-        <Style Selector="Border#WindowHost.custom-bg vela|VelaListBox.SidebarPlaylistList vela|VelaListBoxItem:selected /template/ Border#PART_Row">
+        <Style Selector="Border#WindowHost.custom-bg ListBox.SidebarPlaylistList ListBoxItem:selected /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource KugouGlassNavSelectedPillBrush}" />
         </Style>
 
@@ -587,59 +588,59 @@
                                             BorderThickness="0">
                             <vela:VelaAccordionItem Header="创建的歌单"
                                                     IsExpanded="{Binding IsCreatedPlaylistsExpanded, Mode=TwoWay}">
-                                <vela:VelaListBox Classes="SidebarPlaylistList"
-                                                  Variant="Plain"
-                                                  ShowSelectionIndicator="True"
-                                                  MaxHeight="300"
-                                                  IsVisible="{Binding IsCreatedPlaylistsExpanded}"
-                                                  EmptyContent="暂无歌单"
-                                                  ItemsSource="{Binding SidebarCreatedPlaylists}">
-                                    <vela:VelaListBox.ItemTemplate>
+                                <ListBox Classes="SidebarPlaylistList"
+                                         assist:VelaListAssist.Variant="Plain"
+                                         assist:VelaListAssist.ShowSelectionIndicator="True"
+                                         MaxHeight="300"
+                                         IsVisible="{Binding IsCreatedPlaylistsExpanded}"
+                                         assist:VelaListAssist.EmptyContent="暂无歌单"
+                                         ItemsSource="{Binding SidebarCreatedPlaylists}">
+                                    <ListBox.ItemTemplate>
                                         <DataTemplate DataType="vm:PlaylistItem">
                                             <localControls:SidebarPlaylistItemControl
                                                 OpenCommand="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenSidebarPlaylistCommand}"
                                                 DeleteOnlinePlaylistCommand="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).PlaylistsViewModel.DeleteOnlinePlaylistCommand}" />
                                         </DataTemplate>
-                                    </vela:VelaListBox.ItemTemplate>
-                                </vela:VelaListBox>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                             </vela:VelaAccordionItem>
 
                             <vela:VelaAccordionItem Header="收藏的歌单"
                                                     IsExpanded="{Binding IsCollectedPlaylistsExpanded, Mode=TwoWay}">
-                                <vela:VelaListBox Classes="SidebarPlaylistList"
-                                                  Variant="Plain"
-                                                  ShowSelectionIndicator="True"
-                                                  MaxHeight="300"
-                                                  IsVisible="{Binding IsCollectedPlaylistsExpanded}"
-                                                  EmptyContent="暂无收藏歌单"
-                                                  ItemsSource="{Binding SidebarCollectedPlaylists}">
-                                    <vela:VelaListBox.ItemTemplate>
+                                <ListBox Classes="SidebarPlaylistList"
+                                         assist:VelaListAssist.Variant="Plain"
+                                         assist:VelaListAssist.ShowSelectionIndicator="True"
+                                         MaxHeight="300"
+                                         IsVisible="{Binding IsCollectedPlaylistsExpanded}"
+                                         assist:VelaListAssist.EmptyContent="暂无收藏歌单"
+                                         ItemsSource="{Binding SidebarCollectedPlaylists}">
+                                    <ListBox.ItemTemplate>
                                         <DataTemplate DataType="vm:PlaylistItem">
                                             <localControls:SidebarPlaylistItemControl
                                                 OpenCommand="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenSidebarPlaylistCommand}"
                                                 DeleteOnlinePlaylistCommand="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).PlaylistsViewModel.DeleteOnlinePlaylistCommand}" />
                                         </DataTemplate>
-                                    </vela:VelaListBox.ItemTemplate>
-                                </vela:VelaListBox>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                             </vela:VelaAccordionItem>
 
                             <vela:VelaAccordionItem Header="收藏的专辑"
                                                     IsExpanded="{Binding IsAlbumPlaylistsExpanded, Mode=TwoWay}">
-                                <vela:VelaListBox Classes="SidebarPlaylistList"
-                                                  Variant="Plain"
-                                                  ShowSelectionIndicator="True"
-                                                  MaxHeight="300"
-                                                  IsVisible="{Binding IsAlbumPlaylistsExpanded}"
-                                                  EmptyContent="暂无收藏专辑"
-                                                  ItemsSource="{Binding SidebarAlbumPlaylists}">
-                                    <vela:VelaListBox.ItemTemplate>
+                                <ListBox Classes="SidebarPlaylistList"
+                                         assist:VelaListAssist.Variant="Plain"
+                                         assist:VelaListAssist.ShowSelectionIndicator="True"
+                                         MaxHeight="300"
+                                         IsVisible="{Binding IsAlbumPlaylistsExpanded}"
+                                         assist:VelaListAssist.EmptyContent="暂无收藏专辑"
+                                         ItemsSource="{Binding SidebarAlbumPlaylists}">
+                                    <ListBox.ItemTemplate>
                                         <DataTemplate DataType="vm:PlaylistItem">
                                             <localControls:SidebarPlaylistItemControl
                                                 OpenCommand="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).OpenSidebarPlaylistCommand}"
                                                 DeleteOnlinePlaylistCommand="{Binding #RootWindow.((vm:MainWindowViewModel)DataContext).PlaylistsViewModel.DeleteOnlinePlaylistCommand}" />
                                         </DataTemplate>
-                                    </vela:VelaListBox.ItemTemplate>
-                                </vela:VelaListBox>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
                             </vela:VelaAccordionItem>
                         </vela:VelaAccordion>
 

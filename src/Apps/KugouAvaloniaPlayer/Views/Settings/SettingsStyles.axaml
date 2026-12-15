@@ -1,7 +1,16 @@
 <Styles xmlns="https://github.com/avaloniaui"
+             xmlns:views="using:KugouAvaloniaPlayer.Views"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="using:KugouAvaloniaPlayer.Controls">
-    <Style Selector=":is(ComboBox)"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="MinHeight" Value="{StaticResource VelaControlHeightSm}" /><Setter Property="MinWidth" Value="150" /><Setter Property="MaxWidth" Value="280" /></Style>
+    <Style Selector="ComboBox"><Setter Property="HorizontalAlignment" Value="Stretch" /><Setter Property="MinHeight" Value="{StaticResource VelaControlHeightSm}" /><Setter Property="MinWidth" Value="150" /><Setter Property="MaxWidth" Value="280" /></Style>
+    <Style Selector="ComboBox.FontPicker">
+        <Setter Property="ItemTemplate">
+            <DataTemplate DataType="x:String">
+                <TextBlock Text="{Binding .}" TextWrapping="Wrap"
+                           FontFamily="{Binding ., Converter={x:Static views:SettingView.FontPreview}}" />
+            </DataTemplate>
+        </Setter>
+    </Style>
     <Style Selector="local|SettingsRow"><Setter Property="Margin" Value="16,11" /><Setter Property="RowSpacing" Value="10" /><Setter Property="ColumnSpacing" Value="16" /><Setter Property="MinHeight" Value="38" /></Style>
 
     <!-- Grouped cards: translucent surface over ambient shader & 16px radius. -->
@@ -164,7 +173,7 @@
         <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
     </Style>
 
-    <Style Selector=":is(ComboBox).SettingsCategoryPicker">
+    <Style Selector="ComboBox.SettingsCategoryPicker">
         <Setter Property="FontWeight" Value="Normal" />
     </Style>
 </Styles>

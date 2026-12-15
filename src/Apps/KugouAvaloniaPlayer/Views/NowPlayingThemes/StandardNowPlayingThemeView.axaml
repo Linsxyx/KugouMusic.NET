@@ -308,11 +308,11 @@
                                         MinHeight="220"
                                         MaxWidth="380"
                                         MaxHeight="380">
-                        <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
+                        <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover}"
                                behaviors:LocalArtworkImageBehavior.DecodePixelWidth="512"
                                behaviors:LocalArtworkImageBehavior.DecodeInterpolationMode="HighQuality"
                                behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsOpen}"
-                               behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
+                               behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
                                behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
                                RenderOptions.BitmapInterpolationMode="HighQuality"
                                Stretch="UniformToFill" />
@@ -326,12 +326,12 @@
                                     Width="320"
                                     HorizontalAlignment="Center">
                         <StackPanel Spacing="4">
-                            <TextBlock Text="{Binding Player.DisplayedPlayingSong.Name}"
+                            <TextBlock Text="{Binding Player.DisplayedPlayingSong?.Name}"
                                        FontSize="26"
                                        FontWeight="SemiBold"
                                        Foreground="White"
                                        TextTrimming="CharacterEllipsis" />
-                            <TextBlock Text="{Binding Player.DisplayedPlayingSong.Singer}"
+                            <TextBlock Text="{Binding Player.DisplayedPlayingSong?.Singer}"
                                        FontSize="16"
                                        Foreground="#CCFFFFFF"
                                        TextTrimming="CharacterEllipsis" />

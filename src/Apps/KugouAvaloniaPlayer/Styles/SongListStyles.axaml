@@ -1,19 +1,18 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vela="using:Vela.Avalonia.Controls"
         xmlns:localControls="using:KugouAvaloniaPlayer.Controls">
 
-    <Style Selector="vela|VelaListBox.SongList">
+    <Style Selector="ListBox.SongList">
         <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
         <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
     </Style>
 
-    <Style Selector="vela|VelaListBox.SongList /template/ Border#PART_HeaderBorder">
+    <Style Selector="ListBox.SongList /template/ Border#PART_HeaderBorder">
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="18,4,18,8" />
     </Style>
 
-    <Style Selector="vela|VelaListBox.SongList vela|VelaListBoxItem">
+    <Style Selector="ListBox.SongList ListBoxItem">
         <Setter Property="Padding" Value="0" />
         <Setter Property="Margin" Value="0,1" />
         <Setter Property="MinHeight" Value="58" />
@@ -34,23 +33,23 @@
         </Setter>
     </Style>
 
-    <Style Selector="vela|VelaListBox.SongList vela|VelaListBoxItem:selected localControls|SongListItemControl TextBlock.SongTitle">
+    <Style Selector="ListBox.SongList ListBoxItem:selected localControls|SongListItemControl TextBlock.SongTitle">
         <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
     </Style>
 
-    <Style Selector="vela|VelaListBox.SongList vela|VelaListBoxItem:selected localControls|SongListItemControl TextBlock.SongTitle.playing">
+    <Style Selector="ListBox.SongList ListBoxItem:selected localControls|SongListItemControl TextBlock.SongTitle.playing">
         <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
     </Style>
 
-    <Style Selector="vela|VelaListBox.SongList vela|VelaListBoxItem:selected localControls|SongListItemControl TextBlock.SongArtist,
-                     vela|VelaListBox.SongList vela|VelaListBoxItem:selected:pointerover localControls|SongListItemControl TextBlock.SongArtist,
-                     vela|VelaListBox.SongList vela|VelaListBoxItem:selected localControls|SongListItemControl TextBlock.SongAlbum,
-                     vela|VelaListBox.SongList vela|VelaListBoxItem:selected:pointerover localControls|SongListItemControl TextBlock.SongAlbum">
+    <Style Selector="ListBox.SongList ListBoxItem:selected localControls|SongListItemControl TextBlock.SongArtist,
+                     ListBox.SongList ListBoxItem:selected:pointerover localControls|SongListItemControl TextBlock.SongArtist,
+                     ListBox.SongList ListBoxItem:selected localControls|SongListItemControl TextBlock.SongAlbum,
+                     ListBox.SongList ListBoxItem:selected:pointerover localControls|SongListItemControl TextBlock.SongAlbum">
         <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
     </Style>
 
-    <Style Selector="vela|VelaListBox.SongList vela|VelaListBoxItem:selected localControls|SongListItemControl TextBlock.SongDuration,
-                     vela|VelaListBox.SongList vela|VelaListBoxItem:selected:pointerover localControls|SongListItemControl TextBlock.SongDuration">
+    <Style Selector="ListBox.SongList ListBoxItem:selected localControls|SongListItemControl TextBlock.SongDuration,
+                     ListBox.SongList ListBoxItem:selected:pointerover localControls|SongListItemControl TextBlock.SongDuration">
         <Setter Property="Foreground" Value="{DynamicResource VelaTextMutedBrush}" />
     </Style>
 

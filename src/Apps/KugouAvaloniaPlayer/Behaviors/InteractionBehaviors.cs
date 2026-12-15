@@ -301,14 +301,14 @@ public sealed class InteractionBehaviors
     private static void OnEnterKeyCommandChanged(InputElement element, AvaloniaPropertyChangedEventArgs e)
     {
         if (EnterKeyHandlers.Remove(element, out var oldHandler))
-            element.KeyDown -= oldHandler;
+            element.RemoveHandler(InputElement.KeyDownEvent, oldHandler);
 
         if (e.NewValue is not ICommand)
             return;
 
         EventHandler<KeyEventArgs> handler = (_, args) =>
         {
-            if (args.Key != Key.Enter)
+            if (args.Key != Key.Enter || element is ListBox { SelectedItem: null })
                 return;
 
             var command = GetEnterKeyCommand(element);
@@ -318,7 +318,9 @@ public sealed class InteractionBehaviors
         };
 
         EnterKeyHandlers.Add(element, handler);
-        element.KeyDown += handler;
+        // Native ListBox handles Enter before a bubbling handler can invoke the selected row.
+        element.AddHandler(InputElement.KeyDownEvent, handler,
+            element is ListBox ? RoutingStrategies.Tunnel : RoutingStrategies.Bubble);
     }
 
     private static void OnKeyDownCommandChanged(InputElement element, AvaloniaPropertyChangedEventArgs e)

@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using KugouAvaloniaPlayer.Controls;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 
@@ -139,8 +140,8 @@ public partial class HistoryView : UserControl
     /// <summary>清空完成后复位长按按钮并收起弹层。</summary>
     private void FinishClear(object? sender)
     {
-        if (sender is VelaHoldToConfirm hold)
-            hold.IsConfirmed = false;
+        if (sender is HoldToClearButton hold)
+            hold.Reset();
         ClearButton.Flyout?.Hide();
     }
 }

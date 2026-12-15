@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -10,13 +11,13 @@
              x:DataType="vm:MultiPlaylistSelectionDialogViewModel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaListBox.PlaylistPickerList">
+        <Style Selector="ListBox.PlaylistPickerList">
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
 
-        <Style Selector="vela|VelaListBox.PlaylistPickerList vela|VelaListBoxItem">
+        <Style Selector="ListBox.PlaylistPickerList ListBoxItem">
             <Setter Property="Padding" Value="14,9" />
             <Setter Property="Margin" Value="0,2" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
@@ -47,27 +48,25 @@
               ColumnDefinitions="*,Auto,Auto,Auto"
               ColumnSpacing="8"
               Margin="0,0,0,14">
-            <vela:VelaInput PlaceholderText="搜索歌单"
-                            LeadingIcon="{x:Static kc:KugouIcons.Search}"
-                            IsClearable="True"
-                            Text="{Binding FilterText}" />
+            <TextBox PlaceholderText="搜索歌单"
+                     assist:VelaAssist.LeadingIcon="{x:Static kc:KugouIcons.Search}"
+                     assist:VelaAssist.IsClearable="True"
+                     Text="{Binding FilterText}" />
 
             <vela:VelaBadge Grid.Column="1"
                             Tone="Neutral"
                             IsPill="True"
                             Content="{Binding SelectedCount, StringFormat='已选 {0} 个'}" />
 
-            <vela:VelaButton Grid.Column="2"
-                             Variant="Secondary"
-                             Size="Small"
-                             Command="{Binding SelectAllFilteredCommand}"
-                             Content="全选当前筛选" />
+            <Button Grid.Column="2"
+                    Classes="secondary sm"
+                    Command="{Binding SelectAllFilteredCommand}"
+                    Content="全选当前筛选" />
 
-            <vela:VelaButton Grid.Column="3"
-                             Variant="Ghost"
-                             Size="Small"
-                             Command="{Binding ClearSelectionCommand}"
-                             Content="清空选择" />
+            <Button Grid.Column="3"
+                    Classes="ghost sm"
+                    Command="{Binding ClearSelectionCommand}"
+                    Content="清空选择" />
         </Grid>
 
         <Grid Grid.Row="2">
@@ -76,23 +75,23 @@
                                  Title="没有找到匹配的歌单"
                                  Description="换个关键词试试，或者先创建一个在线歌单。" />
 
-            <vela:VelaListBox x:Name="PlaylistListBox"
-                              Classes="PlaylistPickerList"
-                              IsVisible="{Binding HasFilteredPlaylists}"
-                              Variant="Card"
-                              ShowSelectionIndicator="True"
-                              ShowCheckmarks="False"
-                              SelectionMode="Multiple,Toggle"
-                              MaxHeight="360"
-                              ItemsSource="{Binding FilteredPlaylists}"
-                              SelectionChanged="OnPlaylistSelectionChanged">
-                <vela:VelaListBox.ItemTemplate>
+            <ListBox x:Name="PlaylistListBox"
+                     Classes="PlaylistPickerList"
+                     IsVisible="{Binding HasFilteredPlaylists}"
+                     assist:VelaListAssist.Variant="Card"
+                     assist:VelaListAssist.ShowSelectionIndicator="True"
+                     assist:VelaListAssist.ShowCheckmarks="False"
+                     SelectionMode="Multiple,Toggle"
+                     MaxHeight="360"
+                     ItemsSource="{Binding FilteredPlaylists}"
+                     SelectionChanged="OnPlaylistSelectionChanged">
+                <ListBox.ItemTemplate>
                     <DataTemplate DataType="vm:PlaylistDialogPlaylistItemViewModel">
                         <Grid ColumnDefinitions="Auto,Auto,*,Auto"
                               ColumnSpacing="12">
-                            <vela:VelaCheckBox IsChecked="{Binding IsSelected}"
-                                               IsHitTestVisible="False"
-                                               VerticalAlignment="Center" />
+                            <CheckBox IsChecked="{Binding IsSelected}"
+                                      IsHitTestVisible="False"
+                                      VerticalAlignment="Center" />
 
                             <Border Grid.Column="1"
                                     Width="48"
@@ -131,8 +130,8 @@
                                             Content="{Binding BadgeText}" />
                         </Grid>
                     </DataTemplate>
-                </vela:VelaListBox.ItemTemplate>
-            </vela:VelaListBox>
+                </ListBox.ItemTemplate>
+            </ListBox>
         </Grid>
 
         <Grid Grid.Row="3"
@@ -144,19 +143,18 @@
                        VerticalAlignment="Center"
                        Foreground="{DynamicResource VelaTextSecondaryBrush}" />
 
-            <vela:VelaButton Grid.Column="1"
-                             Variant="Ghost"
-                             Classes="EscapeDialogCancelButton"
-                             Command="{Binding CancelCommand}"
-                             Content="取消" />
+            <Button Grid.Column="1"
+                    Classes="ghost md EscapeDialogCancelButton"
+                    Command="{Binding CancelCommand}"
+                    Content="取消" />
 
-            <vela:VelaButton Grid.Column="2"
-                             Variant="Primary"
-                             Command="{Binding ConfirmCommand}"
-                             IsEnabled="{Binding CanConfirm}"
-                             IsLoading="{Binding IsSubmitting}"
-                             MinWidth="140"
-                             Content="添加到所选歌单" />
+            <Button Grid.Column="2"
+                    Classes="primary md"
+                    Command="{Binding ConfirmCommand}"
+                    IsEnabled="{Binding CanConfirm}"
+                    assist:VelaAssist.IsLoading="{Binding IsSubmitting}"
+                    MinWidth="140"
+                    Content="添加到所选歌单" />
         </Grid>
     </Grid>
 </UserControl>

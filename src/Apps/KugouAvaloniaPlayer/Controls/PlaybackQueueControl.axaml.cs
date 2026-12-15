@@ -26,7 +26,7 @@ public partial class PlaybackQueueControl : UserControl
     private VelaContextMenu? _queueItemMenu;
     private readonly DispatcherTimer _autoScrollTimer;
 
-    private VelaListBoxItem? _pendingItemContainer;
+    private ListBoxItem? _pendingItemContainer;
     private SongItem? _pendingSong;
     private int _pendingSourceIndex = -1;
     private Point _pressPointInHost;
@@ -189,7 +189,7 @@ public partial class PlaybackQueueControl : UserControl
         if (e.Source is not Visual sourceVisual || IsInteractiveNonDragSource(sourceVisual))
             return;
 
-        var itemContainer = sourceVisual as VelaListBoxItem ?? sourceVisual.FindAncestorOfType<VelaListBoxItem>();
+        var itemContainer = sourceVisual as ListBoxItem ?? sourceVisual.FindAncestorOfType<ListBoxItem>();
         if (itemContainer is null || itemContainer.DataContext is not SongItem song)
             return;
 
@@ -319,7 +319,7 @@ public partial class PlaybackQueueControl : UserControl
         QueueListBox.Classes.Set("is-dragging", false);
         foreach (var container in QueueListBox.GetRealizedContainers())
         {
-            if (container is VelaListBoxItem item)
+            if (container is ListBoxItem item)
                 item.Classes.Set("dragging", false);
         }
 
@@ -355,7 +355,7 @@ public partial class PlaybackQueueControl : UserControl
         var realized = new List<(int Index, double TopY, double BottomY, double MidY)>();
         foreach (var container in QueueListBox.GetRealizedContainers())
         {
-            if (container is not VelaListBoxItem item)
+            if (container is not ListBoxItem item)
                 continue;
 
             var index = QueueListBox.IndexFromContainer(item);
@@ -455,7 +455,7 @@ public partial class PlaybackQueueControl : UserControl
     {
         for (Visual? current = source; current is not null; current = current.GetVisualParent())
         {
-            if (current is VelaListBoxItem)
+            if (current is ListBoxItem)
                 return false;
 
             if (current is Button or ScrollBar or Thumb or RepeatButton)

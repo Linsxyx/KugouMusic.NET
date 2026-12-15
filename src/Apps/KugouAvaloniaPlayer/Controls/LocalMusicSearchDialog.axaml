@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
              xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -10,13 +11,13 @@
              x:DataType="vm:LocalMusicSearchDialogViewModel">
 
     <UserControl.Styles>
-        <Style Selector="vela|VelaListBox.LocalMusicSearchList">
+        <Style Selector="ListBox.LocalMusicSearchList">
             <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
             <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
             <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
         </Style>
 
-        <Style Selector="vela|VelaListBox.NestedPlaylistList vela|VelaListBoxItem">
+        <Style Selector="ListBox.NestedPlaylistList ListBoxItem">
             <Setter Property="Padding" Value="10,7" />
             <Setter Property="Margin" Value="0,1" />
             <Setter Property="CornerRadius" Value="{StaticResource KaRadiusSm}" />
@@ -74,19 +75,19 @@
               ColumnDefinitions="*,Auto"
               ColumnSpacing="10"
               Margin="0,0,0,16">
-            <vela:VelaInput x:Name="SearchBox"
-                            PlaceholderText="搜索歌曲、歌手、专辑或歌单"
-                            LeadingIcon="{x:Static kc:KugouIcons.Search}"
-                            IsClearable="True"
-                            Text="{Binding SearchText}"
-                            behaviors:InteractionBehaviors.EnterKeyCommand="{Binding SearchCommand}" />
+            <TextBox x:Name="SearchBox"
+                     PlaceholderText="搜索歌曲、歌手、专辑或歌单"
+                     assist:VelaAssist.LeadingIcon="{x:Static kc:KugouIcons.Search}"
+                     assist:VelaAssist.IsClearable="True"
+                     Text="{Binding SearchText}"
+                     behaviors:InteractionBehaviors.EnterKeyCommand="{Binding SearchCommand}" />
 
-            <vela:VelaButton Grid.Column="1"
-                             Variant="Primary"
-                             Command="{Binding SearchCommand}"
-                             IsLoading="{Binding IsSearching}"
-                             MinWidth="84"
-                             Content="搜索" />
+            <Button Grid.Column="1"
+                    Classes="primary md"
+                    Command="{Binding SearchCommand}"
+                    assist:VelaAssist.IsLoading="{Binding IsSearching}"
+                    MinWidth="84"
+                    Content="搜索" />
         </Grid>
 
         <Grid Grid.Row="2">
@@ -118,10 +119,9 @@
                                  Icon="{x:Static kc:KugouIcons.Search}"
                                  Title="搜索失败"
                                  Description="{Binding ErrorMessage}">
-                <vela:VelaButton Variant="Secondary"
-                                 Size="Small"
-                                 Command="{Binding SearchCommand}"
-                                 Content="重试" />
+                <Button Classes="secondary sm"
+                        Command="{Binding SearchCommand}"
+                        Content="重试" />
             </vela:VelaEmptyState>
 
             <Grid RowDefinitions="Auto,*"
@@ -148,15 +148,15 @@
                     </Grid>
                 </Border>
 
-                <vela:VelaListBox Grid.Row="1"
-                                  Classes="LocalMusicSearchList"
-                                  Variant="Plain"
-                                  ShowSelectionIndicator="False"
-                                  ShowCheckmarks="False"
-                                  ItemsSource="{Binding Results}"
-                                  MaxHeight="440">
-                    <vela:VelaListBox.ItemContainerTheme>
-                        <ControlTheme TargetType="vela:VelaListBoxItem">
+                <ListBox Grid.Row="1"
+                         Classes="LocalMusicSearchList"
+                         assist:VelaListAssist.Variant="Plain"
+                         assist:VelaListAssist.ShowSelectionIndicator="False"
+                         assist:VelaListAssist.ShowCheckmarks="False"
+                         ItemsSource="{Binding Results}"
+                         MaxHeight="440">
+                    <ListBox.ItemContainerTheme>
+                        <ControlTheme TargetType="ListBoxItem">
                             <Setter Property="Padding" Value="0" />
                             <Setter Property="Margin" Value="0,0,0,8" />
                             <Setter Property="Background" Value="Transparent" />
@@ -173,8 +173,8 @@
                                 </ControlTemplate>
                             </Setter>
                         </ControlTheme>
-                    </vela:VelaListBox.ItemContainerTheme>
-                    <vela:VelaListBox.ItemTemplate>
+                    </ListBox.ItemContainerTheme>
+                    <ListBox.ItemTemplate>
                         <DataTemplate DataType="vm:GroupedSearchResultItemViewModel">
                             <Border CornerRadius="{StaticResource KaRadiusCard}"
                                     Padding="6"
@@ -258,16 +258,18 @@
                                                        Foreground="{DynamicResource VelaTextSecondaryBrush}" />
                                         </StackPanel>
 
-                                        <vela:VelaListBox Classes="NestedPlaylistList"
-                                                          Variant="Inset"
-                                                          ShowSelectionIndicator="False"
-                                                          ShowCheckmarks="False"
-                                                          SelectionMode="Single"
-                                                          ItemsSource="{Binding Playlists}"
-                                                          IsVisible="{Binding !IsLoadingPlaylists}"
-                                                          Tapped="OnNestedPlaylistTapped"
-                                                          ItemInvoked="OnNestedPlaylistItemInvoked">
-                                            <vela:VelaListBox.ItemTemplate>
+                                        <ListBox Classes="NestedPlaylistList"
+                                                 assist:VelaListAssist.Variant="Inset"
+                                                 assist:VelaListAssist.ShowSelectionIndicator="False"
+                                                 assist:VelaListAssist.ShowCheckmarks="False"
+                                                 SelectionMode="Single"
+                                                 ItemsSource="{Binding Playlists}"
+                                                 IsVisible="{Binding !IsLoadingPlaylists}"
+                                                 Tapped="OnNestedPlaylistTapped"
+                                                 DoubleTapped="OnNestedPlaylistTapped"
+                                                 behaviors:InteractionBehaviors.EnterKeyCommand="{Binding OpenPlaylistCommand}"
+                                                 behaviors:InteractionBehaviors.EnterKeyCommandParameter="{Binding $self.SelectedItem}">
+                                            <ListBox.ItemTemplate>
                                                 <DataTemplate DataType="vm:PlaylistSummaryItem">
                                                     <Grid ColumnDefinitions="Auto,*,Auto"
                                                           ColumnSpacing="10">
@@ -297,14 +299,14 @@
                                                                   VerticalAlignment="Center" />
                                                     </Grid>
                                                 </DataTemplate>
-                                            </vela:VelaListBox.ItemTemplate>
-                                        </vela:VelaListBox>
+                                            </ListBox.ItemTemplate>
+                                        </ListBox>
                                     </Grid>
                                 </StackPanel>
                             </Border>
                         </DataTemplate>
-                    </vela:VelaListBox.ItemTemplate>
-                </vela:VelaListBox>
+                    </ListBox.ItemTemplate>
+                </ListBox>
             </Grid>
         </Grid>
 
@@ -317,11 +319,10 @@
                        VerticalAlignment="Center"
                        Foreground="{DynamicResource VelaTextSecondaryBrush}" />
 
-            <vela:VelaButton Grid.Column="1"
-                             Variant="Ghost"
-                             Classes="EscapeDialogCancelButton"
-                             Command="{Binding CancelCommand}"
-                             Content="关闭" />
+            <Button Grid.Column="1"
+                    Classes="ghost md EscapeDialogCancelButton"
+                    Command="{Binding CancelCommand}"
+                    Content="关闭" />
         </Grid>
     </Grid>
 </UserControl>

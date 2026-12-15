@@ -3,9 +3,11 @@ using System.ComponentModel;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
 using Avalonia.Media;
 using Avalonia.Threading;
 using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 
@@ -13,6 +15,11 @@ namespace KugouAvaloniaPlayer.Views;
 
 public partial class SettingView : UserControl
 {
+    public static readonly IValueConverter FontPreview = new FuncValueConverter<string, FontFamily>(name =>
+        string.IsNullOrWhiteSpace(name) || name == AppFontService.SystemDefaultOption
+            ? FontFamily.Default
+            : new FontFamily(name));
+
     private SettingViewModel? _model;
     private string? _scrollKey;
     private Window? _window;

@@ -1,13 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <OutputType>WinExe</OutputType>
-        <TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows'))">net10.0-windows10.0.19041.0</TargetFramework>
-        <TargetFramework Condition="!$([MSBuild]::IsOSPlatform('Windows'))">net10.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">net10.0-windows10.0.19041.0</TargetFramework>
         <AssemblyName>KugouAvaloniaPlayer</AssemblyName>
         <PackageId>KugouAvaloniaPlayer</PackageId>
         <Nullable>enable</Nullable>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+        <VelaRepoRoot Condition="'$(VelaRepoRoot)' == ''">../../../../arc/Vela.Avalonia</VelaRepoRoot>
         <ApplicationIcon>Assets\ka-music.ico</ApplicationIcon>
 
         <Version Condition="'$(BUILD_VERSION)' == ''">1.0.0</Version>
@@ -43,7 +44,8 @@
         <DefineConstants>$(DefineConstants);KUGOU_SYSTEM_SQLITE</DefineConstants>
     </PropertyGroup>
 
-    <PropertyGroup Condition="$([System.String]::Copy('$(TargetFramework)').Contains('-windows')) Or $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">
+    <PropertyGroup Condition="$([System.String]::Copy('$(TargetFramework)').Contains('-windows'))">
+        <EnableWindowsTargeting Condition="!$([MSBuild]::IsOSPlatform('Windows'))">true</EnableWindowsTargeting>
         <DefineConstants>$(DefineConstants);KUGOU_WINDOWS</DefineConstants>
     </PropertyGroup>
 
@@ -94,14 +96,16 @@
         <PackageReference Include="Serilog.Sinks.File" />
         <PackageReference Include="System.Security.Cryptography.ProtectedData"/>
         <PackageReference Include="Tmds.DBus.Protocol"/>
-        <PackageReference Include="Vela.Avalonia" />
-        <PackageReference Include="Vela.Avalonia.Charts" />
         <PackageReference Include="Velopack" />
         <PackageReference Include="ZLinq" />
         <PackageReference Include="z440.atl.core" />
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia/Vela.Avalonia.csproj" />
+        <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Glass/Vela.Avalonia.Glass.csproj" />
+        <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Charts/Vela.Avalonia.Charts.csproj" />
+        <ProjectReference Include="$(VelaRepoRoot)/src/Vela.Avalonia.Desktop/Vela.Avalonia.Desktop.csproj" />
         <ProjectReference Include="../../Libraries/KaMusic.AppCore/KaMusic.AppCore.csproj" />
         <ProjectReference Include="../../Libraries/KaMusic.NowPlayingThemes/KaMusic.NowPlayingThemes.csproj" />
         <ProjectReference Include="..\..\Libraries\AvaloniaSilkEffects\AvaloniaSilkEffects.csproj"/>
@@ -110,7 +114,7 @@
         <ProjectReference Include="..\..\Libraries\KuGou.Net\KuGou.Net.csproj"/>
         <ProjectReference Include="..\..\Libraries\KugouPlayer.ListeningHistory\KugouPlayer.ListeningHistory.csproj"/>
     </ItemGroup>
-    <ItemGroup Condition="$([System.String]::Copy('$(TargetFramework)').Contains('-windows')) Or $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">
+    <ItemGroup Condition="$([System.String]::Copy('$(TargetFramework)').Contains('-windows'))">
         <Content Include="Assets\*.ico" Exclude="Assets\Test.ico" CopyToOutputDirectory="PreserveNewest" />
         <Content Include="Native\KugouTaskbarNative.dll"
                  CopyToOutputDirectory="PreserveNewest"

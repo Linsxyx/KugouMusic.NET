@@ -8,14 +8,14 @@
                     <TextBlock Classes="RowTitle" Text="显示频谱" />
                     <TextBlock Classes="RowHint" Text="显示在播放页进度条下方。" />
                 </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding EnableNowPlayingVisualizer, Mode=TwoWay}" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableNowPlayingVisualizer, Mode=TwoWay}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="关闭上升动效" />
                     <TextBlock Classes="RowHint" Text="歌词切换时直接滚动，降低性能占用。" />
                 </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding UseLightweightNowPlayingLyricScroll, Mode=TwoWay}" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding UseLightweightNowPlayingLyricScroll, Mode=TwoWay}" />
             </localControls:SettingsRow>
         </localControls:SettingsCard>
 
@@ -30,24 +30,18 @@
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <TextBlock Classes="RowTitle" Text="对齐方式" />
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding LyricAlignmentOptions}" SelectedItem="{Binding PlayPageSelectedLyricAlignment}" />
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding LyricAlignmentOptions}" SelectedItem="{Binding PlayPageSelectedLyricAlignment}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="字体模式" />
                     <TextBlock Classes="RowHint" Text="歌词与翻译共用字体。" />
                 </StackPanel>
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding LyricFontModeOptions}" SelectedItem="{Binding PlayPageSelectedLyricFontMode}" />
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding LyricFontModeOptions}" SelectedItem="{Binding PlayPageSelectedLyricFontMode}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding IsPlayPageLyricFontCustomMode}">
                 <TextBlock Classes="RowTitle" Text="字体" />
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding LyricFontFamilyOptions}" SelectedItem="{Binding PlayPageSelectedLyricFontFamily}">
-                    <vela:VelaSelect.ItemTemplate>
-                        <DataTemplate DataType="x:String">
-                            <TextBlock Text="{Binding .}" FontFamily="{Binding .}" TextWrapping="Wrap" />
-                        </DataTemplate>
-                    </vela:VelaSelect.ItemTemplate>
-                </vela:VelaSelect>
+                <ComboBox Classes="sm FontPicker" Grid.Column="1" ItemsSource="{Binding LyricFontFamilyOptions}" SelectedItem="{Binding PlayPageSelectedLyricFontFamily}" />
             </localControls:SettingsRow>
         </localControls:SettingsCard>
 
@@ -58,11 +52,11 @@
                     <TextBlock Classes="RowTitle" Text="调整对象" />
                     <TextBlock Classes="RowHint" Text="选择要修改颜色的歌词部分。" />
                 </StackPanel>
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding LyricColorTargetOptions}" SelectedItem="{Binding PlayPageSelectedLyricColorTarget}" />
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding LyricColorTargetOptions}" SelectedItem="{Binding PlayPageSelectedLyricColorTarget}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <TextBlock Classes="RowTitle" Text="颜色模式" />
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding LyricColorModeOptions}" SelectedItem="{Binding PlayPageSelectedLyricColorMode}" />
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding LyricColorModeOptions}" SelectedItem="{Binding PlayPageSelectedLyricColorMode}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding IsPlayPageLyricColorCustomMode}">
                 <StackPanel>

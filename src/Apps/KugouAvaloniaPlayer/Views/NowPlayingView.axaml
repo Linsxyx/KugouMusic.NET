@@ -225,11 +225,11 @@
 
         <Image x:Name="FoliaCoverImage"
                Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
-               behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover}"
+               behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover}"
                behaviors:LocalArtworkImageBehavior.DecodePixelWidth="50"
                behaviors:LocalArtworkImageBehavior.UseDefaultFallback="False"
                behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsExternalLatentBackdropActive}"
-               behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
+               behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
                behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsExternalLatentBackdropActive}" />
         <controls:NativeResolutionHost IsHitTestVisible="False">
             <controls:LatentBackgroundControl x:Name="FoliaBackground"

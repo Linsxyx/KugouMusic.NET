@@ -8,18 +8,18 @@
                     <TextBlock Classes="RowTitle" Text="显示任务栏歌词" />
                     <TextBlock Classes="RowHint" Text="在任务栏空白处显示当前歌词。" />
                 </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding EnableTaskbarLyrics, Mode=TwoWay}" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableTaskbarLyrics, Mode=TwoWay}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto" IsEnabled="{Binding EnableTaskbarLyrics}">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="显示翻译" />
                     <TextBlock Classes="RowHint" Text="关闭后放大主歌词。" />
                 </StackPanel>
-                <vela:VelaSwitch Grid.Column="1" IsChecked="{Binding TaskbarLyricsShowTranslation, Mode=TwoWay}" />
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding TaskbarLyricsShowTranslation, Mode=TwoWay}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto" IsEnabled="{Binding EnableTaskbarLyrics}">
                 <TextBlock Classes="RowTitle" Text="对齐方式" />
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding TaskbarLyricAlignmentOptions}" SelectedItem="{Binding TaskbarSelectedLyricAlignment}" />
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding TaskbarLyricAlignmentOptions}" SelectedItem="{Binding TaskbarSelectedLyricAlignment}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto" IsEnabled="{Binding EnableTaskbarLyrics}">
                 <StackPanel>
@@ -37,20 +37,14 @@
         <localControls:SettingsCard IsEnabled="{Binding EnableTaskbarLyrics}">
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <TextBlock Classes="RowTitle" Text="字体" />
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding LyricFontFamilyOptions}" SelectedItem="{Binding TaskbarSelectedLyricFontFamily}">
-                    <vela:VelaSelect.ItemTemplate>
-                        <DataTemplate DataType="x:String">
-                            <TextBlock Text="{Binding .}" FontFamily="{Binding .}" TextWrapping="Wrap" />
-                        </DataTemplate>
-                    </vela:VelaSelect.ItemTemplate>
-                </vela:VelaSelect>
+                <ComboBox Classes="sm FontPicker" Grid.Column="1" ItemsSource="{Binding LyricFontFamilyOptions}" SelectedItem="{Binding TaskbarSelectedLyricFontFamily}" />
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="字号" />
                     <TextBlock Classes="RowHint" Text="隐藏翻译时自动放大。" />
                 </StackPanel>
-                <vela:VelaSelect Size="Small" Grid.Column="1" ItemsSource="{Binding TaskbarLyricFontSizeOptions}" SelectedItem="{Binding TaskbarLyricsFontSize}" />
+                <ComboBox Classes="sm" Grid.Column="1" ItemsSource="{Binding TaskbarLyricFontSizeOptions}" SelectedItem="{Binding TaskbarLyricsFontSize}" />
             </localControls:SettingsRow>
         </localControls:SettingsCard>
 
