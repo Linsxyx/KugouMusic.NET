@@ -494,6 +494,44 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
+    public void MiniPlayerHidesQueueAtMinimizeStartAndCoalescesSubpixelProgressTicks()
+    {
+        using var host = new Host();
+        var player = host.Player;
+        var sheet = host.Sheet;
+        var mini = Assert.IsType<MobileMiniPlayerBar>(sheet.CollapsedContent);
+        var queue = mini.Get<Button>("Queue");
+        var progress = mini.Get<ProgressBar>("MiniProgress");
+
+        host.SetTrack();
+        Assert.True(queue.IsVisible);
+        Assert.Equal(30, progress.Value);
+
+        // Hiding happens at the start of minimize while width is still > 260 DIP, avoiding a mid-flight jump.
+        sheet.MinimizeProgress = 0.1;
+        host.Layout();
+        Assert.True(mini.Bounds.Width > 260);
+        Assert.False(queue.IsVisible);
+        sheet.MinimizeProgress = 0;
+        host.Layout();
+        Assert.True(queue.IsVisible);
+
+        // Tiny 16ms playback ticks below 0.5 DIP do not churn ProgressBar.Value while playing.
+        player.IsPlayingAudio = true;
+        player.CurrentPositionSeconds = 30.05;
+        Assert.Equal(30, progress.Value);
+        player.CurrentPositionSeconds = 31.0;
+        Assert.Equal(31.0, progress.Value);
+
+        // Pausing immediately syncs exact position.
+        player.CurrentPositionSeconds = 31.05;
+        Assert.Equal(31.0, progress.Value);
+        player.IsPlayingAudio = false;
+        Assert.Equal(31.05, progress.Value);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
     public void EmptyTrackHasSafeFallbacksEvenWhenTheSheetIsPresented()
     {
         using var host = new Host();

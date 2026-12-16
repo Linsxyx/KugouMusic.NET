@@ -11,6 +11,7 @@ using AsyncImageLoader.Loaders;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using KugouAvaloniaPlayer.Converters;
+using SkiaSharp;
 
 namespace KugouAvaloniaPlayer.Services;
 
@@ -31,7 +32,9 @@ public sealed class BoundedDiskCachedWebImageLoader(
     private const int MaxPortraitDecodeWidth = 1920;
     private const long DefaultMaxDiskBytes = 256L * 1024 * 1024;
     private const int EmbeddedCoverDecodeWidth = 128;
+    private const int DefaultThumbnailDecodeWidth = 192;
     private const int PlaybackCoverDecodeWidth = 1080;
+    private const string ThumbnailDecodePrefix = "kg-thumb:";
     private const int DiskMaintenanceWriteThreshold = 64;
     private const long DiskMaintenanceByteThreshold = 16L * 1024 * 1024;
     private static readonly TimeSpan DiskMaintenanceMinInterval = TimeSpan.FromSeconds(30);
@@ -69,7 +72,12 @@ public sealed class BoundedDiskCachedWebImageLoader(
 
     public override async Task<Bitmap?> ProvideImageAsync(string url, IStorageProvider? storageProvider = null)
     {
-        return await ProvideImageWithDecodeWidthAsync(url, null).ConfigureAwait(false);
+        if (TryUnwrapThumbnailSource(url, out var innerUrl, out var decodeWidth))
+            return await ProvideImageWithDecodeWidthAsync(innerUrl, decodeWidth, BitmapInterpolationMode.MediumQuality)
+                .ConfigureAwait(false);
+
+        return await ProvideImageWithDecodeWidthAsync(url, null, BitmapInterpolationMode.HighQuality)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -78,7 +86,8 @@ public sealed class BoundedDiskCachedWebImageLoader(
     /// </summary>
     public async Task<Bitmap?> ProvideImageAsync(string url, int? decodePixelWidth)
     {
-        return await ProvideImageWithDecodeWidthAsync(url, decodePixelWidth).ConfigureAwait(false);
+        return await ProvideImageWithDecodeWidthAsync(url, decodePixelWidth, BitmapInterpolationMode.HighQuality)
+            .ConfigureAwait(false);
     }
 
     /// <summary>Returns a shared cached portrait bitmap. Callers must release it with ReleasePortraitBitmap.</summary>
@@ -196,7 +205,10 @@ public sealed class BoundedDiskCachedWebImageLoader(
         });
     }
 
-    private async Task<Bitmap?> ProvideImageWithDecodeWidthAsync(string url, int? decodePixelWidth)
+    private async Task<Bitmap?> ProvideImageWithDecodeWidthAsync(
+        string url,
+        int? decodePixelWidth,
+        BitmapInterpolationMode interpolationMode)
     {
         if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(url, out var embeddedTrackPath))
             return await GetEmbeddedCoverBitmapAsync(url, embeddedTrackPath!).ConfigureAwait(false);
@@ -208,10 +220,27 @@ public sealed class BoundedDiskCachedWebImageLoader(
         if (bytes is not { Length: > 0 })
             return null;
 
+        // GetExternalImageBytesAsync may return synchronously on a memory-cache hit.
+        // Keep bitmap decoding off the UI thread in both the cache-hit and network paths.
+        return await Task.Run(() => DecodeBitmap(bytes, decodePixelWidth, interpolationMode)).ConfigureAwait(false);
+    }
+
+    private static Bitmap DecodeBitmap(byte[] bytes, int? decodePixelWidth, BitmapInterpolationMode interpolationMode)
+    {
+        if (decodePixelWidth is > 0)
+        {
+            var targetWidth = decodePixelWidth.Value;
+            using var headerStream = new MemoryStream(bytes, writable: false);
+            using var codec = SKCodec.Create(headerStream);
+            if (codec is not null && codec.Info.Width > targetWidth)
+            {
+                using var decodeStream = new MemoryStream(bytes, writable: false);
+                return Bitmap.DecodeToWidth(decodeStream, targetWidth, interpolationMode);
+            }
+        }
+
         using var stream = new MemoryStream(bytes, writable: false);
-        return decodePixelWidth is > 0
-            ? Bitmap.DecodeToWidth(stream, decodePixelWidth.Value, BitmapInterpolationMode.HighQuality)
-            : new Bitmap(stream);
+        return new Bitmap(stream);
     }
 
     private async Task<Bitmap?> GetEmbeddedCoverBitmapAsync(string sourceKey, string trackPath)
@@ -493,6 +522,46 @@ public sealed class BoundedDiskCachedWebImageLoader(
     {
         var playback = LocalImageSourceHelper.ForPlayback(source);
         return ResizeKugouCover(playback, fallback: false) ?? playback;
+    }
+
+    /// <summary>
+    /// Attaches a local decode-width hint for remote list/card thumbnails without changing
+    /// the underlying remote URL or memory/disk cache key.
+    /// </summary>
+    public static string? ForThumbnailCover(string? source, int decodePixelWidth = DefaultThumbnailDecodeWidth)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+            return source;
+
+        var trimmed = source.Trim();
+        if (trimmed.StartsWith(ThumbnailDecodePrefix, StringComparison.Ordinal))
+            return trimmed;
+
+        if (TryNormalizeRemoteUrl(trimmed) is null)
+            return source;
+
+        var clamped = Math.Clamp(decodePixelWidth, 32, MaxPortraitDecodeWidth);
+        return $"{ThumbnailDecodePrefix}{clamped}|{trimmed}";
+    }
+
+    private static bool TryUnwrapThumbnailSource(string? source, out string innerUrl, out int decodePixelWidth)
+    {
+        innerUrl = string.Empty;
+        decodePixelWidth = 0;
+        if (string.IsNullOrEmpty(source) || !source.StartsWith(ThumbnailDecodePrefix, StringComparison.Ordinal))
+            return false;
+
+        var separator = source.IndexOf('|', ThumbnailDecodePrefix.Length);
+        if (separator <= ThumbnailDecodePrefix.Length || separator + 1 >= source.Length)
+            return false;
+
+        if (!int.TryParse(source.AsSpan(ThumbnailDecodePrefix.Length, separator - ThumbnailDecodePrefix.Length),
+                out var width) || width <= 0)
+            return false;
+
+        innerUrl = source[(separator + 1)..];
+        decodePixelWidth = Math.Clamp(width, 32, MaxPortraitDecodeWidth);
+        return true;
     }
 
     private static string? ResizeKugouCover(string? source, bool fallback)

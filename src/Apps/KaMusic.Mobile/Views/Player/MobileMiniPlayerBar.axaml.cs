@@ -1,25 +1,128 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using KugouAvaloniaPlayer.ViewModels;
+using Vela.Avalonia.Controls;
 
 namespace KaMusic.Mobile.Views.Player;
 
 public partial class MobileMiniPlayerBar : UserControl
 {
+    private const double MinQueueWidth = 260;
+    private const double MinProgressStepDip = 0.5;
+    private const double MinimizeHideThreshold = 0.05;
+
     private IPointer? _pointer;
     private Point _origin;
     private bool _swiping;
+    private PlayerViewModel? _player;
+    private VelaExpandableSheet? _sheet;
 
     public MobileMiniPlayerBar()
     {
         InitializeComponent();
-        // Leave room for the title between the two orbs. The full player
-        // keeps the queue action available on compact phones.
-        SizeChanged += (_, e) => Queue.IsVisible = e.NewSize.Width >= 260;
+        SizeChanged += (_, _) => UpdateQueueVisibility();
+        MiniProgress.SizeChanged += (_, _) => SyncProgress(force: true);
         AddHandler(PointerPressedEvent, OnPress, RoutingStrategies.Tunnel);
         AddHandler(PointerMovedEvent, OnMove, RoutingStrategies.Tunnel);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        AttachSheet(this.FindAncestorOfType<VelaExpandableSheet>());
+        AttachPlayer(DataContext as PlayerViewModel);
+        UpdateQueueVisibility();
+        SyncProgress(force: true);
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        AttachSheet(null);
+        AttachPlayer(null);
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (this.IsAttachedToVisualTree())
+            AttachPlayer(DataContext as PlayerViewModel);
+    }
+
+    private void AttachSheet(VelaExpandableSheet? sheet)
+    {
+        if (ReferenceEquals(_sheet, sheet))
+            return;
+        if (_sheet is not null)
+            _sheet.PropertyChanged -= OnSheetPropertyChanged;
+        _sheet = sheet;
+        if (_sheet is not null)
+            _sheet.PropertyChanged += OnSheetPropertyChanged;
+    }
+
+    private void OnSheetPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == VelaExpandableSheet.MinimizeProgressProperty)
+            UpdateQueueVisibility();
+    }
+
+    private void AttachPlayer(PlayerViewModel? player)
+    {
+        if (ReferenceEquals(_player, player))
+            return;
+        if (_player is not null)
+            _player.PropertyChanged -= OnPlayerPropertyChanged;
+        _player = player;
+        if (_player is not null)
+            _player.PropertyChanged += OnPlayerPropertyChanged;
+        SyncProgress(force: true);
+    }
+
+    private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(PlayerViewModel.TotalDurationSeconds)
+            or nameof(PlayerViewModel.CurrentPlayingSong)
+            or nameof(PlayerViewModel.IsPlayingAudio))
+            SyncProgress(force: true);
+        else if (e.PropertyName == nameof(PlayerViewModel.CurrentPositionSeconds))
+            SyncProgress(force: false);
+    }
+
+    // Hide the queue action as soon as minimize begins instead of snapping at 260 DIP mid-flight.
+    private void UpdateQueueVisibility()
+    {
+        var visible = (_sheet is null || _sheet.MinimizeProgress <= MinimizeHideThreshold) && Bounds.Width >= MinQueueWidth;
+        if (Queue.IsVisible != visible)
+            Queue.IsVisible = visible;
+    }
+
+    // Coalesce 16ms playback ticks to visible 0.5 DIP steps so ProgressBar.Width doesn't thrash layout during scroll.
+    private void SyncProgress(bool force)
+    {
+        if (_player is null)
+        {
+            if (MiniProgress.Value != 0)
+                MiniProgress.Value = 0;
+            return;
+        }
+
+        var duration = _player.TotalDurationSeconds;
+        var position = duration > 0 ? Math.Clamp(_player.CurrentPositionSeconds, 0, duration) : 0;
+        var trackWidth = MiniProgress.Bounds.Width;
+        if (force || !_player.IsPlayingAudio || duration <= 0 || trackWidth <= 0 || position <= 0 || position >= duration)
+        {
+            if (MiniProgress.Value != position)
+                MiniProgress.Value = position;
+            return;
+        }
+
+        var minStepSeconds = duration * (MinProgressStepDip / trackWidth);
+        if (Math.Abs(position - MiniProgress.Value) >= minStepSeconds)
+            MiniProgress.Value = position;
     }
 
     private void OnPress(object? sender, PointerPressedEventArgs e)

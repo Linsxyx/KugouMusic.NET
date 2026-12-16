@@ -3,6 +3,7 @@
              xmlns:asyncImageLoader="using:AsyncImageLoader"
              xmlns:icons="using:KaMusic.Mobile.Controls"
              xmlns:player="using:KaMusic.Mobile.Controls.Player"
+             xmlns:views="using:KaMusic.Mobile.Views"
              xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              x:Class="KaMusic.Mobile.Views.Player.MobilePlaybackQueueSheet" x:DataType="vm:PlayerViewModel">
@@ -50,7 +51,7 @@
                     CommandParameter="{Binding}" Command="{Binding $parent[ListBox].((vm:PlayerViewModel)DataContext).PlaySongCommand}">
               <Grid ColumnDefinitions="42,*,Auto" ColumnSpacing="12">
                 <Border Width="42" Height="42" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource VelaAccentSubtleBrush}">
-                  <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding Cover}" />
+                  <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={x:Static views:MobileMainView.ThumbnailCover}}" />
                 </Border>
                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                   <TextBlock Classes="track" FontWeight="SemiBold" Text="{Binding DisplayTitle}" />

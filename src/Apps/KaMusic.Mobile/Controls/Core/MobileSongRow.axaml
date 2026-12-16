@@ -20,7 +20,7 @@
               HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding DisplayTitle}">
         <Grid ColumnDefinitions="46,*,Auto" ColumnSpacing="10">
           <Border Width="46" Height="46" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource VelaSurfaceMutedBrush}">
-            <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}" Stretch="UniformToFill" />
+            <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={x:Static views:MobileMainView.ThumbnailCover}}" Stretch="UniformToFill" />
           </Border>
           <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
             <TextBlock FontWeight="Medium" FontSize="15" Text="{Binding DisplayTitle}" Classes.playing="{Binding IsPlaying}"

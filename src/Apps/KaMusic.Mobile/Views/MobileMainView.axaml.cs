@@ -57,6 +57,8 @@ public partial class MobileMainView : UserControl
     public MobileShellViewModel Shell => (MobileShellViewModel)DataContext!;
     public Image TrackCover => CoverLoader;
     public static FuncValueConverter<string?, string?> PlaybackCover { get; } = new(BoundedDiskCachedWebImageLoader.ForPlaybackCover);
+    public static FuncValueConverter<string?, string?> ThumbnailCover { get; } = new(source => BoundedDiskCachedWebImageLoader.ForThumbnailCover(source, 192));
+    public static FuncValueConverter<string?, string?> CardCover { get; } = new(source => BoundedDiskCachedWebImageLoader.ForThumbnailCover(source, 384));
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {

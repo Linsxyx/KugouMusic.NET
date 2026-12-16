@@ -164,6 +164,48 @@ public sealed class ArtworkTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task ThumbnailHintCapsDecodedWidthAndSharesRemoteCacheOffUiThread()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var buffer = new MemoryStream();
+            await asset.CopyToAsync(buffer, token);
+            var bytes = buffer.ToArray();
+            var handler = new CoverHandler(bytes);
+            handler.Release.SetResult();
+            using var client = new HttpClient(handler);
+            const string rawUrl = "http://img.kugou.com/{size}/cover.jpg";
+
+            Assert.Null(BoundedDiskCachedWebImageLoader.ForThumbnailCover(null));
+            Assert.Equal("avares://KaMusic.AppCore/Assets/default_song.webp",
+                BoundedDiskCachedWebImageLoader.ForThumbnailCover("avares://KaMusic.AppCore/Assets/default_song.webp"));
+            var thumbUrl = BoundedDiskCachedWebImageLoader.ForThumbnailCover(rawUrl, 120);
+            Assert.NotNull(thumbUrl);
+            Assert.NotEqual(rawUrl, thumbUrl);
+            Assert.Equal(thumbUrl, BoundedDiskCachedWebImageLoader.ForThumbnailCover(thumbUrl, 120));
+
+            using var loader = new BoundedDiskCachedWebImageLoader(directory.FullName, TimeSpan.FromDays(7), client);
+            using var full = await loader.ProvideImageAsync(rawUrl).WaitAsync(token);
+            Assert.NotNull(full);
+            Assert.True(full.PixelSize.Width > 120);
+
+            // Second request hits the shared byte memory cache without issuing a second HTTP call,
+            // and decodes down to the requested thumbnail width.
+            using var thumb = await loader.ProvideImageAsync(thumbUrl!).WaitAsync(token);
+            Assert.NotNull(thumb);
+            Assert.Equal(120, thumb.PixelSize.Width);
+            Assert.Equal(1, handler.Requests);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     internal sealed class CoverHandler(byte[] bytes) : HttpMessageHandler
     {
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
