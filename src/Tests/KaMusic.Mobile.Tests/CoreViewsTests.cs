@@ -1011,7 +1011,7 @@ public sealed class CoreViewsTests
     }
 
     [AvaloniaFact]
-    public void ImmersiveActionsFilterTheLiveSourceAndShuffleWithoutReorderingIt()
+    public async Task ImmersiveActionsFilterTheLiveSourceAndShuffleWithoutReorderingIt()
     {
         using var host = new Host();
         var card = new DiscoverTopCard { Title = "精选" };
@@ -1030,7 +1030,13 @@ public sealed class CoreViewsTests
         Assert.InRange(Math.Abs(pills[0].Bounds.Width - pills[1].Bounds.Width), 0, 1);
         Assert.Equal(393, detail.GetControl<MobileTrackList>("Tracks").GetControl<ScrollViewer>("Scroller").Viewport.Width);
         var row = host.Visible<MobileSongRow>().First();
-        Assert.Equal(new Size(46, 46), Assert.Single(row.GetVisualDescendants().OfType<Image>()).Bounds.Size);
+        var cover = Assert.Single(row.GetVisualDescendants().OfType<Image>());
+        // Image arranges to zero until the asynchronous cover decode completes.
+        for (var i = 0; i < 100 && cover.Source is null; i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        host.Layout();
+        Assert.NotNull(cover.Source);
+        Assert.Equal(new Size(46, 46), cover.Bounds.Size);
         host.Tap(detail.GetControl<Button>("Search"));
         Assert.True(query.IsVisible);
         foreach (var (text, index) in new[] { ("echo", 0), ("Ocean", 1), ("第 3 首", 2) })

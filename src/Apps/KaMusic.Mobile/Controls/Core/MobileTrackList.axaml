@@ -2,7 +2,6 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:core="using:KaMusic.Mobile.Controls.Core"
              xmlns:v="using:Vela.Avalonia.Controls"
-             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              x:Class="KaMusic.Mobile.Controls.Core.MobileTrackList" x:DataType="core:MobileTrackList" x:Name="Tracks">
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
@@ -51,14 +50,11 @@
           </StackPanel>
           <v:VelaEmptyState Margin="0,18" Title="{Binding #Tracks.EmptyTitle}" IsVisible="{Binding !#Tracks.IsLoading}" />
         </StackPanel>
-        <ItemsControl x:Name="Rows" ItemsSource="{Binding #Tracks.Songs}" ContainerIndexChanged="OnIndexChanged">
+        <core:MobileSongItemsControl x:Name="Rows" ItemsSource="{Binding #Tracks.Songs}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:SongItem"><core:MobileSongRow /></DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
+        </core:MobileSongItemsControl>
         <Button Classes="secondary" HorizontalAlignment="Stretch" CornerRadius="22" Margin="6,12" MinHeight="44"
                 Content="加载更多" Command="{Binding #Tracks.LoadMoreCommand}" IsEnabled="{Binding !#Tracks.IsLoading}">
           <Button.IsVisible>

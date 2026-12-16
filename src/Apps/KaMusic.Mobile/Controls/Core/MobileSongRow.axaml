@@ -14,7 +14,7 @@
   </UserControl.Styles>
   <v:VelaSwipeActionItem x:Name="Swipe" LeadingActionContent="下一首播放" TrailingActionContent="喜欢 / 取消">
     <Grid ColumnDefinitions="Auto,*,44" MinHeight="64" Background="Transparent">
-      <TextBlock x:Name="Rank" Width="34" FontSize="17" FontWeight="SemiBold" IsVisible="False"
+      <TextBlock x:Name="Rank" Width="34" FontSize="17" FontWeight="SemiBold" IsVisible="{Binding $parent[core:MobileTrackList].IsRanked}"
                  VerticalAlignment="Center" TextAlignment="Center" Classes="caption" />
       <Button x:Name="Play" Grid.Column="1" Classes="ghost tile" Foreground="{DynamicResource VelaForegroundBrush}" Padding="6,8" CornerRadius="12" VerticalAlignment="Stretch"
               HorizontalContentAlignment="Stretch" AutomationProperties.Name="{Binding DisplayTitle}">

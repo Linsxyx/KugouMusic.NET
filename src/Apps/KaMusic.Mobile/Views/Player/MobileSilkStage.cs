@@ -39,7 +39,11 @@ internal sealed class MobileSilkStage : UserControl
         _surface = fume ?? new SilkEffectControl();
         _surface.TargetFrameRate = 120;
         _surface.PaceExplicitRedraws = true;
+#if DEBUG
         _surface.CheckGlErrors = true;
+#else
+        _surface.CheckGlErrors = false;
+#endif
         if (NowPlayingThemePresetRegistry.Get(_theme).UsesFoliaBackdrop)
             _latent = new LatentBackdropPass();
 

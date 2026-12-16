@@ -199,7 +199,11 @@ public sealed class PlayerViewsTests
             Assert.Equal(option.DisplayName, stage.Get<TextBlock>("ThemeName").Text);
             var silk = Assert.Single(stage.GetVisualDescendants().OfType<SilkEffectControl>());
             Assert.Equal(120, silk.TargetFrameRate);
+#if DEBUG
             Assert.True(silk.CheckGlErrors);
+#else
+            Assert.False(silk.CheckGlErrors);
+#endif
             Assert.True(silk.PaceExplicitRedraws);
             Assert.True(silk.Bounds.Width > 0 && silk.Bounds.Width <= 1280);
             Assert.Equal(option.Preset != NowPlayingThemePreset.Tempera, host.Player.IsNowPlayingVisualizerEnabled);

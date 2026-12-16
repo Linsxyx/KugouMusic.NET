@@ -1,4 +1,3 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.VisualTree;
@@ -59,19 +58,9 @@ public partial class MobileSongRow : UserControl
         Swipe.Close();
     }
 
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    internal void UpdateRank(int index)
     {
-        base.OnAttachedToVisualTree(e);
-        UpdateRank();
-    }
-
-    internal void UpdateRank()
-    {
-        if (this.FindAncestorOfType<MobileTrackList>() is not { IsRanked: true } tracks)
-            return;
-        var position = tracks.IndexOf(this) + 1;
-        Rank.IsVisible = position > 0;
-        Rank.Text = position.ToString();
-        Rank.Classes.Set("playing", position is >= 1 and <= 3);
+        Rank.Text = (index + 1).ToString();
+        Rank.Classes.Set("playing", index < 3);
     }
 }
