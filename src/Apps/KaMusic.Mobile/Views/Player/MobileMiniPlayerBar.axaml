@@ -32,7 +32,6 @@
       </Button>
     </Grid>
     <ProgressBar x:Name="MiniProgress" Height="2" MinHeight="0" Margin="26,0,26,2" VerticalAlignment="Bottom"
-                 IsHitTestVisible="False" Foreground="{DynamicResource VelaAccentBrush}"
-                 Maximum="{Binding TotalDurationSeconds}" />
+                 IsHitTestVisible="False" Foreground="{DynamicResource VelaAccentBrush}" />
   </Grid>
 </UserControl>

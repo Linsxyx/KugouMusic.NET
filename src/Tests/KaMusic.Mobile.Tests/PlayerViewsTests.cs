@@ -528,6 +528,15 @@ public sealed class PlayerViewsTests
         Assert.Equal(31.0, progress.Value);
         player.IsPlayingAudio = false;
         Assert.Equal(31.05, progress.Value);
+
+        // Rebinding a paused player above RangeBase's default Maximum (100) must not clamp Value to 100.
+        mini.DataContext = null;
+        player.TotalDurationSeconds = 320;
+        player.CurrentPositionSeconds = 280;
+        mini.DataContext = player;
+        host.Layout();
+        Assert.Equal(320, progress.Maximum);
+        Assert.Equal(280, progress.Value);
         host.AssertClean();
     }
 

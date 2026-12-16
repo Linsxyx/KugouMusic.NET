@@ -101,26 +101,33 @@ public partial class MobileMiniPlayerBar : UserControl
     }
 
     // Coalesce 16ms playback ticks to visible 0.5 DIP steps so ProgressBar.Width doesn't thrash layout during scroll.
+    // Sync Maximum before Value here so DataContext rebinds never clamp Value against RangeBase's default Maximum (100).
     private void SyncProgress(bool force)
     {
         if (_player is null)
         {
+            if (MiniProgress.Maximum != 0)
+                MiniProgress.Maximum = 0;
             if (MiniProgress.Value != 0)
                 MiniProgress.Value = 0;
             return;
         }
 
         var duration = _player.TotalDurationSeconds;
-        var position = duration > 0 ? Math.Clamp(_player.CurrentPositionSeconds, 0, duration) : 0;
+        var safeDuration = double.IsFinite(duration) && duration > 0 ? duration : 0;
+        if (MiniProgress.Maximum != safeDuration)
+            MiniProgress.Maximum = safeDuration;
+
+        var position = safeDuration > 0 ? Math.Clamp(_player.CurrentPositionSeconds, 0, safeDuration) : 0;
         var trackWidth = MiniProgress.Bounds.Width;
-        if (force || !_player.IsPlayingAudio || duration <= 0 || trackWidth <= 0 || position <= 0 || position >= duration)
+        if (force || !_player.IsPlayingAudio || safeDuration <= 0 || trackWidth <= 0 || position <= 0 || position >= safeDuration)
         {
             if (MiniProgress.Value != position)
                 MiniProgress.Value = position;
             return;
         }
 
-        var minStepSeconds = duration * (MinProgressStepDip / trackWidth);
+        var minStepSeconds = safeDuration * (MinProgressStepDip / trackWidth);
         if (Math.Abs(position - MiniProgress.Value) >= minStepSeconds)
             MiniProgress.Value = position;
     }
