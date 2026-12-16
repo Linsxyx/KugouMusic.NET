@@ -713,12 +713,20 @@ jobs:
         run: |
           dotnet workload install ios
           version=$(dotnet msbuild src/Apps/KaMusic.iOS/KaMusic.iOS.csproj -getProperty:RecommendedXcodeVersion -p:RuntimeIdentifier=ios-arm64)
-          if [[ -d "/Applications/Xcode_${version}.app" ]]; then
-            echo "DEVELOPER_DIR=/Applications/Xcode_${version}.app/Contents/Developer" >> "$GITHUB_ENV"
+          xcode_app=""
+          for candidate in "/Applications/Xcode_${version}.app" /Applications/Xcode_"${version}".*.app; do
+            if [[ -d "$candidate" ]]; then
+              xcode_app="$candidate"
+            fi
+          done
+          if [[ -n "$xcode_app" ]]; then
+            sudo xcode-select -s "$xcode_app/Contents/Developer"
+            echo "DEVELOPER_DIR=$xcode_app/Contents/Developer" >> "$GITHUB_ENV"
           fi
+          xcodebuild -version
 
-      - name: Fetch iOS BASS frameworks
-        run: ./tools/fetch-bass-ios.sh
+      - name: Verify or fetch iOS BASS frameworks
+        run: ./tools/fetch-bass-ios.sh --check || ./tools/fetch-bass-ios.sh
 
       - name: Build and verify unsigned IPA
         env:
