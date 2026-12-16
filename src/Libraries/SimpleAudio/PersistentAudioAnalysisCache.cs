@@ -6,7 +6,7 @@ namespace SimpleAudio;
 
 internal static class PersistentAudioAnalysisCache
 {
-    private const int TrackAnalysisSchemaVersion = 1;
+    private const int TrackAnalysisSchemaVersion = 3;
     private const int NormalizationGainSchemaVersion = 2;
     private const int MaxCacheFiles = 8192;
     private const long MaxCacheBytes = 64L * 1024 * 1024;
@@ -58,6 +58,7 @@ internal static class PersistentAudioAnalysisCache
                 DurationSeconds = payload.DurationSeconds,
                 Bpm = payload.Bpm,
                 StartRms = payload.StartRms,
+                SustainedIntroRms = payload.SustainedIntroRms,
                 EndRms = payload.EndRms,
                 StartBrightness = payload.StartBrightness,
                 EndBrightness = payload.EndBrightness,
@@ -67,6 +68,7 @@ internal static class PersistentAudioAnalysisCache
                 IntroSilenceSec = payload.IntroSilenceSec,
                 IntroActivityRatio = payload.IntroActivityRatio,
                 TailSilenceSec = payload.TailSilenceSec,
+                ConfirmedTailSilenceSec = payload.ConfirmedTailSilenceSec,
                 InvalidTailSec = payload.InvalidTailSec,
                 TailActivityRatio = payload.TailActivityRatio,
                 TailWindowAvailable = payload.TailWindowAvailable,
@@ -97,6 +99,7 @@ internal static class PersistentAudioAnalysisCache
             DurationSeconds = snapshot.DurationSeconds,
             Bpm = snapshot.Bpm,
             StartRms = snapshot.StartRms,
+            SustainedIntroRms = snapshot.SustainedIntroRms,
             EndRms = snapshot.EndRms,
             StartBrightness = snapshot.StartBrightness,
             EndBrightness = snapshot.EndBrightness,
@@ -106,6 +109,7 @@ internal static class PersistentAudioAnalysisCache
             IntroSilenceSec = snapshot.IntroSilenceSec,
             IntroActivityRatio = snapshot.IntroActivityRatio,
             TailSilenceSec = snapshot.TailSilenceSec,
+            ConfirmedTailSilenceSec = snapshot.ConfirmedTailSilenceSec,
             InvalidTailSec = snapshot.InvalidTailSec,
             TailActivityRatio = snapshot.TailActivityRatio,
             TailWindowAvailable = snapshot.TailWindowAvailable,
@@ -393,6 +397,12 @@ internal sealed partial class TrackAnalysisCachePayload
 
     [MemoryPackOrder(19)]
     public bool IsReliable { get; set; }
+
+    [MemoryPackOrder(20)]
+    public double ConfirmedTailSilenceSec { get; set; }
+
+    [MemoryPackOrder(21)]
+    public double? SustainedIntroRms { get; set; }
 }
 
 [MemoryPackable(GenerateType.VersionTolerant)]

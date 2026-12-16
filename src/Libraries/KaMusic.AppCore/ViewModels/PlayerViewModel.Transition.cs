@@ -10,6 +10,8 @@ namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class PlayerViewModel
 {
+    private bool _preparedNormalizationReady;
+
     private void ResetTransitionPipeline(bool cancelPreparedTrack)
     {
         CancelAndDisposeTransitionCancellation();
@@ -149,6 +151,7 @@ public partial class PlayerViewModel
                 preparedIsLocal,
                 out var cachedGain);
             _player.SetPreparedNormalizationGain(cachedGain);
+            _preparedNormalizationReady = hasCachedGain && _audioEffectsService.IsVolumeNormalizationEnabled;
             _prepareFailureSongKey = null;
             _preparedNextSong = nextSong;
             _preparedNextSource = preparedSource;
@@ -209,6 +212,7 @@ public partial class PlayerViewModel
                 return;
 
             _player.SetPreparedNormalizationGain(gain);
+            _preparedNormalizationReady = true;
         }
         catch (OperationCanceledException)
         {
@@ -287,25 +291,59 @@ public partial class PlayerViewModel
         }
     }
 
-    private void TryStartAutoCrossfade(double remainingSec)
+    private void TryStartAutoCrossfade(double remainingSec, double positionSec)
     {
         if (_autoTransitionStarted || _preparedNextSong == null || !_player.HasPreparedTrack)
             return;
 
-        if (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong)
+        TransitionProfile profile;
+        if (SettingsManager.Settings.PreserveOutro)
         {
-            if (remainingSec > FallbackMixEntrySec)
+            // A late analysis or a fallback profile never authorizes an early mix.
+            if (_pendingTransitionSong != _preparedNextSong ||
+                _pendingTransitionProfile?.ProtectedEntryPositionSec is not double entry ||
+                positionSec < entry || _player.IsStopped || _player.IsPaused || _player.IsStalled ||
+                _preparedNextSong != GetUpcomingSong())
                 return;
 
-            _pendingTransitionSong = _preparedNextSong;
-            _pendingTransitionProfile = BuildFallbackTransitionProfile(remainingSec);
+            // Catalog durations may be rounded. Use the active decoder's clock.
+            remainingSec = _player.GetDuration().TotalSeconds - positionSec;
+            if (remainingSec < 0.35)
+                return;
+
+            // Do not base the intro trim on a temporary 1x gain while the
+            // loudness measurement for the next song is still running.
+            if (_audioEffectsService.IsVolumeNormalizationEnabled && !_preparedNormalizationReady)
+                return;
+
+            // An incomplete intro analysis keeps the short crossfade as a fallback.
+            profile = _pendingTransitionProfile with
+            {
+                IsSilentHandoff = true,
+                OverlapSec = 0.35, ReleaseSec = 0.55, MixDurationSec = 0.9,
+                MixBreathSec = 0.08, IncomingSettleSec = 0.35,
+                IncomingGainCap = 1, IncomingToneDepth = 0, IncomingReverbAmount = 0,
+                StereoWidth = 0
+            };
+        }
+        else
+        {
+            if (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong)
+            {
+                if (remainingSec > FallbackMixEntrySec)
+                    return;
+
+                _pendingTransitionSong = _preparedNextSong;
+                _pendingTransitionProfile = BuildFallbackTransitionProfile(remainingSec);
+            }
+
+            profile = _pendingTransitionProfile;
+            if (remainingSec > profile.MixEntrySec)
+                return;
         }
 
-        if (remainingSec > _pendingTransitionProfile.MixEntrySec)
-            return;
-
         if (!IsPlayingAudio || !_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance) ||
-            !_player.StartCrossfade(_pendingTransitionProfile, remainingSec))
+            !_player.StartCrossfade(profile, remainingSec))
             return;
 
         _playbackEnd = PlaybackEndState.None;
@@ -313,7 +351,7 @@ public partial class PlayerViewModel
         SetActiveTrack(_preparedNextIsLocal, _preparedNextSource, MusicQuality);
         _playbackGuard.OnPlaybackStarted(PlaybackTriggerSource.AutoAdvance);
         _autoTransitionStarted = true;
-        _activeTransitionProfile = _pendingTransitionProfile;
+        _activeTransitionProfile = profile;
         AdvancePersonalFmSessionForAutoTransition(_preparedNextSong);
 
         // 自动过渡视为上一首完整播完；重叠部分从这里开始归到新歌。

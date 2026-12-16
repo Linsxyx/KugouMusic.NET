@@ -69,6 +69,13 @@
                 </StackPanel>
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableSeamlessTransition, Mode=TwoWay}" />
             </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding EnableSeamlessTransition}">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="保留尾奏" />
+                    <TextBlock Classes="RowHint" Text="仅在曲尾有连续静音时提前衔接，否则播完再切歌。" TextWrapping="Wrap" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding PreserveOutro, Mode=TwoWay}" />
+            </localControls:SettingsRow>
         </localControls:SettingsCard>
 
         <TextBlock Classes="GroupHeader" Text="音效" />

@@ -149,7 +149,7 @@ public partial class PlayerViewModel
         if (remainingSec <= AnalysisWindowSec)
             _ = EnsureTransitionAnalysisAsync(requestVersion, currentLoadCts.Token);
 
-        TryStartAutoCrossfade(remainingSec);
+        TryStartAutoCrossfade(remainingSec, pos.TotalSeconds);
     }
 
     public void BeginProgressDrag()

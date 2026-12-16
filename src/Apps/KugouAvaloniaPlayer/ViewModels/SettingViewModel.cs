@@ -154,6 +154,7 @@ public partial class SettingViewModel : PageViewModelBase
     [ObservableProperty] public partial bool UseLightweightNowPlayingLyricScroll { get; set; }
 
     [ObservableProperty] public partial bool EnableSeamlessTransition { get; set; } = true;
+    [ObservableProperty] public partial bool PreserveOutro { get; set; }
 
     [ObservableProperty] public partial bool EnableSurround { get; set; }
 
@@ -305,6 +306,7 @@ public partial class SettingViewModel : PageViewModelBase
             EnableSurround = SettingsManager.Settings.EnableSurround;
             EnableVolumeNormalization = SettingsManager.Settings.EnableVolumeNormalization;
             EnableSeamlessTransition = SettingsManager.Settings.EnableSeamlessTransition;
+            PreserveOutro = SettingsManager.Settings.PreserveOutro;
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
             UseLightweightNowPlayingLyricScroll = SettingsManager.Settings.UseLightweightNowPlayingLyricScroll;
             RefreshOutputDeviceOptions(SettingsManager.Settings.AudioOutputDeviceId);
@@ -746,6 +748,13 @@ public partial class SettingViewModel : PageViewModelBase
         if (_isApplyingSettingsSnapshot) return;
 
         _playbackSettings.SetSeamlessTransition(value);
+    }
+
+    partial void OnPreserveOutroChanged(bool value)
+    {
+        if (_isApplyingSettingsSnapshot) return;
+
+        _playbackSettings.SetPreserveOutro(value);
     }
 
     partial void OnEnableNowPlayingVisualizerChanged(bool value)
@@ -1251,6 +1260,7 @@ public partial class SettingViewModel : PageViewModelBase
             EnableSurround = SettingsManager.Settings.EnableSurround;
             EnableVolumeNormalization = SettingsManager.Settings.EnableVolumeNormalization;
             EnableSeamlessTransition = SettingsManager.Settings.EnableSeamlessTransition;
+            PreserveOutro = SettingsManager.Settings.PreserveOutro;
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
             UseLightweightNowPlayingLyricScroll = SettingsManager.Settings.UseLightweightNowPlayingLyricScroll;
             RefreshOutputDeviceOptions(SettingsManager.Settings.AudioOutputDeviceId);

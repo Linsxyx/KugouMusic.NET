@@ -28,7 +28,9 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private const double FallbackMixDurationSec = 6.8;
     private const double FallbackMixEntrySec = 4.6;
     private const double PreloadWindowSec = 18.0;
-    private static readonly TimeSpan SeamlessVisualSwitchDelay = TimeSpan.FromSeconds(2);
+    private static TimeSpan SeamlessVisualSwitchDelay => SettingsManager.Settings.PreserveOutro
+        ? TimeSpan.FromMilliseconds(175)
+        : TimeSpan.FromSeconds(2);
     private const int TailTelemetryCapacity = 320;
     private static readonly TimeSpan LocalAudioLoadTimeout = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan RemoteAudioLoadTimeout = TimeSpan.FromSeconds(60);
@@ -502,7 +504,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                 isLocal,
                 durationSeconds,
                 cancellationToken);
-            if (requestVersion != _playRequestVersion || cancellationToken.IsCancellationRequested)
+            if (requestVersion != _playRequestVersion || cancellationToken.IsCancellationRequested ||
+                !string.Equals(source, _player.ActiveSource, StringComparison.Ordinal))
                 return;
 
             _player.SetActiveNormalizationGain(gain);

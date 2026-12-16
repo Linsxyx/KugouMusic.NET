@@ -34,6 +34,12 @@ public sealed class PlaybackSettingsService(PlayerViewModel player)
         player.SetSeamlessTransitionEnabled(value);
     }
 
+    public void SetPreserveOutro(bool value)
+    {
+        SettingsManager.Settings.PreserveOutro = value;
+        SettingsManager.Save();
+    }
+
     public void SetNowPlayingVisualizer(bool value)
     {
         SettingsManager.Settings.EnableNowPlayingVisualizer = value;

@@ -240,6 +240,8 @@ public class AppSettings
 
     public bool EnableSeamlessTransition { get; set; } = true;
 
+    public bool PreserveOutro { get; set; }
+
     public bool EnableNowPlayingVisualizer { get; set; }
 
     public bool UseLightweightNowPlayingLyricScroll { get; set; }
