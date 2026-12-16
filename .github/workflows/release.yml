@@ -699,7 +699,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '10.0.4xx'
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -711,7 +711,12 @@ jobs:
 
       - name: Install .NET iOS workload and select Xcode
         run: |
-          dotnet workload install ios
+          if compgen -G "/Applications/Xcode_27*.app" > /dev/null; then
+            dotnet workload install ios
+          else
+            # macos-26 runners currently ship up to Xcode 26.6; pin to the matching 10.0.400 workload set (iOS 26.5 -> Xcode 26.6).
+            dotnet workload install ios --version 10.0.400.1
+          fi
           version=$(dotnet msbuild src/Apps/KaMusic.iOS/KaMusic.iOS.csproj -getProperty:RecommendedXcodeVersion -p:RuntimeIdentifier=ios-arm64)
           xcode_app=""
           for candidate in "/Applications/Xcode_${version}.app" /Applications/Xcode_"${version}".*.app; do
