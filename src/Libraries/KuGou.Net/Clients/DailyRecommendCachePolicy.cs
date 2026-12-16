@@ -42,7 +42,7 @@ public static class DailyRecommendCachePolicy
         DailyRecommendResponse response,
         DateTimeOffset? now = null)
     {
-        var localNow = (now ?? DateTimeOffset.Now).ToLocalTime();
+        var localNow = now ?? DateTimeOffset.Now;
         return new DailyRecommendCacheEntry(
             FormatLocalDate(localNow),
             localNow.ToUnixTimeSeconds(),
@@ -55,7 +55,7 @@ public static class DailyRecommendCachePolicy
         if (entry?.Response?.Songs is not { Count: > 0 })
             return false;
 
-        var localNow = (now ?? DateTimeOffset.Now).ToLocalTime();
+        var localNow = now ?? DateTimeOffset.Now;
         if (!string.Equals(entry.LocalDate, FormatLocalDate(localNow), StringComparison.Ordinal))
             return false;
 

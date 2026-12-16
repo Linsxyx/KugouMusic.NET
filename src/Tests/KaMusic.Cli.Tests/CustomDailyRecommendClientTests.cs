@@ -164,10 +164,13 @@ public sealed class CustomDailyRecommendClientTests
         }
     }
 
-    [Fact]
-    public void DailyRecommendCachePolicy_RespectsLocalDateAndDailyRefreshCutoff()
+    [Theory]
+    [InlineData(8)]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void DailyRecommendCachePolicy_RespectsLocalDateAndDailyRefreshCutoff(int utcOffsetHours)
     {
-        var offset = TimeSpan.FromHours(8);
+        var offset = TimeSpan.FromHours(utcOffsetHours);
         var response = new DailyRecommendResponse
         {
             Date = "20261211",
