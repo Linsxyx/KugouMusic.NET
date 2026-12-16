@@ -754,30 +754,114 @@ public sealed class CoreViewsTests
     }
 
     [AvaloniaFact]
-    public void LoginTabsAndCodeCountdownFollowTheModel()
+    public void PhoneLoginMovesFocusOnReturnAndRespectsSendingCountdownAndLoginStates()
     {
         using var host = new Host();
         host.Shell.Profile.OpenLoginCommand.Execute(null);
         var login = host.Shell.Profile.Login;
         var view = host.Check<MobileLoginView>(login);
-        var tabs = view.FindControl<VelaSegmentedControl>("LoginModes")!;
-        Assert.Equal(1, tabs.SelectedIndex);
-        host.Tap(tabs.ContainerFromIndex(0)!);
-        Assert.True(login.IsQrLoginSelected);
-        Assert.Contains(host.Visible<Button>(), button => button.Command == login.RefreshQrCodeCommand);
-        host.Tap(tabs.ContainerFromIndex(1)!);
-        Assert.False(login.IsQrLoginSelected);
-        host.Tap(view.FindControl<TextBox>("Phone")!);
-        host.Window.KeyTextInput("13800000000");
-        login.Countdown = 28;
-        host.Layout();
+        Assert.Equal(1, view.GetControl<VelaSegmentedControl>("LoginModes").SelectedIndex);
+        var phone = view.GetControl<TextBox>("Phone");
+        var code = view.GetControl<TextBox>("Code");
+        Assert.Equal("手机号", AutomationProperties.GetName(phone));
+        Assert.Equal("短信验证码", AutomationProperties.GetName(code));
+        host.Tap(phone);
+        host.Window.KeyTextInput("138000000009");
         Assert.Equal("13800000000", login.Mobile);
-        var send = host.Visible<Button>().Single(button => button.Command == login.SendCodeCommand);
+        host.Window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        host.Window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.True(code.IsFocused);
+        host.Window.KeyTextInput("123456");
+        Assert.Equal("123456", login.Code);
+
+        var send = Assert.Single(host.Visible<Button>(), button => button.Command == login.SendCodeCommand);
+        Assert.Equal("获取验证码", send.Content);
+        login.IsSendingCode = true;
+        host.Layout();
+        Assert.False(send.IsEffectivelyEnabled);
+        login.Countdown = 28;
+        login.IsSendingCode = false;
+        host.Layout();
         Assert.Equal("28s", send.Content);
         Assert.False(send.IsEffectivelyEnabled);
         login.Countdown = 0;
+        login.IsLoggingIn = true;
         host.Layout();
         Assert.True(send.IsEffectivelyEnabled);
+        Assert.Equal("获取验证码", send.Content);
+        var submit = Assert.Single(host.Visible<Button>(), button => button.Command == login.LoginCommand);
+        Assert.False(submit.IsEffectivelyEnabled);
+        Assert.Contains("loading", submit.Classes);
+        login.IsLoggingIn = false;
+        host.Layout();
+        Assert.True(submit.IsEffectivelyEnabled);
+        Assert.DoesNotContain("loading", submit.Classes);
+    }
+
+    [AvaloniaFact]
+    public void LoginOffersAccountCardsWithAvatarsAndFallbackIdsUntilAnAccountIsChosen()
+    {
+        using var host = new Host();
+        var login = host.Shell.Profile.Login;
+        host.Shell.Profile.OpenLoginCommand.Execute(null);
+        login.Mobile = "13800000000";
+        login.Code = "123456";
+        login.LoginAccountChoices.Add(new(17, "蓝调", null, "blue"));
+        login.LoginAccountChoices.Add(new(23, "爵士", null, null));
+        login.HasLoginAccountChoices = true;
+        login.StatusMessage = "请选择需要登录的账号";
+        host.Check<MobileLoginView>(login);
+        Assert.DoesNotContain(host.Visible<Button>(), b => b.Command == login.LoginCommand);
+        Assert.Contains(host.Visible<TextBlock>(), t => t.Text == login.StatusMessage);
+        var cards = host.Visible<Button>().Where(b => b.Command == login.SelectLoginAccountCommand).ToArray();
+        Assert.Equal(login.LoginAccountChoices, cards.Select(b => b.CommandParameter));
+        Assert.Equal(new[] { "蓝调", "爵士" }, host.Visible<VelaAvatar>().Select(a => a.DisplayName));
+        Assert.Contains(host.Visible<TextBlock>(), t => t.Text == "blue");
+        Assert.Contains(host.Visible<TextBlock>(), t => t.Text == "酷狗 ID 23");
+        host.Tap(cards[1]);
+        Assert.False(login.HasLoginAccountChoices);
+        Assert.Contains(host.Visible<Button>(), b => b.Command == login.LoginCommand);
+    }
+
+    [AvaloniaFact]
+    public void QrLoginSwitchesModesRefreshesOnExpiredOverlayAndStopsPollingOnBack()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        shell.SelectedTabIndex = 3;
+        shell.Profile.OpenLoginCommand.Execute(null);
+        var login = shell.Profile.Login;
+        var view = host.Check<MobileLoginView>(login);
+        var tabs = view.GetControl<VelaSegmentedControl>("LoginModes");
+        var overlay = view.GetControl<Button>("ExpiredQr");
+        host.Tap(tabs.ContainerFromIndex(0)!);
+        Assert.True(login.IsQrLoginSelected);
+        Assert.False(view.GetControl<TextBox>("Phone").IsEffectivelyVisible);
+        login.IsQrExpired = false;
+        login.QrCodeImageUrl = null;
+        host.Layout();
+        Assert.Single(host.Visible<VelaSkeleton>());
+        Assert.False(overlay.IsEffectivelyVisible);
+        login.QrCodeImageUrl = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        login.IsQrExpired = true;
+        host.Check<MobileLoginView>(login);
+        Assert.Empty(host.Visible<VelaSkeleton>());
+        Assert.NotNull(Assert.Single(host.Visible<Image>(), i => AutomationProperties.GetName(i) == "登录二维码").Source);
+        Assert.True(overlay.IsEffectivelyVisible);
+        Assert.Same(login.RefreshQrCodeCommand, overlay.Command);
+        Assert.Contains(host.Visible<Button>(), b => b != overlay && b.Command == login.RefreshQrCodeCommand);
+        host.Tap(overlay);
+        Assert.Null(login.QrCodeImageUrl);
+        host.Tap(tabs.ContainerFromIndex(1)!);
+        Assert.False(login.IsQrLoginSelected);
+        Assert.True(view.GetControl<TextBox>("Phone").IsEffectivelyVisible);
+        host.Tap(tabs.ContainerFromIndex(0)!);
+        login.IsQrExpired = false;
+        host.Tap(view.GetControl<Button>("Back"));
+        Assert.Same(shell.Profile, shell.Navigation.CurrentPage);
+        Assert.False(shell.Navigation.CanGoBack);
+        Assert.True(login.IsQrExpired);
+        Assert.Equal("请刷新二维码后重新扫码", login.QrStatusMessage);
     }
 
     [AvaloniaFact]

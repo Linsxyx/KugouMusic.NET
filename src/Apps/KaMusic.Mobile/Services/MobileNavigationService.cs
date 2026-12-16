@@ -120,6 +120,8 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
             return new MobileCollectionDetailView { DataContext = playlist.Source };
         if (page is OnlineCollectionDetailViewModel or SingerViewModel)
             return MobileViewLocator.Create(page);
+        if (page is MobilePage { Model: LoginViewModel } login)
+            return MobileViewLocator.Create(login.Model);
 
         var bar = new VelaNavigationBar
         {

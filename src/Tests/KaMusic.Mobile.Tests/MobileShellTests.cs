@@ -699,8 +699,10 @@ public sealed class MobileShellTests
             host.Layout();
             var content = Assert.Single(stack.GetVisualDescendants().OfType<Control>(),
                 control => control.GetType() == view && control.DataContext == model);
-            if (model == collection || model == singer)
+            if (model == collection || model == singer || model == shell.Profile.Login)
             {
+                Assert.Same(content, stack.CurrentContent);
+                Assert.Equal(model != shell.Profile.Login, shell.Navigation.IsImmersive);
                 Assert.Empty(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
                 Assert.Equal(0, content.TranslatePoint(default, stack)!.Value.Y);
                 Assert.True(content.GetControl<Button>("Back").TranslatePoint(default, stack)!.Value.Y >= 59);
@@ -717,6 +719,51 @@ public sealed class MobileShellTests
         }
         Assert.False(locator.Match(null));
         Assert.Null(locator.Build(new object()));
+    }
+
+    [AvaloniaFact]
+    public void LoginRespectsSystemBarsAndKeyboardAndExpiresTheQrCodeOnViewRecreation()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        var platform = Assert.IsType<MobileTestApp.TestPlatform>(shell.Platform);
+        shell.SelectedTabIndex = 3;
+        VelaSafeArea.SetSimulatedInsets(host.View, new Thickness(0, 59, 0, 34));
+        shell.Profile.OpenLoginCommand.Execute(null);
+        var login = shell.Profile.Login;
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        var view = Assert.IsType<MobileLoginView>(stack.CurrentContent);
+        Assert.False(shell.Navigation.IsImmersive);
+        foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+        {
+            host.App.RequestedThemeVariant = theme;
+            host.Layout();
+            Assert.Equal(theme == ThemeVariant.Dark, platform.DarkSystemBarBackground);
+            Assert.Equal(255, Assert.IsAssignableFrom<ISolidColorBrush>(view.Background).Color.A);
+            Assert.Equal(new Size(44, 44), view.GetControl<Button>("Back").Bounds.Size);
+            using var frame = host.Window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+        }
+
+        var body = Assert.Single(view.GetVisualDescendants().OfType<VelaSafeArea>(), area => area.AvoidKeyboard);
+        var scroll = Assert.IsType<ScrollViewer>(body.Content);
+        var height = scroll.Bounds.Height;
+        VelaSafeArea.SetSimulatedKeyboardHeight(host.View, 300);
+        host.Layout();
+        Assert.Equal(height + 34 - 300, scroll.Bounds.Height);
+        Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+
+        login.IsQrLoginSelected = true;
+        host.Layout();
+        login.IsQrExpired = false;
+        host.Recreate();
+        Assert.True(login.IsQrExpired);
+        Assert.Equal("请刷新二维码后重新扫码", login.QrStatusMessage);
+        var restored = Assert.IsType<MobileLoginView>(host.Get<VelaNavigationStack>("MainNavStack").CurrentContent);
+        Assert.NotSame(view, restored);
+        Assert.True(restored.GetControl<Button>("ExpiredQr").IsEffectivelyVisible);
+        Assert.True(host.Back());
+        Assert.Same(shell.Profile, shell.Navigation.CurrentPage);
     }
 
     [AvaloniaFact]
