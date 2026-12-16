@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using ManagedBass;
 using ManagedBass.Fx;
 using ManagedBass.Loud;
@@ -190,6 +191,28 @@ public partial class SimpleAudioPlayer
         set => _state.VolumeNormalizationGain = value;
     }
 
+    static SimpleAudioPlayer()
+    {
+        if (!OperatingSystem.IsIOS()) return;
+
+        foreach (var assembly in new[] { typeof(Bass).Assembly, typeof(BassFx).Assembly, typeof(BassLoud).Assembly })
+        {
+            try
+            {
+                NativeLibrary.SetDllImportResolver(assembly, static (name, _, _) =>
+                    name is "bass" or "bass_fx" or "bassloud"
+                        ? NativeLibrary.Load(IosFrameworkPath(name)) : IntPtr.Zero);
+            }
+            catch (InvalidOperationException)
+            {
+                // A host may already own the assembly's single resolver.
+            }
+        }
+    }
+
+    private static string IosFrameworkPath(string name) =>
+        Path.Combine(AppContext.BaseDirectory, "Frameworks", $"{name}.framework", name);
+
     public SimpleAudioPlayer()
     {
         _outputLimiterProc = OutputLimiterDSP;
@@ -202,6 +225,11 @@ public partial class SimpleAudioPlayer
     {
         lock (BassDeviceGate)
         {
+            if (OperatingSystem.IsIOS())
+            {
+                // BASS_IOS_SESSION_DISABLE: the host manages AVAudioSession and interruptions.
+                Bass.Configure(Configuration.IOSSession, 0x10);
+            }
             ConfigureBassDeviceEnumeration();
             if (UsesSystemAudioRoute)
                 preferredDeviceId = Bass.DefaultDevice;

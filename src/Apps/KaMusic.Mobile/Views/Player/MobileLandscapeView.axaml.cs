@@ -20,7 +20,10 @@ namespace KaMusic.Mobile.Views.Player;
 
 public partial class MobileLandscapeView : UserControl
 {
-    private static readonly NowPlayingThemePreset[] Presets =
+    // Metal has no GL context for Silk. Keep both non-GL stages available on iOS.
+    private static readonly NowPlayingThemePreset[] Presets = OperatingSystem.IsIOS()
+        ? [NowPlayingThemePreset.Pendolo, NowPlayingThemePreset.Standard]
+        :
     [
         NowPlayingThemePreset.Koma, NowPlayingThemePreset.Tempera, NowPlayingThemePreset.Lumiere,
         NowPlayingThemePreset.Sonnet, NowPlayingThemePreset.Fume, NowPlayingThemePreset.Pendolo,
@@ -89,6 +92,7 @@ public partial class MobileLandscapeView : UserControl
     internal void ShowTheme(NowPlayingViewModel model)
     {
         var theme = NowPlayingThemePresetRegistry.Normalize(model.SelectedThemePreset);
+        if (!Presets.Contains(theme)) theme = NowPlayingThemePreset.Standard;
         if (_theme == theme) return;
         if (_player is null)
         {
@@ -180,7 +184,7 @@ public partial class MobileLandscapeView : UserControl
                 OnClick = () => ThemeSettingsStore.SetInt(KomaPlayback.KomaThemeId, KomaPlayback.KomaColorModeKey, ink ? 0 : 1)
             });
         }
-        else if (model.IsFoliaThemeActive)
+        else if (model.IsFoliaThemeActive && _theme == model.SelectedThemePreset)
         {
             var latent = model.IsLatentMaterialBackground;
             choices.Add(new VelaActionSheetItem

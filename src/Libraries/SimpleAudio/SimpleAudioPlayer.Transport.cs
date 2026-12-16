@@ -683,6 +683,9 @@ public partial class SimpleAudioPlayer : IDisposable
 
     private static string GetBassPluginName(string baseName)
     {
+        if (OperatingSystem.IsIOS())
+            return IosFrameworkPath(baseName);
+
         if (OperatingSystem.IsWindows())
         {
             return $"{baseName}.dll";

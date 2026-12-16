@@ -689,6 +689,48 @@ jobs:
           path: ./releases/${{ matrix.asset_name }}
           if-no-files-found: error
 
+  build-ios:
+    needs: resolve-version
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-ios-arm64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-arm64-nuget-
+
+      - name: Install .NET iOS workload and select Xcode
+        run: |
+          dotnet workload install ios
+          version=$(dotnet msbuild src/Apps/KaMusic.iOS/KaMusic.iOS.csproj -getProperty:RecommendedXcodeVersion -p:RuntimeIdentifier=ios-arm64)
+          if [[ -d "/Applications/Xcode_${version}.app" ]]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_${version}.app/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+
+      - name: Fetch iOS BASS frameworks
+        run: ./tools/fetch-bass-ios.sh
+
+      - name: Build and verify unsigned IPA
+        env:
+          BUILD_VERSION: ${{ needs.resolve-version.outputs.version }}
+        run: ./tools/package-ios-ipa.sh ./releases/KaMusic-ios-arm64-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: releases-ios-arm64
+          path: ./releases/KaMusic-ios-arm64-unsigned.ipa
+          if-no-files-found: error
+
   release:
     needs:
       - resolve-version
@@ -696,6 +738,7 @@ jobs:
       - build-linux
       - build-macos
       - build-android
+      - build-ios
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -734,6 +777,7 @@ jobs:
 
           cp ./all_artifacts/releases-android-arm64-v8a/KaMusic-android-arm64-v8a.apk ./release_files/
           cp ./all_artifacts/releases-android-armeabi-v7a/KaMusic-android-armeabi-v7a.apk ./release_files/
+          cp ./all_artifacts/releases-ios-arm64/KaMusic-ios-arm64-unsigned.ipa ./release_files/
           for rid in win-x64 win-arm64 linux-x64 linux-arm64 osx-x64 osx-arm64; do
             source_dir="./all_artifacts/releases-${rid}"
             for package in "$source_dir"/*.nupkg; do
@@ -822,6 +866,7 @@ jobs:
             echo "- macOS Intel: [KugouAvaloniaPlayer-mac-x64-Setup.pkg](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KugouAvaloniaPlayer-mac-x64-Setup.pkg)"
             echo "- Android 64位 (arm64-v8a): [KaMusic-android-arm64-v8a.apk](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KaMusic-android-arm64-v8a.apk)"
             echo "- Android 32位 (armeabi-v7a): [KaMusic-android-armeabi-v7a.apk](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KaMusic-android-armeabi-v7a.apk)"
+            echo "- iOS ARM64 (无签 IPA): [KaMusic-ios-arm64-unsigned.ipa](https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/KaMusic-ios-arm64-unsigned.ipa)"
             echo
             cat RELEASE_NOTES.md
           } > RELEASE_NOTES_WITH_DOWNLOADS.md
@@ -852,6 +897,7 @@ jobs:
             ./release_files/KugouAvaloniaPlayer-mac-x64-Setup.pkg
             ./release_files/KaMusic-android-arm64-v8a.apk
             ./release_files/KaMusic-android-armeabi-v7a.apk
+            ./release_files/KaMusic-ios-arm64-unsigned.ipa
             ./release_files/*.nupkg
             ./release_files/releases.*.json
           body_path: RELEASE_NOTES.md

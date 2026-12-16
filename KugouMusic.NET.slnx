@@ -1,5 +1,6 @@
 <Solution>
     <Project Path="src/Apps/KaMusic.Cli/KaMusic.Cli.csproj" />
+    <Project Path="src/Apps/KaMusic.iOS/KaMusic.iOS.csproj" />
     <Project Path="src/Apps/KgWebApi.Net/KgWebApi.Net.csproj" />
     <Project Path="src/Apps/AvaloniaSilkEffects.Showcase/AvaloniaSilkEffects.Showcase.csproj" />
     <Project Path="src/Native/KuGou.Net.Native/KuGou.Net.Native.csproj" />

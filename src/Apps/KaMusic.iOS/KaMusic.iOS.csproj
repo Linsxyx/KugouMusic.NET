@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
+    <ApplicationId>com.kamusic.ios</ApplicationId>
+    <ApplicationTitle>KaMusic</ApplicationTitle>
+    <Version Condition="'$(BUILD_VERSION)' != ''">$([System.Text.RegularExpressions.Regex]::Replace('$(BUILD_VERSION)', '^v', ''))</Version>
+    <InformationalVersion Condition="'$(BUILD_VERSION)' != ''">$(Version)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <!-- CFBundleShortVersionString only accepts numeric components. -->
+    <ApplicationDisplayVersion Condition="'$(BUILD_VERSION)' != ''">$([System.Text.RegularExpressions.Regex]::Replace('$(Version)', '[-+].*$', ''))</ApplicationDisplayVersion>
+    <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Typed Avalonia bindings pass function pointers between generic methods.
+         Using the same interpreter on both sides avoids Mono's gsharedvt trampoline crash. -->
+    <UseInterpreter>true</UseInterpreter>
+    <BassRoot>../../Libraries/SimpleAudio/runtimes/ios</BassRoot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../KaMusic.Mobile/KaMusic.Mobile.csproj" />
+    <PackageReference Include="Avalonia.iOS" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" VersionOverride="3.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <BassLibrary Include="bass;bass_fx;bassloud;bassflac;bassape;bassdsd;basswebm" />
+    <NativeReference Include="@(BassLibrary->'$(BassRoot)/%(Identity).xcframework')" Kind="Framework" SmartLink="False" />
+  </ItemGroup>
+
+  <!-- RID-less net10.0 references copy the build host's macOS libraries.
+       Exclude these before the iOS SDK converts dylibs to native linker inputs. -->
+  <Target Name="ExcludeMacAudioLibraries" BeforeTargets="_ComputePublishLocation">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+        Condition="$([System.String]::Copy('%(ResolvedFileToPublish.FullPath)').Contains('/SimpleAudio/runtimes/osx-universal/'))" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="CheckIosBass" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(BassRoot)/%(BassLibrary.Identity).xcframework/Info.plist')"
+           Text="Missing %(BassLibrary.Identity).xcframework. Run tools/fetch-bass-ios.sh before building KaMusic.iOS." />
+  </Target>
+</Project>
