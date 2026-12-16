@@ -1,0 +1,55 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:vm="using:KaMusic.Mobile.ViewModels"
+             xmlns:models="using:KugouAvaloniaPlayer.Models"
+             x:Class="KaMusic.Mobile.Views.Extended.MobileCustomDailySettingsView" x:DataType="vm:MobileCustomDailySettingsViewModel">
+  <UserControl.Styles>
+    <Style Selector="Button"><Setter Property="MinHeight" Value="44" /></Style>
+    <Style Selector="ComboBoxItem"><Setter Property="MinHeight" Value="44" /></Style>
+  </UserControl.Styles>
+  <ScrollViewer>
+    <StackPanel Classes="mobile-page" Spacing="20">
+      <v:VelaSettingsGroup Header="推荐来源">
+        <v:VelaSettingsRow Title="自定义每日推荐源" Description="从自建服务获取推荐，失败时自动切回酷狗原生。">
+          <ToggleSwitch MinHeight="44" AutomationProperties.Name="自定义每日推荐源"
+                        IsChecked="{Binding CustomDailyRecommendEnabled, Mode=TwoWay}" />
+        </v:VelaSettingsRow>
+      </v:VelaSettingsGroup>
+      <v:VelaSettingsGroup Header="订阅设置" IsVisible="{Binding CustomDailyRecommendEnabled}">
+        <StackPanel Margin="16,14" Spacing="8">
+          <TextBlock Text="订阅链接" FontWeight="Medium" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="粘贴服务端生成的专属单链接（如 http://host:8765/sub/.../all.json），无需 Token。" />
+          <TextBox MinHeight="44" HorizontalAlignment="Stretch" AutomationProperties.Name="订阅链接"
+                   PlaceholderText="http://host:8765/sub/.../all.json" Text="{Binding CustomDailyRecommendUrl, Mode=TwoWay}" />
+        </StackPanel>
+        <v:VelaSettingsRow Title="默认来源" Description="也可在每日推荐页随时切换。">
+          <ComboBox MinHeight="44" MinWidth="120" AutomationProperties.Name="默认来源"
+                    ItemsSource="{Binding AvailableCustomDailyRecommendSources}"
+                    SelectedItem="{Binding SelectedCustomDailyRecommendSource, Mode=TwoWay}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="models:DailyRecommendSourceOption">
+                <TextBlock Text="{Binding DisplayName}" />
+              </DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </v:VelaSettingsRow>
+        <StackPanel Margin="16,14" Spacing="10">
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+            <Button Classes="secondary" HorizontalAlignment="Stretch" Content="测试连接"
+                    IsEnabled="{Binding !IsTestingCustomDailyRecommend}" Command="{Binding TestCustomDailyRecommendCommand}" />
+            <Button Grid.Column="1" Classes="primary" HorizontalAlignment="Stretch" Content="保存并应用"
+                    Command="{Binding SaveCustomDailyRecommendSettingsCommand}" />
+          </Grid>
+          <TextBlock Classes="caption" TextWrapping="Wrap" Text="{Binding CustomDailyRecommendStatus}"
+                     IsVisible="{Binding HasCustomDailyRecommendStatus}" />
+        </StackPanel>
+      </v:VelaSettingsGroup>
+      <v:VelaSettingsGroup Header="实验室">
+        <v:VelaSettingsRow Title="隐藏实验室入口" Description="隐藏后已启用的订阅源会继续生效，连点版本号 5 次可重新显示"
+                           IsClickable="True" Command="{Binding HideCustomDailyLabCommand}" />
+      </v:VelaSettingsGroup>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

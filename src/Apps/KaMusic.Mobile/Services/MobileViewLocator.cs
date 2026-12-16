@@ -15,7 +15,8 @@ public sealed class MobileViewLocator : IDataTemplate
         or DailyRecommendViewModel or RankViewModel or DiscoverTagViewModel or SearchViewModel
         or MyPlaylistsViewModel or OnlineCollectionDetailViewModel or SingerViewModel or LoginViewModel
         or PlayerViewModel or NowPlayingViewModel or HistoryViewModel or UserCloudViewModel
-        or LocalMusicLibraryViewModel or EqSettingsViewModel or MobileSettingsViewModel or MobileProfileViewModel;
+        or LocalMusicLibraryViewModel or EqSettingsViewModel or MobileSettingsViewModel
+        or MobileCustomDailySettingsViewModel or MobileProfileViewModel;
 
     public Control? Build(object? data) => data switch
     {
@@ -36,6 +37,7 @@ public sealed class MobileViewLocator : IDataTemplate
         LocalMusicLibraryViewModel => new MobileLocalMusicView(),
         EqSettingsViewModel => new MobileEqSettingsView(),
         MobileSettingsViewModel => new MobileSettingsView(),
+        MobileCustomDailySettingsViewModel => new MobileCustomDailySettingsView(),
         MobileProfileViewModel => new MobileProfileView(),
         _ => null
     };

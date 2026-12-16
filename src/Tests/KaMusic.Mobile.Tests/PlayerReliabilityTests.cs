@@ -1,15 +1,22 @@
 using System.Net;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using KaMusic.Mobile.Services;
 using KuGou.Net.Abstractions;
+using KuGou.Net.Clients;
+using KuGou.Net.Infrastructure.Http;
+using KuGou.Net.Protocol.Raw;
+using KuGou.Net.Protocol.Session;
+using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using KugouAvaloniaPlayer.ViewModels;
 using ManagedBass;
+using Microsoft.Extensions.Logging.Abstractions;
 using SimpleAudio;
 using Xunit;
 
@@ -41,6 +48,60 @@ public sealed class PlayerReliabilityTests : IDisposable
         _vm.SetVolumeNormalizationEnabled(false);
         _vm.MusicQuality = AudioQuality.High;
         _vm.PlaybackQueue.AddRange([_song, _next]);
+    }
+
+    [AvaloniaFact]
+    public async Task FavoriteChangesAndToggleCommandNotifyMediaSession()
+    {
+        UseFavorites(_song);
+        await _vm.PlaySongAsync(_song);
+        _vm.IsLiked = true;
+        Assert.Equal([true], _session.FavoriteStates);
+
+        await _vm.ToggleLikeCommand.ExecuteAsync(null);
+        Assert.False(_vm.IsLiked);
+        await _vm.ToggleLikeCommand.ExecuteAsync(null);
+        Assert.True(_vm.IsLiked);
+        await _vm.ToggleLikeCommand.ExecuteAsync(null);
+        Assert.False(_vm.IsLiked);
+        Assert.Equal([true, false, true, false], _session.FavoriteStates);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LoadingFavoritesRefreshesDisplayedOrCurrentSongOnUiThread(bool hasDisplayedSong)
+    {
+        UseFavorites(_song);
+        _vm.CurrentPlayingSong = hasDisplayedSong ? _next : _song;
+        _vm.DisplayedPlayingSong = hasDisplayedSong ? _song : null;
+        Assert.False(_vm.IsLiked);
+
+        await Task.Run(_vm.LoadLikeListAsync).WaitAsync(Timeout);
+
+        Assert.True(_vm.IsLiked);
+        Assert.Equal([true], _session.FavoriteStates);
+    }
+
+    [AvaloniaFact]
+    public async Task LateUnlikeCannotClearNextSongsFavoriteState()
+    {
+        var transport = UseFavorites(_song, _next);
+        var remove = transport.DelayRemove();
+        await _vm.PlaySongAsync(_song);
+        await _vm.LoadLikeListAsync();
+        Assert.True(_vm.IsLiked);
+        var toggle = _vm.ToggleLikeCommand.ExecuteAsync(null);
+        Assert.False(toggle.IsCompleted);
+
+        await _vm.PlaySongAsync(_next);
+        remove.SetResult();
+        await toggle.WaitAsync(Timeout);
+
+        Assert.False(Favorites(_vm).IsLiked(_song.Hash));
+        Assert.Same(_next, _vm.CurrentPlayingSong);
+        Assert.True(_vm.IsLiked);
+        Assert.Equal([true], _session.FavoriteStates);
     }
 
     [AvaloniaFact]
@@ -378,6 +439,50 @@ public sealed class PlayerReliabilityTests : IDisposable
     private static PlaybackSourceResult Unavailable() =>
         PlaybackSourceResult.Failed(PlaybackSourceFailureReason.Unavailable, PlaybackSourceOrigin.KugouCatalog);
 
+    private FavoriteTransport UseFavorites(params SongItem[] songs)
+    {
+        var transport = new FavoriteTransport(songs);
+        var session = new KgSessionManager(new CookieContainer());
+        session.Session.UserId = "1";
+        session.Session.Token = "token";
+        var user = new UserClient(new RawUserApi(transport), session);
+        var playlist = new PlaylistClient(new RawPlaylistApi(transport, NullLogger<RawPlaylistApi>.Instance), session);
+        Favorites(_vm) = new FavoritePlaylistService(user, playlist, session, null!, null!, null!, null!,
+            NullLogger<FavoritePlaylistService>.Instance);
+        return transport;
+    }
+
+    private sealed class FavoriteTransport(SongItem[] songs) : IKgTransport
+    {
+        private TaskCompletionSource? _remove;
+        public TaskCompletionSource DelayRemove() => _remove = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<JsonElement> SendAsync(KgRequest request)
+        {
+            switch (request.Path)
+            {
+                case "/v7/get_all_list":
+                    return JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        data = new { info = new[] { new { listid = 2, name = "我喜欢", list_create_gid = "gid" } } }
+                    });
+                case "/pubsongs/v2/get_other_list_file_nofilt":
+                    var items = songs.Select((song, i) => new { name = song.Name, hash = song.Hash, fileid = i + 1 });
+                    return JsonSerializer.SerializeToElement(new { status = 1, data = new { count = songs.Length, songs = items } });
+                case "/v4/delete_songs":
+                    if (_remove != null)
+                        await _remove.Task;
+                    break;
+                case "/cloudlist.service/v6/add_song":
+                    break;
+                default:
+                    throw new InvalidOperationException(request.Path);
+            }
+            return JsonSerializer.SerializeToElement(new { status = 1 });
+        }
+    }
+
     private sealed class Platform(Session session) : DefaultMobilePlatformServices
     {
         public override string DataDirectory { get; } = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
@@ -395,6 +500,12 @@ public sealed class PlayerReliabilityTests : IDisposable
         public int Preparations { get; private set; }
         public PlaybackPauseReason Reason { get; private set; }
         public PlaybackPauseReason ReasonAtPause { get; private set; }
+        public List<bool> FavoriteStates { get; } = [];
+        public void UpdateFavoriteState(bool isLiked)
+        {
+            Assert.True(Dispatcher.UIThread.CheckAccess());
+            FavoriteStates.Add(isLiked);
+        }
         public Action<SystemAudioEvent>? Handler { get; private set; }
         public void Fire(SystemAudioEvent value) => Handler!(value);
         public void SetAudioEventHandler(Action<SystemAudioEvent>? handler) => Handler = handler;
@@ -502,6 +613,8 @@ public sealed class PlayerReliabilityTests : IDisposable
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackCoordinator")]
     private static extern ref IPlaybackCoordinator Playback(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_favoriteService")]
+    private static extern ref FavoritePlaylistService Favorites(PlayerViewModel vm);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackSourceRecoveryService")]
     private static extern ref IPlaybackSourceRecoveryService Source(PlayerViewModel vm);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackGuard")]

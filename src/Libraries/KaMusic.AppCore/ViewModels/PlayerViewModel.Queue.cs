@@ -474,10 +474,13 @@ public partial class PlayerViewModel
     [RelayCommand]
     private async Task ToggleLike()
     {
-        if (CurrentPlayingSong == null)
+        var song = CurrentPlayingSong;
+        if (song == null)
             return;
 
-        IsLiked = await _favoriteService.ToggleLikeAsync(CurrentPlayingSong, IsLiked);
+        var result = await _favoriteService.ToggleLikeAsync(song, IsLiked);
+        if (ReferenceEquals(CurrentPlayingSong, song))
+            IsLiked = result;
     }
 
     private void CancelPendingTrackChange()

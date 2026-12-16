@@ -570,6 +570,11 @@ public partial class PlayerViewModel
         _systemMediaSessionService.UpdateTimeline(CurrentPositionSeconds, TotalDurationSeconds);
     }
 
+    partial void OnIsLikedChanged(bool value)
+    {
+        _systemMediaSessionService.UpdateFavoriteState(value);
+    }
+
     partial void OnIsPlayingAudioChanged(bool value)
     {
         _systemMediaSessionService.UpdatePlaybackState(value);
@@ -688,6 +693,9 @@ public partial class PlayerViewModel
     public async Task LoadLikeListAsync()
     {
         await _favoriteService.LoadLikeListAsync();
+        await Dispatcher.UIThread.Resume();
+        var song = DisplayedPlayingSong ?? CurrentPlayingSong;
+        IsLiked = song != null && _favoriteService.IsLiked(song.Hash);
     }
 
     public void ApplyCustomEQ(float[] gains)

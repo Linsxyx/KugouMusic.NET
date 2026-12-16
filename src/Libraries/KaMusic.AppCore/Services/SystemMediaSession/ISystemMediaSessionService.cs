@@ -23,6 +23,7 @@ public interface ISystemMediaSessionService : IDisposable
     void SetAudioEventHandler(Action<SystemAudioEvent>? handler) { }
     void SetPauseReason(PlaybackPauseReason reason) { }
     Task UpdateSongAsync(SongItem? song);
+    void UpdateFavoriteState(bool isLiked) { }
     void UpdatePlaybackState(bool isPlaying);
     void UpdateTimeline(double positionSeconds, double durationSeconds);
     void Shutdown();

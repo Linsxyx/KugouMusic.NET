@@ -110,6 +110,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<EqSettingsViewModel>().As(Singleton).To<EqSettingsViewModel>()
         .Bind<RankViewModel>().As(Singleton).To<RankViewModel>()
         .Bind<MobileSettingsViewModel>().As(Singleton).To<MobileSettingsViewModel>()
+        .Bind<MobileCustomDailySettingsViewModel>().As(Singleton).To<MobileCustomDailySettingsViewModel>()
         .Bind<MobileProfileViewModel>().As(Singleton).To<MobileProfileViewModel>()
         .Bind<MobileShellViewModel>().As(Singleton).To<MobileShellViewModel>();
 

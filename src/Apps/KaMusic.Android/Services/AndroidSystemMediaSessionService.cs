@@ -13,6 +13,7 @@ namespace KaMusic.Android.Services;
 
 internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionService
 {
+    private const string CustomActionToggleFavorite = "com.kamusic.action.TOGGLE_FAVORITE";
     private const long Actions = PlaybackState.ActionPlay | PlaybackState.ActionPause | PlaybackState.ActionPlayPause |
                                  PlaybackState.ActionSkipToNext | PlaybackState.ActionSkipToPrevious |
                                  PlaybackState.ActionSeekTo | PlaybackState.ActionStop;
@@ -37,6 +38,12 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     internal MediaSession.Token Token => _session!.SessionToken!;
     internal SongItem? Song { get; private set; }
+    internal bool IsLiked { get; private set; }
+    internal bool CanFavorite => !string.IsNullOrWhiteSpace(Song?.Hash);
+    internal string FavoriteTitle => IsLiked ? "取消收藏" : "收藏";
+    internal int FavoriteIcon => IsLiked
+        ? Resource.Drawable.ic_notification_favorite
+        : Resource.Drawable.ic_notification_favorite_border;
     internal Bitmap? Artwork => _artwork is { Handle: not 0, IsRecycled: false } ? _artwork : null;
     internal bool Playing { get; private set; }
     internal bool IsPreparingPlayback => _preparation != null;
@@ -48,6 +55,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         if (_session != null)
             return;
         _player = playerViewModel;
+        IsLiked = _player.IsLiked;
         _focus = new AndroidAudioFocusManager(OnAudioEvent);
         _session = new MediaSession(Application.Context, "KaMusic");
         if (!OperatingSystem.IsAndroidVersionAtLeast(26))
@@ -192,9 +200,14 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         if (_session == null)
             return Task.CompletedTask;
 
+        var couldFavorite = CanFavorite;
+        var wasLiked = IsLiked;
         if (Song != null)
             Song.PropertyChanged -= OnSongChanged;
         Song = song;
+        IsLiked = song != null && _player?.IsLiked == true;
+        if (couldFavorite != CanFavorite || wasLiked != IsLiked)
+            PublishState();
         _duration = Milliseconds(song?.DurationSeconds ?? 0);
         if (song != null)
         {
@@ -204,6 +217,21 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
             Dispatcher.UIThread.Post(() => _changingTrack = false);
         }
         return ReloadArtworkAsync();
+    }
+
+    public void UpdateFavoriteState(bool isLiked)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => UpdateFavoriteState(isLiked));
+            return;
+        }
+        if (_session == null || IsLiked == isLiked)
+            return;
+
+        IsLiked = isLiked;
+        PublishState();
+        AndroidMediaPlaybackService.Refresh(this);
     }
 
     private void OnSongChanged(object? sender, PropertyChangedEventArgs e)
@@ -375,13 +403,15 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         using var builder = new PlaybackState.Builder();
         builder.SetActions(Actions);
         builder.SetState(state, _position, _speed);
+        if (CanFavorite)
+            builder.AddCustomAction(CustomActionToggleFavorite, FavoriteTitle, FavoriteIcon);
         using var result = builder.Build();
         _session.SetPlaybackState(result);
     }
 
     internal void Pause() => Execute(Command.Pause);
 
-    internal enum Command { Play, Pause, Previous, Next, Stop, Seek }
+    internal enum Command { Play, Pause, Previous, Next, Stop, Seek, ToggleFavorite }
 
     internal async void Execute(Command command, long position = 0)
     {
@@ -408,6 +438,9 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
                     break;
                 case Command.Previous:
                     await commands.PlayPreviousAsync();
+                    break;
+                case Command.ToggleFavorite when CanFavorite && _player.ToggleLikeCommand.CanExecute(null):
+                    await _player.ToggleLikeCommand.ExecuteAsync(null);
                     break;
                 case Command.Seek:
                     _player.SeekToLyricLineCommand.Execute(TimeSpan.FromMilliseconds(Math.Clamp(position, 0, _duration)));
@@ -471,5 +504,10 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         public override void OnSkipToPrevious() => owner.Execute(Command.Previous);
         public override void OnSeekTo(long pos) => owner.Execute(Command.Seek, pos);
         public override void OnStop() => owner.Execute(Command.Stop);
+        public override void OnCustomAction(string? action, Bundle? extras)
+        {
+            if (action == CustomActionToggleFavorite)
+                owner.Execute(Command.ToggleFavorite);
+        }
     }
 }

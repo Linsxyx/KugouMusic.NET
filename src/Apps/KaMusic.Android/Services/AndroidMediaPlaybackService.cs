@@ -193,6 +193,8 @@ public sealed class AndroidMediaPlaybackService : Service
             ? ActionFor(Command.Pause, Drawable.IcMediaPause, "暂停")
             : ActionFor(Command.Play, Drawable.IcMediaPlay, "播放"));
         builder.AddAction(ActionFor(Command.Next, Drawable.IcMediaNext, "下一首"));
+        if (session.CanFavorite)
+            builder.AddAction(ActionFor(Command.ToggleFavorite, session.FavoriteIcon, session.FavoriteTitle));
         using var style = new Notification.MediaStyle();
         style.SetMediaSession(session.Token);
         style.SetShowActionsInCompactView(0, 1, 2);
@@ -205,7 +207,9 @@ public sealed class AndroidMediaPlaybackService : Service
         using var intent = new Intent(App, typeof(PlaybackActionReceiver));
         intent.SetAction(command.ToString());
         using var action = PendingIntent.GetBroadcast(App, (int)command, intent, IntentFlags);
-        using var icon = Icon.CreateWithResource("android", drawable);
+        using var icon = command == Command.ToggleFavorite
+            ? Icon.CreateWithResource(App, drawable)
+            : Icon.CreateWithResource("android", drawable);
         using var builder = new Notification.Action.Builder(icon, title, action);
         return builder.Build()!;
     }

@@ -69,10 +69,19 @@
           <ToggleSwitch x:Name="AutoCheckUpdate" MinHeight="44" IsChecked="{Binding AutoCheckUpdate, Mode=TwoWay}"
                         AutomationProperties.Name="启动时自动检查更新" />
         </v:VelaSettingsRow>
-        <v:VelaSettingsRow Title="KaMusic" Description="{Binding VersionText}" Icon="{StaticResource VelaIconInfo}">
-          <Button Classes="secondary" Content="检查更新" Command="{Binding CheckForUpdatesCommand}" />
-        </v:VelaSettingsRow>
-        <ext:UpdateStatus />
+        <StackPanel>
+          <v:VelaSettingsRow x:Name="VersionRow" Title="KaMusic" Description="{Binding VersionText}" Icon="{StaticResource VelaIconInfo}"
+                             IsClickable="True" Command="{Binding TapVersionCommand}">
+            <Button Classes="secondary" Content="检查更新" Command="{Binding CheckForUpdatesCommand}" />
+          </v:VelaSettingsRow>
+          <TextBlock Classes="caption" Margin="16,0,16,12" TextWrapping="Wrap" Foreground="{DynamicResource VelaAccentBrush}"
+                     Text="{Binding LabUnlockHint}" IsVisible="{Binding HasLabUnlockHint}" />
+          <ext:UpdateStatus />
+        </StackPanel>
+      </v:VelaSettingsGroup>
+      <v:VelaSettingsGroup x:Name="LabSettingsGroup" Header="实验室" IsVisible="{Binding IsCustomDailyLabVisible}">
+        <v:VelaSettingsRow Title="自定义每日推荐" Description="{Binding CustomDailySummary}"
+                           IsClickable="True" ShowChevron="True" Command="{Binding OpenCustomDailySettingsCommand}" />
       </v:VelaSettingsGroup>
     </StackPanel>
   </ScrollViewer>

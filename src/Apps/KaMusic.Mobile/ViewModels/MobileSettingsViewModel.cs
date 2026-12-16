@@ -31,13 +31,16 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     private readonly IMobilePlatformServices _platform;
     private readonly DualTrackAudioPlayer _audio;
     private readonly EqSettingsViewModel _equalizer;
+    private readonly MobileNavigationService _navigation;
+    private readonly MobileCustomDailySettingsViewModel _customDaily;
     private readonly DispatcherTimer _effectsSave = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly SemaphoreSlim _cacheGate = new(1, 1);
     private string _previousPreset = "自定义";
 
     public MobileSettingsViewModel(PlaybackSettingsService playback, MobileAppUpdateService updates,
         IKugouToastManager toasts, IMobilePlatformServices platform,
-        IPlaybackCoordinator coordinator, EqSettingsViewModel equalizer, PlayerViewModel player)
+        IPlaybackCoordinator coordinator, EqSettingsViewModel equalizer, PlayerViewModel player,
+        MobileNavigationService navigation, MobileCustomDailySettingsViewModel customDaily)
     {
         _playback = playback;
         _updates = updates;
@@ -45,6 +48,9 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
         _platform = platform;
         _audio = coordinator.Player;
         _equalizer = equalizer;
+        _navigation = navigation;
+        _customDaily = customDaily;
+        _customDaily.SettingsSaved += RefreshCustomDailyEntry;
         Player = player;
         _updates.PropertyChanged += (_, change) => OnPropertyChanged(change);
         _effectsSave.Tick += (_, _) => FlushEffects();
@@ -60,6 +66,68 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     public override string Icon => "";
     public PlayerViewModel Player { get; }
     public string VersionText => $"版本 {_platform.AppVersion}";
+
+    private int _versionTapCount;
+    private DateTimeOffset _lastVersionTapAt;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasLabUnlockHint))]
+    public partial string LabUnlockHint { get; private set; } = string.Empty;
+
+    public bool HasLabUnlockHint => !string.IsNullOrWhiteSpace(LabUnlockHint);
+    public bool IsCustomDailyLabVisible => SettingsManager.Settings.CustomDailyRecommend?.LabUnlocked == true;
+    public string CustomDailySummary => SettingsManager.Settings.CustomDailyRecommend is { Enabled: true } cfg
+        ? $"已开启 · {DailyRecommendSourceOption.Find(cfg.DefaultSource).DisplayName}"
+        : "未开启";
+
+    private void RefreshCustomDailyEntry()
+    {
+        OnPropertyChanged(nameof(CustomDailySummary));
+        OnPropertyChanged(nameof(IsCustomDailyLabVisible));
+        if (!IsCustomDailyLabVisible)
+            LabUnlockHint = string.Empty;
+    }
+
+    [RelayCommand]
+    private void TapVersion()
+    {
+        if (IsCustomDailyLabVisible)
+        {
+            LabUnlockHint = "实验室入口已解锁，可在下方「实验室」进入配置。";
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastVersionTapAt > TimeSpan.FromSeconds(2.5))
+        {
+            _versionTapCount = 0;
+            LabUnlockHint = string.Empty;
+        }
+        _lastVersionTapAt = now;
+        const int requiredTaps = 5;
+        if (++_versionTapCount < 3)
+            return;
+        if (_versionTapCount < requiredTaps)
+        {
+            LabUnlockHint = $"再点击 {requiredTaps - _versionTapCount} 次解锁实验室入口";
+            return;
+        }
+
+        _versionTapCount = 0;
+        var cfg = SettingsManager.Settings.CustomDailyRecommend ??= new();
+        cfg.LabUnlocked = true;
+        SettingsManager.Save();
+        RefreshCustomDailyEntry();
+        LabUnlockHint = "已解锁实验室入口，可在下方「实验室」配置自定义每日推荐。";
+    }
+
+    [RelayCommand]
+    private void OpenCustomDailySettings()
+    {
+        _customDaily.LoadFromSettings();
+        _navigation.PushPage(_customDaily);
+    }
+
     public string[] ThemeOptions { get; } = ["跟随系统", "浅色", "深色"];
     public AccentOption[] AccentOptions { get; } =
     [
