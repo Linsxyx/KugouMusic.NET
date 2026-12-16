@@ -106,7 +106,11 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
         }
     });
 
-    public void InitializeAudioEngine() => SimpleAudioPlayer.Initialize();
+    public void InitializeAudioEngine()
+    {
+        LocalMediaAccess.Configure(new AndroidLocalMediaProvider());
+        SimpleAudioPlayer.Initialize();
+    }
     public ISystemMediaSessionService CreateSystemMediaSessionService() => new AndroidSystemMediaSessionService();
     public ILocalMusicScanner CreateLocalMusicScanner() => new AndroidLocalMusicScanner();
     public IFolderPickerService CreateFolderPickerService() => new AndroidFolderPickerService(this);

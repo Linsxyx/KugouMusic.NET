@@ -1,6 +1,5 @@
 using System;
 using System.Collections.ObjectModel;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -240,7 +239,7 @@ public partial class GroupedSearchResultItemViewModel : ObservableObject
             return coverPath;
         }
 
-        return File.Exists(coverPath) ? new Uri(coverPath).AbsoluteUri : defaultPlaylistCover;
+        return LocalMediaAccess.Exists(coverPath) ? new Uri(coverPath).AbsoluteUri : defaultPlaylistCover;
     }
 
     private static string ResolveCover(LocalTrackItem track)
@@ -255,11 +254,11 @@ public partial class GroupedSearchResultItemViewModel : ObservableObject
             if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(track.CoverPath, out _))
                 return track.CoverPath;
 
-            if (File.Exists(track.CoverPath))
+            if (LocalMediaAccess.Exists(track.CoverPath))
                 return new Uri(track.CoverPath).AbsoluteUri;
         }
 
-        return string.IsNullOrWhiteSpace(track.LocalPath) || !File.Exists(track.LocalPath)
+        return string.IsNullOrWhiteSpace(track.LocalPath) || !LocalMediaAccess.Exists(track.LocalPath)
             ? defaultSongCover
             : LocalImageSourceHelper.BuildEmbeddedCoverSource(track.LocalPath);
     }

@@ -413,6 +413,7 @@ public sealed class LocalMusicLibraryService(
         foreach (var stalePlaylistId in stalePlaylistIds)
             await DeletePlaylistAsync(connection, transaction, stalePlaylistId, cancellationToken);
 
+        await PruneOrphansAsync(connection, transaction, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         var summaries = new List<LocalPlaylistSummary>();
@@ -484,10 +485,7 @@ public sealed class LocalMusicLibraryService(
 
         if (playlist == null) {
             var now = DateTime.UtcNow;
-            var dirInfo = new DirectoryInfo(folderPath);
-            var dirName = string.IsNullOrWhiteSpace(dirInfo.Name) || dirInfo.Name == Path.DirectorySeparatorChar.ToString()
-                ? folderPath
-                : dirInfo.Name;
+            var dirName = GetFolderName(folderPath);
 
             playlist = new LocalPlaylistEntity {
                 Name = dirName,
@@ -508,9 +506,21 @@ public sealed class LocalMusicLibraryService(
             cancellationToken);
         playlist.UpdatedAtUtc = DateTime.UtcNow;
         await UpdatePlaylistAsync(connection, transaction, playlist, cancellationToken);
+        await PruneOrphansAsync(connection, transaction, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         return await GetPlaylistSummaryAsync(connection, null, playlist.Id, cancellationToken);
+    }
+
+    private static string GetFolderName(string path) {
+        if (LocalMediaAccess.IsContentUri(path)) {
+            var name = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]);
+            var leaf = name[(Math.Max(name.LastIndexOf('/'), name.LastIndexOf(':')) + 1)..];
+            return name == "media" || string.IsNullOrWhiteSpace(leaf) ? "设备音乐" : leaf;
+        }
+
+        var folder = new DirectoryInfo(path);
+        return string.IsNullOrWhiteSpace(folder.Name) ? path : folder.Name;
     }
 
     public async Task AddFilesToPlaylistAsync(
@@ -519,8 +529,7 @@ public sealed class LocalMusicLibraryService(
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
         var files = filePaths.AsValueEnumerable()
-                             .Where(IsSupportedAudioFile)
-                             .Distinct(StringComparer.OrdinalIgnoreCase)
+                             .Distinct(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal)
                              .ToList();
         if (files.Count == 0)
             return;
@@ -534,7 +543,10 @@ public sealed class LocalMusicLibraryService(
         var existingTrackIds = await GetPlaylistTrackIdsAsync(connection, transaction, playlist.Id, cancellationToken);
         var position = await GetNextPlaylistPositionAsync(connection, transaction, playlist.Id, cancellationToken);
         for (var i = 0; i < files.Count; i++) {
-            var track = await UpsertTrackAsync(connection, transaction, files[i], null, cancellationToken);
+            var data = await ReadTrackImportDataAsync(files[i], null, cancellationToken);
+            if (data == null)
+                continue;
+            var track = await UpsertTrackAsync(connection, transaction, data, cancellationToken);
             if (existingTrackIds.Contains(track.Id))
                 continue;
 
@@ -573,6 +585,7 @@ public sealed class LocalMusicLibraryService(
 
         playlist.UpdatedAtUtc = DateTime.UtcNow;
         await UpdatePlaylistAsync(connection, transaction, playlist, cancellationToken);
+        await PruneOrphansAsync(connection, transaction, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
@@ -600,7 +613,10 @@ public sealed class LocalMusicLibraryService(
         if (playlist == null)
             return;
 
-        await DeletePlaylistAsync(connection, null, playlist.Id, cancellationToken);
+        await using var transaction = connection.BeginTransaction();
+        await DeletePlaylistAsync(connection, transaction, playlist.Id, cancellationToken);
+        await PruneOrphansAsync(connection, transaction, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     public async Task SetTrackCoverAsync(
@@ -612,6 +628,9 @@ public sealed class LocalMusicLibraryService(
         var track = await GetTrackAsync(connection, null, trackId, cancellationToken);
         if (track == null)
             return;
+
+        if (LocalMediaAccess.IsContentUri(track.LocalPath))
+            throw new InvalidOperationException("此音频文档为只读，无法写入嵌入封面。");
 
         if (!string.Equals(track.SourceType, SourceTypeLocalFile, StringComparison.Ordinal) ||
             string.IsNullOrWhiteSpace(track.LocalPath) ||
@@ -672,7 +691,7 @@ public sealed class LocalMusicLibraryService(
         if (playlist == null) {
             var now = DateTime.UtcNow;
             playlist = new LocalPlaylistEntity {
-                Name = string.IsNullOrWhiteSpace(meta?.Name) ? new DirectoryInfo(folderPath).Name : meta.Name!,
+                Name = string.IsNullOrWhiteSpace(meta?.Name) ? GetFolderName(folderPath) : meta.Name!,
                 CoverPath = string.IsNullOrWhiteSpace(meta?.CoverPath) ? null : meta.CoverPath,
                 Kind = PlaylistKindImportedFolder,
                 SourceRef = folderPath,
@@ -752,32 +771,6 @@ public sealed class LocalMusicLibraryService(
             await producerCancellation.CancelAsync();
             await producer;
         }
-    }
-
-    private async Task<LocalTrackEntity> UpsertTrackAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        string filePath,
-        string? explicitCoverPath,
-        CancellationToken cancellationToken) {
-        var metadata = ReadMetadata(filePath, explicitCoverPath);
-        var now = DateTime.UtcNow;
-        var lastWriteTime = File.GetLastWriteTimeUtc(filePath);
-        var fileSize = new FileInfo(filePath).Length;
-        var track = await GetTrackByLocalPathAsync(connection, transaction, filePath, cancellationToken) ??
-                    new LocalTrackEntity { SourceType = SourceTypeLocalFile, LocalPath = filePath, CreatedAtUtc = now };
-
-        track.Title = metadata.Title;
-        track.Artist = metadata.Artist;
-        track.Album = metadata.Album;
-        track.DurationSeconds = metadata.DurationSeconds;
-        track.CoverPath = string.IsNullOrWhiteSpace(metadata.CoverPath) ? track.CoverPath : metadata.CoverPath;
-        track.RemoteUrl = null;
-        track.FileSize = fileSize;
-        track.LastWriteTimeUtc = lastWriteTime;
-        track.UpdatedAtUtc = now;
-        await UpsertTrackEntityAsync(connection, transaction, track, cancellationToken);
-        return track;
     }
 
     private async Task<LocalTrackEntity> UpsertTrackAsync(
@@ -1076,6 +1069,20 @@ public sealed class LocalMusicLibraryService(
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
+    private static async Task PruneOrphansAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken) {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+                              DELETE FROM tracks WHERE NOT EXISTS (
+                                  SELECT 1 FROM playlist_tracks WHERE track_id = tracks.id
+                              );
+                              """;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     private static async Task DeletePlaylistAsync(
         SqliteConnection connection,
         SqliteTransaction? transaction,
@@ -1369,26 +1376,29 @@ public sealed class LocalMusicLibraryService(
         IReadOnlyList<string> filePaths,
         IReadOnlyDictionary<string, string>? legacySongCovers,
         CancellationToken cancellationToken) {
-        var tasks = new Task<LocalTrackImportData>[filePaths.Count];
+        var tasks = new Task<LocalTrackImportData?>[filePaths.Count];
         for (var i = 0; i < filePaths.Count; i++)
             tasks[i] = ReadTrackImportDataAsync(
                 filePaths[i],
                 GetLegacyCover(filePaths[i], legacySongCovers),
                 cancellationToken);
 
-        return await Task.WhenAll(tasks);
+        return (await Task.WhenAll(tasks)).AsValueEnumerable().OfType<LocalTrackImportData>().ToArray();
     }
 
-    private async Task<LocalTrackImportData> ReadTrackImportDataAsync(
+    private async Task<LocalTrackImportData?> ReadTrackImportDataAsync(
         string filePath,
         string? explicitCoverPath,
         CancellationToken cancellationToken) {
         return await Task.Run(
             () => {
-                var metadata = ReadMetadata(filePath, explicitCoverPath);
-                var lastWriteTime = File.GetLastWriteTimeUtc(filePath);
-                var fileSize = new FileInfo(filePath).Length;
-                return new LocalTrackImportData(filePath, fileSize, lastWriteTime, metadata);
+                if (!LocalMediaAccess.Exists(filePath))
+                    return null;
+                var info = LocalMediaAccess.GetInfo(filePath);
+                if (!IsSupportedAudioFile(info.DisplayName, info.MimeType))
+                    return null;
+                var metadata = ReadMetadata(filePath, info, explicitCoverPath);
+                return new LocalTrackImportData(filePath, info.Size, info.LastWriteTimeUtc, metadata);
             },
             cancellationToken);
     }
@@ -1400,7 +1410,7 @@ public sealed class LocalMusicLibraryService(
         var batch = new List<string>(batchSize);
         foreach (var filePath in scanner.EnumerateFiles(folderPath, cancellationToken)) {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!IsSupportedAudioFile(filePath))
+            if (!LocalMediaAccess.IsContentUri(filePath) && !IsSupportedAudioFile(filePath, null))
                 continue;
 
             batch.Add(filePath);
@@ -1415,20 +1425,20 @@ public sealed class LocalMusicLibraryService(
             yield return batch;
     }
 
-    private LocalTrackMetadata ReadMetadata(string filePath, string? explicitCoverPath) {
-        var title = Path.GetFileNameWithoutExtension(filePath);
+    private LocalTrackMetadata ReadMetadata(string filePath, LocalMediaInfo info, string? explicitCoverPath) {
+        var title = Path.GetFileNameWithoutExtension(info.DisplayName);
         var artist = "未知艺术家";
         var album = "";
         double duration = 0;
         var coverPath = IsUsableFile(explicitCoverPath) ? explicitCoverPath : null;
 
         try {
-            var track = new Track(filePath);
-            title = string.IsNullOrWhiteSpace(track.Title) ? title : track.Title;
-            artist = NormalizeAtlArtists(track.Artist, artist);
-            album = track.Album ?? "";
-            duration = track.DurationMs > 0 ? track.DurationMs / 1000d : track.Duration;
-            coverPath ??= GetEmbeddedSongCoverSource(filePath, track);
+            return LocalMediaAccess.ReadTrack(filePath, track => new LocalTrackMetadata(
+                string.IsNullOrWhiteSpace(track.Title) ? title : track.Title,
+                NormalizeAtlArtists(track.Artist, artist),
+                track.Album ?? "",
+                track.DurationMs > 0 ? track.DurationMs / 1000d : track.Duration,
+                coverPath ?? GetEmbeddedSongCoverSource(filePath, track, info.LastWriteTimeUtc.Ticks)), info);
         } catch (Exception ex) {
             logger.LogWarning(ex, "读取标签失败，已降级为文件名加载。 file={File}", filePath);
         }
@@ -1445,12 +1455,13 @@ public sealed class LocalMusicLibraryService(
             null;
     }
 
-    private static bool IsSupportedAudioFile(string filePath) {
-        return _supportedLocalAudioExtensions.Contains(Path.GetExtension(filePath)) && File.Exists(filePath);
+    public static bool IsSupportedAudioFile(string? displayName, string? mimeType) {
+        return (displayName != null && _supportedLocalAudioExtensions.Contains(Path.GetExtension(displayName))) ||
+               mimeType?.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) == true;
     }
 
     private static bool IsUsableFile(string? filePath) {
-        return !string.IsNullOrWhiteSpace(filePath) && File.Exists(filePath);
+        return !string.IsNullOrWhiteSpace(filePath) && LocalMediaAccess.Exists(filePath);
     }
 
     private static string NormalizeAtlArtists(string? artistValue, string fallbackArtist) {
@@ -1463,13 +1474,13 @@ public sealed class LocalMusicLibraryService(
         return artists.Length > 0 ? string.Join(", ", artists) : fallbackArtist;
     }
 
-    private static string? GetEmbeddedSongCoverSource(string songPath, Track track) {
+    private static string? GetEmbeddedSongCoverSource(string songPath, Track track, long ticks) {
         var picture =
             track.EmbeddedPictures?.AsValueEnumerable()
                  .FirstOrDefault(x => x.PicType == PictureInfo.PIC_TYPE.Front && x.PictureData.Length > 0) ??
             track.EmbeddedPictures?.AsValueEnumerable().FirstOrDefault(x => x.PictureData.Length > 0);
 
-        return picture == null ? null : LocalImageSourceHelper.BuildEmbeddedCoverSource(songPath);
+        return picture == null ? null : LocalImageSourceHelper.BuildEmbeddedCoverSource(songPath, ticks);
     }
 
     private static async Task WriteEmbeddedCoverAsync(

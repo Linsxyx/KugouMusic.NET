@@ -1,6 +1,5 @@
 using System;
 using System.Collections.ObjectModel;
-using System.IO;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -130,7 +129,7 @@ public partial class TrackPlaylistSearchDialogViewModel : ObservableObject, IDis
             return coverPath;
         }
 
-        return File.Exists(coverPath) ? new Uri(coverPath).AbsoluteUri : defaultPlaylistCover;
+        return LocalMediaAccess.Exists(coverPath) ? new Uri(coverPath).AbsoluteUri : defaultPlaylistCover;
     }
 }
 

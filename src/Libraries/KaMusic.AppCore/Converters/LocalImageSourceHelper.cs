@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using KugouAvaloniaPlayer.Services;
 
 namespace KugouAvaloniaPlayer.Converters;
 
@@ -33,12 +34,12 @@ public static class LocalImageSourceHelper
         return File.Exists(source) ? source : null;
     }
 
-    public static string BuildEmbeddedCoverSource(string filePath)
+    public static string BuildEmbeddedCoverSource(string filePath, long? lastWriteTicks = null)
     {
-        var normalizedPath = Path.GetFullPath(filePath);
-        var ticks = File.Exists(normalizedPath)
-            ? File.GetLastWriteTimeUtc(normalizedPath).Ticks
-            : 0;
+        var normalizedPath = LocalMediaAccess.IsContentUri(filePath) ? filePath : Path.GetFullPath(filePath);
+        var ticks = lastWriteTicks ?? (LocalMediaAccess.Exists(normalizedPath)
+            ? LocalMediaAccess.GetInfo(normalizedPath).LastWriteTimeUtc.Ticks
+            : 0);
         var encodedPath = Uri.EscapeDataString(normalizedPath);
         return $"{EmbeddedCoverScheme}://track?path={encodedPath}&ticks={ticks}";
     }
@@ -64,7 +65,7 @@ public static class LocalImageSourceHelper
                 continue;
 
             var decodedPath = Uri.UnescapeDataString(pair[1]);
-            if (!File.Exists(decodedPath))
+            if (!LocalMediaAccess.Exists(decodedPath))
                 return false;
 
             filePath = decodedPath;

@@ -297,8 +297,11 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
                         AppSqliteStore.DeleteFileIfExists(file);
                 }
                 if (clear == CacheKind.Audio)
+                {
                     RemoteAudioCache.CleanupAll();
-                return (CacheBytes(images), CacheBytes(streams));
+                    ContentStreamCache.Clear();
+                }
+                return (CacheBytes(images), CacheBytes(streams) + CacheBytes(ContentStreamCache.DirectoryPath));
             });
             ImageCacheSize = FormatBytes(imageBytes);
             AudioCacheSize = FormatBytes(audioBytes);

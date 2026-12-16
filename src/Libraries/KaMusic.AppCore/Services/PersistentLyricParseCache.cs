@@ -142,6 +142,12 @@ internal static class PersistentLyricParseCache
         identity = default;
         try
         {
+            if (LocalMediaAccess.IsContentUri(filePath) && contentHash != null)
+            {
+                var key = string.Join('|', SchemaVersion, scope, filePath, NormalizeExtension(ext), contentHash);
+                identity = new CacheIdentity(key, Hash(key));
+                return true;
+            }
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
             {
                 return false;

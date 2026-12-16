@@ -34,9 +34,14 @@ internal static class AndroidArtwork
         }
         else if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(source, out var song))
         {
-            using var retriever = new MediaMetadataRetriever();
-            retriever.SetDataSource(song!);
-            data = retriever.GetEmbeddedPicture();
+            if (LocalMediaAccess.IsContentUri(song))
+                data = LocalMediaAccess.ReadEmbeddedCover(song!);
+            else
+            {
+                using var retriever = new MediaMetadataRetriever();
+                retriever.SetDataSource(song!);
+                data = retriever.GetEmbeddedPicture();
+            }
         }
         else if (LocalImageSourceHelper.GetLocalFilePath(source) is { } file && new FileInfo(file).Length <= MaxBytes)
             data = await File.ReadAllBytesAsync(file, token);

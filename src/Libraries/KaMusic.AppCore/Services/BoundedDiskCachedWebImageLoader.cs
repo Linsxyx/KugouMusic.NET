@@ -7,7 +7,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using ATL;
 using AsyncImageLoader.Loaders;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
@@ -268,12 +267,11 @@ public sealed class BoundedDiskCachedWebImageLoader(
         {
             try
             {
-                var track = new Track(trackPath);
-                var picture = track.EmbeddedPictures.Count > 0 ? track.EmbeddedPictures[0] : null;
-                if (picture?.PictureData == null || picture.PictureData.Length == 0)
+                var picture = LocalMediaAccess.ReadEmbeddedCover(trackPath);
+                if (picture == null)
                     return null;
 
-                using var stream = new MemoryStream(picture.PictureData, writable: false);
+                using var stream = new MemoryStream(picture, writable: false);
                 return sourceKey.EndsWith(LocalImageSourceHelper.PlaybackVariant, StringComparison.Ordinal)
                     ? Bitmap.DecodeToWidth(stream, PlaybackCoverDecodeWidth, BitmapInterpolationMode.HighQuality)
                     : Bitmap.DecodeToWidth(stream, EmbeddedCoverDecodeWidth, BitmapInterpolationMode.LowQuality);

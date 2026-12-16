@@ -96,7 +96,7 @@ internal static class BassStreamOpener
             return OpenLocalFile(source, sourceFlags, deviceSpeakers, channelMode, maxSupportedChannels);
         }
 
-        if (source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+        if (RemoteAudioCache.IsHttpUrl(source))
         {
             var remoteFlags = RemoteAudioCache.IsKnownLiveStream(source)
                 ? sourceFlags | BassFlags.StreamDownloadBlocks
@@ -125,7 +125,24 @@ internal static class BassStreamOpener
             return OpenedBassStream.Failure($"BASS 远程流打开失败: {Bass.LastError}");
         }
 
-        return OpenedBassStream.Failure($"音频源不存在: {source}");
+        Stream? stream = null;
+        try
+        {
+            stream = SimpleAudioPlayer.CustomSourceOpener?.Invoke(source);
+            if (stream == null)
+                return OpenedBassStream.Failure($"音频源不存在: {source}");
+            if (!stream.CanRead || !stream.CanSeek)
+                throw new IOException("自定义音频流必须可读且支持定位。");
+
+            // NoBuffer uses ManagedStreamSource's seek callback immediately, including during codec probing.
+            return OpenStream(stream, stream.Length, sourceFlags, stream, useUnbuffered: true,
+                deviceSpeakers, channelMode, maxSupportedChannels);
+        }
+        catch (Exception ex)
+        {
+            stream?.Dispose();
+            return OpenedBassStream.Failure(ex.Message);
+        }
     }
 
     // 打开托管流（含 ProgressiveRemoteAudioStream 渐进流、实时流及本地自定义流），支持自定义编解码器探测与多声道自适配。
@@ -203,28 +220,7 @@ internal static class BassStreamOpener
     public static OpenedBassStream OpenForAnalysis(string source, bool isLocal, BassFlags flags)
     {
         // 分析路径统一适配为 <=2 声道（立体声/单声道），确保 BassLoud(BS.1770) 与过渡窗口能量测算对 7.1/7.1.4 一致准确。
-        if (RemoteAudioCache.TryGetCachedFilePath(source, out var cachedPath))
-        {
-            var cached = OpenLocalFile(cachedPath, flags, deviceSpeakers: 2, AudioChannelMode.ForceStereo, 2);
-            if (cached.IsSuccess || !string.IsNullOrWhiteSpace(cached.Error))
-            {
-                return cached;
-            }
-        }
-
-        if (!isLocal && source.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-        {
-            return OpenPathOrUrl(source, flags, deviceSpeakers: 2, AudioChannelMode.ForceStereo, 2);
-        }
-
-        if (File.Exists(source))
-        {
-            return OpenLocalFile(source, flags, deviceSpeakers: 2, AudioChannelMode.ForceStereo, 2);
-        }
-
-        return source.StartsWith("http", StringComparison.OrdinalIgnoreCase)
-            ? OpenPathOrUrl(source, flags, deviceSpeakers: 2, AudioChannelMode.ForceStereo, 2)
-            : OpenedBassStream.Failure($"分析音频源不存在: {source}");
+        return OpenPathOrUrl(source, flags, deviceSpeakers: 2, AudioChannelMode.ForceStereo, 2);
     }
 
     private static OpenedBassStream OpenLocalFile(

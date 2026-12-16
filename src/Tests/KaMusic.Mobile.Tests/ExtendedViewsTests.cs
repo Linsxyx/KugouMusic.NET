@@ -543,6 +543,8 @@ public sealed class ExtendedViewsTests
         Assert.True(host.Shell.Platform.IsHeadlessTest);
         var images = Directory.CreateDirectory(BoundedDiskCachedWebImageLoader.DefaultCacheDirectory);
         var audio = Directory.CreateDirectory(Path.Combine(AppStoragePaths.CacheDirectory, "simple-audio-cache", "remote-streams"));
+        var pipe = Path.Combine(Directory.CreateDirectory(ContentStreamCache.DirectoryPath).FullName, "pipe");
+        File.WriteAllBytes(pipe, new byte[1024]);
         var analysis = Path.Combine(audio.Parent!.FullName, "analysis.bin");
         var image = Path.Combine(images.FullName, "cover");
         var stream = Path.Combine(audio.FullName, "stream");
@@ -551,13 +553,14 @@ public sealed class ExtendedViewsTests
         File.WriteAllBytes(analysis, [1]);
         await settings.RefreshCacheSizesCommand.ExecuteAsync(null);
         Assert.Equal("1 KB", settings.ImageCacheSize);
-        Assert.Equal("2 KB", settings.AudioCacheSize);
+        Assert.Equal("3 KB", settings.AudioCacheSize);
         await settings.ClearImageCacheCommand.ExecuteAsync(null);
         Assert.False(File.Exists(image));
         Assert.True(File.Exists(stream));
         Assert.Equal("0 B", settings.ImageCacheSize);
         await settings.ClearAudioCacheCommand.ExecuteAsync(null);
         Assert.False(File.Exists(stream));
+        Assert.False(File.Exists(pipe));
         Assert.True(File.Exists(analysis));
         File.Delete(analysis);
         Assert.Equal("0 B", settings.AudioCacheSize);

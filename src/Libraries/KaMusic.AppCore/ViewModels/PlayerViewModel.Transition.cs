@@ -1,5 +1,5 @@
 using System;
-using System.IO;
+using KugouAvaloniaPlayer.Services;
 using ZLinq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -143,7 +143,7 @@ public partial class PlayerViewModel
 
             var preparedSource = _player.PreparedSource ?? sourceInfo.Source;
             var preparedIsLocal = sourceInfo.IsLocal ||
-                                  (!RemoteAudioCache.IsHttpUrl(preparedSource) && File.Exists(preparedSource));
+                                  (!RemoteAudioCache.IsHttpUrl(preparedSource) && LocalMediaAccess.Exists(preparedSource));
             var hasCachedGain = _audioEffectsService.TryGetCachedNormalizationGain(
                 preparedSource,
                 preparedIsLocal,
@@ -247,8 +247,8 @@ public partial class PlayerViewModel
             using var linkedCts =
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, transitionCts.Token);
             var currentIsLocal = (!string.IsNullOrWhiteSpace(currentSong.LocalFilePath) &&
-                                  File.Exists(currentSong.LocalFilePath)) ||
-                                 (!RemoteAudioCache.IsHttpUrl(currentSource) && File.Exists(currentSource));
+                                  LocalMediaAccess.Exists(currentSong.LocalFilePath)) ||
+                                 (!RemoteAudioCache.IsHttpUrl(currentSource) && LocalMediaAccess.Exists(currentSource));
             var currentTrack = new PreparedTrack
             {
                 Id = BuildSongTransitionKey(currentSong),

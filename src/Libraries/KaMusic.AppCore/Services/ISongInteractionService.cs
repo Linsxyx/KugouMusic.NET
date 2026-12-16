@@ -94,7 +94,7 @@ public sealed class SongInteractionService(
     public async Task MatchLocalLyricsAsync(SongItem song)
     {
         if (string.IsNullOrWhiteSpace(song.LocalFilePath) ||
-            !File.Exists(song.LocalFilePath))
+            !LocalMediaAccess.Exists(song.LocalFilePath))
         {
             ShowToast(NotificationType.Warning, "匹配失败", "只有本地音频文件支持歌词匹配");
             return;
@@ -114,6 +114,12 @@ public sealed class SongInteractionService(
             var selection = await localLyricMatchService.MatchLyricAsync(song, results);
             if (selection is null)
                 return;
+
+            if (selection.Action == LocalLyricMatchAction.Embed && LocalMediaAccess.IsContentUri(song.LocalFilePath))
+            {
+                ShowToast(NotificationType.Warning, "无法内嵌歌词", "此音频文档为只读，请选择临时歌词。");
+                return;
+            }
 
             if (selection.Action == LocalLyricMatchAction.Embed && IsReadOnly(song.LocalFilePath))
             {
@@ -173,6 +179,10 @@ public sealed class SongInteractionService(
         var currentFilePath = playbackCommands.CurrentPlayingSong?.LocalFilePath;
         if (string.IsNullOrWhiteSpace(currentFilePath))
             return false;
+
+        if (LocalMediaAccess.IsContentUri(filePath) || LocalMediaAccess.IsContentUri(currentFilePath) ||
+            currentFilePath.StartsWith("jellyfin://", StringComparison.OrdinalIgnoreCase))
+            return string.Equals(filePath, currentFilePath, StringComparison.Ordinal);
 
         var comparison = OperatingSystem.IsWindows()
             ? StringComparison.OrdinalIgnoreCase

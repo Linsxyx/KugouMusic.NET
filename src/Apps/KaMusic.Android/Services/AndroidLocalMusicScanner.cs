@@ -15,9 +15,6 @@ internal sealed class AndroidLocalMusicScanner : ILocalMusicScanner
     private static ContentResolver Resolver => Application.Context.ContentResolver!;
     private readonly FileSystemMusicScanner _files = new();
 
-    private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".ape", ".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".webm", ".dsf", ".dff" };
-
     public bool FolderExists(string folderPath)
     {
         if (folderPath == MediaRoot)
@@ -30,45 +27,46 @@ internal sealed class AndroidLocalMusicScanner : ILocalMusicScanner
             Dispatcher.UIThread.Post(() => _ = AndroidPlatformServices.Instance.RequestPermissionAsync(permission));
             return false;
         }
-        if (IsContent(folderPath))
+        if (LocalMediaAccess.IsContentUri(folderPath))
             return Resolver.PersistedUriPermissions?.Any(p => p.IsReadPermission && p.Uri?.ToString() == folderPath) == true;
         return _files.FolderExists(folderPath);
     }
 
     public string NormalizeFolderPath(string folderPath) =>
-        IsContent(folderPath) ? folderPath : _files.NormalizeFolderPath(folderPath);
+        LocalMediaAccess.IsContentUri(folderPath) ? folderPath : _files.NormalizeFolderPath(folderPath);
 
     public IEnumerable<string> EnumerateFiles(string folderPath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!IsContent(folderPath))
+        if (!LocalMediaAccess.IsContentUri(folderPath))
             return _files.EnumerateFiles(folderPath, cancellationToken);
         if (!FolderExists(folderPath))
             throw new UnauthorizedAccessException("Music source permission has expired.");
         return folderPath == MediaRoot ? ScanMediaStore(cancellationToken) : ScanTree(folderPath, cancellationToken);
     }
 
-    private static bool IsContent(string path) => path.StartsWith("content://", StringComparison.Ordinal);
-
     private static IEnumerable<string> ScanMediaStore(CancellationToken token)
     {
-        using var cursor = Resolver.Query(Audio, ["_id", "_data", "_display_name", "date_modified"],
+        using var cursor = Resolver.Query(Audio, ["_id", "_data", "_display_name", "mime_type"],
             "is_music != 0", null, null) ?? throw new IOException("MediaStore is unavailable.");
+        var dataIndex = cursor.GetColumnIndex("_data");
+        var idIndex = cursor.GetColumnIndexOrThrow("_id");
+        var nameIndex = cursor.GetColumnIndexOrThrow("_display_name");
+        var mimeIndex = cursor.GetColumnIndexOrThrow("mime_type");
         while (cursor.MoveToNext())
         {
             token.ThrowIfCancellationRequested();
-            var name = cursor.GetString(2);
-            if (name == null || !Extensions.Contains(Path.GetExtension(name)))
+            if (!LocalMusicLibraryService.IsSupportedAudioFile(cursor.GetString(nameIndex), cursor.GetString(mimeIndex)))
                 continue;
             // Scoped storage can expose a DATA value that the process cannot read.
-            var path = cursor.GetString(1);
+            var path = dataIndex < 0 || cursor.IsNull(dataIndex) ? null : cursor.GetString(dataIndex);
             using var file = path == null ? null : new Java.IO.File(path);
             if (path != null && file?.IsFile == true && file.CanRead())
                 yield return path;
             else
             {
-                using var uri = ContentUris.WithAppendedId(Audio, cursor.GetLong(0))!;
-                yield return AndroidFolderPickerService.Import(uri, name, cursor.GetLong(3) * 1000, token);
+                using var uri = ContentUris.WithAppendedId(Audio, cursor.GetLong(idIndex))!;
+                yield return uri.ToString()!;
             }
         }
     }
@@ -76,6 +74,7 @@ internal sealed class AndroidLocalMusicScanner : ILocalMusicScanner
     private static IEnumerable<string> ScanTree(string path, CancellationToken token)
     {
         using var tree = Uri.Parse(path)!;
+        var roots = AndroidLocalMediaProvider.GetVolumeRoots();
         var folders = new Stack<string>();
         var visited = new HashSet<string>(StringComparer.Ordinal);
         folders.Push(DocumentsContract.GetTreeDocumentId(tree)!);
@@ -85,7 +84,7 @@ internal sealed class AndroidLocalMusicScanner : ILocalMusicScanner
             if (!visited.Add(folder))
                 continue;
             using var children = DocumentsContract.BuildChildDocumentsUriUsingTree(tree, folder)!;
-            using var cursor = Resolver.Query(children, ["document_id", "_display_name", "mime_type", "last_modified"],
+            using var cursor = Resolver.Query(children, ["document_id", "_display_name", "mime_type"],
                 null, null, null) ?? throw new IOException("Cannot read selected folder.");
             while (cursor.MoveToNext())
             {
@@ -94,10 +93,10 @@ internal sealed class AndroidLocalMusicScanner : ILocalMusicScanner
                     continue;
                 if (cursor.GetString(2) == DocumentsContract.Document.MimeTypeDir)
                     folders.Push(id);
-                else if (cursor.GetString(1) is { } name && Extensions.Contains(Path.GetExtension(name)))
+                else if (LocalMusicLibraryService.IsSupportedAudioFile(cursor.GetString(1), cursor.GetString(2)))
                 {
                     using var uri = DocumentsContract.BuildDocumentUriUsingTree(tree, id)!;
-                    yield return AndroidFolderPickerService.Import(uri, name, cursor.GetLong(3), token);
+                    yield return AndroidLocalMediaProvider.ResolveDocument(uri, roots);
                 }
             }
         }

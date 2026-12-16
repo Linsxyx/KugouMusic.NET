@@ -243,6 +243,45 @@ public class Av3aPlaybackTests(ITestOutputHelper output)
     }
 
     [Av3aSampleFact]
+    public async Task CustomSourceSupportsAv3aPlaybackLoudnessAndTransitionAnalysis()
+    {
+        Assert.True(Bass.Init(0), Bass.LastError.ToString());
+        var uri = $"content://documents/audio/{Guid.NewGuid():N}";
+        var opens = 0;
+        try
+        {
+            SimpleAudioPlayer.CustomSourceOpener = path =>
+            {
+                if (path != uri)
+                    return null;
+                Interlocked.Increment(ref opens);
+                return File.OpenRead(SamplePath);
+            };
+            using (var opened = BassStreamOpener.OpenPathOrUrl(uri, BassFlags.Decode | BassFlags.Float,
+                       2, AudioChannelMode.Auto))
+            {
+                Assert.True(opened.IsSuccess, opened.Error);
+                Assert.Equal(12, opened.SourceChannels);
+                Assert.Equal(2, opened.OutputChannels);
+                Assert.True(Bass.ChannelSetPosition(opened.Handle, Bass.ChannelSeconds2Bytes(opened.Handle, 270)));
+                Assert.True(Bass.ChannelGetData(opened.Handle, new float[1024], 4096) > 0);
+            }
+            var track = new PreparedTrack { Id = uri, Source = uri, IsLocal = true, DurationSeconds = 292 };
+            var profile = await new ManagedBassTransitionAnalysisService().AnalyzeAsync(track, track);
+            Assert.True(profile.Confidence > 0.3);
+            Assert.True(profile.OverlapSec > 0);
+            var gain = await TrackVolumeNormalizer.EstimateGainAsync(uri, true, 292);
+            Assert.InRange(gain, 0.1f, 3.0f);
+            Assert.True(opens >= 3);
+        }
+        finally
+        {
+            SimpleAudioPlayer.CustomSourceOpener = null;
+            Bass.Free();
+        }
+    }
+
+    [Av3aSampleFact]
     public void AbortableStream_DisposesOwnerOnceAndStopsCleanly()
     {
         Assert.True(Bass.Init(0), Bass.LastError.ToString());

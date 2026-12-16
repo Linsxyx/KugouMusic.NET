@@ -343,6 +343,53 @@ public class BassChannelAdapterTests
         }
     }
 
+    [Fact]
+    public void CustomSourceOpenerCreatesIndependentSeekablePlaybackAndAnalysisStreams()
+    {
+        const string uri = "content://media/external/audio/media/123";
+        var wav = BuildSyntheticWave(48000, AudioChannelLayout.Stereo, 96000,
+            (frame, _) => frame < 48000 ? 0.25f : 0.75f);
+        var streams = new List<MemoryStream>();
+        Assert.True(Bass.Init(0), Bass.LastError.ToString());
+        try
+        {
+            SimpleAudioPlayer.CustomSourceOpener = path =>
+            {
+                if (path != uri)
+                    return null;
+                var stream = new MemoryStream(wav, writable: false);
+                streams.Add(stream);
+                return stream;
+            };
+            const BassFlags flags = BassFlags.Decode | BassFlags.Float;
+            using (var playback = BassStreamOpener.OpenPathOrUrl(uri, flags, 2, AudioChannelMode.Auto))
+            using (var analysis = BassStreamOpener.OpenForAnalysis(uri, true, flags))
+            {
+                Assert.True(playback.IsSuccess, playback.Error);
+                Assert.True(analysis.IsSuccess, analysis.Error);
+                Assert.Equal(2, streams.Count);
+                Assert.True(Bass.ChannelSetPosition(playback.Handle, Bass.ChannelSeconds2Bytes(playback.Handle, 1.5)));
+                var samples = new float[512];
+                Assert.Equal(2048, Bass.ChannelGetData(playback.Handle, samples, 2048));
+                Assert.Equal(0.75f, samples[0]);
+                Assert.Equal(2048, Bass.ChannelGetData(analysis.Handle, samples, 2048));
+                Assert.Equal(0.25f, samples[0]);
+            }
+            Assert.All(streams, stream => Assert.False(stream.CanRead));
+            using var missing = BassStreamOpener.OpenForAnalysis("unknown://missing", true, flags);
+            Assert.False(missing.IsSuccess);
+            SimpleAudioPlayer.CustomSourceOpener = _ => throw new IOException("permission expired");
+            using var denied = BassStreamOpener.OpenPathOrUrl(uri, flags, 2, AudioChannelMode.Auto);
+            Assert.False(denied.IsSuccess);
+            Assert.Equal("permission expired", denied.Error);
+        }
+        finally
+        {
+            SimpleAudioPlayer.CustomSourceOpener = null;
+            Bass.Free();
+        }
+    }
+
     private static byte[] BuildSyntheticWave(
         int sampleRate,
         AudioChannelLayout layout,

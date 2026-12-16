@@ -6,6 +6,10 @@ namespace SimpleAudio;
 
 public partial class SimpleAudioPlayer : IDisposable
 {
+    /// <summary>Called for non-HTTP sources without a filesystem path. Return a fresh seekable stream
+    /// owned by the player, or null for unsupported sources. Configure once before playback.</summary>
+    public static Func<string, Stream?>? CustomSourceOpener { get; set; }
+
     public string? LastErrorDetail { get; private set; }
 
     public bool Load(string url)
@@ -261,7 +265,8 @@ public partial class SimpleAudioPlayer : IDisposable
         if (string.IsNullOrWhiteSpace(reloadSource))
             return false;
 
-        if (!File.Exists(reloadSource) && !RemoteAudioCache.TryGetCachedFilePath(reloadSource, out reloadSource))
+        if ((CustomSourceOpener == null || RemoteAudioCache.IsHttpUrl(reloadSource)) &&
+            !RemoteAudioCache.TryGetCachedFilePath(reloadSource, out reloadSource))
             return false;
 
         var newSpeakers = GetCurrentOutputDeviceSpeakerCount();

@@ -151,6 +151,10 @@ public static partial class SongKeyResolver
     internal static string NormalizeLocalPath(string path)
     {
         var trimmed = path.Trim();
+        if (trimmed.StartsWith("content://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("jellyfin://", StringComparison.OrdinalIgnoreCase))
+            return trimmed;
+
         string full;
         try
         {

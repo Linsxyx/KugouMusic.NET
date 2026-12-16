@@ -91,7 +91,10 @@ public sealed class PlaybackQueueCacheService(ILogger<PlaybackQueueCacheService>
             return $"hash:{song.Hash.Trim().ToLowerInvariant()}";
 
         if (!string.IsNullOrWhiteSpace(song.LocalFilePath))
-            return $"local:{Path.GetFullPath(song.LocalFilePath).ToLowerInvariant()}";
+            return LocalMediaAccess.IsContentUri(song.LocalFilePath) ||
+                   song.LocalFilePath.StartsWith("jellyfin://", StringComparison.OrdinalIgnoreCase)
+                ? $"local:{song.LocalFilePath}"
+                : $"local:{Path.GetFullPath(song.LocalFilePath).ToLowerInvariant()}";
 
         if (song.FileId > 0)
             return $"file:{song.FileId}";

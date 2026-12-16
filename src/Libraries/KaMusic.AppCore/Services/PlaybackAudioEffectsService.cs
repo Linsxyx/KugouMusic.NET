@@ -71,7 +71,7 @@ public sealed class PlaybackAudioEffectsService(
         {
             var gain = await ResolveNormalizationGainAsync(
                 source,
-                !string.IsNullOrWhiteSpace(currentSong.LocalFilePath) && File.Exists(currentSong.LocalFilePath),
+                !string.IsNullOrWhiteSpace(currentSong.LocalFilePath) && LocalMediaAccess.Exists(currentSong.LocalFilePath),
                 currentSong.DurationSeconds,
                 CancellationToken.None);
             _player.SetActiveNormalizationGain(gain);

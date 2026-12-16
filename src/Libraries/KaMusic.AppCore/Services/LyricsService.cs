@@ -152,6 +152,8 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
         DownloadedOnlineLyric lyric,
         CancellationToken cancellationToken = default)
     {
+        if (LocalMediaAccess.IsContentUri(audioFilePath))
+            throw new UnauthorizedAccessException("此音频文档为只读，无法写入内嵌歌词。");
         if (!File.Exists(audioFilePath))
             throw new FileNotFoundException("本地音频文件不存在。", audioFilePath);
 
@@ -182,14 +184,11 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
         Clear();
         try
         {
-            var directory = Path.GetDirectoryName(audioFilePath);
-            var audioFileName = Path.GetFileName(audioFilePath);
-            var audioFileNameWithoutExt = Path.GetFileNameWithoutExtension(audioFilePath);
-
-            if (directory == null) return;
-
             List<LyricLineViewModel> lines;
-            var lyricFilePath = FindLyricFile(directory, audioFileName, audioFileNameWithoutExt);
+            string? lyricFilePath = null;
+            if (!LocalMediaAccess.IsContentUri(audioFilePath) && Path.GetDirectoryName(audioFilePath) is { } directory)
+                lyricFilePath = FindLyricFile(directory, Path.GetFileName(audioFilePath),
+                    Path.GetFileNameWithoutExtension(audioFilePath));
             if (lyricFilePath != null)
             {
                 var ext = Path.GetExtension(lyricFilePath).ToLowerInvariant();
@@ -205,7 +204,7 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
             }
             else
             {
-                var embeddedLyrics = ReadEmbeddedLyrics(audioFilePath);
+                var embeddedLyrics = await Task.Run(() => ReadEmbeddedLyrics(audioFilePath));
                 if (string.IsNullOrWhiteSpace(embeddedLyrics))
                     return;
 
@@ -270,8 +269,7 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
     {
         try
         {
-            var track = new Track(audioFilePath);
-            return GetEmbeddedLyrics(track.Lyrics);
+            return LocalMediaAccess.ReadTrack(audioFilePath, track => GetEmbeddedLyrics(track.Lyrics));
         }
         catch
         {

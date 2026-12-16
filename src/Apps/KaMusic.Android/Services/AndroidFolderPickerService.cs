@@ -51,6 +51,7 @@ internal sealed class AndroidFolderPickerService(AndroidPlatformServices platfor
     {
         using var intent = new Intent(Intent.ActionOpenDocument);
         intent.AddCategory(Intent.CategoryOpenable);
+        intent.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.GrantPersistableUriPermission);
         intent.SetType(mime);
         intent.PutExtra(Intent.ExtraAllowMultiple, multiple);
         using var result = await platform.PickAsync(intent);
@@ -60,6 +61,7 @@ internal sealed class AndroidFolderPickerService(AndroidPlatformServices platfor
         return await Task.Run<IReadOnlyList<string>>(() =>
         {
             List<string> paths = [];
+            var roots = AndroidLocalMediaProvider.GetVolumeRoots();
             var clip = result.ClipData;
             for (var i = 0; i < (clip?.ItemCount ?? 1); i++)
             {
@@ -68,9 +70,20 @@ internal sealed class AndroidFolderPickerService(AndroidPlatformServices platfor
                     continue;
                 try
                 {
-                    using var cursor = Resolver.Query(uri, ["_display_name"], null, null, null);
-                    if (cursor?.MoveToFirst() == true && cursor.GetString(0) is { } name)
-                        paths.Add(Import(uri, name, 0, CancellationToken.None));
+                    if (mime == "image/*")
+                    {
+                        paths.Add(SaveCover(uri));
+                        break;
+                    }
+                    try
+                    {
+                        Resolver.TakePersistableUriPermission(uri, ActivityFlags.GrantReadUriPermission);
+                    }
+                    catch (Java.Lang.SecurityException ex)
+                    {
+                        Log.Warning(ex, "Provider only granted temporary read access");
+                    }
+                    paths.Add(AndroidLocalMediaProvider.ResolveDocument(uri, roots));
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Java.Lang.Exception)
                 {
@@ -81,37 +94,29 @@ internal sealed class AndroidFolderPickerService(AndroidPlatformServices platfor
         });
     }
 
-    // AppCore reads tags, seeks and plays using ordinary paths. SAF providers need
-    // not have such a path. Keep a stable private copy and replace it atomically.
-    internal static string Import(Uri uri, string name, long modifiedMs, CancellationToken token)
+    private static string SaveCover(Uri uri)
     {
-        var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(uri.ToString()!)));
-        var directory = Path.Combine(AndroidPlatformServices.Instance.DataDirectory, "imports", key);
-        name = Path.GetFileName(name);
-        if (name is "" or "." or "..")
-            throw new IOException("Invalid document name.");
-        var path = Path.Combine(directory, name);
-        if (modifiedMs > 0 && File.Exists(path) &&
-            new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds() == modifiedMs)
-            return path;
-
-        Directory.CreateDirectory(directory);
-        var temp = Path.Combine(directory, Path.GetRandomFileName());
+        const int maxBytes = 8 * 1024 * 1024;
+        if (Resolver.GetType(uri)?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true)
+            throw new IOException("请选择图片文件。");
+        var directory = Directory.CreateDirectory(Path.Combine(AppStoragePaths.DataDirectory, "covers"));
+        var name = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(uri.ToString()!)));
+        var path = Path.Combine(directory.FullName, name);
+        var temp = Path.Combine(directory.FullName, Path.GetRandomFileName());
         try
         {
-            using var source = Resolver.OpenInputStream(uri) ?? throw new IOException("Cannot open document.");
+            using var source = Resolver.OpenInputStream(uri) ?? throw new IOException("无法打开封面图片。");
             using (var output = File.Create(temp))
             {
                 var buffer = new byte[65536];
                 int read;
                 while ((read = source.Read(buffer)) > 0)
                 {
-                    token.ThrowIfCancellationRequested();
+                    if (output.Length + read > maxBytes)
+                        throw new IOException("封面图片不能超过 8 MB。");
                     output.Write(buffer, 0, read);
                 }
             }
-            if (modifiedMs > 0)
-                File.SetLastWriteTimeUtc(temp, DateTimeOffset.FromUnixTimeMilliseconds(modifiedMs).UtcDateTime);
             File.Move(temp, path, true);
             return path;
         }

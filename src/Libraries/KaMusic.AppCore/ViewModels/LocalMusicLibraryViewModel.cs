@@ -488,6 +488,16 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         if (song == null || SelectedPlaylist?.Type != PlaylistType.Local || song.LocalTrackId <= 0)
             return;
 
+        if (LocalMediaAccess.IsContentUri(song.LocalFilePath))
+        {
+            _toastManager.CreateToast()
+                .OfType(NotificationType.Warning)
+                .WithTitle("此音频文档为只读，无法写入嵌入封面。")
+                .Dismiss().After(TimeSpan.FromSeconds(3))
+                .Queue();
+            return;
+        }
+
         var coverPath = await _folderPickerService.PickSingleImageFileAsync("选择歌曲封面");
         if (string.IsNullOrWhiteSpace(coverPath))
             return;
@@ -1001,7 +1011,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             return imagePath;
         }
 
-        if (!System.IO.File.Exists(imagePath))
+        if (!LocalMediaAccess.Exists(imagePath))
             return defaultSource;
 
         return new Uri(imagePath).AbsoluteUri;
@@ -1014,11 +1024,11 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(coverPath, out _))
                 return coverPath;
 
-            if (System.IO.File.Exists(coverPath))
+            if (LocalMediaAccess.Exists(coverPath))
                 return new Uri(coverPath).AbsoluteUri;
         }
 
-        return string.IsNullOrWhiteSpace(localPath) || !System.IO.File.Exists(localPath)
+        return string.IsNullOrWhiteSpace(localPath) || !LocalMediaAccess.Exists(localPath)
             ? DefaultSongCover
             : LocalImageSourceHelper.BuildEmbeddedCoverSource(localPath);
     }

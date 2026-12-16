@@ -46,7 +46,7 @@ public sealed class PlaybackSourceResolver(
                 : PlaybackSourceResult.Remote(streamUrl, PlaybackSourceOrigin.Jellyfin);
         }
 
-        if (!string.IsNullOrWhiteSpace(localFilePath) && File.Exists(localFilePath))
+        if (!string.IsNullOrWhiteSpace(localFilePath) && LocalMediaAccess.Exists(localFilePath))
             return PlaybackSourceResult.Local(localFilePath);
 
         var sourceOrigin = song.PlaybackSource == SongPlaybackSource.UserCloud
