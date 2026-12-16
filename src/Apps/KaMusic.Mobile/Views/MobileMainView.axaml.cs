@@ -72,6 +72,7 @@ public partial class MobileMainView : UserControl
         shell.PropertyChanged += OnShellChanged;
         shell.Navigation.AttachStack(MainNavStack);
         ActivateTab(shell);
+        shell.OnMainViewAttached();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

@@ -351,12 +351,28 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     private void Notify(string title, NotificationType type) =>
         _toasts.CreateToast().OfType(type).WithTitle(title).Dismiss().After(TimeSpan.FromSeconds(3)).Queue();
 
+    [ObservableProperty] public partial bool AutoCheckUpdate { get; set; } = SettingsManager.Settings.AutoCheckUpdate;
+
+    partial void OnAutoCheckUpdateChanged(bool value)
+    {
+        SettingsManager.Settings.AutoCheckUpdate = value;
+        SettingsManager.Save();
+    }
+
     public string? UpdateMessage => _updates.UpdateMessage;
     public bool IsCheckingUpdate => _updates.IsCheckingUpdate;
     public bool IsDownloadingUpdate => _updates.IsDownloadingUpdate;
     public int DownloadProgress => _updates.DownloadProgress;
     public bool HasPendingInstallApk => _updates.HasPendingInstallApk;
     public bool CanOpenRelease => _updates.CanOpenRelease;
+
+    internal Task<UpdateCheckResult?> TryCheckForUpdatesOnStartupAsync() =>
+        !AutoCheckUpdate || _platform.SupportedAbis.Count == 0
+            ? Task.FromResult<UpdateCheckResult?>(null)
+            : CheckSilentlyAsync();
+
+    private async Task<UpdateCheckResult?> CheckSilentlyAsync() =>
+        await _updates.CheckForUpdatesSilentlyAsync();
 
     [RelayCommand] private Task CheckForUpdatesAsync() => _updates.CheckForUpdatesAsync(true);
     [RelayCommand] private Task ContinueInstallAsync() => _updates.ContinueInstallAsync();

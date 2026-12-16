@@ -65,6 +65,10 @@
         </v:VelaSettingsRow>
       </v:VelaSettingsGroup>
       <v:VelaSettingsGroup Header="关于">
+        <v:VelaSettingsRow Title="启动时自动检查更新" Description="启动应用时自动检查新版本">
+          <ToggleSwitch x:Name="AutoCheckUpdate" MinHeight="44" IsChecked="{Binding AutoCheckUpdate, Mode=TwoWay}"
+                        AutomationProperties.Name="启动时自动检查更新" />
+        </v:VelaSettingsRow>
         <v:VelaSettingsRow Title="KaMusic" Description="{Binding VersionText}" Icon="{StaticResource VelaIconInfo}">
           <Button Classes="secondary" Content="检查更新" Command="{Binding CheckForUpdatesCommand}" />
         </v:VelaSettingsRow>

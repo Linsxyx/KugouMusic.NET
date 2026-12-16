@@ -114,26 +114,6 @@
                     </StackPanel>
                   </Grid>
 
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding ShowCompactFmPreview}">
-                    <TextBlock Text="即将漫游" FontSize="12" Foreground="#BFFFFFFF" VerticalAlignment="Center" />
-                    <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
-                      <ItemsControl ItemsSource="{Binding UpcomingFmSongs}">
-                        <ItemsControl.ItemsPanel>
-                          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="vm:SongItem">
-                            <Button Classes="fm-pill" MaxWidth="148" FontWeight="Normal" Background="#0CFFFFFF" AutomationProperties.Name="{Binding DisplayTitle}"
-                                    Command="{Binding $parent[ItemsControl].((vm:DailyRecommendViewModel)DataContext).SelectPersonalFmSongCommand}"
-                                    CommandParameter="{Binding}">
-                              <TextBlock Classes="track" Text="{Binding DisplayTitle}" />
-                            </Button>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                      </ItemsControl>
-                    </ScrollViewer>
-                  </Grid>
-
                   <Button Classes="primary" Content="登录并开启漫游" Height="48" CornerRadius="24" HorizontalAlignment="Stretch"
                           IsVisible="{Binding ShowFmLoginState}" Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}" />
                   <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Height="48">

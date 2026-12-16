@@ -18,6 +18,7 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     private readonly ILoginInitializationService _login;
     private readonly MobilePage _searchPage;
     private int _accountVersion;
+    private bool _startupUpdateChecked;
 
     public MobileShellViewModel(
         IMobilePlatformServices platform, MobileNavigationService navigation,
@@ -111,6 +112,27 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         catch (Exception error)
         {
             Log.Error(error, "移动端初始化失败");
+        }
+    }
+
+    internal void OnMainViewAttached()
+    {
+        if (_startupUpdateChecked || Platform.IsHeadlessTest)
+            return;
+        _startupUpdateChecked = true;
+        _ = CheckForUpdatesOnStartupAsync();
+    }
+
+    internal async Task<UpdateCheckResult?> CheckForUpdatesOnStartupAsync()
+    {
+        try
+        {
+            return await Profile.Settings.TryCheckForUpdatesOnStartupAsync();
+        }
+        catch (Exception error)
+        {
+            Log.Warning(error, "启动自动检查更新失败");
+            return null;
         }
     }
 

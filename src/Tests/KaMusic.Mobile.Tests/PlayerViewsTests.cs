@@ -1133,7 +1133,7 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
-    public async Task RoamingFmTunesAndShowsOnlyUpcomingSongsAndTheCurrentTransport()
+    public async Task RoamingFmTunesAndShowsTheCurrentTransportWithoutUpcomingPreview()
     {
         using var host = new Host();
         var daily = host.View.Shell.DailyRecommend;
@@ -1168,13 +1168,14 @@ public sealed class PlayerViewsTests
         Assert.Equal(BitmapInterpolationMode.HighQuality, RenderOptions.GetBitmapInterpolationMode(artwork));
         daily.PersonalFmSongs.AddRange(songs.Skip(1));
         host.Layout();
-        Assert.Equal(songs[1..4], Upcoming());
+        Assert.Empty(Upcoming());
+        Assert.DoesNotContain(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "即将漫游");
         daily.PersonalFmSongs.RemoveAt(0);
         daily.CurrentFmPreviewSong = songs[1];
         daily.IsFmActive = true;
         host.Player.IsPlayingAudio = true;
         host.Layout();
-        Assert.Equal(songs[2..], Upcoming());
+        Assert.Empty(Upcoming());
         Assert.Equal(songs[1].DisplayTitle, fm.Get<TextBlock>("FmTitle").Text);
         Assert.Same(PlayerIcons.Pause, Assert.IsType<PathIcon>(VisiblePlay().Content).Data);
         Assert.True(fm.ButtonFor(daily.DislikePersonalFmCommand).IsEffectivelyVisible);
@@ -1216,12 +1217,16 @@ public sealed class PlayerViewsTests
         host.Click(retry);
         Assert.NotNull(shell.Discover.RetryTopCardsCommand.ExecutionTask);
         var song = host.SetTrack();
+        daily.PersonalFmSongs.Add(song);
+        daily.PersonalFmSongs.Add(new SongItem { Name = "一首非常长会超出胶囊控件宽度的即将漫游测试歌曲名", Singer = "测试歌手", Hash = "fm-upcoming" });
         daily.CurrentFmPreviewSong = song;
         daily.IsFmActive = true;
         shell.Player.CurrentLyricLine = new LyricLineViewModel { Content = "正在唱的这一句" };
         host.Layout();
         Assert.Equal(song.DisplayTitle, fm.Get<TextBlock>("FmTitle").Text);
         Assert.Equal(shell.Player.CurrentLyricLine.Content, fm.Get<TextBlock>("FmLyric").Text);
+        Assert.DoesNotContain(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "即将漫游");
+        Assert.DoesNotContain(fm.GetVisualDescendants().OfType<Button>(), b => b.Command == daily.SelectPersonalFmSongCommand);
         Assert.NotNull(fm.ButtonFor(daily.DislikePersonalFmCommand));
         Assert.NotNull(fm.ButtonFor(shell.Player.PlayNextCommand));
         Assert.NotNull(fm.ButtonFor(shell.Player.ToggleLikeCommand));

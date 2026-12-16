@@ -27,7 +27,13 @@ public sealed partial class MobileAppUpdateService(
     public partial string? PendingInstallApkPath { get; private set; }
     public bool HasPendingInstallApk => PendingInstallApkPath is not null;
 
-    public async Task<UpdateCheckResult> CheckForUpdatesAsync(bool showNoUpdateToast = false)
+    public Task<UpdateCheckResult> CheckForUpdatesAsync(bool showNoUpdateToast = false) =>
+        CheckForUpdatesCoreAsync(showNoUpdateToast, silent: false);
+
+    public Task<UpdateCheckResult> CheckForUpdatesSilentlyAsync() =>
+        CheckForUpdatesCoreAsync(showNoUpdateToast: false, silent: true);
+
+    private async Task<UpdateCheckResult> CheckForUpdatesCoreAsync(bool showNoUpdateToast, bool silent)
     {
         if (!_operation.Wait(0))
             return new(UpdateCheckState.Failed, "更新正在进行中。");
@@ -35,13 +41,21 @@ public sealed partial class MobileAppUpdateService(
         try
         {
             if (platform.SupportedAbis.Count == 0)
-                return Report(UpdateCheckState.Unsupported, "当前平台不支持 Android 更新。", showNoUpdateToast);
+                return silent
+                    ? new(UpdateCheckState.Unsupported, "当前平台不支持 Android 更新。")
+                    : Report(UpdateCheckState.Unsupported, "当前平台不支持 Android 更新。", showNoUpdateToast);
             if (!SemVersion.TryParse(platform.AppVersion, SemVersionStyles.AllowLowerV, out var current))
-                return Report(UpdateCheckState.Failed, "无法识别当前版本，请前往发布页查看。", showNoUpdateToast);
+                return silent
+                    ? new(UpdateCheckState.Failed, "无法识别当前版本，请前往发布页查看。")
+                    : Report(UpdateCheckState.Failed, "无法识别当前版本，请前往发布页查看。", showNoUpdateToast);
 
-            CanOpenRelease = false;
-            IsCheckingUpdate = true;
-            UpdateMessage = "正在检查更新…";
+            if (!silent)
+            {
+                CanOpenRelease = false;
+                IsCheckingUpdate = true;
+                UpdateMessage = "正在检查更新…";
+            }
+
             MobileRelease? release;
             try
             {
@@ -53,16 +67,22 @@ public sealed partial class MobileAppUpdateService(
             catch (Exception ex)
             {
                 Log.Warning(ex, "检查 GitHub Releases 失败");
-                return Report(UpdateCheckState.Failed, "检查更新失败，请稍后重试或在浏览器中查看。", showNoUpdateToast);
+                return silent
+                    ? new(UpdateCheckState.Failed, "检查更新失败，请稍后重试或在浏览器中查看。")
+                    : Report(UpdateCheckState.Failed, "检查更新失败，请稍后重试或在浏览器中查看。", showNoUpdateToast);
             }
             finally
             {
-                IsCheckingUpdate = false;
+                if (!silent)
+                    IsCheckingUpdate = false;
             }
 
             if (release is null)
-                return Report(UpdateCheckState.Current, "暂无适用于此设备的 Android 更新。", showNoUpdateToast);
+                return silent
+                    ? new(UpdateCheckState.Current, "暂无适用于此设备的 Android 更新。")
+                    : Report(UpdateCheckState.Current, "暂无适用于此设备的 Android 更新。", showNoUpdateToast);
 
+            CanOpenRelease = false;
             _releaseUrl = release.HtmlUrl;
             UpdateMessage = $"发现新版本 {release.TagName}";
             var choice = await PromptAsync(current, release);

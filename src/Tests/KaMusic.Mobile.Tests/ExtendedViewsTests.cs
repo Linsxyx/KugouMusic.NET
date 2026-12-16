@@ -551,6 +551,15 @@ public sealed class ExtendedViewsTests
         Assert.Equal(settings.ChannelMode.Mode, SettingsManager.Settings.AudioChannelMode);
         await settings.CheckForUpdatesCommand.ExecuteAsync(null);
         Assert.False(string.IsNullOrWhiteSpace(settings.UpdateMessage));
+        var autoCheckUpdate = page.FindControl<ToggleSwitch>("AutoCheckUpdate")!;
+        Assert.True(settings.AutoCheckUpdate);
+        Assert.True(autoCheckUpdate.IsChecked);
+        Assert.True(SettingsManager.Settings.AutoCheckUpdate);
+        autoCheckUpdate.IsChecked = false;
+        host.Layout();
+        Assert.False(settings.AutoCheckUpdate);
+        Assert.False(SettingsManager.Settings.AutoCheckUpdate);
+        Assert.Null(await host.Shell.CheckForUpdatesOnStartupAsync());
 
         Assert.True(host.Shell.Platform.IsHeadlessTest);
         var images = Directory.CreateDirectory(BoundedDiskCachedWebImageLoader.DefaultCacheDirectory);
@@ -577,6 +586,10 @@ public sealed class ExtendedViewsTests
         File.Delete(analysis);
         Assert.Equal("0 B", settings.AudioCacheSize);
         host.Layout();
+
+        host.Restart();
+        Assert.False(host.Profile.Settings.AutoCheckUpdate);
+        Assert.False(SettingsManager.Settings.AutoCheckUpdate);
     }
 
     private sealed class Host : IDisposable

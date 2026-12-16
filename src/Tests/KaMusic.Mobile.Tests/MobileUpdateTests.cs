@@ -218,6 +218,32 @@ public sealed class MobileUpdateTests
         Assert.False(host.Service.CanOpenRelease);
     }
 
+    [AvaloniaFact]
+    public async Task SilentStartupCheckStaysQuietOnFailureOrCurrentAndPromptsWhenAvailable()
+    {
+        using var failed = new Host();
+        failed.Http.Status = HttpStatusCode.ServiceUnavailable;
+        Assert.Equal(UpdateCheckState.Failed, (await failed.Service.CheckForUpdatesSilentlyAsync()).State);
+        Assert.Null(failed.Service.UpdateMessage);
+        Assert.False(failed.Service.CanOpenRelease);
+        Assert.False(failed.Service.IsCheckingUpdate);
+        Assert.False(failed.Dialog.IsDialogOpen);
+
+        using var current = new Host(Release("v5.0.3", [Arm64]));
+        Assert.Equal(UpdateCheckState.Current, (await current.Service.CheckForUpdatesSilentlyAsync()).State);
+        Assert.Null(current.Service.UpdateMessage);
+        Assert.False(current.Service.CanOpenRelease);
+        Assert.False(current.Dialog.IsDialogOpen);
+
+        using var available = new Host(Release("v5.0.6", [Arm64]));
+        var check = available.Service.CheckForUpdatesSilentlyAsync();
+        available.Layout();
+        Assert.True(available.Dialog.IsDialogOpen);
+        Assert.Equal("发现新版本 v5.0.6", available.Service.UpdateMessage);
+        available.Click("稍后");
+        Assert.Equal(UpdateCheckState.Available, (await check).State);
+    }
+
     private sealed class PausedStream(byte[] bytes) : MemoryStream(bytes)
     {
         public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
