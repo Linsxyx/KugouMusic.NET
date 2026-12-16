@@ -12,6 +12,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using KaMusic.Mobile.Controls.Core;
+using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views;
@@ -430,9 +431,8 @@ public sealed class CoreViewsTests
             using var singer = new SingerTestTransport(null, null, "http://img.kugou.com/{size}/cover.jpg").CreateSinger();
             host.Shell.Navigation.PushPage(singer);
             var view = host.Check<MobileSingerView>(singer);
-            var header = Assert.Single(view.GetVisualDescendants().OfType<MobileMediaInfo>(), info => info.Classes.Contains("avatar"));
-            Assert.Equal(url, header.Artwork);
-            var image = Assert.Single(header.GetVisualDescendants().OfType<Image>());
+            Assert.Equal(url, singer.SingerAvatar);
+            var image = view.GetControl<Image>("HeroImage");
             Assert.Equal(Stretch.UniformToFill, image.Stretch);
             for (var i = 0; i < 100 && image.Source is null; i++)
             {
@@ -440,10 +440,11 @@ public sealed class CoreViewsTests
                 host.Layout();
             }
             Assert.NotNull(image.Source);
-            Assert.Equal(new Size(96, 96), image.Bounds.Size);
+            Assert.Same(image.Source, Assert.Single(view.GetVisualDescendants().OfType<AmbientCover>()).Artwork);
             var frame = Assert.IsType<Border>(image.Parent);
+            Assert.Equal(new Size(112, 112), frame.Bounds.Size);
             Assert.True(frame.ClipToBounds);
-            Assert.True(frame.CornerRadius.TopLeft >= image.Bounds.Width / 2);
+            Assert.Equal(new CornerRadius(56), frame.CornerRadius);
         }
         finally
         {
@@ -453,21 +454,158 @@ public sealed class CoreViewsTests
     }
 
     [AvaloniaFact]
+    public void SingerActionsUseTheFilteredQueueAndLeaveTheSourceInOrder()
+    {
+        using var host = new Host();
+        using var singer = new SingerTestTransport(null).CreateSinger();
+        var songs = Enumerable.Range(1, 100).Select(Track).ToArray();
+        songs[0].AlbumName = songs[2].AlbumName = "Ocean";
+        singer.Songs.AddRange(songs);
+        host.Shell.Navigation.PushPage(singer);
+        var view = host.Check<MobileSingerView>(singer);
+        var tracks = view.GetControl<MobileTrackList>("Tracks");
+        Assert.Contains("immersive", tracks.Classes);
+        Assert.Equal(100, tracks.PageSize);
+        Assert.Same(singer.LoadMoreCommand, tracks.LoadMoreCommand);
+        Assert.Equal(38, view.GetControl<Button>("Shuffle").Bounds.Height);
+        var scroll = tracks.GetControl<ScrollViewer>("Scroller");
+        scroll.Offset = new Vector(0, 350);
+        host.Layout();
+        Assert.True(view.GetControl<Border>("HeroCover").TranslatePoint(default, view)!.Value.Y < 0);
+        host.Tap(view.GetControl<Button>("Search"));
+        var query = view.GetControl<TextBox>("SongQuery");
+        Assert.True(query.IsVisible);
+        query.Text = " ocean ";
+        host.Layout();
+        Assert.Equal(0, scroll.Offset.Y);
+        Assert.Equal([songs[0], songs[2]], tracks.Songs);
+        Assert.Contains(host.Visible<TextBlock>(), text => text.Text == "2 首");
+        Assert.Contains(host.Visible<Button>(), button => button.Command == singer.LoadMoreCommand);
+        host.Tap(view.GetControl<Button>("PlayAll"));
+        Assert.Equal([songs[0], songs[2]], host.Shell.Player.DisplayPlaybackQueue);
+        songs[1].AlbumName = "Ocean";
+        singer.Songs.Add(new SongItem { AlbumName = "Ocean", Name = "新歌", Hash = "more" });
+        host.Layout();
+        Assert.Equal(4, tracks.Songs!.Count);
+        host.Tap(view.GetControl<Button>("Shuffle"));
+        Assert.Equal(tracks.Songs.OrderBy(s => s.Hash), host.Shell.Player.DisplayPlaybackQueue.OrderBy(s => s.Hash));
+        Assert.Equal(songs, singer.Songs.Take(songs.Length));
+        host.Tap(view.GetControl<Button>("Batch"));
+        var list = Assert.Single(host.Visible<ListBox>(), box => box.DataContext is SongBatchActionDialogViewModel);
+        Assert.Equal(4, list.ItemCount);
+    }
+
+    [AvaloniaFact]
+    public void SingerTabsAndMenuSwitchSortAndBackReturnsToThePreviousPage()
+    {
+        using var host = new Host();
+        using var singer = new SingerTestTransport(null, "", "").CreateSinger();
+        host.Shell.Navigation.PushPage(singer);
+        var view = host.Check<MobileSingerView>(singer);
+        var tabs = view.GetControl<VelaSegmentedControl>("SingerTabs");
+        Assert.Equal("热门", tabs.SelectedItem);
+        host.Tap(tabs.ContainerFromIndex(1)!);
+        Assert.Equal("最新", singer.CurrentSortText);
+        Assert.False(singer.IsHotSort);
+        host.Tap(view.GetControl<Button>("More"));
+        var menu = Assert.Single(host.Visible<VelaActionSheet>());
+        Assert.Equal(["热门", "最新", "专辑", "批量管理"], menu.Items.Select(item => item.Title));
+        Assert.Equal("最新", Assert.Single(menu.Items, item => item.Icon == PlayerIcons.Check).Title);
+        host.Tap(Assert.Single(menu.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "热门"));
+        Assert.True(singer.IsHotSort);
+        Assert.Equal("热门", tabs.SelectedItem);
+        host.Tap(view.GetControl<Button>("Back"));
+        Assert.Same(host.Shell.Discover, host.Shell.Navigation.CurrentPage);
+    }
+
+    [AvaloniaFact]
+    public void SingerTabsShareOneScrollerAndKeepLastActionsAboveTheMiniPlayer()
+    {
+        using var host = new Host();
+        var main = Assert.IsType<MobileMainView>(host.Window.Content);
+        VelaSafeArea.SetSimulatedInsets(main, new Thickness(0, 45, 0, 34));
+        host.Shell.Player.CurrentPlayingSong = Track(1);
+        using var singer = new SingerTestTransport(null).CreateSinger();
+        singer.Songs.AddRange(Enumerable.Range(1, 100).Select(Track));
+        singer.Albums.AddRange(Enumerable.Range(1, 50).Select(i =>
+            new SingerAlbumItem(i, $"专辑 {i}", "测试歌手", "", "歌手", 1)));
+        host.Shell.Navigation.PushPage(singer);
+        var view = host.Check<MobileSingerView>(singer);
+        var scroll = view.GetControl<MobileTrackList>("Tracks").GetControl<ScrollViewer>("Scroller");
+        var mini = Assert.IsAssignableFrom<Control>(main.GetControl<VelaExpandableSheet>("PlayerSheet").CollapsedContent);
+        CheckLastButton(singer.LoadMoreCommand);
+        scroll.ScrollToHome();
+        host.Layout();
+        host.Tap(view.GetControl<VelaSegmentedControl>("SingerTabs").ContainerFromIndex(2)!);
+        CheckLastButton(singer.LoadMoreAlbumsCommand);
+
+        void CheckLastButton(System.Windows.Input.ICommand command)
+        {
+            scroll.ScrollToEnd();
+            host.Layout();
+            var button = Assert.Single(host.Visible<Button>(), button => button.Command == command);
+            var bottom = button.TranslatePoint(new Point(0, button.Bounds.Height), main)!.Value.Y;
+            Assert.InRange(bottom, 1, mini.TranslatePoint(default, main)!.Value.Y - 8);
+        }
+    }
+
+    [AvaloniaFact]
     public void SingerAlbumsOpenAndReturnToTheBrowser()
     {
         using var host = new Host();
         using var singer = host.Root.Singers.Create("1", "测试歌手");
         singer.Albums.Add(new SingerAlbumItem(17, "山与海", "测试歌手", "", "首张专辑", 1));
+        singer.Albums.Add(new SingerAlbumItem(18, "回声", "测试歌手", "", "第二张专辑", 1));
         host.Shell.Navigation.PushPage(singer);
         var view = host.Check<MobileSingerView>(singer);
         var tabs = view.FindControl<VelaSegmentedControl>("SingerTabs")!;
         host.Tap(tabs.ContainerFromIndex(2)!);
         Assert.True(singer.IsAlbumBrowserVisible);
+        Assert.False(view.GetControl<Button>("PlayAll").IsEffectivelyVisible);
+        Assert.Empty(host.Visible<MobileSongRow>());
+        var cards = host.Visible<MobilePlaylistCard>().ToArray();
+        Assert.Equal(2, cards.Length);
+        Assert.Equal(cards[0].Bounds.Width, cards[1].Bounds.Width, 1);
+        host.Tap(view.GetControl<Button>("Search"));
+        var query = view.GetControl<TextBox>("SongQuery");
+        query.Text = "未收录";
+        host.Layout();
+        Assert.True(view.GetControl<VelaEmptyState>("EmptyAlbums").IsEffectivelyVisible);
+        query.Text = "山与海";
+        host.Layout();
         host.Tap(Assert.Single(host.Visible<MobilePlaylistCard>()));
         Assert.True(singer.IsAlbumDetailVisible);
-        Assert.Equal("山与海", singer.AlbumDetailTitle);
-        host.Tap(host.Visible<Button>().Single(button => button.Command == singer.BackToAlbumsCommand));
+        var detail = host.Check<MobileCollectionDetailView>(singer);
+        var model = Assert.IsType<MobilePlaylistDetail>(detail.GetControl<Grid>("Detail").DataContext);
+        Assert.Equal("山与海", model.Title);
+        Assert.Equal("首张专辑", model.Subtitle);
+        Assert.Same(singer.CollectAlbumCommand, model.Collect);
+        Assert.Equal("收藏专辑", model.CollectLabel);
+        var tracks = detail.GetControl<MobileTrackList>("Tracks");
+        Assert.Same(singer.AlbumSongs, tracks.Songs);
+        Assert.Same(singer.LoadMoreAlbumSongsCommand, tracks.LoadMoreCommand);
+        Assert.Equal(50, tracks.PageSize);
+        singer.IsLoadingAlbumSongs = true;
+        singer.AlbumDetailTitle = "更新后的标题";
+        singer.AlbumDetailSubTitle = "更新后的介绍";
+        singer.AlbumDetailCover = "avares://KaMusic.AppCore/Assets/LikeList.jpg";
+        host.Layout();
+        Assert.Contains(host.Visible<TextBlock>(), text => text.Text == singer.AlbumDetailTitle);
+        Assert.Contains(host.Visible<TextBlock>(), text => text.Text == singer.AlbumDetailSubTitle);
+        Assert.Equal(singer.AlbumDetailCover, model.Artwork);
+        Assert.True(tracks.IsLoading);
+        singer.IsLoadingMoreAlbumSongs = true;
+        singer.IsLoadingAlbumSongs = false;
+        Assert.True(tracks.IsLoading);
+        singer.IsLoadingMoreAlbumSongs = false;
+        Assert.False(tracks.IsLoading);
+        host.Tap(detail.GetControl<Button>("Back"));
         Assert.True(singer.IsAlbumBrowserVisible);
+        Assert.Same(view, host.Check<MobileSingerView>(singer));
+        Assert.Equal("专辑", tabs.SelectedItem);
+        Assert.Equal("山与海", Assert.Single(host.Visible<MobilePlaylistCard>()).Title);
+        host.Tap(view.GetControl<Button>("Search"));
+        Assert.Equal(2, host.Visible<MobilePlaylistCard>().Count());
     }
 
     [AvaloniaFact]
@@ -524,6 +662,7 @@ public sealed class CoreViewsTests
 
     [AvaloniaTheory]
     [InlineData("search")]
+    [InlineData("singer")]
     [InlineData("daily")]
     [InlineData("cloud")]
     public async Task TappingSecondSongReplacesPreviousQueueWithTheFullList(string page)
@@ -534,6 +673,11 @@ public sealed class CoreViewsTests
         var songs = new[] { Track(1), probe.Song, Track(3) };
         switch (page)
         {
+            case "singer":
+                var singer = new SingerTestTransport(null).CreateSinger();
+                singer.Songs.AddRange(songs);
+                shell.Navigation.NavigateTransient(singer);
+                break;
             case "search":
                 shell.Search.Songs.AddRange(songs);
                 shell.OpenSearchCommand.Execute(null);

@@ -49,14 +49,16 @@ public partial class MobileCollectionDetailView : UserControl
             LocateSong();
         }
         source.PropertyChanged += OnSourceChanged;
-        _model.RefreshLoading();
+        _model.Refresh();
     }
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(DiscoverViewModel.IsLoadingMoreSongs) or nameof(RankViewModel.IsLoadingMore)
-            or nameof(OnlineCollectionDetailViewModel.IsLoading))
-            _model?.RefreshLoading();
+            or nameof(OnlineCollectionDetailViewModel.IsLoading) or nameof(SingerViewModel.IsLoadingAlbumSongs)
+            or nameof(SingerViewModel.IsLoadingMoreAlbumSongs) or nameof(SingerViewModel.AlbumDetailTitle)
+            or nameof(SingerViewModel.AlbumDetailSubTitle) or nameof(SingerViewModel.AlbumDetailCover))
+            _model?.Refresh();
         else if (e.PropertyName == nameof(LocalMusicLibraryViewModel.PendingSongLocateRequest))
             LocateSong();
     }
@@ -87,30 +89,6 @@ public partial class MobileCollectionDetailView : UserControl
         Tracks.EmptyTitle = string.IsNullOrWhiteSpace(SongQuery.Text) ? "暂无歌曲" : "暂无匹配的歌曲";
     }
 
-    private async void PlayAllSongs(object? sender, RoutedEventArgs e)
-    {
-        if (Shell is { } shell && Tracks.Songs is { Count: > 0 } songs)
-            await shell.Player.ReplacePlaybackQueueAsync(songs.ToArray());
-    }
-
-    private async void ShuffleAll(object? sender, RoutedEventArgs e)
-    {
-        if (Shell is { } shell && Tracks.Songs is { Count: > 0 } songs)
-        {
-            var queue = songs.ToArray();
-            Random.Shared.Shuffle(queue);
-            await shell.Player.ReplacePlaybackQueueAsync(queue);
-        }
-    }
-
-    private void ShowBatch(object? sender, RoutedEventArgs e) => BatchSongs();
-
-    private async void BatchSongs()
-    {
-        if (Shell is { } shell && Tracks.Songs is { Count: > 0 } songs)
-            await shell.SongInteractions.ShowBatchActionsAsync(songs);
-    }
-
     private static IEnumerable<VelaActionSheetItem> SortActions(MobilePlaylistDetail model) =>
         model.SortOptions.Select(option => new VelaActionSheetItem
         {
@@ -133,7 +111,7 @@ public partial class MobileCollectionDetailView : UserControl
             actions.Add(new() { Title = model.CollectLabel, IsEnabled = collect.CanExecute(null), OnClick = () => collect.Execute(null) });
         if (model.AddFiles is { } add)
             actions.Add(new() { Title = "添加歌曲", IsEnabled = add.CanExecute(null), OnClick = () => add.Execute(null) });
-        actions.Add(new() { Title = "批量管理", IsEnabled = Tracks.Songs?.Count > 0, OnClick = BatchSongs });
+        actions.Add(new() { Title = "批量管理", IsEnabled = Tracks.Songs?.Count > 0, Command = Tracks.ShowBatchCommand });
         Shell?.ActionSheets.ShowActionSheet(actions);
     }
 }

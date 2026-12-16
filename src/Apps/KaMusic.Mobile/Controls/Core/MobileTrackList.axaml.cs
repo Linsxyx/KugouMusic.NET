@@ -2,8 +2,8 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
-using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using KaMusic.Mobile.Views;
 using KugouAvaloniaPlayer.ViewModels;
 
@@ -61,13 +61,24 @@ public partial class MobileTrackList : UserControl
 
     public MobileTrackList() => InitializeComponent();
 
-    private async void PlayAll(object? sender, RoutedEventArgs e)
+    [RelayCommand]
+    private Task PlayAllAsync() => ReplaceQueueAsync(shuffle: false);
+
+    [RelayCommand]
+    private Task ShuffleAsync() => ReplaceQueueAsync(shuffle: true);
+
+    private async Task ReplaceQueueAsync(bool shuffle)
     {
-        if (Songs is { Count: > 0 } songs && this.FindAncestorOfType<MobileMainView>() is { } view)
-            await view.Shell.Player.ReplacePlaybackQueueAsync(songs);
+        if (Songs is not { Count: > 0 } songs || this.FindAncestorOfType<MobileMainView>() is not { } view)
+            return;
+        var queue = songs.ToArray();
+        if (shuffle)
+            Random.Shared.Shuffle(queue);
+        await view.Shell.Player.ReplacePlaybackQueueAsync(queue);
     }
 
-    private async void ShowBatch(object? sender, RoutedEventArgs e)
+    [RelayCommand]
+    private async Task ShowBatchAsync()
     {
         if (Songs is { Count: > 0 } songs && this.FindAncestorOfType<MobileMainView>() is { } view)
             await view.Shell.SongInteractions.ShowBatchActionsAsync(songs);

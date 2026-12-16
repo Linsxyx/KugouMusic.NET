@@ -43,9 +43,6 @@
       <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
       <Setter Property="BorderThickness" Value="0,1,0,0" />
     </Style>
-    <Style Selector="v|VelaAvatar.guest">
-      <Setter Property="Initials" Value="♪" />
-    </Style>
     <Style Selector="Button.shortcut">
       <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
       <Setter Property="Padding" Value="2,0" />
@@ -94,7 +91,13 @@
           <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="8">
             <Image x:Name="Portrait" Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
                    images:ImageLoader.Source="{Binding UserAvatar}" />
-            <v:VelaAvatar Classes.guest="{Binding !IsLoggedIn}" DisplayName="{Binding UserName}" Size="XLarge"
+            <Border x:Name="GuestAvatar" IsVisible="{Binding !IsLoggedIn}" Width="64" Height="64" CornerRadius="32"
+                    Background="{DynamicResource VelaAccentSubtleBrush}" BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                    BorderThickness="1">
+              <PathIcon Width="27" Height="30" Data="{x:Static icons:MobileIcons.MusicNote}"
+                        Foreground="{DynamicResource VelaAccentBrush}" />
+            </Border>
+            <v:VelaAvatar IsVisible="{Binding IsLoggedIn}" DisplayName="{Binding UserName}" Size="XLarge"
                           Width="64" Height="64" Tone="Accent" Source="{Binding #Portrait.Source}" />
             <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
               <TextBlock FontSize="21" FontWeight="Bold" Text="{Binding UserName}" TextTrimming="CharacterEllipsis" />

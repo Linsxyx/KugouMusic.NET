@@ -36,7 +36,7 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
     private IReadOnlyList<PageViewModelBase> _tabs = [];
     private VelaNavigationStack? _stack;
     private PageViewModelBase? _observed;
-    internal bool IsImmersive => CurrentPage is PlaylistPage or OnlineCollectionDetailViewModel;
+    internal bool IsImmersive => CurrentPage is PlaylistPage or OnlineCollectionDetailViewModel or SingerViewModel;
 
     public int SelectedTabIndex { get; private set; }
     public PageViewModelBase? CurrentPage => CanGoBack ? _details[^1].Page : _tabs.ElementAtOrDefault(SelectedTabIndex);
@@ -118,7 +118,7 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
     {
         if (page is PlaylistPage playlist)
             return new MobileCollectionDetailView { DataContext = playlist.Source };
-        if (page is OnlineCollectionDetailViewModel)
+        if (page is OnlineCollectionDetailViewModel or SingerViewModel)
             return MobileViewLocator.Create(page);
 
         var bar = new VelaNavigationBar
@@ -176,7 +176,8 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(DiscoverViewModel.IsShowingSongs) && ReferenceEquals(sender, _observed))
+        if (ReferenceEquals(sender, _observed) &&
+            e.PropertyName is nameof(DiscoverViewModel.IsShowingSongs) or nameof(SingerViewModel.IsAlbumDetailVisible))
             SyncPlaylist();
     }
 
@@ -197,6 +198,7 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
         DiscoverTagViewModel { IsShowingSongs: true } tags => tags.GoBackCommand,
         RankViewModel { IsShowingSongs: true } rank => rank.GoBackCommand,
         LocalMusicLibraryViewModel { IsShowingSongs: true } local => local.BackFromPlaylistCommand,
+        SingerViewModel { IsAlbumDetailVisible: true } singer => singer.BackToAlbumsCommand,
         _ => null
     };
 
@@ -219,7 +221,7 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
         if (count < 0 || count >= _details.Count)
             return false;
         // Unsubscribe before resetting the source. Its command synchronously
-        // changes IsShowingSongs, and must never pop the page underneath.
+        // changes the detail visibility and must never pop the page underneath.
         StopObserving();
         while (_details.Count > count)
         {

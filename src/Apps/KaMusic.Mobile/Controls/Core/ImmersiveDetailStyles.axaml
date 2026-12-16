@@ -1,0 +1,45 @@
+<Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <Styles.Resources>
+    <StreamGeometry x:Key="BatchIcon">M1 4H21V6H1ZM1 11H14V13H1ZM1 18H10V20H1ZM12 18L13.5 16.5L16.5 19.5L22 13.5L23.5 15L16.5 22.5Z</StreamGeometry>
+    <LinearGradientBrush x:Key="DetailScrim" StartPoint="0%,0%" EndPoint="24%,100%">
+      <GradientStop Color="#A70F0C20" Offset="0" />
+      <GradientStop Color="#89141124" Offset="0.58" />
+      <GradientStop Color="#9B151123" Offset="1" />
+    </LinearGradientBrush>
+  </Styles.Resources>
+  <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
+  <Style Selector="Button.tool">
+    <Setter Property="Width" Value="44" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="MinWidth" Value="44" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+  <Style Selector="Button.overlay PathIcon">
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="Button.pill">
+    <Setter Property="Height" Value="38" />
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="Background" Value="#26FFFFFF" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Margin" Value="5,0" />
+  </Style>
+  <Style Selector="Button.pill StackPanel">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Orientation" Value="Horizontal" />
+    <Setter Property="Spacing" Value="6" />
+  </Style>
+  <Style Selector="Button.pill TextBlock">
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.pill PathIcon">
+    <Setter Property="Width" Value="16" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
+</Styles>

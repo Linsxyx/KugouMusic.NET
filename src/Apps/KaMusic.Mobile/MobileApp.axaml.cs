@@ -10,6 +10,7 @@ using KaMusic.Mobile.Views;
 using KuGou.Net.Infrastructure.Http;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.ViewModels;
 using Pure.DI;
 using Serilog;
 using Serilog.Extensions.Logging;
@@ -94,6 +95,7 @@ public partial class MobileApp : Application
             var owned = _provider.CreateRoot(_logging, Dispatcher.UIThread, _platform);
             _owned = owned;
             var root = owned.Value;
+            root.ShellViewModel.Navigation.CurrentPageChanged += OnPageChanged;
             root.MediaSession.Initialize(null, root.ShellViewModel.Player);
             if (!_platform.IsHeadlessTest)
                 _ = root.ShellViewModel.InitializeAsync();
@@ -109,18 +111,21 @@ public partial class MobileApp : Application
     public MobileMainView CreateMainView() =>
         new() { DataContext = EnsureRootInitialized().ShellViewModel };
 
-    // The player and immersive collection headers keep a dark scrim in both themes.
+    // The player and immersive headers keep a dark scrim in both themes.
     public void SyncSystemBars() => _platform.SyncSystemBars(
         ActualThemeVariant == ThemeVariant.Dark || _owned?.Value.ShellViewModel is
             { IsNowPlayingExpanded: true } or { Navigation.IsImmersive: true });
 
     private void OnThemeChanged(object? sender, EventArgs e) => SyncSystemBars();
+    private void OnPageChanged(PageViewModelBase? page) => SyncSystemBars();
 
     public void Shutdown()
     {
         if (_logging is null)
             return;
         ActualThemeVariantChanged -= OnThemeChanged;
+        if (_owned is { } owned)
+            owned.Value.ShellViewModel.Navigation.CurrentPageChanged -= OnPageChanged;
         _owned?.Value.MediaSession.Shutdown();
         _owned?.Dispose();
         _owned = null;

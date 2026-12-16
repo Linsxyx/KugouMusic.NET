@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using KaMusic.Mobile.Controls;
 using KaMusic.Mobile.Controls.Core;
 using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.ViewModels;
@@ -66,9 +67,14 @@ public sealed class ExtendedViewsTests
         Assert.Equal(0, portrait.Opacity);
         Assert.Equal(1, portrait.Width);
         Assert.Equal(1, portrait.Height);
-        var avatar = Assert.Single(page.GetVisualDescendants().OfType<VelaAvatar>());
-        Assert.Equal(new Size(64, 64), avatar.Bounds.Size);
-        Assert.Equal(profile.UserName, avatar.DisplayName);
+        var guest = page.GetControl<Border>("GuestAvatar");
+        Assert.Equal(new Size(64, 64), guest.Bounds.Size);
+        Assert.Equal(new CornerRadius(32), guest.CornerRadius);
+        var note = Assert.IsType<PathIcon>(guest.Child);
+        Assert.True(note.IsEffectivelyVisible);
+        Assert.Same(MobileIcons.MusicNote, note.Data);
+        Assert.DoesNotContain(page.GetVisualDescendants().OfType<TextBlock>(), text => text.Text?.Contains('♪') == true);
+        Assert.False(Assert.Single(page.GetVisualDescendants().OfType<VelaAvatar>()).IsEffectivelyVisible);
         Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), text =>
             text.IsEffectivelyVisible && text.Text == "登录同步歌单、听歌记录与云盘");
         Assert.False(page.GetControl<ItemsControl>("RecentSongs").IsEffectivelyVisible);
@@ -177,6 +183,12 @@ public sealed class ExtendedViewsTests
             history.CloudGradeBadgeText = "Lv.8 · 云端 320 小时";
             host.Layout();
             var page = host.Find<MobileProfileView>();
+            Assert.False(page.GetControl<Border>("GuestAvatar").IsEffectivelyVisible);
+            var avatar = Assert.Single(page.GetVisualDescendants().OfType<VelaAvatar>());
+            Assert.True(avatar.IsEffectivelyVisible);
+            Assert.Equal(new Size(64, 64), avatar.Bounds.Size);
+            Assert.Equal(host.Profile.UserName, avatar.DisplayName);
+            Assert.Same(page.GetControl<Image>("Portrait").Source, avatar.Source);
             Assert.Contains(page.GetVisualDescendants().OfType<VelaBadge>(), badge =>
                 badge.IsEffectivelyVisible && Equals(history.CloudGradeBadgeText, badge.Content));
             var recent = page.GetControl<ItemsControl>("RecentSongs");

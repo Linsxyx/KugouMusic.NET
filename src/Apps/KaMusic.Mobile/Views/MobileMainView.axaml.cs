@@ -110,10 +110,7 @@ public partial class MobileMainView : UserControl
     private void OnShellChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(Shell.SelectedTabIndex) && _attached is { } shell)
-        {
             ActivateTab(shell);
-            (Application.Current as MobileApp)?.SyncSystemBars();
-        }
         else if (e.PropertyName == nameof(Shell.HasActiveTrack))
             UpdateChromeInsets();
         else if (e.PropertyName == nameof(Shell.IsNowPlayingExpanded))

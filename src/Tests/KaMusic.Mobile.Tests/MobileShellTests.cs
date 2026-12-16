@@ -151,6 +151,68 @@ public sealed class MobileShellTests
     }
 
     [AvaloniaFact]
+    public async Task SingerAlbumBackAndSwipePreserveTheSingerAndRestoreSystemBarsOnExit()
+    {
+        using var host = new Host();
+        var navigation = host.Shell.Navigation;
+        var platform = Assert.IsType<MobileTestApp.TestPlatform>(host.Shell.Platform);
+        host.App.RequestedThemeVariant = ThemeVariant.Light;
+        host.Shell.OpenSearchCommand.Execute(null);
+        var previous = navigation.CurrentPage;
+        Assert.False(navigation.IsImmersive);
+        Assert.False(platform.DarkSystemBarBackground);
+        host.Shell.Search.OpenSingerCommand.Execute(new SearchAuthorItem { AuthorId = 42, Name = "测试歌手" });
+        var singer = Assert.IsType<SingerViewModel>(navigation.CurrentPage);
+        var album = new SingerAlbumItem(17, "山与海", "测试歌手", "", "首张专辑", 42);
+        singer.Albums.Add(album);
+        singer.CurrentSortText = "专辑";
+        host.Layout();
+        var stack = host.Get<VelaNavigationStack>("MainNavStack");
+        Assert.IsType<MobileSingerView>(stack.CurrentContent);
+        Assert.True(navigation.IsImmersive);
+        Assert.True(platform.DarkSystemBarBackground);
+        Assert.Equal(3, stack.Depth);
+        foreach (var gesture in new[] { "swipe", "model", "back" })
+        {
+            await singer.OpenAlbumCommand.ExecuteAsync(album);
+            if (gesture == "back")
+            {
+                host.Recreate();
+                stack = host.Get<VelaNavigationStack>("MainNavStack");
+            }
+            host.Layout();
+            Assert.Same(singer, Assert.IsType<PlaylistPage>(navigation.CurrentPage).Source);
+            Assert.True(navigation.IsImmersive);
+            Assert.True(platform.DarkSystemBarBackground);
+            Assert.Equal(4, stack.Depth);
+            Assert.Same(singer, Assert.IsType<MobileCollectionDetailView>(stack.CurrentContent).DataContext);
+            if (gesture == "swipe")
+            {
+                using var finger = host.Window.TouchBegin(new Point(6, 116));
+                host.Window.TouchMove(finger, new Point(246, 116));
+                host.Window.TouchEnd(finger, new Point(246, 116));
+            }
+            else if (gesture == "model")
+                singer.BackToAlbumsCommand.Execute(null);
+            else
+                Assert.True(host.Back());
+            host.Layout();
+            Assert.Equal(3, stack.Depth);
+            Assert.Same(singer, navigation.CurrentPage);
+            Assert.False(singer.IsAlbumDetailVisible);
+            Assert.True(singer.IsAlbumBrowserVisible);
+            var view = Assert.IsType<MobileSingerView>(stack.CurrentContent);
+            Assert.Equal("专辑", view.GetControl<VelaSegmentedControl>("SingerTabs").SelectedItem);
+            Assert.True(platform.DarkSystemBarBackground);
+        }
+        Assert.True(host.Back());
+        Assert.Same(previous, navigation.CurrentPage);
+        Assert.False(navigation.IsImmersive);
+        Assert.False(platform.DarkSystemBarBackground);
+        Assert.True(Assert.Single(host.View.GetVisualDescendants().OfType<MobileSearchView>()).IsEffectivelyVisible);
+    }
+
+    [AvaloniaFact]
     public async Task TagRankAndLocalReturnToTheirOwnListAndSearchCollectionsReturnToSearch()
     {
         using var host = new Host();
@@ -637,7 +699,7 @@ public sealed class MobileShellTests
             host.Layout();
             var content = Assert.Single(stack.GetVisualDescendants().OfType<Control>(),
                 control => control.GetType() == view && control.DataContext == model);
-            if (model == collection)
+            if (model == collection || model == singer)
             {
                 Assert.Empty(stack.GetVisualDescendants().OfType<VelaNavigationBar>());
                 Assert.Equal(0, content.TranslatePoint(default, stack)!.Value.Y);

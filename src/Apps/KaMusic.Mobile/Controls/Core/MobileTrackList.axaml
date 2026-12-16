@@ -15,6 +15,9 @@
     <Style Selector="core|MobileTrackList.immersive StackPanel#Body">
       <Setter Property="Background" Value="{DynamicResource VelaSurfaceBrush}" />
     </Style>
+    <Style Selector="core|MobileTrackList.header-only StackPanel#Body">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
     <Style Selector="core|MobileTrackList.immersive Grid#DefaultActions, core|MobileTrackList.results Grid#DefaultActions">
       <Setter Property="IsVisible" Value="False" />
     </Style>
@@ -28,7 +31,7 @@
       <StackPanel x:Name="Body">
         <Grid x:Name="DefaultActions" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="4,8">
           <Button Classes="primary" MinHeight="44" Padding="12,8" CornerRadius="22" HorizontalAlignment="Stretch"
-                  Click="PlayAll" IsEnabled="{Binding !!#Rows.ItemCount}" AutomationProperties.Name="播放全部">
+                  Command="{Binding #Tracks.PlayAllCommand}" IsEnabled="{Binding !!#Rows.ItemCount}" AutomationProperties.Name="播放全部">
             <StackPanel Orientation="Horizontal" Spacing="7">
               <PathIcon Width="13" Height="14" Foreground="{DynamicResource VelaAccentForegroundBrush}" Data="M1 1L13 8L1 15Z" />
               <TextBlock Text="播放全部" FontWeight="SemiBold" />
@@ -38,7 +41,7 @@
                   Content="{Binding #Tracks.CollectLabel}" Command="{Binding #Tracks.CollectCommand}"
                   IsVisible="{Binding #Tracks.CollectCommand, Converter={x:Static ObjectConverters.IsNotNull}}" />
           <Button Grid.Column="2" Classes="ghost" MinHeight="44" Padding="12,8" CornerRadius="22"
-                  Content="批量" Click="ShowBatch" IsEnabled="{Binding !!#Rows.ItemCount}" />
+                  Content="批量" Command="{Binding #Tracks.ShowBatchCommand}" IsEnabled="{Binding !!#Rows.ItemCount}" />
         </Grid>
         <StackPanel IsVisible="{Binding !#Rows.ItemCount}">
           <StackPanel Margin="8,18" Spacing="14" IsVisible="{Binding #Tracks.IsLoading}">

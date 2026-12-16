@@ -10,45 +10,10 @@
              x:Class="KaMusic.Mobile.Views.Core.MobileCollectionDetailView"
              Background="{DynamicResource VelaSurfaceBrush}" ClipToBounds="True">
   <UserControl.Resources>
-    <StreamGeometry x:Key="BatchIcon">M1 4H21V6H1ZM1 11H14V13H1ZM1 18H10V20H1ZM12 18L13.5 16.5L16.5 19.5L22 13.5L23.5 15L16.5 22.5Z</StreamGeometry>
     <StreamGeometry x:Key="SortIcon">M1 4H14V6H1ZM1 11H11V13H1ZM1 18H8V20H1ZM17 3H19V17L22 14L23.5 15.5L18 21L12.5 15.5L14 14L17 17Z</StreamGeometry>
   </UserControl.Resources>
   <UserControl.Styles>
-    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
-    <Style Selector="Button.tool">
-      <Setter Property="Width" Value="44" />
-      <Setter Property="Height" Value="44" />
-      <Setter Property="MinWidth" Value="44" />
-      <Setter Property="CornerRadius" Value="22" />
-      <Setter Property="Padding" Value="0" />
-    </Style>
-    <Style Selector="Button.overlay PathIcon">
-      <Setter Property="Foreground" Value="White" />
-    </Style>
-    <Style Selector="Button.pill">
-      <Setter Property="Height" Value="38" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="CornerRadius" Value="19" />
-      <Setter Property="Background" Value="#26FFFFFF" />
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Margin" Value="5,0" />
-    </Style>
-    <Style Selector="Button.pill StackPanel">
-      <Setter Property="HorizontalAlignment" Value="Center" />
-      <Setter Property="Orientation" Value="Horizontal" />
-      <Setter Property="Spacing" Value="6" />
-    </Style>
-    <Style Selector="Button.pill TextBlock">
-      <Setter Property="Foreground" Value="White" />
-      <Setter Property="FontSize" Value="13" />
-      <Setter Property="FontWeight" Value="Medium" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Button.pill PathIcon">
-      <Setter Property="Width" Value="16" />
-      <Setter Property="Height" Value="16" />
-      <Setter Property="Foreground" Value="White" />
-    </Style>
+    <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/ImmersiveDetailStyles.axaml" />
   </UserControl.Styles>
   <Grid x:Name="Detail" x:DataType="vm:MobilePlaylistDetail" DataContext="{x:Null}" RowDefinitions="Auto,228,*">
     <!-- The scrim stays behind the system icons as the hero scrolls away. -->
@@ -57,15 +22,7 @@
         <player:AmbientCover Width="{Binding #Backdrop.Bounds.Width}" Height="{Binding #Backdrop.Bounds.Height}"
                              Artwork="{Binding #HeroImage.Source}" />
       </Canvas>
-      <Border>
-        <Border.Background>
-          <LinearGradientBrush StartPoint="0%,0%" EndPoint="24%,100%">
-            <GradientStop Color="#A70F0C20" Offset="0" />
-            <GradientStop Color="#89141124" Offset="0.58" />
-            <GradientStop Color="#9B151123" Offset="1" />
-          </LinearGradientBrush>
-        </Border.Background>
-      </Border>
+      <Border Background="{StaticResource DetailScrim}" />
     </Grid>
     <v:VelaSafeArea Edges="Top">
       <Grid ColumnDefinitions="44,*,44,44" Height="44" Margin="6,2,6,2">
@@ -114,11 +71,11 @@
               </StackPanel>
             </Grid>
             <UniformGrid x:Name="Pills" Rows="1" Columns="{Binding PillCount}" Height="38" Margin="13,0,13,20">
-              <Button x:Name="Shuffle" Classes="ghost tile pill" Click="ShuffleAll" AutomationProperties.Name="随机播放"
+              <Button x:Name="Shuffle" Classes="ghost tile pill" Command="{Binding #Tracks.ShuffleCommand}" AutomationProperties.Name="随机播放"
                       IsEnabled="{Binding !!#Tracks.Songs.Count}">
                 <StackPanel><PathIcon Data="{x:Static player:PlayerIcons.Shuffle}" /><TextBlock Text="随机播放" /></StackPanel>
               </Button>
-              <Button x:Name="Batch" Classes="ghost tile pill" Click="ShowBatch" AutomationProperties.Name="批量管理"
+              <Button x:Name="Batch" Classes="ghost tile pill" Command="{Binding #Tracks.ShowBatchCommand}" AutomationProperties.Name="批量管理"
                       IsEnabled="{Binding !!#Tracks.Songs.Count}">
                 <StackPanel><PathIcon Data="{StaticResource BatchIcon}" /><TextBlock Text="批量管理" /></StackPanel>
               </Button>
@@ -136,7 +93,7 @@
             </UniformGrid>
             <Border Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="24,24,0,0" Padding="18,12,8,4">
               <Grid ColumnDefinitions="*,Auto,44">
-                <Button Classes="ghost tile" x:Name="PlayAll" Click="PlayAllSongs" AutomationProperties.Name="播放全部"
+                <Button Classes="ghost tile" x:Name="PlayAll" Command="{Binding #Tracks.PlayAllCommand}" AutomationProperties.Name="播放全部"
                         IsEnabled="{Binding !!#Tracks.Songs.Count}" Padding="0" MinHeight="48">
                   <StackPanel Orientation="Horizontal" Spacing="10">
                     <Border Width="34" Height="34" CornerRadius="17" Background="{DynamicResource VelaAccentBrush}">
@@ -150,7 +107,7 @@
                 <Button Grid.Column="1" Classes="ghost tool" Click="ShowSort" IsVisible="{Binding CanSort}" AutomationProperties.Name="歌曲排序">
                   <PathIcon Width="20" Height="18" Data="{StaticResource SortIcon}" />
                 </Button>
-                <Button Grid.Column="2" Classes="ghost tool" Click="ShowBatch" AutomationProperties.Name="选择歌曲"
+                <Button Grid.Column="2" Classes="ghost tool" Command="{Binding #Tracks.ShowBatchCommand}" AutomationProperties.Name="选择歌曲"
                         IsEnabled="{Binding !!#Tracks.Songs.Count}">
                   <PathIcon Width="20" Height="18" Data="{StaticResource BatchIcon}" />
                 </Button>

@@ -9,13 +9,13 @@ namespace KaMusic.Mobile.ViewModels;
 
 // Keep AppCore's live collections and commands. The presentation never owns a
 // second queue, nor does it have to know which list launched the detail.
-public sealed class MobilePlaylistDetail : ObservableObject
+public sealed partial class MobilePlaylistDetail : ObservableObject
 {
     public PageViewModelBase Source { get; }
     public AvaloniaList<SongItem> Songs { get; }
-    public string Title { get; }
-    public string Subtitle { get; }
-    public string? Artwork { get; }
+    [ObservableProperty] public partial string Title { get; private set; } = "";
+    [ObservableProperty] public partial string Subtitle { get; private set; } = "";
+    [ObservableProperty] public partial string? Artwork { get; private set; }
     public bool ShowHeart { get; }
     public bool IsRanked => Source is RankViewModel;
     public ICommand? LoadMore { get; }
@@ -53,10 +53,20 @@ public sealed class MobilePlaylistDetail : ObservableObject
         DiscoverTagViewModel tag => tag.IsLoadingMoreSongs,
         RankViewModel rank => rank.IsLoadingMore,
         OnlineCollectionDetailViewModel online => online.IsLoading || online.IsLoadingMore,
+        SingerViewModel singer => singer.IsLoadingAlbumSongs || singer.IsLoadingMoreAlbumSongs,
         _ => false
     };
 
-    internal void RefreshLoading() => OnPropertyChanged(nameof(IsLoading));
+    internal void Refresh()
+    {
+        if (Source is SingerViewModel singer)
+        {
+            Title = singer.AlbumDetailTitle ?? "专辑";
+            Subtitle = singer.AlbumDetailSubTitle ?? "";
+            Artwork = LocalImageSourceHelper.ForPlayback(singer.AlbumDetailCover);
+        }
+        OnPropertyChanged(nameof(IsLoading));
+    }
 
     public MobilePlaylistDetail(PageViewModelBase source)
     {
@@ -120,6 +130,14 @@ public sealed class MobilePlaylistDetail : ObservableObject
                 LoadMore = rank.LoadMoreCommand;
                 PageSize = 100;
                 break;
+            case SingerViewModel singer:
+                Songs = singer.AlbumSongs;
+                Collect = singer.CollectAlbumCommand;
+                CollectLabel = "收藏专辑";
+                LoadMore = singer.LoadMoreAlbumSongsCommand;
+                PageSize = 50;
+                Refresh();
+                return;
             case OnlineCollectionDetailViewModel online:
                 Title = online.DetailTitle;
                 Subtitle = online.DetailSubTitle.TrimEnd(' ', '-');
