@@ -259,25 +259,30 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
             var effectiveDuration = duration > 0 ? duration : track.DurationSeconds;
 
             var bpm = EstimateBpm(handle, effectiveDuration);
-            var startRms = ReadWindowRms(handle, 0, Math.Min(IntroWindowSec, effectiveDuration), sampleRate, channels);
             var introWindowSec = Math.Min(IntroWindowSec, effectiveDuration);
+            var introSilence = EstimateEdgeSilence(handle, 0, introWindowSec, sampleRate, channels,
+                scanFromTail: false, out var introAvailable, out var introActivityRatio, out var startRms);
             var startBrightness = ReadWindowBrightness(handle, 0, introWindowSec, sampleRate);
-            var introSilence = EstimateEdgeSilence(handle, 0, introWindowSec, sampleRate, channels, scanFromTail: false, out var introAvailable, out var introActivityRatio);
 
             var tailStart = Math.Max(0, effectiveDuration - OutroWindowSec);
             var tailWindowSec = Math.Min(OutroWindowSec, effectiveDuration);
-            var endRms = ReadWindowRms(handle, tailStart, tailWindowSec, sampleRate, channels);
+            var tailSilence = EstimateEdgeSilence(handle, tailStart, tailWindowSec, sampleRate, channels,
+                scanFromTail: true, out var tailAvailable, out var tailActivityRatio, out var endRms);
             var endBrightness = ReadWindowBrightness(handle, tailStart, tailWindowSec, sampleRate);
-            var tailSilence = EstimateEdgeSilence(handle, tailStart, tailWindowSec, sampleRate, channels, scanFromTail: true, out var tailAvailable, out var tailActivityRatio);
             var tailScanStart = Math.Max(0, effectiveDuration - TailScanWindowSec);
             var tailScanSec = Math.Min(TailScanWindowSec, effectiveDuration);
             var invalidTailSec = EstimateInvalidTail(handle, tailScanStart, tailScanSec, sampleRate, channels);
             var dynamicWindowSec = Clamp(10.0 + invalidTailSec * 0.55, 8.0, 24.0);
-            var startDynamicRms = ReadWindowRms(handle, 0, Math.Min(dynamicWindowSec, effectiveDuration), sampleRate, channels);
+            var startDynamicWindowSec = Math.Min(dynamicWindowSec, effectiveDuration);
+            var startDynamicRms = introAvailable && startDynamicWindowSec == introWindowSec
+                ? startRms
+                : ReadWindowRms(handle, 0, startDynamicWindowSec, sampleRate, channels);
             var endDynamicSourceSec = Math.Max(0, tailScanSec - invalidTailSec);
             var endDynamicWindowSec = Math.Min(dynamicWindowSec, Math.Max(endDynamicSourceSec, Math.Min(OutroWindowSec, effectiveDuration)));
             var endDynamicStart = Math.Max(0, effectiveDuration - invalidTailSec - endDynamicWindowSec);
-            var endDynamicRms = ReadWindowRms(handle, endDynamicStart, endDynamicWindowSec, sampleRate, channels);
+            var endDynamicRms = tailAvailable && endDynamicStart == tailStart && endDynamicWindowSec == tailWindowSec
+                ? endRms
+                : ReadWindowRms(handle, endDynamicStart, endDynamicWindowSec, sampleRate, channels);
 
             return new TrackAnalysisSnapshot
             {
@@ -421,10 +426,12 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         int channels,
         bool scanFromTail,
         out bool edgeAvailable,
-        out double activityRatio)
+        out double activityRatio,
+        out double windowRms)
     {
         edgeAvailable = false;
         activityRatio = 1.0;
+        windowRms = 0;
         if (windowSec <= 0 || !TrySeekSeconds(handle, startSec))
         {
             return 0;
@@ -435,12 +442,16 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         var peak = 0d;
         var frameSampleCount = 0;
         double frameSumSquares = 0;
+        double windowSumSquares = 0;
 
         var sampleCount = ReadWindowSamples(handle, windowSec, sampleRate, channels, samples =>
         {
             foreach (var sample in samples)
             {
-                frameSumSquares += sample * sample;
+                // Match ReadWindowRms, including the partial final frame.
+                var square = sample * sample;
+                windowSumSquares += square;
+                frameSumSquares += square;
                 frameSampleCount++;
 
                 if (frameSampleCount < frameSize)
@@ -464,6 +475,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
             return 0;
         }
 
+        windowRms = Math.Sqrt(windowSumSquares / sampleCount);
         edgeAvailable = true;
         if (peak <= 0)
         {
