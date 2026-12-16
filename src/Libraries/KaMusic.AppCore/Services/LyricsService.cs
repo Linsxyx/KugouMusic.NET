@@ -23,17 +23,32 @@ public sealed record DownloadedOnlineLyric(string Content, string Extension);
 public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logger)
 {
     private const string EmbeddedRawLyricPrefix = "KUGOU_EMBEDDED_LYRIC:";
+    private readonly Lock _loadLock = new();
+    private long _loadGeneration;
     private LyricLineViewModel? _currentActiveLine;
     public AvaloniaList<LyricLineViewModel> LyricLines { get; } = new();
     public AvaloniaList<LyricLine> RenderLyricLines { get; } = new();
     public int CurrentLyricIndex { get; private set; } = -1;
 
-    public void Clear()
+    public void Clear() => BeginLoad();
+
+    private long BeginLoad()
     {
-        LyricLines.Clear();
-        RenderLyricLines.Clear();
+        lock (_loadLock)
+        {
+            var generation = ++_loadGeneration;
+            ClearLines(generation);
+            return generation;
+        }
+    }
+
+    private void ClearLines(long generation)
+    {
         _currentActiveLine = null;
         CurrentLyricIndex = -1;
+        LyricLines.Clear();
+        if (generation == _loadGeneration)
+            RenderLyricLines.Clear();
     }
 
     public LyricLineViewModel? SyncLyrics(double currentMs)
@@ -81,12 +96,14 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
         return index >= 0 && index < LyricLines.Count ? LyricLines[index] : null;
     }
 
-    public async Task LoadOnlineLyricsAsync(string hash, string name)
+    public async Task LoadOnlineLyricsAsync(string hash, string name, CancellationToken cancellationToken = default)
     {
-        Clear();
+        var generation = BeginLoad();
         try
         {
-            var searchJson = await lyricClient.SearchLyricAsync(hash, null, name, "no");
+            cancellationToken.ThrowIfCancellationRequested();
+            var searchJson = await lyricClient.SearchLyricAsync(hash, null, name, "no").WaitAsync(cancellationToken);
+            if (generation != Volatile.Read(ref _loadGeneration)) return;
             if (!searchJson.TryGetProperty("candidates", out var candidatesElem) ||
                 candidatesElem.ValueKind != JsonValueKind.Array) return;
 
@@ -103,18 +120,23 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
             {
                 if (PersistentLyricParseCache.TryLoadOnline(id, key, ext, out var cachedLines))
                 {
-                    AddLyricLines(cachedLines);
+                    var lines = cachedLines.AsValueEnumerable().Select(ToLyricLineViewModel).ToList();
+                    AddLyricLines(lines, generation, cancellationToken);
                     return;
                 }
 
-                var lyricResult = await lyricClient.GetLyricAsync(id, key, fmt);
+                var lyricResult = await lyricClient.GetLyricAsync(id, key, fmt).WaitAsync(cancellationToken);
+                if (generation != Volatile.Read(ref _loadGeneration)) return;
                 if (!string.IsNullOrEmpty(lyricResult.DecodedContent))
                 {
                     var lines = ParseLyricContent(lyricResult.DecodedContent, ext);
                     PersistentLyricParseCache.SaveOnline(id, key, ext, lines.AsValueEnumerable().Select(ToParsedLyricLine).ToList());
-                    AddLyricLines(lines);
+                    AddLyricLines(lines, generation, cancellationToken);
                 }
             }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {
@@ -179,11 +201,12 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
             cancellationToken);
     }
 
-    public async Task LoadLocalLyricsAsync(string audioFilePath)
+    public async Task LoadLocalLyricsAsync(string audioFilePath, CancellationToken cancellationToken = default)
     {
-        Clear();
+        var generation = BeginLoad();
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
             List<LyricLineViewModel> lines;
             string? lyricFilePath = null;
             if (!LocalMediaAccess.IsContentUri(audioFilePath) && Path.GetDirectoryName(audioFilePath) is { } directory)
@@ -198,13 +221,13 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
                 }
                 else
                 {
-                    lines = await ParseLyricFileAsync(lyricFilePath, ext);
+                    lines = await ParseLyricFileAsync(lyricFilePath, ext, cancellationToken);
                     PersistentLyricParseCache.SaveLocalFile(lyricFilePath, ext, lines.AsValueEnumerable().Select(ToParsedLyricLine).ToList());
                 }
             }
             else
             {
-                var embeddedLyrics = await Task.Run(() => ReadEmbeddedLyrics(audioFilePath));
+                var embeddedLyrics = await Task.Run(() => ReadEmbeddedLyrics(audioFilePath), cancellationToken);
                 if (string.IsNullOrWhiteSpace(embeddedLyrics))
                     return;
 
@@ -224,7 +247,10 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
                 }
             }
 
-            AddLyricLines(lines);
+            AddLyricLines(lines, generation, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
         }
         catch (Exception ex)
         {
@@ -259,9 +285,9 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
         return null;
     }
 
-    private async Task<List<LyricLineViewModel>> ParseLyricFileAsync(string filePath, string ext)
+    private async Task<List<LyricLineViewModel>> ParseLyricFileAsync(string filePath, string ext, CancellationToken cancellationToken)
     {
-        var content = await File.ReadAllTextAsync(filePath);
+        var content = await File.ReadAllTextAsync(filePath, cancellationToken);
         return LyricParserRegistry.Parse(content, ext);
     }
 
@@ -367,22 +393,21 @@ public class LyricsService(LyricClient lyricClient, ILogger<LyricsService> logge
         return LyricParserRegistry.Parse(content, ext);
     }
 
-    private void AddLyricLine(LyricLineViewModel line)
+    private void AddLyricLines(List<LyricLineViewModel> lines, long generation, CancellationToken cancellationToken)
     {
-        LyricLines.Add(line);
-        RenderLyricLines.Add(ConvertToRenderLine(line));
-    }
+        var renderLines = lines.AsValueEnumerable().Select(ConvertToRenderLine).ToArray();
+        lock (_loadLock)
+        {
+            if (generation != Volatile.Read(ref _loadGeneration) || cancellationToken.IsCancellationRequested)
+                return;
 
-    private void AddLyricLines(IEnumerable<LyricLineViewModel> lines)
-    {
-        foreach (var line in lines)
-            AddLyricLine(line);
-    }
-
-    private void AddLyricLines(IEnumerable<ParsedLyricLine> lines)
-    {
-        foreach (var line in lines)
-            AddLyricLine(ToLyricLineViewModel(line));
+            // 集合通知可能同步触发下一次切歌。
+            ClearLines(generation);
+            if (generation == _loadGeneration)
+                LyricLines.AddRange(lines);
+            if (generation == _loadGeneration)
+                RenderLyricLines.AddRange(renderLines);
+        }
     }
 
     private static LyricLine ConvertToRenderLine(LyricLineViewModel line)

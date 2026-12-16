@@ -1,0 +1,529 @@
+using System.Net;
+using System.Runtime.CompilerServices;
+using Avalonia;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using KaMusic.Mobile.Services;
+using KuGou.Net.Abstractions;
+using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.Services.SystemMediaSession;
+using KugouAvaloniaPlayer.ViewModels;
+using ManagedBass;
+using SimpleAudio;
+using Xunit;
+
+namespace KaMusic.Mobile.Tests;
+
+public sealed class PlayerReliabilityTests : IDisposable
+{
+    private const string OriginalUrl = "https://example.invalid/music.wav?sig=old";
+    private const string RenewedUrl = "https://example.invalid/music.wav?sig=new";
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+    private readonly MobileTestApp _app = Assert.IsType<MobileTestApp>(Application.Current);
+    private readonly Session _session = new();
+    private readonly Resolver _resolver = new();
+    private readonly SongItem _song = new() { Name = "First", Hash = "first", DurationSeconds = 20 };
+    private readonly SongItem _next = new() { Name = "Second", Hash = "second", DurationSeconds = 20 };
+    private readonly PlayerViewModel _vm;
+    private readonly Coordinator _audio;
+
+    public PlayerReliabilityTests()
+    {
+        _app.Shutdown();
+        MobileApp.ConfigurePlatform(new Platform(_session));
+        SimpleAudioPlayer.Initialize(0);
+        _vm = _app.EnsureRootInitialized().ShellViewModel.Player;
+        _audio = new Coordinator(Playback(_vm).Player);
+        Playback(_vm) = _audio;
+        Source(_vm) = _resolver;
+        _vm.SetSeamlessTransitionEnabled(false);
+        _vm.SetVolumeNormalizationEnabled(false);
+        _vm.MusicQuality = AudioQuality.High;
+        _vm.PlaybackQueue.AddRange([_song, _next]);
+    }
+
+    [AvaloniaFact]
+    public async Task DisconnectBlocksSystemPlayButExplicitUserCanResume()
+    {
+        await _vm.PlaySongAsync(_song);
+        Assert.True(_audio.Player.IsPlaying);
+        await Task.Run(() => _session.Fire(SystemAudioEvent.RouteDisconnected));
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.True(_audio.Player.IsPaused);
+        Assert.Equal(PlaybackPauseReason.RouteDisconnect, _session.Reason);
+        _session.Fire(SystemAudioEvent.SystemMediaPlayRequested);
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.Equal(0, _session.SyncRequests);
+        _vm.TogglePlayPauseCommand.Execute(null);
+        Assert.True(_audio.Player.IsPlaying);
+        Assert.Equal(PlaybackTriggerSource.User, Guard(_vm).LastStartSource);
+        Assert.Equal(1, _session.SyncRequests);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(PlaybackPauseReason.None)]
+    [InlineData(PlaybackPauseReason.User)]
+    [InlineData(PlaybackPauseReason.RouteDisconnect)]
+    [InlineData(PlaybackPauseReason.AudioFocusLoss)]
+    public async Task OnlyUninterruptedTransientPauseResumesOnGain(PlaybackPauseReason interruption)
+    {
+        await _vm.PlaySongAsync(_song);
+        _session.Fire(SystemAudioEvent.AudioFocusLostTransient);
+        Assert.True(_audio.Player.IsPaused);
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.Equal(PlaybackPauseReason.AudioFocusTransient, _session.ReasonAtPause);
+        switch (interruption)
+        {
+            case PlaybackPauseReason.User:
+                PausePlayback(_vm, interruption, true);
+                break;
+            case PlaybackPauseReason.RouteDisconnect:
+                _session.Fire(SystemAudioEvent.RouteDisconnected);
+                break;
+            case PlaybackPauseReason.AudioFocusLoss:
+                _session.Fire(SystemAudioEvent.AudioFocusLost);
+                break;
+        }
+        if (interruption != PlaybackPauseReason.None)
+            Assert.Equal(interruption, _session.Reason);
+        _session.Fire(SystemAudioEvent.AudioFocusGained);
+        var resumed = interruption == PlaybackPauseReason.None;
+        Assert.Equal(resumed, _vm.IsPlayingAudio);
+        Assert.Equal(resumed, _audio.Player.IsPlaying);
+        if (resumed)
+            Assert.Equal(PlaybackTriggerSource.AudioFocusResume, Guard(_vm).LastStartSource);
+    }
+
+    [AvaloniaFact]
+    public async Task DeniedFocusNeverStartsLoadedSongOrRemovesIt()
+    {
+        var focus = _session.DelayFocus();
+        var play = _vm.PlaySongAsync(_song);
+        Assert.Single(_audio.Loads);
+        Assert.False(_audio.Player.IsPlaying);
+        Assert.False(play.IsCompleted);
+        focus.SetResult(false);
+        await play.WaitAsync(Timeout);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(_audio.Player.IsPlaying);
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.Equal(PlaybackPauseReason.AudioFocusLoss, _session.Reason);
+        Assert.Equal([_song, _next], _vm.PlaybackQueue);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BackgroundResumeWaitsForFocusAndHonorsDisconnect(bool disconnect)
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.TogglePlayPauseCommand.Execute(null);
+        Assert.Equal(PlaybackPauseReason.User, _session.ReasonAtPause);
+        _session.SyncAllowed = false;
+        var focus = _session.DelayFocus();
+        _session.Fire(SystemAudioEvent.SystemMediaPlayRequested);
+        Assert.False(_audio.Player.IsPlaying);
+        Assert.Equal(2, _session.Preparations);
+        if (disconnect)
+            _session.Fire(SystemAudioEvent.RouteDisconnected);
+        focus.SetResult(true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(!disconnect, _vm.IsPlayingAudio);
+        Assert.Equal(!disconnect, _audio.Player.IsPlaying);
+        if (!disconnect)
+            Assert.Equal(PlaybackTriggerSource.SystemMediaControl, Guard(_vm).LastStartSource);
+    }
+
+    [AvaloniaFact]
+    public async Task DisconnectDuringUserPlayInvalidatesLateFocusGrant()
+    {
+        var focus = _session.DelayFocus();
+        var play = _vm.PlaySongAsync(_song);
+        _session.Fire(SystemAudioEvent.RouteDisconnected);
+        focus.SetResult(true);
+        await play.WaitAsync(Timeout);
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.False(_audio.Player.IsPlaying);
+        Assert.Equal(PlaybackPauseReason.RouteDisconnect, _session.Reason);
+        Assert.Equal([_song, _next], _vm.PlaybackQueue);
+    }
+
+    [AvaloniaFact]
+    public async Task FastSkipCancelsResolverBeforeWaitingForPlaybackLock()
+    {
+        var slow = _resolver.DelayNext();
+        var first = _vm.PlaySongAsync(_song);
+        var token = Assert.Single(_resolver.Requests).Token;
+        var second = _vm.PlaySongAsync(_next);
+        Assert.True(token.IsCancellationRequested);
+        await Task.WhenAll(first, second).WaitAsync(Timeout);
+        Assert.False(slow.Task.IsCompleted);
+        Assert.Same(_next, _vm.CurrentPlayingSong);
+        Assert.Single(_audio.Loads);
+        Assert.True(_vm.IsPlayingAudio);
+    }
+
+    [AvaloniaFact]
+    public async Task SkipSupersedesPendingQualitySwitchAndCancelsOldLyrics()
+    {
+        await _vm.PlaySongAsync(_song);
+        var lyrics = LyricsCancellation(_vm)!.Token;
+        var slow = _resolver.DelayNext();
+        var quality = _vm.SwitchQualityAsync(AudioQuality.Lossless);
+        var token = _resolver.Requests[^1].Token;
+        var next = _vm.PlaySongAsync(_next);
+        Assert.True(token.IsCancellationRequested);
+        slow.SetResult(Remote("https://example.invalid/stale.wav"));
+        Assert.False(await quality.WaitAsync(Timeout));
+        await next.WaitAsync(Timeout);
+        Assert.True(lyrics.IsCancellationRequested);
+        Assert.False(_vm.IsSwitchingQuality);
+        Assert.Equal(AudioQuality.High, _vm.MusicQuality);
+        Assert.Equal([OriginalUrl, OriginalUrl], _audio.Loads);
+        Assert.Same(_next, _vm.CurrentPlayingSong);
+        Assert.True(_audio.Player.IsPlaying);
+    }
+
+    [AvaloniaFact]
+    public async Task QualitySwitchMustReacquireFocusBeforeRestarting()
+    {
+        await _vm.PlaySongAsync(_song);
+        var focus = _session.DelayFocus();
+        var change = _vm.SwitchQualityAsync(AudioQuality.Lossless);
+        Assert.False(_audio.Player.IsPlaying);
+        focus.SetResult(false);
+        Assert.False(await change.WaitAsync(Timeout));
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.Equal(PlaybackPauseReason.AudioFocusLoss, _session.ReasonAtPause);
+        Assert.Equal([_song, _next], _vm.PlaybackQueue);
+    }
+
+    [AvaloniaFact]
+    public async Task DisposeCancelsResolutionAndUnregistersEvents()
+    {
+        _resolver.DelayNext();
+        var play = _vm.PlaySongAsync(_song);
+        var token = Assert.Single(_resolver.Requests).Token;
+        var callback = Assert.IsType<Action<SystemAudioEvent>>(_session.Handler);
+        _vm.Dispose();
+        Assert.Null(_session.Handler);
+        callback(SystemAudioEvent.RouteDisconnected);
+        Assert.True(token.IsCancellationRequested);
+        await play.WaitAsync(Timeout);
+        Assert.Empty(_audio.Loads);
+        Assert.Equal(PlaybackPauseReason.None, _session.Reason);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, HttpStatusCode.Forbidden, "same")]
+    [InlineData(true, HttpStatusCode.Gone, "resolve")]
+    [InlineData(true, HttpStatusCode.OK, "load")]
+    [InlineData(true, HttpStatusCode.Forbidden, "none")]
+    public async Task FailedStreamRecoversAtSavedPositionWithoutAdvancing(bool ended, HttpStatusCode status, string failure)
+    {
+        await StartFailedStream(status);
+        _resolver.Resolve = quality => quality == AudioQuality.High ? failure switch
+        {
+            "same" => Remote(OriginalUrl),
+            "resolve" => Unavailable(),
+            "load" => Remote(Coordinator.BadUrl),
+            _ => Remote(RenewedUrl)
+        } : Remote(RenewedUrl);
+
+        if (ended)
+        {
+            OnPlaybackEnded(_vm);
+            Dispatcher.UIThread.RunJobs();
+        }
+        else
+            OnPlaybackTimerTick(_vm, null, EventArgs.Empty);
+
+        Assert.Equal(failure == "none" ? [AudioQuality.High] : new[] { AudioQuality.High, AudioQuality.Standard },
+            _resolver.Requests.Skip(1).Select(r => r.Quality));
+        Assert.All(_resolver.Requests, request => Assert.Same(_song, request.Song));
+        Assert.Equal(RenewedUrl, _audio.Loads[^1]);
+        Assert.Equal(failure == "load" ? 3 : 2, _audio.Loads.Count);
+        Assert.True(_vm.IsPlayingAudio);
+        Assert.True(_audio.Player.IsPlaying);
+        Assert.False(_vm.IsBuffering);
+        Assert.InRange(_vm.CurrentPositionSeconds, 6.99, 7.25);
+        Assert.InRange(_audio.Player.GetPosition().TotalSeconds, 6.95, 7.5);
+        Assert.Equal(2, _session.Preparations);
+        Assert.Equal(1, RecoveryAttempts(_vm));
+        Assert.Equal(AudioQuality.High, _vm.MusicQuality);
+        Assert.Equal(AudioQuality.High, SettingsManager.Settings.MusicQuality);
+        Assert.Equal([_song, _next], _vm.PlaybackQueue);
+    }
+
+    [AvaloniaFact]
+    public async Task PrematureEndDuringQualityResolutionRecoversCurrentSong()
+    {
+        await StartFailedStream(HttpStatusCode.Gone);
+        _resolver.DelayNext();
+        var quality = _vm.SwitchQualityAsync(AudioQuality.Lossless);
+        var token = _resolver.Requests[^1].Token;
+        _resolver.Resolve = _ => Remote(RenewedUrl);
+        OnPlaybackEnded(_vm);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(await quality.WaitAsync(Timeout));
+        var gate = PlayLock(_vm);
+        Assert.True(await gate.WaitAsync(Timeout));
+        gate.Release();
+        Assert.True(token.IsCancellationRequested);
+        Assert.Same(_song, _vm.CurrentPlayingSong);
+        Assert.Equal([OriginalUrl, RenewedUrl], _audio.Loads);
+        Assert.True(_audio.Player.IsPlaying);
+        Assert.Equal(AudioQuality.High, _vm.MusicQuality);
+    }
+
+    [AvaloniaFact]
+    public async Task BackgroundWatchdogEscalatesRemoteFailureWithoutDeviceRestart()
+    {
+        await StartFailedStream(HttpStatusCode.OK);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _resolver.Resolve = _ => Remote(RenewedUrl);
+        _vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(_vm.IsBuffering) && !_vm.IsBuffering)
+                resumed.TrySetResult();
+        };
+        TriggerBackgroundPlaybackRecovery(_vm, "test");
+        await resumed.Task.WaitAsync(Timeout);
+        Assert.Equal([OriginalUrl, RenewedUrl], _audio.Loads);
+        Assert.True(_vm.IsPlayingAudio);
+        Assert.Same(_song, _vm.CurrentPlayingSong);
+    }
+
+    [AvaloniaFact]
+    public async Task FailedRecoveryStopsAndKeepsTheQueue()
+    {
+        await StartFailedStream(HttpStatusCode.Forbidden);
+        _resolver.Resolve = _ => Unavailable();
+        OnPlaybackEnded(_vm);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(3, _resolver.Requests.Count);
+        AssertStoppedWithQueue();
+    }
+
+    [AvaloniaFact]
+    public async Task RepeatedFailuresWithoutProgressStopAfterTwoRecoveries()
+    {
+        await _vm.PlaySongAsync(_song);
+        var version = PlayVersion(_vm);
+        for (var i = 0; i < 3; i++)
+            await TryRecoverRemoteSourceAsync(_vm, _song, version, 7);
+        Assert.Equal(3, _audio.Loads.Count);
+        AssertStoppedWithQueue();
+    }
+
+    [AvaloniaFact]
+    public async Task ConcurrentRecoveryCoalescesAndCannotRestartAfterPause()
+    {
+        await _vm.PlaySongAsync(_song);
+        var slow = _resolver.DelayNext();
+        var version = PlayVersion(_vm);
+        var recovery = TryRecoverRemoteSourceAsync(_vm, _song, version, 7);
+        await TryRecoverRemoteSourceAsync(_vm, _song, version, 7).WaitAsync(Timeout);
+        Assert.Equal(2, _resolver.Requests.Count);
+        _vm.TogglePlayPauseCommand.Execute(null);
+        slow.SetResult(Remote(RenewedUrl));
+        await recovery.WaitAsync(Timeout);
+        Assert.Single(_audio.Loads);
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.False(_vm.IsBuffering);
+        Assert.Equal(PlaybackPauseReason.User, _session.Reason);
+    }
+
+    private void AssertStoppedWithQueue()
+    {
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.False(_audio.Player.IsPlaying);
+        Assert.False(_vm.IsBuffering);
+        Assert.Equal(PlaybackPauseReason.SystemStop, _session.ReasonAtPause);
+        Assert.Same(_song, _vm.CurrentPlayingSong);
+        Assert.Equal([_song, _next], _vm.PlaybackQueue);
+    }
+
+    private async Task StartFailedStream(HttpStatusCode status)
+    {
+        // A short response forces the real progressive stream to reconnect via Range.
+        using var handler = new ShortResponse(status);
+        using var client = new HttpClient(handler);
+        using var source = await RemoteAudioCache.OpenPlaybackSourceAsync(OriginalUrl, client).WaitAsync(Timeout);
+        var completion = RemoteAudioCache.ResolveCompletedFileAsync(OriginalUrl, client);
+        handler.Resume.SetResult();
+        Assert.Null(await completion.WaitAsync(Timeout));
+        _audio.FirstStream = source;
+        await _vm.PlaySongAsync(_song);
+        Assert.True(_audio.Player.IsActiveRemoteSourceFailed);
+        Assert.Equal(status != HttpStatusCode.OK, _audio.Player.IsActiveRemoteUrlExpired);
+        SetCurrentPositionSilently(_vm, 7);
+    }
+
+    public void Dispose()
+    {
+        _app.Shutdown();
+        MobileApp.ConfigurePlatform(new MobileTestApp.TestPlatform());
+        RemoteAudioCache.Evict(OriginalUrl);
+        if (Bass.GetDeviceInfo(0, out var info) && info.IsInitialized)
+        {
+            Bass.CurrentDevice = 0;
+            Bass.Free();
+        }
+    }
+
+    private static PlaybackSourceResult Remote(string url) => PlaybackSourceResult.Remote(url, PlaybackSourceOrigin.KugouCatalog);
+    private static PlaybackSourceResult Unavailable() =>
+        PlaybackSourceResult.Failed(PlaybackSourceFailureReason.Unavailable, PlaybackSourceOrigin.KugouCatalog);
+
+    private sealed class Platform(Session session) : DefaultMobilePlatformServices
+    {
+        public override string DataDirectory { get; } = Path.Combine(AppContext.BaseDirectory, "test-data", Guid.NewGuid().ToString("N"));
+        public override bool IsHeadlessTest => true;
+        public override bool IsAudioEnabled => true;
+        public override ISystemMediaSessionService CreateSystemMediaSessionService() => session;
+    }
+
+    private sealed class Session : ISystemMediaSessionService
+    {
+        private TaskCompletionSource<bool>? _focus;
+        public bool IsSupported => true;
+        public bool SyncAllowed { get; set; } = true;
+        public int SyncRequests { get; private set; }
+        public int Preparations { get; private set; }
+        public PlaybackPauseReason Reason { get; private set; }
+        public PlaybackPauseReason ReasonAtPause { get; private set; }
+        public Action<SystemAudioEvent>? Handler { get; private set; }
+        public void Fire(SystemAudioEvent value) => Handler!(value);
+        public void SetAudioEventHandler(Action<SystemAudioEvent>? handler) => Handler = handler;
+        public void SetPauseReason(PlaybackPauseReason reason) => Reason = reason;
+        public void UpdatePlaybackState(bool isPlaying)
+        {
+            if (!isPlaying) ReasonAtPause = Reason;
+        }
+        public TaskCompletionSource<bool> DelayFocus() => _focus = new();
+        public Task<bool> PrepareForPlaybackAsync(CancellationToken cancellationToken)
+        {
+            Preparations++;
+            return _focus?.Task ?? Task.FromResult(true);
+        }
+        public bool TryPrepareForPlaybackSync()
+        {
+            SyncRequests++;
+            return SyncAllowed;
+        }
+        public void Initialize(object? host, PlayerViewModel player) { }
+        public Task UpdateSongAsync(SongItem? song) => Task.CompletedTask;
+        public void UpdateTimeline(double position, double duration) { }
+        public void Shutdown() { }
+        public void Dispose() { }
+    }
+
+    private sealed class Resolver : IPlaybackSourceRecoveryService
+    {
+        private TaskCompletionSource<PlaybackSourceResult>? _slow;
+        public Func<string, PlaybackSourceResult> Resolve { get; set; } = _ => Remote(OriginalUrl);
+        public List<(SongItem Song, string Quality, CancellationToken Token)> Requests { get; } = [];
+        public TaskCompletionSource<PlaybackSourceResult> DelayNext() =>
+            _slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<PlaybackSourceResult> ResolveWithRecoveryAsync(SongItem song, string quality, CancellationToken token)
+        {
+            Requests.Add((song, quality, token));
+            return Interlocked.Exchange(ref _slow, null)?.Task ?? Task.FromResult(Resolve(quality));
+        }
+    }
+
+    private sealed class Coordinator(DualTrackAudioPlayer player) : IPlaybackCoordinator
+    {
+        public const string BadUrl = "https://example.invalid/bad.wav";
+        public DualTrackAudioPlayer Player => player;
+        public List<string> Loads { get; } = [];
+        public RemoteAudioPlaybackSource? FirstStream { get; set; }
+
+        public Task<bool> LoadAsync(string source, string songName, float normalizationGain, TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            Loads.Add(source);
+            if (source == BadUrl) return Task.FromResult(false);
+            if (Loads.Count == 1 && FirstStream != null)
+                return Task.FromResult(Player.Load(FirstStream));
+            var stream = new MemoryStream(Wave, writable: false);
+            return Task.FromResult(Player.Load(stream, stream.Length, source, useUnbuffered: true));
+        }
+
+        public Task<bool> PrepareNextAsync(string source, string songName, float normalizationGain, TimeSpan timeout,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+        public void InvalidatePendingLoads() { }
+        public void Dispose() { }
+    }
+
+    private sealed class ShortResponse(HttpStatusCode status) : HttpMessageHandler
+    {
+        public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Headers.Range != null)
+            {
+                await Resume.Task.WaitAsync(token);
+                return new HttpResponseMessage(status);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Wave) { Headers = { ContentLength = Wave.Length + 1 } }
+            };
+        }
+    }
+
+    private static readonly byte[] Wave = CreateSilentWave();
+
+    private static byte[] CreateSilentWave()
+    {
+        const int bytes = 8000 * 2 * 20;
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + bytes);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)1);
+        writer.Write(8000);
+        writer.Write(16000);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(bytes);
+        stream.SetLength(44 + bytes);
+        return stream.ToArray();
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackCoordinator")]
+    private static extern ref IPlaybackCoordinator Playback(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackSourceRecoveryService")]
+    private static extern ref IPlaybackSourceRecoveryService Source(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackGuard")]
+    private static extern ref PlaybackGuard Guard(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_lyricsLoadCancellation")]
+    private static extern ref CancellationTokenSource? LyricsCancellation(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_remoteSourceRecoveryAttempts")]
+    private static extern ref int RecoveryAttempts(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playSongLock")]
+    private static extern ref SemaphoreSlim PlayLock(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playRequestVersion")]
+    private static extern ref int PlayVersion(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void PausePlayback(PlayerViewModel vm, PlaybackPauseReason reason, bool cancelPendingChange);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void OnPlaybackEnded(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void TriggerBackgroundPlaybackRecovery(PlayerViewModel vm, string reason);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void OnPlaybackTimerTick(PlayerViewModel vm, object? sender, EventArgs args);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void SetCurrentPositionSilently(PlayerViewModel vm, double seconds);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern Task TryRecoverRemoteSourceAsync(PlayerViewModel vm, SongItem song, int version, double seconds);
+}

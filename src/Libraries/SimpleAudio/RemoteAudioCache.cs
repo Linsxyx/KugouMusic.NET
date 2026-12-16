@@ -69,7 +69,7 @@ public static class RemoteAudioCache
                 try
                 {
                     var ready = await existingSession.WaitForInitialDataAsync(cancellationToken).ConfigureAwait(false);
-                    if (ready && File.Exists(existingSession.FilePath))
+                    if (ready && !existingSession.IsFailed && File.Exists(existingSession.FilePath))
                     {
                         var stream = new ProgressiveRemoteAudioStream(existingSession);
                         return RemoteAudioPlaybackSource.FromProgressiveStream(source, stream);
@@ -140,7 +140,7 @@ public static class RemoteAudioCache
 
                 createdSession.Start();
                 var initialReady = await createdSession.WaitForInitialDataAsync(cancellationToken).ConfigureAwait(false);
-                if (!initialReady || !File.Exists(createdSession.FilePath))
+                if (!initialReady || createdSession.IsFailed || !File.Exists(createdSession.FilePath))
                 {
                     throw new IOException($"远程音频初始缓冲失败: {source}");
                 }
@@ -258,6 +258,22 @@ public static class RemoteAudioCache
         return TryGetCachedFilePath(source, out cachedPath) ? cachedPath : null;
     }
 
+    /// <summary>Drop the URL's cached data and detach any pending download from future lookups.</summary>
+    public static void Evict(string url)
+    {
+        if (!IsHttpUrl(url))
+            return;
+
+        var key = ComputeCacheKey(url);
+        lock (TrimGate)
+        {
+            Inflight.TryRemove(key, out _);
+            KnownLiveStreams.TryRemove(key, out _);
+            if (CompletedFiles.TryRemove(key, out var entry))
+                TryDeleteFile(entry.FilePath);
+        }
+    }
+
     public static bool IsKnownLiveStream(string? source)
     {
         if (string.IsNullOrWhiteSpace(source) || !IsHttpUrl(source))
@@ -296,9 +312,9 @@ public static class RemoteAudioCache
         try
         {
             var info = new FileInfo(entry.FilePath);
-            if (!info.Exists || info.Length <= 0)
+            if (!info.Exists || info.Length != entry.Length)
             {
-                CompletedFiles.TryRemove(cacheKey, out _);
+                CompletedFiles.TryRemove(new KeyValuePair<string, CompletedCacheEntry>(cacheKey, entry));
                 return false;
             }
 
@@ -393,32 +409,28 @@ public static class RemoteAudioCache
 
     private static void OnSessionFinished(ProgressiveDownloadSession session, bool succeeded)
     {
-        if (Inflight.TryGetValue(session.CacheKey, out var current) && ReferenceEquals(current, session))
+        lock (TrimGate)
         {
+            // 已被 Evict 的旧会话不能覆盖同一缓存键的新下载。
+            if (!Inflight.TryGetValue(session.CacheKey, out var current) || !ReferenceEquals(current, session))
+            {
+                TryDeleteFile(session.FilePath);
+                return;
+            }
+
+            if (!succeeded || session.IsFailed || !File.Exists(session.FilePath))
+            {
+                Inflight.TryRemove(session.CacheKey, out _);
+                TryDeleteFile(session.FilePath);
+                return;
+            }
+
+            // 先发布完整文件，避免查询时既找不到下载会话也找不到已完成的缓存。
+            CompletedFiles.TryGetValue(session.CacheKey, out var previous);
+            CompletedFiles[session.CacheKey] = new CompletedCacheEntry(session.CacheKey, session.FilePath, session.TotalLength);
             Inflight.TryRemove(session.CacheKey, out _);
-        }
-
-        if (succeeded && File.Exists(session.FilePath))
-        {
-            var entry = new CompletedCacheEntry(session.CacheKey, session.FilePath, session.TotalLength);
-            CompletedFiles.AddOrUpdate(
-                session.CacheKey,
-                entry,
-                (_, previous) =>
-                {
-                    if (!string.Equals(previous.FilePath, session.FilePath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        TryDeleteFile(previous.FilePath);
-                    }
-
-                    return entry;
-                });
-
+            TryDeleteFile(previous?.FilePath);
             TrimCache(excludePath: session.FilePath);
-        }
-        else if (!session.HasActiveLeases)
-        {
-            TryDeleteFile(session.FilePath);
         }
     }
 

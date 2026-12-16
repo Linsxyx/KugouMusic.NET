@@ -304,11 +304,14 @@ public partial class PlayerViewModel
         if (remainingSec > _pendingTransitionProfile.MixEntrySec)
             return;
 
-        if (!_player.StartCrossfade(_pendingTransitionProfile, remainingSec))
+        if (!IsPlayingAudio || !_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance) ||
+            !_player.StartCrossfade(_pendingTransitionProfile, remainingSec))
             return;
 
         _playbackEnd = PlaybackEndState.None;
         ResetPlaybackWatchdog();
+        SetActiveTrack(_preparedNextIsLocal, _preparedNextSource, MusicQuality);
+        _playbackGuard.OnPlaybackStarted(PlaybackTriggerSource.AutoAdvance);
         _autoTransitionStarted = true;
         _activeTransitionProfile = _pendingTransitionProfile;
         AdvancePersonalFmSessionForAutoTransition(_preparedNextSong);

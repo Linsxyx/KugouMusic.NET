@@ -49,7 +49,47 @@ public partial class FavoritePlaylistService(
     private long _likeCacheMutationVersion;
     private bool _loadedFromLocalCache;
 
-    public async Task LoadLikeListAsync()
+    private string? _activeUserId;
+    private long _accountGeneration;
+    private readonly Dictionary<string, ToggleGate> _toggleGates = new();
+    internal TimeSpan UnlikeRetryDelay = TimeSpan.FromMilliseconds(500);
+
+    private readonly record struct AccountContext(string UserId, long Generation);
+
+    private sealed class ToggleGate
+    {
+        public readonly SemaphoreSlim Semaphore = new(1, 1);
+        public int References;
+        public (long Generation, bool Liked)? LastChange;
+    }
+
+    private AccountContext EnsureAccountContextLocked()
+    {
+        var userId = GetCurrentUserId();
+        if (_activeUserId != userId)
+        {
+            _likedHashes.Clear();
+            _hashToFileId.Clear();
+            _latestCache = null;
+            _loadedFromLocalCache = false;
+            _likeListIdForAction = LikeListIdForAction;
+            _accountGeneration++;
+            _likeCacheMutationVersion++;
+            _activeUserId = userId;
+        }
+
+        return new AccountContext(userId, _accountGeneration);
+    }
+
+    private AccountContext CaptureAccount()
+    {
+        lock (_likeCacheStateLock)
+            return EnsureAccountContextLocked();
+    }
+
+    public Task LoadLikeListAsync() => LoadLikeListAsync(CaptureAccount());
+
+    private async Task<bool> LoadLikeListAsync(AccountContext account, string? addedHash = null)
     {
         var attempt = Interlocked.Increment(ref _likeCacheLoadAttemptCount);
         var isFirstAttempt = attempt == 1;
@@ -59,25 +99,27 @@ public partial class FavoritePlaylistService(
         await _likeCacheLoadLock.WaitAsync();
         try
         {
-            // 本地优先：先让红心和列表可用，不阻塞后续远端刷新。
-            if (!_loadedFromLocalCache && TryLoadLikeCacheFromDisk(out var localCache))
+            long refreshStartVersion;
+            lock (_likeCacheStateLock)
             {
-                ApplyCacheToMemory(localCache!, "local");
-                _loadedFromLocalCache = true;
-                if (isFirstAttempt)
+                if (EnsureAccountContextLocked() != account ||
+                    (addedHash != null && !_likedHashes.Contains(addedHash)))
+                    return false;
+
+                // 本地优先：先让红心和列表可用，不阻塞后续远端刷新。
+                if (LoadLocalCacheLocked(account) && isFirstAttempt)
                 {
-                    var localCounts = GetLikeCacheStateCounts();
                     _hasLoggedFirstLikeCacheSuccess = true;
                     logger.LogInformation(
                         "我喜欢缓存本地命中秒开: source=local cache_hit=true songs={SongCount} hashes={HashCount} fileIds={FileIdCount} updatedAt={UpdatedAt}",
-                        localCache!.Items.Count,
-                        localCounts.HashCount,
-                        localCounts.FileIdCount,
-                        localCache.UpdatedAt);
+                        _latestCache!.Items.Count, _likedHashes.Count, _hashToFileId.Count, _latestCache.UpdatedAt);
                 }
+
+                if (EnsureAccountContextLocked() != account)
+                    return false;
+                refreshStartVersion = _likeCacheMutationVersion;
             }
 
-            var refreshStartVersion = GetLikeCacheMutationVersion();
             var playlists = await userClient.GetPlaylistsAsync();
             if (playlists is null || playlists.Status != 1)
             {
@@ -85,14 +127,14 @@ public partial class FavoritePlaylistService(
                     "我喜欢远端刷新失败: source=remote cache_hit={CacheHit} fallback_reason=playlist_list_error remote_err_code={ErrorCode}",
                     HasLikeCache(),
                     playlists?.ErrorCode);
-                return;
+                return false;
             }
 
             if (playlists.Playlists.Count < 1)
             {
                 logger.LogWarning("我喜欢远端刷新失败: source=remote cache_hit={CacheHit} fallback_reason=no_playlists",
                     HasLikeCache());
-                return;
+                return false;
             }
 
             var likePlaylist = ResolveLikePlaylist(playlists.Playlists);
@@ -101,17 +143,18 @@ public partial class FavoritePlaylistService(
                 logger.LogWarning(
                     "我喜欢远端刷新失败: source=remote cache_hit={CacheHit} fallback_reason=like_playlist_not_found",
                     HasLikeCache());
-                return;
+                return false;
             }
 
-            SetLikeListIdForAction(likePlaylist.ListId.ToString());
+            if (CaptureAccount() != account)
+                return false;
 
             if (string.IsNullOrWhiteSpace(likePlaylist.ListCreateId))
             {
                 logger.LogWarning(
                     "我喜欢远端刷新失败: source=remote cache_hit={CacheHit} fallback_reason=like_playlist_missing_create_id",
                     HasLikeCache());
-                return;
+                return false;
             }
 
             var data = await playlistClient.GetSongsAsync(likePlaylist.ListCreateId, pageSize: 1000);
@@ -119,7 +162,7 @@ public partial class FavoritePlaylistService(
             {
                 logger.LogWarning("我喜欢远端刷新失败: source=remote cache_hit={CacheHit} fallback_reason=response_null",
                     HasLikeCache());
-                return;
+                return false;
             }
 
             if (data.Status != 1)
@@ -129,32 +172,36 @@ public partial class FavoritePlaylistService(
                     HasLikeCache(),
                     data.ErrorCode,
                     data.Status);
-                return;
+                return false;
             }
 
             var songs = data.Songs ?? new List<PlaylistSong>();
             // 服务端单页上限 300，大歌单需翻页补齐
             for (var page = 2; songs.Count < data.Count; page++)
             {
+                if (CaptureAccount() != account)
+                    return false;
                 var next = await playlistClient.GetSongsAsync(likePlaylist.ListCreateId, page, 300);
-                if (next?.Songs is not { Count: > 0 } pageSongs) break;
+                if (next?.Status != 1 || next.Songs is not { Count: > 0 } pageSongs) return false;
                 songs.AddRange(pageSongs);
             }
-            var remoteCache = BuildCacheModelFromRemote(likePlaylist, songs);
+            var remoteCache = BuildCacheModelFromRemote(account.UserId, likePlaylist, songs);
             LikeCacheStateCounts remoteCounts;
             lock (_likeCacheStateLock)
             {
+                if (EnsureAccountContextLocked() != account)
+                    return false;
                 if (_likeCacheMutationVersion != refreshStartVersion)
                 {
                     logger.LogInformation(
                         "跳过过期的我喜欢远端刷新: source=remote refresh_version={RefreshVersion} current_version={CurrentVersion}",
                         refreshStartVersion,
                         _likeCacheMutationVersion);
-                    return;
+                    return false;
                 }
 
                 ApplyCacheToMemory(remoteCache, "remote");
-                SaveLikeCacheToDisk(remoteCache);
+                SaveLikeCacheToDisk(account, remoteCache);
                 remoteCounts = GetLikeCacheStateCounts();
             }
 
@@ -170,10 +217,12 @@ public partial class FavoritePlaylistService(
                 logger.LogDebug("我喜欢远端刷新成功: source=remote songs={SongCount} hashes={HashCount} fileIds={FileIdCount}",
                     songs.Count, remoteCounts.HashCount, remoteCounts.FileIdCount);
             }
+            return true;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "加载我喜欢缓存异常。");
+            return false;
         }
         finally
         {
@@ -181,31 +230,25 @@ public partial class FavoritePlaylistService(
         }
     }
 
+    private bool LoadLocalCacheLocked(AccountContext account)
+    {
+        if (_loadedFromLocalCache || _latestCache != null ||
+            !TryLoadLikeCacheFromDisk(account, out var cache) || EnsureAccountContextLocked() != account)
+            return false;
+
+        ApplyCacheToMemory(cache!, "local");
+        _loadedFromLocalCache = true;
+        return true;
+    }
+
     public bool TryGetLikePlaylistCache(out LikePlaylistCacheSnapshot snapshot)
     {
         lock (_likeCacheStateLock)
         {
-            if (_latestCache != null)
-            {
-                snapshot = ToSnapshot(_latestCache);
-                return snapshot.Songs.Count > 0;
-            }
+            LoadLocalCacheLocked(EnsureAccountContextLocked());
+            snapshot = _latestCache == null ? new LikePlaylistCacheSnapshot() : ToSnapshot(_latestCache);
+            return snapshot.Songs.Count > 0;
         }
-
-        if (TryLoadLikeCacheFromDisk(out var diskCache))
-        {
-            lock (_likeCacheStateLock)
-            {
-                if (_latestCache == null)
-                    ApplyCacheToMemory(diskCache!, "local");
-
-                snapshot = ToSnapshot(_latestCache ?? diskCache!);
-                return snapshot.Songs.Count > 0;
-            }
-        }
-
-        snapshot = new LikePlaylistCacheSnapshot();
-        return false;
     }
 
     public bool IsLiked(string hash)
@@ -216,6 +259,7 @@ public partial class FavoritePlaylistService(
 
         lock (_likeCacheStateLock)
         {
+            EnsureAccountContextLocked();
             return _likedHashes.Contains(normalizedHash);
         }
     }
@@ -226,79 +270,133 @@ public partial class FavoritePlaylistService(
         if (hash.Length == 0)
             return currentIsLiked;
 
+        AccountContext account;
+        ToggleGate gate;
+        lock (_likeCacheStateLock)
+        {
+            account = EnsureAccountContextLocked();
+            if (!_toggleGates.TryGetValue(hash, out gate!))
+                _toggleGates.Add(hash, gate = new ToggleGate());
+            gate.References++;
+        }
+
+        await gate.Semaphore.WaitAsync();
         try
         {
             string likeListId;
             int fileId;
-            bool hasFileId;
             lock (_likeCacheStateLock)
             {
+                if (EnsureAccountContextLocked() != account)
+                    return _likedHashes.Contains(hash);
+
+                LoadLocalCacheLocked(account);
+                if (EnsureAccountContextLocked() != account)
+                    return _likedHashes.Contains(hash);
+
+                // 排队期间若同一账号的上一次操作已达到目标状态，跳过重复请求。
+                if (gate.LastChange == (account.Generation, !currentIsLiked) &&
+                    _likedHashes.Contains(hash) == !currentIsLiked)
+                    return !currentIsLiked;
+
                 likeListId = _likeListIdForAction;
-                hasFileId = _hashToFileId.TryGetValue(hash, out fileId);
+                _hashToFileId.TryGetValue(hash, out fileId);
             }
 
             if (currentIsLiked)
             {
-                if (hasFileId)
+                for (var attempt = 0; fileId == 0 && attempt < 2; attempt++)
                 {
-                    var result = await playlistClient.RemoveSongsAsync(likeListId, new List<long> { fileId });
-                    if (result?.Status == 1)
-                    {
-                        lock (_likeCacheStateLock)
-                        {
-                            _likedHashes.Remove(hash);
-                            _hashToFileId.Remove(hash);
-                            _likeCacheMutationVersion++;
-                            PersistCurrentLikeCacheSnapshot();
-                        }
+                    if (attempt > 0)
+                        await Task.Delay(UnlikeRetryDelay);
 
-                        return false;
-                    }
-                }
-                else
-                {
-                    await LoadLikeListAsync();
-                }
-            }
-            else
-            {
-                var songList = new List<(string Name, string Hash, string AlbumId, string MixSongId)>
-                {
-                    (song.Name, song.Hash, song.AlbumId, "0")
-                };
-                var result = await playlistClient.AddSongsAsync(likeListId, songList);
-                if (result?.Status == 1)
-                {
+                    var refreshed = await LoadLikeListAsync(account);
                     lock (_likeCacheStateLock)
                     {
-                        _likedHashes.Add(hash);
-                        UpsertSongInCache(song);
-                        _likeCacheMutationVersion++;
-                        PersistCurrentLikeCacheSnapshot();
-                    }
+                        if (EnsureAccountContextLocked() != account)
+                            return _likedHashes.Contains(hash);
 
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await Task.Delay(3000);
-                            await LoadLikeListAsync();
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(ex, "收藏成功后刷新喜欢列表失败");
-                        }
-                    });
+                        likeListId = _likeListIdForAction;
+                        if (!_hashToFileId.TryGetValue(hash, out fileId) && !_likedHashes.Contains(hash))
+                            return !refreshed; // 刷新失败不能当作远端已取消收藏。
+                    }
+                }
+
+                if (fileId == 0)
                     return true;
+
+                var result = await playlistClient.RemoveSongsAsync(likeListId, new List<long> { fileId });
+                lock (_likeCacheStateLock)
+                {
+                    if (EnsureAccountContextLocked() != account)
+                        return _likedHashes.Contains(hash);
+                    if (result?.Status != 1)
+                        return true;
+
+                    gate.LastChange = (account.Generation, false);
+                    _likedHashes.Remove(hash);
+                    _hashToFileId.Remove(hash);
+                    _likeCacheMutationVersion++;
+                    PersistCurrentLikeCacheSnapshot(account);
+                    return false;
                 }
             }
+
+            var songList = new List<(string Name, string Hash, string AlbumId, string MixSongId)>
+            {
+                (song.Name, song.Hash, song.AlbumId, "0")
+            };
+            var added = await playlistClient.AddSongsAsync(likeListId, songList);
+            lock (_likeCacheStateLock)
+            {
+                if (EnsureAccountContextLocked() != account)
+                    return _likedHashes.Contains(hash);
+                if (added?.Status != 1)
+                    return false;
+
+                gate.LastChange = (account.Generation, true);
+                _likedHashes.Add(hash);
+                UpsertSongInCache(song);
+                _likeCacheMutationVersion++;
+                PersistCurrentLikeCacheSnapshot(account);
+            }
+
+            ScheduleLikeRefresh(account, hash);
+            return true;
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "操作收藏失败");
+            return currentIsLiked;
         }
+        finally
+        {
+            gate.Semaphore.Release();
+            lock (_likeCacheStateLock)
+            {
+                if (--gate.References == 0)
+                {
+                    _toggleGates.Remove(hash);
+                    gate.Semaphore.Dispose();
+                }
+            }
+        }
+    }
 
-        return currentIsLiked;
+    private void ScheduleLikeRefresh(AccountContext account, string? addedHash = null)
+    {
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(3000);
+                await LoadLikeListAsync(account, addedHash);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "收藏成功后刷新喜欢列表失败");
+            }
+        });
     }
 
     public async Task ShowAddToPlaylistDialogAsync(SongItem song)
@@ -525,7 +623,7 @@ public partial class FavoritePlaylistService(
         var successPlaylists = new List<string>();
         var failedPlaylists = new List<string>();
         var likePlaylistUpdated = false;
-        var likeListId = GetLikeListIdForAction();
+        var account = CaptureAccount();
 
         try
         {
@@ -533,6 +631,8 @@ public partial class FavoritePlaylistService(
 
             foreach (var playlist in selectedPlaylists)
             {
+                if (CaptureAccount() != account)
+                    return;
                 var result = await WaitWithTimeoutAsync(
                     playlistClient.AddSongsAsync(playlist.ListId, songPayload),
                     AddSongsToMultiplePlaylistsTimeout,
@@ -541,11 +641,8 @@ public partial class FavoritePlaylistService(
                 if (result?.Status == 1)
                 {
                     successPlaylists.Add(playlist.Name);
-                    if (playlist.ListId == likeListId)
-                    {
-                        UpdateLikeCacheAfterBatchAdd(songs);
+                    if (UpdateLikeCacheAfterBatchAdd(account, playlist.ListId, songs))
                         likePlaylistUpdated = true;
-                    }
                 }
                 else
                 {
@@ -571,20 +668,7 @@ public partial class FavoritePlaylistService(
         }
 
         if (likePlaylistUpdated)
-        {
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(3000);
-                    await LoadLikeListAsync();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "批量添加到喜欢歌单后刷新喜欢列表失败");
-                }
-            });
-        }
+            ScheduleLikeRefresh(account);
 
         if (successPlaylists.Count == selectedPlaylists.Count)
         {
@@ -617,7 +701,6 @@ public partial class FavoritePlaylistService(
                 .FirstOrDefault(x => NormalizeHash(x.Hash) == normalizedHash);
             if (existing != null)
             {
-                existing.FileId = song.FileId == 0 ? existing.FileId : (int)song.FileId;
                 existing.Name = string.IsNullOrWhiteSpace(song.Name) ? existing.Name : song.Name;
                 existing.Singer = string.IsNullOrWhiteSpace(song.Singer) ? existing.Singer : song.Singer;
                 existing.AlbumId = string.IsNullOrWhiteSpace(song.AlbumId) ? existing.AlbumId : song.AlbumId;
@@ -630,7 +713,8 @@ public partial class FavoritePlaylistService(
             cache.Items.Add(new LikeSongCacheItem
             {
                 Hash = song.Hash.Trim(),
-                FileId = (int)song.FileId,
+                // FileId 属于来源歌单，喜欢歌单中的 ID 要等刷新后才能确定。
+                FileId = 0,
                 Name = song.Name,
                 Singer = song.Singer,
                 AlbumId = song.AlbumId,
@@ -641,7 +725,7 @@ public partial class FavoritePlaylistService(
         }
     }
 
-    private void PersistCurrentLikeCacheSnapshot()
+    private void PersistCurrentLikeCacheSnapshot(AccountContext account)
     {
         lock (_likeCacheStateLock)
         {
@@ -675,9 +759,10 @@ public partial class FavoritePlaylistService(
             }
 
             cache.Items = filteredItems;
+            cache.PlaylistCount = filteredItems.Count;
             _latestCache = cache;
 
-            SaveLikeCacheToDisk(cache);
+            SaveLikeCacheToDisk(account, cache);
         }
     }
 
@@ -690,6 +775,7 @@ public partial class FavoritePlaylistService(
             var songList = new List<(string Name, string Hash, string AlbumId, string MixSongId)>
                 { (song.Name, song.Hash, song.AlbumId, "0") };
 
+            var account = CaptureAccount();
             var result = await WaitWithTimeoutAsync(
                 playlistClient.AddSongsAsync(playlistId, songList),
                 AddSongToPlaylistTimeout,
@@ -699,23 +785,8 @@ public partial class FavoritePlaylistService(
 
             if (result?.Status == 1)
             {
-                if (playlistId == GetLikeListIdForAction())
-                {
-                    UpdateLikeCacheAfterBatchAdd([song]);
-
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await Task.Delay(3000);
-                            await LoadLikeListAsync();
-                        }
-                        catch (Exception ex)
-                        {
-                            logger.LogWarning(ex, "添加到喜欢歌单后刷新喜欢列表失败");
-                        }
-                    });
-                }
+                if (UpdateLikeCacheAfterBatchAdd(account, playlistId, [song]))
+                    ScheduleLikeRefresh(account, NormalizeHash(song.Hash));
 
                 ShowToast(NotificationType.Success, "添加成功", $"已添加到「{playlistName}」");
             }
@@ -746,16 +817,22 @@ public partial class FavoritePlaylistService(
             .ToList();
     }
 
-    private void UpdateLikeCacheAfterBatchAdd(IEnumerable<SongItem> songs)
+    private bool UpdateLikeCacheAfterBatchAdd(AccountContext account, string playlistId, IEnumerable<SongItem> songs)
     {
         var validSongs = songs.AsValueEnumerable()
             .Where(song => NormalizeHash(song.Hash).Length > 0)
             .ToList();
         if (validSongs.Count == 0)
-            return;
+            return false;
 
         lock (_likeCacheStateLock)
         {
+            if (EnsureAccountContextLocked() != account)
+                return false;
+            LoadLocalCacheLocked(account);
+            if (EnsureAccountContextLocked() != account || _likeListIdForAction != playlistId)
+                return false;
+
             foreach (var song in validSongs)
             {
                 _likedHashes.Add(NormalizeHash(song.Hash));
@@ -763,16 +840,17 @@ public partial class FavoritePlaylistService(
             }
 
             _likeCacheMutationVersion++;
-            PersistCurrentLikeCacheSnapshot();
+            PersistCurrentLikeCacheSnapshot(account);
+            return true;
         }
     }
 
-    private LikeCacheFileModel BuildCacheModelFromRemote(UserPlaylistItem likePlaylist, List<PlaylistSong> songs)
+    private LikeCacheFileModel BuildCacheModelFromRemote(string userId, UserPlaylistItem likePlaylist, List<PlaylistSong> songs)
     {
         var cache = new LikeCacheFileModel
         {
             SchemaVersion = CacheSchemaVersion,
-            UserId = GetCurrentUserId(),
+            UserId = userId,
             UpdatedAt = DateTimeOffset.Now.ToString("O"),
             Source = "remote",
             PlaylistName = likePlaylist.Name,
@@ -833,16 +911,10 @@ public partial class FavoritePlaylistService(
             if (_latestCache != null)
                 return _latestCache;
 
-            if (TryLoadLikeCacheFromDisk(out var cache))
-            {
-                _latestCache = cache;
-                return cache!;
-            }
-
             return _latestCache = new LikeCacheFileModel
             {
                 SchemaVersion = CacheSchemaVersion,
-                UserId = GetCurrentUserId(),
+                UserId = _activeUserId!,
                 UpdatedAt = DateTimeOffset.Now.ToString("O"),
                 Source = "local",
                 PlaylistName = "我喜欢",
@@ -892,66 +964,46 @@ public partial class FavoritePlaylistService(
         };
     }
 
-    private bool TryLoadLikeCacheFromDisk(out LikeCacheFileModel? cache)
+    private bool TryLoadLikeCacheFromDisk(AccountContext account, out LikeCacheFileModel? cache)
     {
         cache = null;
+        var filePath = GetLikeCacheFilePath(account.UserId);
         try
         {
-            var json = AppSqliteStore.LoadValue(StoreScope, GetCurrentUserId());
-            if (string.IsNullOrWhiteSpace(json))
+            var json = AppSqliteStore.LoadValue(StoreScope, account.UserId);
+            var migrate = string.IsNullOrWhiteSpace(json);
+            var legacy = false;
+            if (migrate)
             {
-                var filePath = GetLikeCacheFilePath();
                 if (!File.Exists(filePath))
-                    return TryLoadLegacyCacheFile(out cache);
+                {
+                    legacy = true;
+                    filePath = Path.Combine(AppStoragePaths.DataDirectory, "favorite_like_cache.json");
+                    if (!File.Exists(filePath))
+                        return false;
+                }
 
                 json = File.ReadAllText(filePath);
-                AppSqliteStore.SaveValue(StoreScope, GetCurrentUserId(), json);
-                AppSqliteStore.DeleteFileIfExists(filePath);
             }
 
-            var model = JsonSerializer.Deserialize(json, LikeCacheJsonContext.Default.LikeCacheFileModel);
-            if (model?.Items == null || model.Items.Count == 0)
+            var model = JsonSerializer.Deserialize(json!, LikeCacheJsonContext.Default.LikeCacheFileModel);
+            if (model?.Items == null || (legacy && string.IsNullOrWhiteSpace(model.UserId)) ||
+                (!string.IsNullOrWhiteSpace(model.UserId) && model.UserId != account.UserId))
                 return false;
 
+            model.UserId = account.UserId;
             cache = NormalizeCacheModel(model, "local", out var duplicateCount);
-            if (duplicateCount > 0)
-                SaveLikeCacheToDisk(cache);
-
+            if (migrate || duplicateCount > 0)
+            {
+                var saved = SaveLikeCacheToDisk(account, cache);
+                if (saved && legacy)
+                    AppSqliteStore.DeleteFileIfExists(filePath);
+            }
             return true;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "读取本地“我喜欢”缓存失败。 path={Path}", GetLikeCacheFilePath());
-            return false;
-        }
-    }
-
-    private bool TryLoadLegacyCacheFile(out LikeCacheFileModel? cache)
-    {
-        cache = null;
-        try
-        {
-            var legacyPath = Path.Combine(AppStoragePaths.DataDirectory, "favorite_like_cache.json");
-            if (!File.Exists(legacyPath))
-                return false;
-
-            var json = File.ReadAllText(legacyPath);
-            var legacy = JsonSerializer.Deserialize(json, LikeCacheJsonContext.Default.LikeCacheFileModel);
-            if (legacy?.Items == null || legacy.Items.Count == 0)
-                return false;
-
-            cache = NormalizeCacheModel(legacy, "local", out _);
-            AppSqliteStore.SaveValue(
-                StoreScope,
-                GetCurrentUserId(),
-                JsonSerializer.Serialize(cache, LikeCacheJsonContext.Default.LikeCacheFileModel));
-            AppSqliteStore.DeleteFileIfExists(legacyPath);
-            logger.LogInformation("已读取旧版我喜欢缓存: source=local legacy=true items={ItemCount}", cache.Items.Count);
-            return true;
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "读取旧版“我喜欢”缓存失败。");
+            logger.LogWarning(ex, "读取本地“我喜欢”缓存失败。 path={Path}", filePath);
             return false;
         }
     }
@@ -974,24 +1026,24 @@ public partial class FavoritePlaylistService(
         return cache;
     }
 
-    private void SaveLikeCacheToDisk(LikeCacheFileModel cache)
+    // 调用方持有 _likeCacheStateLock；只写入发起操作时捕获的账号。
+    private bool SaveLikeCacheToDisk(AccountContext account, LikeCacheFileModel cache)
     {
         try
         {
-            lock (_likeCacheStateLock)
-            {
-                NormalizeCacheModel(
-                    cache,
-                    string.IsNullOrWhiteSpace(cache.Source) ? "memory" : cache.Source,
-                    out _);
-                var json = JsonSerializer.Serialize(cache, LikeCacheJsonContext.Default.LikeCacheFileModel);
-                AppSqliteStore.SaveValue(StoreScope, GetCurrentUserId(), json);
-                AppSqliteStore.DeleteFileIfExists(GetLikeCacheFilePath());
-            }
+            NormalizeCacheModel(cache, string.IsNullOrWhiteSpace(cache.Source) ? "memory" : cache.Source, out _);
+            var json = JsonSerializer.Serialize(cache, LikeCacheJsonContext.Default.LikeCacheFileModel);
+            if (EnsureAccountContextLocked() != account || cache.UserId != account.UserId)
+                return false;
+
+            AppSqliteStore.SaveValue(StoreScope, account.UserId, json);
+            AppSqliteStore.DeleteFileIfExists(GetLikeCacheFilePath(account.UserId));
+            return true;
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "写入本地“我喜欢”缓存失败。 path={Path}", GetLikeCacheFilePath());
+            logger.LogWarning(ex, "写入本地“我喜欢”缓存失败。 path={Path}", GetLikeCacheFilePath(account.UserId));
+            return false;
         }
     }
 
@@ -1073,35 +1125,16 @@ public partial class FavoritePlaylistService(
             return _latestCache != null;
     }
 
-    private long GetLikeCacheMutationVersion()
-    {
-        lock (_likeCacheStateLock)
-            return _likeCacheMutationVersion;
-    }
-
     private LikeCacheStateCounts GetLikeCacheStateCounts()
     {
         lock (_likeCacheStateLock)
             return new LikeCacheStateCounts(_likedHashes.Count, _hashToFileId.Count);
     }
 
-    private string GetLikeListIdForAction()
-    {
-        lock (_likeCacheStateLock)
-            return _likeListIdForAction;
-    }
-
-    private void SetLikeListIdForAction(string listId)
-    {
-        lock (_likeCacheStateLock)
-            _likeListIdForAction = listId;
-    }
-
     private readonly record struct LikeCacheStateCounts(int HashCount, int FileIdCount);
 
-    private string GetLikeCacheFilePath()
+    private static string GetLikeCacheFilePath(string uid)
     {
-        var uid = GetCurrentUserId();
         return Path.Combine(AppStoragePaths.DataDirectory, $"favorite_like_cache_{uid}.json");
     }
 

@@ -4,6 +4,21 @@ using System.Net.Http.Headers;
 
 namespace SimpleAudio;
 
+public enum RemoteAudioFailureKind
+{
+    None,
+    UrlExpiredOrForbidden,
+    NetworkOrIo,
+    RangeUnsupported
+}
+
+internal interface IRemoteAudioStreamStatus
+{
+    RemoteAudioFailureKind FailureKind { get; }
+    HttpStatusCode? FailureStatusCode { get; }
+    bool IsSourceFailed { get; }
+}
+
 // 远程音频播放源与磁盘支撑的渐进式读取流：支持边下边播、未下载完成时的尾部/远距离 HTTP Range 按需读取，以及持续直播流的零落盘小块缓冲模式。
 
 public sealed class RemoteAudioPlaybackSource : IDisposable
@@ -157,6 +172,8 @@ internal sealed class ProgressiveDownloadSession
     private int _supportsRange;
     private bool _isCompleted;
     private bool _isFailed;
+    private RemoteAudioFailureKind _failureKind;
+    private HttpStatusCode? _lastFailureStatusCode;
     private bool _isStarted;
 
     public ProgressiveDownloadSession(
@@ -234,6 +251,41 @@ internal sealed class ProgressiveDownloadSession
                 return _isFailed;
             }
         }
+    }
+
+    public RemoteAudioFailureKind FailureKind
+    {
+        get { lock (_sync) return _failureKind; }
+    }
+
+    public HttpStatusCode? LastFailureStatusCode
+    {
+        get { lock (_sync) return _lastFailureStatusCode; }
+    }
+
+    private void FailLocked(RemoteAudioFailureKind kind, HttpStatusCode? status = null)
+    {
+        if (_isCompleted || _failureKind == RemoteAudioFailureKind.UrlExpiredOrForbidden)
+            return;
+
+        _isFailed = true;
+        _failureKind = kind;
+        _lastFailureStatusCode = status;
+        Monitor.PulseAll(_sync);
+    }
+
+    // Range 探测和后台续传共享同一签名 URL，任一请求确认过期后都无需再试。
+    public bool CheckTerminalStatus(HttpStatusCode status)
+    {
+        if (status is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+            or HttpStatusCode.NotFound or HttpStatusCode.Gone))
+            return false;
+
+        lock (_sync)
+            FailLocked(RemoteAudioFailureKind.UrlExpiredOrForbidden, status);
+
+        CancelDownload();
+        return true;
     }
 
     public void DisableRange()
@@ -437,11 +489,11 @@ internal sealed class ProgressiveDownloadSession
                     }
                     else
                     {
-                        resumeAttempts = 0;
                         await writeStream
                             .WriteAsync(buffer.AsMemory(0, bytesRead), ct)
                             .ConfigureAwait(false);
                         await writeStream.FlushAsync(ct).ConfigureAwait(false);
+                        resumeAttempts = 0;
 
                         var signalInitialReady = false;
                         long updatedWritten;
@@ -491,6 +543,8 @@ internal sealed class ProgressiveDownloadSession
 
                         if (resumeOffset > 0 && !SupportsRange)
                         {
+                            lock (_sync)
+                                FailLocked(RemoteAudioFailureKind.RangeUnsupported);
                             break;
                         }
 
@@ -508,6 +562,9 @@ internal sealed class ProgressiveDownloadSession
                             reconnected = true;
                             break;
                         }
+
+                        if (IsFailed)
+                            break;
                     }
 
                     if (!reconnected)
@@ -525,14 +582,14 @@ internal sealed class ProgressiveDownloadSession
             lock (_sync)
             {
                 finalWritten = _writtenBytes;
-                if (finalWritten > 0 && finalWritten >= TotalLength)
+                if (!_isFailed && finalWritten > 0 && finalWritten >= TotalLength)
                 {
                     _isCompleted = true;
                     succeeded = true;
                 }
-                else
+                else if (!_isFailed)
                 {
-                    _isFailed = true;
+                    FailLocked(RemoteAudioFailureKind.NetworkOrIo);
                 }
 
                 Monitor.PulseAll(_sync);
@@ -542,8 +599,8 @@ internal sealed class ProgressiveDownloadSession
         {
             lock (_sync)
             {
-                _isFailed = true;
-                Monitor.PulseAll(_sync);
+                if (!_isFailed)
+                    FailLocked(RemoteAudioFailureKind.NetworkOrIo);
             }
         }
         finally
@@ -618,31 +675,21 @@ internal sealed class ProgressiveDownloadSession
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                 .ConfigureAwait(false);
 
-            if (offset > 0)
-            {
-                if (response.StatusCode != HttpStatusCode.PartialContent)
-                {
-                    if (response.StatusCode == HttpStatusCode.OK)
-                    {
-                        DisableRange();
-                    }
+            if (CheckTerminalStatus(response.StatusCode))
+                return false;
 
-                    response.Dispose();
-                    return false;
-                }
-
-                var rangeFrom = response.Content.Headers.ContentRange?.From;
-                if (rangeFrom.HasValue && rangeFrom.Value != offset)
-                {
-                    response.Dispose();
-                    return false;
-                }
-            }
-            else if (!response.IsSuccessStatusCode)
+            if (offset > 0 && (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestedRangeNotSatisfiable ||
+                (response.StatusCode == HttpStatusCode.PartialContent &&
+                 response.Content.Headers.ContentRange?.From is { } from && from != offset)))
             {
-                response.Dispose();
+                DisableRange();
+                lock (_sync)
+                    FailLocked(RemoteAudioFailureKind.RangeUnsupported, response.StatusCode);
                 return false;
             }
+
+            if (!response.IsSuccessStatusCode || (offset > 0 && response.StatusCode != HttpStatusCode.PartialContent))
+                return false;
 
             stream = await response.Content.ReadAsStreamAsync(timeoutCts.Token).ConfigureAwait(false);
             _response = response;
@@ -675,7 +722,7 @@ internal sealed class ProgressiveDownloadSession
 }
 
 // 供 BASS StreamSystem.NoBuffer 使用的渐进式只读流：已落盘区域直接读本地文件，尾部探测与远距离 Seek 按需走 HTTP Range，未就绪区域短暂等待写入推进。
-internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSource
+internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSource, IRemoteAudioStreamStatus
 {
     private const long RangeReadThresholdBytes = 256 * 1024;
     private const long TailProbeMaxBytes = 128 * 1024;
@@ -708,6 +755,10 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
             64 * 1024,
             FileOptions.RandomAccess);
     }
+
+    public RemoteAudioFailureKind FailureKind => _session.FailureKind;
+    public HttpStatusCode? FailureStatusCode => _session.LastFailureStatusCode;
+    public bool IsSourceFailed => _session.IsFailed;
 
     public override bool CanRead => Volatile.Read(ref _disposed) == 0;
 
@@ -924,6 +975,9 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
 
     private int TryReadViaRange(Span<byte> destination)
     {
+        if (FailureKind == RemoteAudioFailureKind.UrlExpiredOrForbidden)
+            return 0;
+
         var remainingToEnd = _session.TotalLength - _position;
         if (remainingToEnd <= TailProbeMaxBytes)
         {
@@ -973,15 +1027,14 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
                 .GetAwaiter()
                 .GetResult();
 
-            if (response.StatusCode != HttpStatusCode.PartialContent)
+            _rangeResponse = response;
+            if (!CanReadRange(response, _position))
             {
-                response.Dispose();
-                _session.DisableRange();
+                CloseRangeStream();
                 return 0;
             }
 
             var stream = response.Content.ReadAsStreamAsync(timeoutCts.Token).GetAwaiter().GetResult();
-            _rangeResponse = response;
             _rangeStream = stream;
             _rangePosition = _position;
 
@@ -1001,6 +1054,20 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
             CloseRangeStream();
             return 0;
         }
+    }
+
+    private bool CanReadRange(HttpResponseMessage response, long offset)
+    {
+        if (_session.CheckTerminalStatus(response.StatusCode))
+            return false;
+
+        if (response.StatusCode == HttpStatusCode.PartialContent)
+            return response.Content.Headers.ContentRange?.From is not { } from || from == offset;
+
+        // 可选探测不支持 Range 时仍可顺序下载，5xx 也不能永久禁用续传。
+        if (response.StatusCode is HttpStatusCode.OK or HttpStatusCode.RequestedRangeNotSatisfiable)
+            _session.DisableRange();
+        return false;
     }
 
     private bool TryPopulateTailCache(long startOffset)
@@ -1023,11 +1090,8 @@ internal sealed class ProgressiveRemoteAudioStream : Stream, IAbortableStreamSou
                 .GetAwaiter()
                 .GetResult();
 
-            if (response.StatusCode != HttpStatusCode.PartialContent)
-            {
-                _session.DisableRange();
+            if (!CanReadRange(response, startOffset))
                 return false;
-            }
 
             var expectedLength = (int)(endOffset - startOffset + 1);
             var data = new byte[expectedLength];

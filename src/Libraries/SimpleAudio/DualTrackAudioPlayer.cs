@@ -11,7 +11,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
     private readonly Action _deckBEndedHandler;
     private CancellationTokenSource? _crossfadeCancellation;
 
-    private SimpleAudioPlayer _activeDeck;
+    private volatile SimpleAudioPlayer _activeDeck;
     private SimpleAudioPlayer? _fadingDeck;
     private SimpleAudioPlayer _standbyDeck;
 
@@ -65,6 +65,12 @@ public sealed class DualTrackAudioPlayer : IDisposable
     public string? PreparedSource => _preparedSource;
 
     public bool IsActiveLiveStream => _activeIsLiveStream;
+
+    public RemoteAudioFailureKind ActiveRemoteFailureKind => _activeDeck.ActiveRemoteFailureKind;
+
+    public bool IsActiveRemoteUrlExpired => _activeDeck.IsActiveRemoteUrlExpired;
+
+    public bool IsActiveRemoteSourceFailed => _activeDeck.IsActiveRemoteSourceFailed;
 
     public bool IsPreparedLiveStream => _preparedIsLiveStream;
 

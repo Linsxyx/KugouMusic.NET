@@ -11,23 +11,41 @@ public partial class PlayerViewModel
 {
     private Task<PlaybackSourceResult> ResolvePlaybackSourceAsync(
         SongItem song,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? quality = null)
     {
-        return _playbackSourceRecoveryService.ResolveWithRecoveryAsync(
-            song,
-            MusicQuality,
-            cancellationToken);
+        // 部分网络请求只能在返回后检查取消，切歌不应继续占用播放锁。
+        return _playbackSourceRecoveryService.ResolveWithRecoveryAsync(song, quality ?? MusicQuality, cancellationToken)
+            .WaitAsync(cancellationToken);
+    }
+
+    private CancellationTokenSource? _lyricsLoadCancellation;
+
+    private void CancelAndDisposeLyricsLoadCancellation()
+    {
+        using var cts = Interlocked.Exchange(ref _lyricsLoadCancellation, null);
+        cts?.Cancel();
     }
 
     private void StartLyricsLoad(SongItem song, bool isLocal)
     {
+        CancelAndDisposeLyricsLoadCancellation();
         var loadVersion = Interlocked.Increment(ref _lyricsLoadVersion);
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        Volatile.Write(ref _lyricsLoadCancellation, cts);
+        if (Volatile.Read(ref _disposeState) != 0)
+        {
+            CancelAndDisposeLyricsLoadCancellation();
+            return;
+        }
         BeginNowPlayingLyricsTransition();
-        _ = LoadLyricsForCurrentSongAsync(song, isLocal, loadVersion);
+        _ = LoadLyricsForCurrentSongAsync(song, isLocal, loadVersion, token);
     }
 
     private void ClearLyricsForPendingSongSwitch()
     {
+        CancelAndDisposeLyricsLoadCancellation();
         Interlocked.Increment(ref _lyricsLoadVersion);
         BeginNowPlayingLyricsTransition();
         _lyricsService.Clear();
@@ -36,26 +54,29 @@ public partial class PlayerViewModel
         NextLyricLine = null;
     }
 
-    private async Task LoadLyricsForCurrentSongAsync(SongItem song, bool isLocal, int loadVersion)
+    private async Task LoadLyricsForCurrentSongAsync(SongItem song, bool isLocal, int loadVersion, CancellationToken token)
     {
         try
         {
             if (!string.IsNullOrWhiteSpace(song.TemporaryLyricHash))
-                await _lyricsService.LoadOnlineLyricsAsync(song.TemporaryLyricHash, song.TemporaryLyricName);
+                await _lyricsService.LoadOnlineLyricsAsync(song.TemporaryLyricHash, song.TemporaryLyricName, token);
             else if (isLocal && !string.IsNullOrWhiteSpace(song.LocalFilePath))
-                await _lyricsService.LoadLocalLyricsAsync(song.LocalFilePath);
+                await _lyricsService.LoadLocalLyricsAsync(song.LocalFilePath, token);
             else
-                await _lyricsService.LoadOnlineLyricsAsync(song.Hash, song.Name);
+                await _lyricsService.LoadOnlineLyricsAsync(song.Hash, song.Name, token);
 
-            if (loadVersion != _lyricsLoadVersion || CurrentPlayingSong != song)
+            if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion || CurrentPlayingSong != song)
                 return;
 
             SyncCurrentLyricFromPosition(CurrentPositionSeconds * 1000);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "歌词加载失败");
-            if (loadVersion != _lyricsLoadVersion || CurrentPlayingSong != song)
+            if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion || CurrentPlayingSong != song)
                 return;
 
             CurrentLyricLine = null;
@@ -64,7 +85,7 @@ public partial class PlayerViewModel
         }
         finally
         {
-            if (loadVersion == _lyricsLoadVersion && CurrentPlayingSong == song)
+            if (!token.IsCancellationRequested && loadVersion == _lyricsLoadVersion && CurrentPlayingSong == song)
                 CompleteNowPlayingLyricsTransition();
         }
     }

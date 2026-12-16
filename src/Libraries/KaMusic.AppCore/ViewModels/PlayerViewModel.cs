@@ -45,8 +45,10 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private readonly ISystemMediaSessionService _systemMediaSessionService;
     private readonly PlaybackVisualizerService _visualizerService;
 
+    private readonly PlaybackGuard _playbackGuard = new();
     private readonly DualTrackAudioPlayer _player;
     private CancellationTokenSource? _queueCacheSaveCancellation;
+    // 在途请求仍会在 finally 释放信号量，不能与 WaitAsync/Release 并发 Dispose。
     private readonly SemaphoreSlim _playSongLock = new(1, 1);
 
     private readonly PlaybackQueueManager _queueManager;
@@ -218,6 +220,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
         _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _playbackTimer.Tick += OnPlaybackTimerTick;
+        _systemMediaSessionService.SetAudioEventHandler(HandleSystemAudioEvent);
 
         _queueManager.PlaybackQueue.CollectionChanged += OnPlaybackQueueCollectionChanged;
         _personalFmService.StateChanged += OnPersonalFmServiceStateChanged;
@@ -263,13 +266,14 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     {
         if (Interlocked.Exchange(ref _disposeState, 1) == 1) return;
 
+        _systemMediaSessionService.SetAudioEventHandler(null);
         CancelAndDisposeLoadCancellation();
+        CancelAndDisposeLyricsLoadCancellation();
         CancelAndDisposeDelayedVisualSwitchCancellation();
         CancelAndDisposeTransitionCancellation();
         CancelAndDisposeQueueCacheSaveCancellation();
         ClearPendingSeeks();
         ClearPersonalFmSession();
-        _playSongLock.Dispose();
         _playbackTimer.Stop();
         _playbackTimer.Tick -= OnPlaybackTimerTick;
         _player.PlaybackEnded -= OnPlaybackEnded;
@@ -281,11 +285,19 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         GC.SuppressFinalize(this);
     }
 
-    public async Task PlaySongAsync(SongItem? song, IList<SongItem>? contextList = null, bool preservePersonalFmSession = false)
+    public async Task PlaySongAsync(SongItem? song, IList<SongItem>? contextList = null,
+        bool preservePersonalFmSession = false, PlaybackTriggerSource triggerSource = PlaybackTriggerSource.User)
     {
-        if (song == null) return;
+        if (song == null || Volatile.Read(ref _disposeState) != 0) return;
+        if (!_playbackGuard.CanStartPlayback(triggerSource))
+        {
+            if (IsPlayingAudio || _player.IsPlaying)
+                PausePlayback(PlaybackPauseReason.RouteDisconnect);
+            return;
+        }
 
         var requestVersion = Interlocked.Increment(ref _playRequestVersion);
+        CancelAndDisposeLoadCancellation();
         using var change = new TrackChange(this);
         if (!preservePersonalFmSession && IsPersonalFmSessionActive)
             ClearPersonalFmSession();
@@ -294,7 +306,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
         try
         {
-            if (requestVersion != _playRequestVersion) return;
+            if (!IsCurrentPlayRequest(requestVersion)) return;
 
             if (_consecutiveFailures >= MaxConsecutiveFailures)
             {
@@ -308,13 +320,11 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                 return;
             }
 
-            CancelAndDisposeLoadCancellation();
             CancelAndDisposeDelayedVisualSwitchCancellation();
-            var currentLoadCts = new CancellationTokenSource();
-            _loadCancellation = currentLoadCts;
-
-            var sourceInfo = await ResolvePlaybackSourceAsync(song, currentLoadCts.Token);
-            if (requestVersion != _playRequestVersion || currentLoadCts.IsCancellationRequested) return;
+            var token = BeginLoad(requestVersion);
+            var quality = MusicQuality;
+            var sourceInfo = await ResolvePlaybackSourceAsync(song, token, quality);
+            if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested) return;
 
             if (!sourceInfo.Success || string.IsNullOrWhiteSpace(sourceInfo.Source))
             {
@@ -350,7 +360,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
             StartLyricsLoad(song, sourceInfo.IsLocal);
 
-            if (requestVersion != _playRequestVersion || currentLoadCts.IsCancellationRequested) return;
+            if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested) return;
 
             var loadSuccess =
                 await _playbackCoordinator.LoadAsync(
@@ -358,9 +368,9 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                     song.Name,
                     normalizationGain: 1.0f,
                     GetAudioLoadTimeout(sourceInfo.IsLocal),
-                    currentLoadCts.Token);
+                    token);
 
-            if (requestVersion != _playRequestVersion || currentLoadCts.IsCancellationRequested)
+            if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested)
             {
                 if (loadSuccess)
                     _player.Stop();
@@ -369,16 +379,19 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
             if (loadSuccess)
             {
-                var activeSource = _player.ActiveSource ?? sourceInfo.Source;
-                var hasCachedGain = _audioEffectsService.TryGetCachedNormalizationGain(
-                    activeSource,
-                    sourceInfo.IsLocal,
-                    out var cachedGain);
-                _player.SetActiveNormalizationGain(cachedGain);
+                ConfigureLoadedTrack(song, sourceInfo, quality, requestVersion, token);
+                var prepared = await _systemMediaSessionService.PrepareForPlaybackAsync(token);
+                if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested ||
+                    !_playbackGuard.CanStartPlayback(triggerSource))
+                    return;
 
-                _consecutiveFailures = 0;
-                _player.SetVolume(MusicVolume);
-                if (!_player.Play())
+                if (!prepared)
+                {
+                    PausePlayback(PlaybackPauseReason.AudioFocusLoss);
+                    return;
+                }
+
+                if (!TryStartPreparedPlayback(triggerSource))
                 {
                     HandlePlayError(
                         song,
@@ -388,22 +401,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                     return;
                 }
 
-                ResetPlaybackWatchdog();
-                IsPlayingAudio = true;
-                TotalDurationSeconds =
-                    song.DurationSeconds > 0 ? song.DurationSeconds : _player.GetDuration().TotalSeconds;
-                _playbackTimer.Start();
+                _consecutiveFailures = 0;
                 _historyService.OnTrackStarted(song);
-
-                if (!hasCachedGain && !_player.IsActiveLiveStream)
-                {
-                    _ = ApplyActiveNormalizationInBackgroundAsync(
-                        requestVersion,
-                        activeSource,
-                        sourceInfo.IsLocal,
-                        song.DurationSeconds,
-                        currentLoadCts.Token);
-                }
 
                 // 下一首预加载由 OnPlaybackTimerTick 在剩余时间进入 PreloadWindowSec（18s）时按需触发，
                 // 避免歌曲刚开播就过早申请并闲置下一首远程流导致签名过期或连接断流。
@@ -430,6 +429,63 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         {
             _playSongLock.Release();
         }
+    }
+
+    private bool IsCurrentPlayRequest(int version) =>
+        version == Volatile.Read(ref _playRequestVersion) && Volatile.Read(ref _disposeState) == 0;
+
+    // 在发布 CTS 前取出令牌，避免快速切歌/退出释放 CTS 后再访问 Token。
+    private CancellationToken BeginLoad(int version)
+    {
+        CancelAndDisposeLoadCancellation();
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        Volatile.Write(ref _loadCancellation, cts);
+        if (!IsCurrentPlayRequest(version))
+        {
+            CancelAndDisposeLoadCancellation();
+            token.ThrowIfCancellationRequested();
+        }
+        return token;
+    }
+
+    private void ConfigureLoadedTrack(SongItem song, PlaybackSourceResult source, string quality,
+        int version, CancellationToken token, double? resumePosition = null, bool recovering = false)
+    {
+        SetActiveTrack(source.IsLocal, source.Source, quality, recovering);
+        var activeSource = _player.ActiveSource ?? source.Source!;
+        var hasCachedGain = _audioEffectsService.TryGetCachedNormalizationGain(activeSource, source.IsLocal, out var gain);
+        _player.SetActiveNormalizationGain(gain);
+        _player.SetVolume(MusicVolume);
+        TotalDurationSeconds = song.DurationSeconds > 0 ? song.DurationSeconds : _player.GetDuration().TotalSeconds;
+        if (resumePosition is { } position)
+        {
+            var safePosition = double.IsFinite(position)
+                ? Math.Clamp(position, 0, Math.Max(TotalDurationSeconds - 0.25, 0))
+                : 0;
+            _player.SetPosition(TimeSpan.FromSeconds(safePosition));
+            SetCurrentPositionSilently(safePosition);
+            SyncCurrentLyricFromPosition(safePosition * 1000, preserveExistingText: true);
+        }
+
+        if (!hasCachedGain && !_player.IsActiveLiveStream)
+            _ = ApplyActiveNormalizationInBackgroundAsync(version, activeSource, source.IsLocal, song.DurationSeconds, token);
+    }
+
+    private bool TryStartPreparedPlayback(PlaybackTriggerSource source)
+    {
+        if (!_player.Play())
+        {
+            PausePlayback(PlaybackPauseReason.SystemStop, cancelPendingChange: false);
+            return false;
+        }
+
+        _playbackGuard.OnPlaybackStarted(source);
+        ResetPlaybackWatchdog();
+        IsBuffering = false;
+        IsPlayingAudio = true;
+        _playbackTimer.Start();
+        return true;
     }
 
     private async Task ApplyActiveNormalizationInBackgroundAsync(
@@ -462,6 +518,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
     private void CancelAndDisposeLoadCancellation()
     {
+        CancelPendingResume();
         var cts = Interlocked.Exchange(ref _loadCancellation, null);
         if (cts == null) return;
 
@@ -531,7 +588,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         Dispatcher.UIThread.Post(() =>
         {
             using var change = retry;
-            if (requestVersion != _playRequestVersion || Volatile.Read(ref _disposeState) != 0)
+            if (!IsCurrentPlayRequest(requestVersion))
                 return;
 
             var currentIndex = PlaybackQueue.IndexOf(song);
@@ -542,7 +599,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
             }
             if (PlaybackQueue.Count > 0)
             {
-                PlayNextCommand.Execute(null);
+                _ = PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
             }
             else
             {

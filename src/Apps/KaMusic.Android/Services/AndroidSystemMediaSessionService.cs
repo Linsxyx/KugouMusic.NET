@@ -23,6 +23,9 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     private MediaSession? _session;
     private PlayerViewModel? _player;
     private AndroidAudioFocusManager? _focus;
+    private Action<SystemAudioEvent>? _audioEventHandler;
+    private PlaybackPauseReason _lastPauseReason;
+    private PlaybackPreparation? _preparation;
     private CancellationTokenSource? _artworkLoad;
     private Bitmap? _artwork;
     private long _duration;
@@ -36,6 +39,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     internal SongItem? Song { get; private set; }
     internal Bitmap? Artwork => _artwork is { Handle: not 0, IsRecycled: false } ? _artwork : null;
     internal bool Playing { get; private set; }
+    internal bool IsPreparingPlayback => _preparation != null;
     internal bool Active => _session?.Active == true;
     public bool IsSupported => true;
 
@@ -44,7 +48,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         if (_session != null)
             return;
         _player = playerViewModel;
-        _focus = new AndroidAudioFocusManager(Pause);
+        _focus = new AndroidAudioFocusManager(OnAudioEvent);
         _session = new MediaSession(Application.Context, "KaMusic");
         if (!OperatingSystem.IsAndroidVersionAtLeast(26))
             _session.SetFlags(MediaSessionFlags.HandlesMediaButtons | MediaSessionFlags.HandlesTransportControls);
@@ -55,6 +59,132 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         _ = UpdateSongAsync(_player.DisplayedPlayingSong);
         UpdateTimeline(_player.CurrentPositionSeconds, _player.TotalDurationSeconds);
         UpdatePlaybackState(_player.IsPlayingAudio);
+    }
+
+    public void SetAudioEventHandler(Action<SystemAudioEvent>? handler) => _audioEventHandler = handler;
+
+    public void SetPauseReason(PlaybackPauseReason reason)
+    {
+        _lastPauseReason = reason;
+        // A user pause or disconnect during a transient interruption won't
+        // cause another IsPlayingAudio change, but must still abandon focus.
+        if (!Playing && reason is not (PlaybackPauseReason.None or PlaybackPauseReason.AudioFocusTransient))
+        {
+            if (reason == PlaybackPauseReason.SystemStop || Song == null)
+                StopSession();
+            else
+                DetachPreparedOrForeground(keepFocusForTransient: false);
+        }
+    }
+
+    private void DetachPreparedOrForeground(bool keepFocusForTransient)
+    {
+        _preparation?.Focus.TrySetResult(false);
+        _preparation = null;
+        _focus?.Release(keepForTransientFocus: keepFocusForTransient);
+        if (AndroidMediaPlaybackService.IsForegroundActive)
+            AndroidMediaPlaybackService.Pause(this, changingTrack: false);
+        else if (_session != null)
+            PublishState();
+    }
+
+    private void OnAudioEvent(SystemAudioEvent audioEvent)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnAudioEvent(audioEvent));
+            return;
+        }
+        if (_session == null)
+            return;
+
+        if (audioEvent != SystemAudioEvent.AudioFocusGained && IsPreparingPlayback && !Playing)
+        {
+            var keepTransient = audioEvent == SystemAudioEvent.AudioFocusLostTransient;
+            DetachPreparedOrForeground(keepFocusForTransient: keepTransient);
+        }
+        if (_audioEventHandler != null)
+            _audioEventHandler(audioEvent);
+        else if (audioEvent == SystemAudioEvent.AudioFocusGained)
+        {
+            // Without a registered player handler there is no automatic resume.
+            if (!Playing && !IsPreparingPlayback)
+                _focus?.Release();
+        }
+        else
+        {
+            SetPauseReason(audioEvent switch
+            {
+                SystemAudioEvent.RouteDisconnected => PlaybackPauseReason.RouteDisconnect,
+                SystemAudioEvent.AudioFocusLostTransient => PlaybackPauseReason.AudioFocusTransient,
+                _ => PlaybackPauseReason.AudioFocusLoss
+            });
+            Pause();
+        }
+    }
+
+    private sealed class PlaybackPreparation
+    {
+        internal readonly TaskCompletionSource<bool> Focus = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int Waiters;
+        internal bool Accepted;
+    }
+
+    public async Task<bool> PrepareForPlaybackAsync(CancellationToken cancellationToken = default)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return await Dispatcher.UIThread.InvokeAsync(() => PrepareForPlaybackAsync(cancellationToken));
+        if (cancellationToken.IsCancellationRequested || _session == null || _focus == null)
+            return false;
+
+        var pending = _preparation;
+        if (pending == null)
+        {
+            if (_focus.IsHeld)
+                return true;
+            if (AndroidMediaPlaybackService.IsForegroundActive)
+                return _focus.Acquire();
+
+            _preparation = pending = new PlaybackPreparation();
+            _session.Active = true;
+            AndroidMediaPlaybackService.Start(this);
+        }
+
+        // Each caller may cancel independently. Only the last unused wait
+        // tears down a service launched solely for this preparation.
+        pending.Waiters++;
+        try
+        {
+            if (!await pending.Focus.Task.WaitAsync(TimeSpan.FromMilliseconds(1500), cancellationToken) ||
+                cancellationToken.IsCancellationRequested || pending != _preparation || _focus?.IsHeld != true)
+                return false;
+            pending.Accepted = true;
+            return true;
+        }
+        catch (TimeoutException) { return false; }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return false; }
+        finally
+        {
+            if (--pending.Waiters == 0 && pending == _preparation)
+            {
+                _preparation = null;
+                if (!pending.Accepted && !Playing)
+                {
+                    if (Song == null)
+                        StopSession();
+                    else
+                        DetachPreparedOrForeground(keepFocusForTransient: false);
+                }
+            }
+        }
+    }
+
+    public bool TryPrepareForPlaybackSync()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return Dispatcher.UIThread.Invoke(TryPrepareForPlaybackSync);
+        // A top activity may obtain focus directly, even before promotion.
+        return _focus?.Acquire() == true;
     }
 
     public Task UpdateSongAsync(SongItem? song)
@@ -172,13 +302,19 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         Playing = isPlaying;
         if (isPlaying)
         {
+            _lastPauseReason = PlaybackPauseReason.None;
             _session.Active = true;
             PublishState();
             AndroidMediaPlaybackService.Start(this);
         }
         else
         {
-            _focus?.Release();
+            if (IsPreparingPlayback)
+            {
+                DetachPreparedOrForeground(keepFocusForTransient: _lastPauseReason == PlaybackPauseReason.AudioFocusTransient);
+                return;
+            }
+            _focus?.Release(keepForTransientFocus: _lastPauseReason == PlaybackPauseReason.AudioFocusTransient);
             PublishState();
             AndroidMediaPlaybackService.Pause(this, _changingTrack);
         }
@@ -188,10 +324,24 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     {
         // Android 15+ requires either the top activity or foreground playback
         // service before a background audio focus request can succeed.
-        if (_focus?.Acquire() != true)
+        var acquired = _focus?.Acquire() == true;
+        _preparation?.Focus.TrySetResult(acquired);
+        if (Playing)
+        {
+            if (acquired)
+                AndroidPlatformServices.Instance.RequestNotifications();
+            else
+                Pause();
+        }
+    }
+
+    internal void OnForegroundFailed()
+    {
+        _preparation?.Focus.TrySetResult(false);
+        if (Playing)
             Pause();
         else
-            AndroidPlatformServices.Instance.RequestNotifications();
+            StopSession();
     }
 
     public void UpdateTimeline(double positionSeconds, double durationSeconds)
@@ -242,6 +392,14 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
             switch (command)
             {
                 case Command.Play when !_player.IsPlayingAudio:
+                    if (_audioEventHandler != null)
+                        _audioEventHandler(SystemAudioEvent.SystemMediaPlayRequested);
+                    else
+                        commands.TogglePlayPause();
+                    break;
+                case Command.Pause when IsPreparingPlayback && !_player.IsPlayingAudio:
+                    StopSession();
+                    break;
                 case Command.Pause when _player.IsPlayingAudio:
                     commands.TogglePlayPause();
                     break;
@@ -270,6 +428,9 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     private void StopSession()
     {
+        _preparation?.Focus.TrySetResult(false);
+        _preparation = null;
+        _lastPauseReason = PlaybackPauseReason.SystemStop;
         Playing = false;
         _focus?.Release();
         if (_session != null)
@@ -280,6 +441,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     public void Shutdown()
     {
+        _audioEventHandler = null;
         if (_session == null)
             return;
         StopSession();

@@ -12,6 +12,13 @@ public partial class SimpleAudioPlayer : IDisposable
 
     public string? LastErrorDetail { get; private set; }
 
+    public RemoteAudioFailureKind ActiveRemoteFailureKind =>
+        _state.Playback?.RemoteStatus?.FailureKind ?? RemoteAudioFailureKind.None;
+
+    public bool IsActiveRemoteUrlExpired => ActiveRemoteFailureKind == RemoteAudioFailureKind.UrlExpiredOrForbidden;
+
+    public bool IsActiveRemoteSourceFailed => ActiveRemoteFailureKind != RemoteAudioFailureKind.None;
+
     public bool Load(string url)
     {
         var loaded = LoadCore(
@@ -55,7 +62,8 @@ public partial class SimpleAudioPlayer : IDisposable
                     _state.ChannelMode);
             },
             reloadableSourcePath: reloadablePath,
-            pendingAbortable: pendingAbortable);
+            pendingAbortable: pendingAbortable,
+            remoteStatus: inputStream as IRemoteAudioStreamStatus ?? owner as IRemoteAudioStreamStatus);
 
         if (!openerInvoked)
         {
@@ -112,7 +120,8 @@ public partial class SimpleAudioPlayer : IDisposable
         string sourceDescription,
         Func<BassFlags, int, OpenedBassStream> openSourceStream,
         string? reloadableSourcePath = null,
-        IAbortableStreamSource? pendingAbortable = null)
+        IAbortableStreamSource? pendingAbortable = null,
+        IRemoteAudioStreamStatus? remoteStatus = null)
     {
         Stop();
         LastErrorDetail = null;
@@ -176,7 +185,7 @@ public partial class SimpleAudioPlayer : IDisposable
                     {
                         var (sourceStream, owner) = opened.Detach();
                         Stream = tempoStream;
-                        _state.Playback = new StreamPlayback(tempoStream, generation);
+                        _state.Playback = new StreamPlayback(tempoStream, generation, remoteStatus);
                         SourceStream = sourceStream;
                         StreamSourceOwner = owner;
                         _state.SourceChannelLayout = opened.SourceLayout;

@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls.Notifications;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
+using KuGou.Net.Abstractions;
 using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
 using SimpleAudio;
@@ -15,6 +17,13 @@ public partial class PlayerViewModel
     private const long WatchdogStallThresholdMs = 6000;
     private const long WatchdogStoppedThresholdMs = 1500;
     private const int MaxWatchdogRecoveryAttempts = 2;
+    private const int MaxRemoteSourceRecoveryAttempts = 2;
+    private bool _activeTrackIsLocal;
+    private string? _activeTrackSourceUrl;
+    private string _activeTrackQuality = string.Empty;
+    private int _remoteSourceRecoveryAttempts;
+    private int _isRecoveringRemoteSource;
+    private double _remoteRecoveryPosition;
 
     private enum PlaybackEndState { None, Posted, Advancing }
     private volatile PlaybackEndState _playbackEnd;
@@ -30,8 +39,7 @@ public partial class PlayerViewModel
     {
         private readonly PlayerViewModel _owner;
         private readonly int _version;
-        public bool IsCurrent => _version == Volatile.Read(ref _owner._playRequestVersion) &&
-                                 Volatile.Read(ref _owner._disposeState) == 0;
+        public bool IsCurrent => _owner.IsCurrentPlayRequest(_version);
 
         public TrackChange(PlayerViewModel owner)
         {
@@ -60,6 +68,14 @@ public partial class PlayerViewModel
         if (IsDraggingProgress || HasPendingSeek())
         {
             _historyService.ResetListeningPosition();
+            return;
+        }
+
+        if (!IsWatchdogSuppressed && IsPlayingAudio && !_activeTrackIsLocal &&
+            CurrentPlayingSong != null && _player.IsActiveRemoteUrlExpired)
+        {
+            _ = TryRecoverRemoteSourceAsync(CurrentPlayingSong, Volatile.Read(ref _playRequestVersion),
+                CurrentPositionSeconds);
             return;
         }
 
@@ -182,10 +198,7 @@ public partial class PlayerViewModel
         }
         else
         {
-            IsBuffering = false;
-            IsPlayingAudio = false;
-            _playbackTimer.Stop();
-            ResetVisualizerBars();
+            PausePlayback(PlaybackPauseReason.SystemStop);
         }
     }
 
@@ -200,6 +213,9 @@ public partial class PlayerViewModel
             _watchdogLastPositionSeconds = positionSeconds;
             return;
         }
+
+        if (_remoteSourceRecoveryAttempts > 0 && positionSeconds > _remoteRecoveryPosition + 2)
+            _remoteSourceRecoveryAttempts = 0;
 
         if (_watchdogLastPositionSeconds < 0 || Math.Abs(positionSeconds - _watchdogLastPositionSeconds) >= 0.005)
         {
@@ -248,8 +264,21 @@ public partial class PlayerViewModel
                     return;
                 }
 
-                var recovered = _player.TryRecoverPlayback();
+                var failed = _player.IsActiveRemoteSourceFailed;
+                var recovered = !failed && _player.TryRecoverPlayback();
                 _logger.LogWarning("{Reason}，尝试恢复音频输出: recovered={Recovered}", reason, recovered);
+                if (!recovered)
+                {
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (!IsCurrentPlayRequest(playVersion) || watchdogVersion != Volatile.Read(ref _watchdogVersion) ||
+                            IsWatchdogSuppressed || !IsPlayingAudio || _activeTrackIsLocal ||
+                            CurrentPlayingSong == null || (!failed && _activeTrackSourceUrl == null))
+                            return;
+
+                        _ = TryRecoverRemoteSourceAsync(CurrentPlayingSong, playVersion, CurrentPositionSeconds);
+                    });
+                }
             }
             catch (Exception ex)
             {
@@ -260,6 +289,98 @@ public partial class PlayerViewModel
                 Interlocked.Exchange(ref _isWatchdogRecovering, 0);
             }
         });
+    }
+
+    private void SetActiveTrack(bool isLocal, string? source, string quality, bool recovering = false)
+    {
+        _activeTrackIsLocal = isLocal;
+        _activeTrackSourceUrl = source;
+        _activeTrackQuality = quality;
+        if (!recovering)
+            _remoteSourceRecoveryAttempts = 0;
+    }
+
+    private async Task TryRecoverRemoteSourceAsync(SongItem song, int expectedPlayVersion, double resumePositionSeconds)
+    {
+        bool CanRecover() => IsCurrentPlayRequest(expectedPlayVersion) && IsPlayingAudio &&
+            ReferenceEquals(CurrentPlayingSong, song) && _playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance);
+
+        if (!CanRecover() || _activeTrackIsLocal || _playbackEnd != PlaybackEndState.None ||
+            Volatile.Read(ref _pendingTrackChanges) != 0 ||
+            Interlocked.CompareExchange(ref _isRecoveringRemoteSource, 1, 0) != 0)
+            return;
+
+        using var change = new TrackChange(this);
+        await _playSongLock.WaitAsync();
+        try
+        {
+            if (!CanRecover())
+                return;
+            if (_remoteSourceRecoveryAttempts >= MaxRemoteSourceRecoveryAttempts)
+            {
+                PausePlayback(PlaybackPauseReason.SystemStop);
+                return;
+            }
+
+            _remoteSourceRecoveryAttempts++;
+            var expired = _player.IsActiveRemoteUrlExpired;
+            var originalUrl = _activeTrackSourceUrl;
+            var quality = string.IsNullOrWhiteSpace(_activeTrackQuality) ? MusicQuality : _activeTrackQuality;
+            var rank = AudioQuality.GetRank(quality);
+            var token = BeginLoad(expectedPlayVersion);
+            IsBuffering = true;
+            _playbackTimer.Stop();
+            ResetTransitionPipeline(true);
+            ClearPendingSeeks();
+            _player.Pause();
+            if (!string.IsNullOrWhiteSpace(originalUrl) && RemoteAudioCache.IsHttpUrl(originalUrl))
+                RemoteAudioCache.Evict(originalUrl);
+
+            // Ordered 按音质升序排列，临时降一档不改用户偏好。
+            string[] candidates = rank > 0 ? [quality, AudioQuality.Ordered[rank - 1]] : [quality];
+            foreach (var candidate in candidates)
+            {
+                var source = await ResolvePlaybackSourceAsync(song, token, candidate);
+                if (!CanRecover() || token.IsCancellationRequested)
+                    return;
+                if (!source.Success || string.IsNullOrWhiteSpace(source.Source) ||
+                    (expired && string.Equals(originalUrl, source.Source, StringComparison.Ordinal)))
+                    continue;
+
+                var loaded = await _playbackCoordinator.LoadAsync(source.Source, song.Name, 1.0f,
+                    GetAudioLoadTimeout(source.IsLocal), token);
+                if (!CanRecover() || token.IsCancellationRequested)
+                    return;
+                if (!loaded)
+                    continue;
+
+                ConfigureLoadedTrack(song, source, candidate, expectedPlayVersion, token, resumePositionSeconds, recovering: true);
+                _remoteRecoveryPosition = CurrentPositionSeconds;
+                var prepared = await _systemMediaSessionService.PrepareForPlaybackAsync(token);
+                if (!CanRecover() || token.IsCancellationRequested)
+                    return;
+                if (!prepared)
+                    break;
+                TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance);
+                return;
+            }
+
+            PausePlayback(PlaybackPauseReason.SystemStop);
+        }
+        catch (OperationCanceledException) when (!change.IsCurrent)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "恢复远程音源失败");
+            if (CanRecover())
+                PausePlayback(PlaybackPauseReason.SystemStop);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isRecoveringRemoteSource, 0);
+            _playSongLock.Release();
+        }
     }
 
     private void SetCurrentPositionSilently(double seconds)
@@ -639,41 +760,32 @@ public partial class PlayerViewModel
             return true;
         }
 
+        var playVersion = Volatile.Read(ref _playRequestVersion);
+        bool IsCurrent() => IsCurrentPlayRequest(playVersion) && ReferenceEquals(currentSong, CurrentPlayingSong) &&
+            _playbackEnd == PlaybackEndState.None;
+
         await _playSongLock.WaitAsync();
-        IsSwitchingQuality = true;
-        ResetPlaybackWatchdog();
+        var replacingStream = false;
         try
         {
-            currentSong = CurrentPlayingSong;
-            if (currentSong == null)
-            {
-                MusicQuality = quality;
-                return true;
-            }
-
-            var currentLoadCts = new CancellationTokenSource();
-            var sourceInfo = await _playbackSourceRecoveryService.ResolveWithRecoveryAsync(
-                currentSong,
-                quality,
-                currentLoadCts.Token);
-            if (_playbackEnd != PlaybackEndState.None)
-            {
-                currentLoadCts.Dispose();
-                RevertQualitySelectionToCurrentQuality();
+            if (!IsCurrent())
                 return false;
-            }
+
+            IsSwitchingQuality = true;
+            ResetPlaybackWatchdog();
+            var token = BeginLoad(playVersion);
+            var sourceInfo = await ResolvePlaybackSourceAsync(currentSong, token, quality);
+            if (!IsCurrent() || token.IsCancellationRequested)
+                return false;
 
             if (sourceInfo.IsLocal)
             {
-                currentLoadCts.Dispose();
                 MusicQuality = quality;
                 return true;
             }
 
             if (!sourceInfo.Success || string.IsNullOrWhiteSpace(sourceInfo.Source))
             {
-                currentLoadCts.Dispose();
-                RevertQualitySelectionToCurrentQuality();
                 _toastManager.CreateToast()
                     .OfType(NotificationType.Warning)
                     .WithTitle("切换音质失败")
@@ -683,25 +795,20 @@ public partial class PlayerViewModel
                 return false;
             }
 
-            var wasPlaying = _player.IsPlaying;
+            var wasPlaying = IsPlayingAudio;
             var resumePosition = CurrentPositionSeconds;
-
-            CancelAndDisposeLoadCancellation();
+            replacingStream = true;
             ResetTransitionPipeline(true);
-            _loadCancellation = currentLoadCts;
-
             _playbackTimer.Stop();
             _player.Stop();
 
-            var loadSuccess = await _playbackCoordinator.LoadAsync(
-                sourceInfo.Source,
-                currentSong.Name,
-                normalizationGain: 1.0f,
-                GetAudioLoadTimeout(sourceInfo.IsLocal),
-                currentLoadCts.Token);
-            if (!loadSuccess)
+            var loaded = await _playbackCoordinator.LoadAsync(sourceInfo.Source, currentSong.Name, 1.0f,
+                GetAudioLoadTimeout(sourceInfo.IsLocal), token);
+            if (!IsCurrent() || token.IsCancellationRequested)
+                return false;
+            if (!loaded)
             {
-                RevertQualitySelectionToCurrentQuality();
+                PausePlayback(PlaybackPauseReason.SystemStop);
                 _toastManager.CreateToast()
                     .OfType(NotificationType.Warning)
                     .WithTitle("切换音质失败")
@@ -711,51 +818,35 @@ public partial class PlayerViewModel
                 return false;
             }
 
-            var activeSource = _player.ActiveSource ?? sourceInfo.Source;
-            var hasCachedGain = _audioEffectsService.TryGetCachedNormalizationGain(
-                activeSource,
-                sourceInfo.IsLocal,
-                out var cachedGain);
-            _player.SetActiveNormalizationGain(cachedGain);
-
-            MusicQuality = quality;
-            _player.SetVolume(MusicVolume);
-            TotalDurationSeconds =
-                currentSong.DurationSeconds > 0 ? currentSong.DurationSeconds : _player.GetDuration().TotalSeconds;
-
-            var safePosition = Math.Clamp(resumePosition, 0, Math.Max(TotalDurationSeconds - 0.25, 0));
-            _player.SetPosition(TimeSpan.FromSeconds(safePosition));
-            SetCurrentPositionSilently(safePosition);
-
-            SyncCurrentLyricFromPosition(safePosition * 1000, preserveExistingText: true);
-
+            ConfigureLoadedTrack(currentSong, sourceInfo, quality, playVersion, token, resumePosition);
             if (wasPlaying && IsPlayingAudio)
             {
-                _player.Play();
-                ResetPlaybackWatchdog();
-                _playbackTimer.Start();
-                IsPlayingAudio = true;
-            }
-            else
-            {
-                IsPlayingAudio = false;
-            }
-
-            if (!hasCachedGain && !_player.IsActiveLiveStream)
-            {
-                _ = ApplyActiveNormalizationInBackgroundAsync(
-                    _playRequestVersion,
-                    activeSource,
-                    sourceInfo.IsLocal,
-                    currentSong.DurationSeconds,
-                    currentLoadCts.Token);
+                var prepared = await _systemMediaSessionService.PrepareForPlaybackAsync(token);
+                if (!IsCurrent() || token.IsCancellationRequested || !IsPlayingAudio ||
+                    !_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance))
+                    return false;
+                if (!prepared)
+                {
+                    PausePlayback(PlaybackPauseReason.AudioFocusLoss);
+                    return false;
+                }
+                if (!TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance))
+                    return false;
             }
 
+            MusicQuality = quality;
             return true;
+        }
+        catch (OperationCanceledException) when (!IsCurrent())
+        {
+            return false;
         }
         catch (Exception ex)
         {
-            RevertQualitySelectionToCurrentQuality();
+            if (!IsCurrent())
+                return false;
+            if (replacingStream)
+                PausePlayback(PlaybackPauseReason.SystemStop);
             _logger.LogError(ex, "切换音质失败");
             _toastManager.CreateToast()
                 .OfType(NotificationType.Error)
@@ -767,7 +858,11 @@ public partial class PlayerViewModel
         }
         finally
         {
-            IsSwitchingQuality = false;
+            if (Volatile.Read(ref _disposeState) == 0)
+            {
+                RevertQualitySelectionToCurrentQuality();
+                IsSwitchingQuality = false;
+            }
             _playSongLock.Release();
         }
     }

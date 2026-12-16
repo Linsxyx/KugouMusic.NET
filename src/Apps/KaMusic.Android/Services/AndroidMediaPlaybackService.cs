@@ -19,6 +19,7 @@ public sealed class AndroidMediaPlaybackService : Service
     private static Context App => global::Android.App.Application.Context;
     private static NotificationManager Notifications => (NotificationManager)App.GetSystemService(NotificationService)!;
     private static AndroidMediaPlaybackService? _foreground;
+    internal static bool IsForegroundActive => _foreground != null;
     private PowerManager.WakeLock? _wakeLock;
     private IDisposable? _transition;
 
@@ -56,7 +57,7 @@ public sealed class AndroidMediaPlaybackService : Service
         catch (Exception ex) when (ex is Java.Lang.IllegalStateException or Java.Lang.SecurityException)
         {
             Log.Warning(ex, "Android denied foreground playback");
-            session.Pause();
+            session.OnForegroundFailed();
         }
     }
 
@@ -69,11 +70,22 @@ public sealed class AndroidMediaPlaybackService : Service
             return StartCommandResult.NotSticky;
         }
 
-        using var notification = BuildNotification(session);
-        StartForeground(NotificationId, notification);
-        _foreground = this;
-        if (session.Playing)
+        try
         {
+            using var notification = BuildNotification(session);
+            StartForeground(NotificationId, notification);
+        }
+        catch (Exception ex) when (ex is Java.Lang.IllegalStateException or Java.Lang.SecurityException)
+        {
+            Log.Warning(ex, "Android denied foreground promotion");
+            session.OnForegroundFailed();
+            StopSelf(startId);
+            return StartCommandResult.NotSticky;
+        }
+        _foreground = this;
+        if (session.Playing || session.IsPreparingPlayback)
+        {
+            CancelTransition();
             var power = (PowerManager)GetSystemService(PowerService)!;
             _wakeLock ??= power.NewWakeLock(WakeLockFlags.Partial, "KaMusic:Playback");
             if (_wakeLock?.IsHeld == false)
@@ -145,7 +157,7 @@ public sealed class AndroidMediaPlaybackService : Service
         if (ReferenceEquals(_foreground, this))
         {
             _foreground = null;
-            AndroidSystemMediaSessionService.Current?.Pause();
+            AndroidSystemMediaSessionService.Current?.OnForegroundFailed();
         }
         base.OnDestroy();
     }

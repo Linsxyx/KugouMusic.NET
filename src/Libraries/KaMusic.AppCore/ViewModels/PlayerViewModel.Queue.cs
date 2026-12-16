@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using Microsoft.Extensions.Logging;
 
 namespace KugouAvaloniaPlayer.ViewModels;
@@ -169,55 +170,162 @@ public partial class PlayerViewModel
         await PlaySongAsync(song);
     }
 
-    [RelayCommand]
-    private void TogglePlayPause()
+    private CancellationTokenSource? _resumeCancellation;
+
+    private void HandleSystemAudioEvent(SystemAudioEvent audioEvent)
     {
-        if (_player.IsPlaying || (IsPlayingAudio && IsWatchdogSuppressed))
+        if (Volatile.Read(ref _disposeState) != 0)
+            return;
+        if (!Dispatcher.UIThread.CheckAccess())
         {
-            // 等待下一首时系统也可能发来暂停（例如 iOS 音频中断），不能走下方重播分支。
-            CancelPendingTrackChange();
-            _playbackEnd = PlaybackEndState.None;
-            _player.Pause();
-            IsPlayingAudio = false;
-            _playbackTimer.Stop();
-            _historyService.FlushListening();
-            ResetPlaybackWatchdog();
-            ResetVisualizerBars();
+            Dispatcher.UIThread.Post(() => HandleSystemAudioEvent(audioEvent));
+            return;
         }
-        else
+
+        switch (audioEvent)
         {
-            if (_player.IsStopped && CurrentPlayingSong != null)
-            {
-                _ = PlaySongAsync(CurrentPlayingSong);
-                return;
-            }
-
-            if (!_player.Play())
-            {
-                if (CurrentPlayingSong != null)
-                {
-                    _ = PlaySongAsync(CurrentPlayingSong);
-                }
-
-                return;
-            }
-
-            ResetPlaybackWatchdog();
-            IsPlayingAudio = true;
-            _playbackTimer.Start();
+            case SystemAudioEvent.RouteDisconnected:
+                PausePlayback(PlaybackPauseReason.RouteDisconnect);
+                break;
+            case SystemAudioEvent.AudioFocusLost:
+                PausePlayback(PlaybackPauseReason.AudioFocusLoss);
+                break;
+            case SystemAudioEvent.AudioFocusLostTransient:
+                PausePlayback(PlaybackPauseReason.AudioFocusTransient);
+                break;
+            case SystemAudioEvent.AudioFocusGained:
+                if (_playbackGuard.ConsumeResumeOnAudioFocusGain() && !IsPlayingAudio && CurrentPlayingSong != null)
+                    ResumePlayback(PlaybackTriggerSource.AudioFocusResume);
+                break;
+            case SystemAudioEvent.SystemMediaPlayRequested:
+                if (!_playbackGuard.CanStartPlayback(PlaybackTriggerSource.SystemMediaControl))
+                    _logger.LogDebug("音频路由断开后忽略系统播放请求");
+                else if (!IsPlayingAudio)
+                    ResumePlayback(PlaybackTriggerSource.SystemMediaControl);
+                break;
         }
     }
 
     [RelayCommand]
-    private async Task PlayNext()
+    private void TogglePlayPause()
     {
-        if (IsPersonalFmSessionActive)
+        if (IsPlayingAudio || _player.IsPlaying || _resumeCancellation != null)
+            PausePlayback(PlaybackPauseReason.User);
+        else
+            ResumePlayback(PlaybackTriggerSource.User);
+    }
+
+    private void PausePlayback(PlaybackPauseReason reason, bool cancelPendingChange = true)
+    {
+        switch (reason)
         {
-            await PlayNextPersonalFmAsync();
+            case PlaybackPauseReason.User:
+                _playbackGuard.OnUserPaused();
+                break;
+            case PlaybackPauseReason.RouteDisconnect:
+                _playbackGuard.OnRouteDisconnected();
+                break;
+            case PlaybackPauseReason.AudioFocusLoss:
+            case PlaybackPauseReason.AudioFocusTransient:
+                _playbackGuard.OnAudioFocusLost(reason == PlaybackPauseReason.AudioFocusTransient,
+                    IsPlayingAudio || _player.IsPlaying);
+                break;
+            case PlaybackPauseReason.SystemStop:
+                _playbackGuard.OnStopped();
+                break;
+        }
+
+        _systemMediaSessionService.SetPauseReason(reason);
+        CancelPendingResume();
+        if (cancelPendingChange)
+            CancelPendingTrackChange();
+        _playbackEnd = PlaybackEndState.None;
+        _player.Pause();
+        IsPlayingAudio = false;
+        IsBuffering = false;
+        _playbackTimer.Stop();
+        _historyService.FlushListening();
+        ResetPlaybackWatchdog();
+        ResetVisualizerBars();
+    }
+
+    private void ResumePlayback(PlaybackTriggerSource source)
+    {
+        if (Volatile.Read(ref _disposeState) != 0 || !_playbackGuard.CanStartPlayback(source) ||
+            CurrentPlayingSong == null || _resumeCancellation != null)
+            return;
+
+        if (_player.IsStopped)
+        {
+            _ = PlaySongAsync(CurrentPlayingSong, preservePersonalFmSession: IsPersonalFmSessionActive, triggerSource: source);
             return;
         }
 
-        await PlaySongAsync(_queueManager.GetNext(CurrentPlayingSong));
+        if (!_systemMediaSessionService.TryPrepareForPlaybackSync())
+        {
+            _ = ResumePlaybackAsync(source);
+            return;
+        }
+
+        if (!TryStartPreparedPlayback(source))
+            _ = PlaySongAsync(CurrentPlayingSong, preservePersonalFmSession: IsPersonalFmSessionActive, triggerSource: source);
+    }
+
+    private void CancelPendingResume()
+    {
+        var cts = Interlocked.Exchange(ref _resumeCancellation, null);
+        if (cts == null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task ResumePlaybackAsync(PlaybackTriggerSource source)
+    {
+        var version = Volatile.Read(ref _playRequestVersion);
+        using var cts = new CancellationTokenSource();
+        _resumeCancellation = cts;
+        try
+        {
+            var prepared = await _systemMediaSessionService.PrepareForPlaybackAsync(cts.Token);
+            if (cts.IsCancellationRequested || !IsCurrentPlayRequest(version) || IsPlayingAudio ||
+                CurrentPlayingSong == null || !_playbackGuard.CanStartPlayback(source))
+                return;
+
+            if (!prepared)
+                PausePlayback(PlaybackPauseReason.AudioFocusLoss);
+            else if (!TryStartPreparedPlayback(source))
+                _ = PlaySongAsync(CurrentPlayingSong, preservePersonalFmSession: IsPersonalFmSessionActive, triggerSource: source);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "恢复播放失败");
+            if (!cts.IsCancellationRequested && IsCurrentPlayRequest(version))
+                PausePlayback(PlaybackPauseReason.SystemStop);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _resumeCancellation, null, cts);
+        }
+    }
+
+    [RelayCommand]
+    private Task PlayNext() => PlayNextAsync(PlaybackTriggerSource.User);
+
+    private Task PlayNextAsync(PlaybackTriggerSource source)
+    {
+        return IsPersonalFmSessionActive
+            ? PlayNextPersonalFmAsync(source == PlaybackTriggerSource.AutoAdvance)
+            : PlaySongAsync(_queueManager.GetNext(CurrentPlayingSong), triggerSource: source);
     }
 
     [RelayCommand]
@@ -374,7 +482,7 @@ public partial class PlayerViewModel
 
     private void CancelPendingTrackChange()
     {
-        if (Volatile.Read(ref _pendingTrackChanges) == 0)
+        if (Volatile.Read(ref _pendingTrackChanges) == 0 && !IsSwitchingQuality)
             return;
 
         Interlocked.Increment(ref _playRequestVersion);
@@ -384,8 +492,16 @@ public partial class PlayerViewModel
     private void StopAndReset(bool switchingTrack = false)
     {
         if (!switchingTrack)
-            CancelPendingTrackChange();
+        {
+            _playbackGuard.OnStopped();
+            _systemMediaSessionService.SetPauseReason(PlaybackPauseReason.SystemStop);
+            Interlocked.Increment(ref _playRequestVersion);
+            CancelAndDisposeLoadCancellation();
+            SetActiveTrack(false, null, MusicQuality);
+        }
 
+        IsBuffering = false;
+        CancelAndDisposeLyricsLoadCancellation();
         CancelAndDisposeDelayedVisualSwitchCancellation();
         ResetTransitionPipeline(true);
         ClearPendingSeeks();
@@ -521,6 +637,9 @@ public partial class PlayerViewModel
 
     private void OnPlaybackEnded()
     {
+        if (Volatile.Read(ref _isRecoveringRemoteSource) != 0)
+            return;
+
         // BASS 回调先阻止后台恢复。保留播放状态，直到新曲元数据通知媒体会话后再 StopAndReset。
         _playbackEnd = PlaybackEndState.Posted;
         Dispatcher.UIThread.Post(async () =>
@@ -534,6 +653,18 @@ public partial class PlayerViewModel
                 return;
             }
 
+            // 失效的渐进流也会产生 EOF，不能记为播完或跳过当前歌曲。
+            if (!_activeTrackIsLocal && CurrentPlayingSong != null && _player.IsActiveRemoteSourceFailed &&
+                Volatile.Read(ref _pendingTrackChanges) == 0)
+            {
+                if (IsSwitchingQuality)
+                    CancelPendingTrackChange();
+                _playbackEnd = PlaybackEndState.None;
+                await TryRecoverRemoteSourceAsync(CurrentPlayingSong, Volatile.Read(ref _playRequestVersion),
+                    CurrentPositionSeconds);
+                return;
+            }
+
             _playbackEnd = PlaybackEndState.Advancing;
             _playbackTimer.Stop();
             _historyService.OnTrackCompleted();
@@ -541,12 +672,10 @@ public partial class PlayerViewModel
                 return;
 
             using var change = new TrackChange(this);
-            if (IsPersonalFmSessionActive)
-                await PlayNextPersonalFmAsync(true);
-            else if (IsRepeatOneMode)
-                await PlaySongAsync(CurrentPlayingSong);
+            if (!IsPersonalFmSessionActive && IsRepeatOneMode)
+                await PlaySongAsync(CurrentPlayingSong, triggerSource: PlaybackTriggerSource.AutoAdvance);
             else
-                await PlayNext();
+                await PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
         });
     }
 }
