@@ -285,14 +285,17 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     {
         if (song == null) return;
 
+        var requestVersion = Interlocked.Increment(ref _playRequestVersion);
+        using var change = new TrackChange(this);
         if (!preservePersonalFmSession && IsPersonalFmSessionActive)
             ClearPersonalFmSession();
 
         await _playSongLock.WaitAsync();
-        var requestVersion = Interlocked.Increment(ref _playRequestVersion);
 
         try
         {
+            if (requestVersion != _playRequestVersion) return;
+
             if (_consecutiveFailures >= MaxConsecutiveFailures)
             {
                 _toastManager.CreateToast()
@@ -311,6 +314,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
             _loadCancellation = currentLoadCts;
 
             var sourceInfo = await ResolvePlaybackSourceAsync(song, currentLoadCts.Token);
+            if (requestVersion != _playRequestVersion || currentLoadCts.IsCancellationRequested) return;
+
             if (!sourceInfo.Success || string.IsNullOrWhiteSpace(sourceInfo.Source))
             {
                 ShowPlaybackSourceFailure(sourceInfo.FailureReason);
@@ -333,11 +338,15 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
             if (CurrentPlayingSong != null) CurrentPlayingSong.IsPlaying = false;
             CurrentPlayingSong = song;
             CurrentPlayingSong.IsPlaying = true;
-            DisplayedPlayingSong = song;
+            // 单曲循环时属性值不变，也要先通知系统媒体会话进入切歌宽限期。
+            if (IsPlayingAudio && ReferenceEquals(DisplayedPlayingSong, song))
+                _ = _systemMediaSessionService.UpdateSongAsync(song);
+            else
+                DisplayedPlayingSong = song;
 
             IsLiked = _favoriteService.IsLiked(song.Hash);
 
-            StopAndReset();
+            StopAndReset(switchingTrack: true);
 
             StartLyricsLoad(song, sourceInfo.IsLocal);
 
@@ -351,14 +360,15 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                     GetAudioLoadTimeout(sourceInfo.IsLocal),
                     currentLoadCts.Token);
 
+            if (requestVersion != _playRequestVersion || currentLoadCts.IsCancellationRequested)
+            {
+                if (loadSuccess)
+                    _player.Stop();
+                return;
+            }
+
             if (loadSuccess)
             {
-                if (requestVersion != _playRequestVersion || currentLoadCts.IsCancellationRequested)
-                {
-                    _player.Stop();
-                    return;
-                }
-
                 var activeSource = _player.ActiveSource ?? sourceInfo.Source;
                 var hasCachedGain = _audioEffectsService.TryGetCachedNormalizationGain(
                     activeSource,
@@ -407,10 +417,14 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                     _player.LastErrorDetail ?? "播放器未提供错误详情");
             }
         }
+        catch (OperationCanceledException) when (!change.IsCurrent)
+        {
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "播放出错");
-            StopAndReset();
+            if (change.IsCurrent)
+                StopAndReset();
         }
         finally
         {
@@ -513,8 +527,13 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
             .Dismiss().After(TimeSpan.FromSeconds(3))
             .WithContent($"{song.Name}")
             .Queue();
+        var retry = new TrackChange(this);
         Dispatcher.UIThread.Post(() =>
         {
+            using var change = retry;
+            if (requestVersion != _playRequestVersion || Volatile.Read(ref _disposeState) != 0)
+                return;
+
             var currentIndex = PlaybackQueue.IndexOf(song);
             if (currentIndex >= 0)
             {

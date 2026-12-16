@@ -4,6 +4,19 @@ namespace SimpleAudio;
 
 public partial class SimpleAudioPlayer
 {
+    // 同步回调与延迟恢复任务只持有本次加载的状态，避免污染复用同一音轨的新流。
+    private sealed class StreamPlayback(int channel, int generation)
+    {
+        public readonly int Channel = channel;
+        public readonly int Generation = generation;
+        public int Ended;
+        public int IsRecoveringDevice;
+        public volatile bool PlaybackRequested;
+
+        public bool CanRecover(bool automatic) =>
+            Volatile.Read(ref Ended) == 0 && (!automatic || PlaybackRequested);
+    }
+
     private sealed class PlayerRuntimeState
     {
         public readonly object EffectsGate = new();
@@ -16,7 +29,7 @@ public partial class SimpleAudioPlayer
         public int EchoHandle { get; set; }
         public SyncProcedure? EndSyncProc { get; set; }
         public SyncProcedure? DeviceFailSyncProc { get; set; }
-        public int IsRecoveringDevice;
+        public volatile StreamPlayback? Playback;
         public int HighShelfHandle { get; set; }
         public int LowPassHandle { get; set; }
         public int LimiterDspHandle { get; set; }

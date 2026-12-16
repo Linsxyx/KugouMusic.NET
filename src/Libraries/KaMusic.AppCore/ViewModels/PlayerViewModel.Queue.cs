@@ -172,8 +172,11 @@ public partial class PlayerViewModel
     [RelayCommand]
     private void TogglePlayPause()
     {
-        if (_player.IsPlaying)
+        if (_player.IsPlaying || (IsPlayingAudio && IsWatchdogSuppressed))
         {
+            // 等待下一首时系统也可能发来暂停（例如 iOS 音频中断），不能走下方重播分支。
+            CancelPendingTrackChange();
+            _playbackEnd = PlaybackEndState.None;
             _player.Pause();
             IsPlayingAudio = false;
             _playbackTimer.Stop();
@@ -369,8 +372,20 @@ public partial class PlayerViewModel
         IsLiked = await _favoriteService.ToggleLikeAsync(CurrentPlayingSong, IsLiked);
     }
 
-    private void StopAndReset()
+    private void CancelPendingTrackChange()
     {
+        if (Volatile.Read(ref _pendingTrackChanges) == 0)
+            return;
+
+        Interlocked.Increment(ref _playRequestVersion);
+        CancelAndDisposeLoadCancellation();
+    }
+
+    private void StopAndReset(bool switchingTrack = false)
+    {
+        if (!switchingTrack)
+            CancelPendingTrackChange();
+
         CancelAndDisposeDelayedVisualSwitchCancellation();
         ResetTransitionPipeline(true);
         ClearPendingSeeks();
@@ -379,6 +394,7 @@ public partial class PlayerViewModel
         _playbackTimer.Stop();
         _playbackCoordinator.InvalidatePendingLoads();
         _player.Stop();
+        _playbackEnd = PlaybackEndState.None;
         _historyService.OnPlaybackStopped();
         IsPlayingAudio = false;
         CurrentLyricLine = null;
@@ -505,20 +521,32 @@ public partial class PlayerViewModel
 
     private void OnPlaybackEnded()
     {
-        _historyService.OnTrackCompleted();
-
-        if (IsPersonalFmSessionActive)
+        // BASS 回调先阻止后台恢复。保留播放状态，直到新曲元数据通知媒体会话后再 StopAndReset。
+        _playbackEnd = PlaybackEndState.Posted;
+        Dispatcher.UIThread.Post(async () =>
         {
-            Dispatcher.UIThread.Post(async () => await PlayNextPersonalFmAsync(true));
-            return;
-        }
+            if (_playbackEnd != PlaybackEndState.Posted || Volatile.Read(ref _disposeState) != 0)
+                return;
 
-        if (IsRepeatOneMode)
-        {
-            Dispatcher.UIThread.Post(async () => await PlaySongAsync(CurrentPlayingSong));
-            return;
-        }
+            if (!IsPlayingAudio)
+            {
+                _playbackEnd = PlaybackEndState.None;
+                return;
+            }
 
-        Dispatcher.UIThread.Post(() => _ = PlayNext());
+            _playbackEnd = PlaybackEndState.Advancing;
+            _playbackTimer.Stop();
+            _historyService.OnTrackCompleted();
+            if (Volatile.Read(ref _pendingTrackChanges) != 0)
+                return;
+
+            using var change = new TrackChange(this);
+            if (IsPersonalFmSessionActive)
+                await PlayNextPersonalFmAsync(true);
+            else if (IsRepeatOneMode)
+                await PlaySongAsync(CurrentPlayingSong);
+            else
+                await PlayNext();
+        });
     }
 }

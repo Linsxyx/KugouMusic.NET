@@ -229,15 +229,21 @@ public sealed class DualTrackAudioPlayer : IDisposable
     public bool Play()
     {
         var played = _activeDeck.Play();
-        _fadingDeck?.Play();
+        if (played && _fadingDeck is { IsPaused: true } fading)
+            fading.Play();
         return played;
     }
 
     public bool TryRecoverPlayback()
     {
-        var recovered = _activeDeck.TryRecoverPlayback(resumePlayback: true);
-        _fadingDeck?.TryRecoverPlayback(resumePlayback: true);
-        return recovered;
+        var active = _activeDeck;
+        if (!active.TryRecoverActivePlayback())
+            return false;
+
+        // 已停止的淡出轨交给过渡任务清理，不能从头启动它。
+        if (_fadingDeck is { IsStopped: false } fading && active == _activeDeck)
+            fading.TryRecoverActivePlayback();
+        return true;
     }
 
     public void Pause()

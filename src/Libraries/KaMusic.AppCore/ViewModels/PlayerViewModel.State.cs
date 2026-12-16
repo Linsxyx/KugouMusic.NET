@@ -16,8 +16,47 @@ public partial class PlayerViewModel
     private const long WatchdogStoppedThresholdMs = 1500;
     private const int MaxWatchdogRecoveryAttempts = 2;
 
+    private enum PlaybackEndState { None, Posted, Advancing }
+    private volatile PlaybackEndState _playbackEnd;
+    private int _pendingTrackChanges;
+    private int _watchdogVersion;
+
+    private bool IsWatchdogSuppressed =>
+        _playbackEnd != PlaybackEndState.None || Volatile.Read(ref _pendingTrackChanges) != 0 ||
+        IsSwitchingQuality || Volatile.Read(ref _disposeState) != 0;
+
+    // FM 上报、等待播放锁、解析和加载可能嵌套或重叠。最后一个请求退出前不能恢复旧流。
+    private readonly struct TrackChange : IDisposable
+    {
+        private readonly PlayerViewModel _owner;
+        private readonly int _version;
+        public bool IsCurrent => _version == Volatile.Read(ref _owner._playRequestVersion) &&
+                                 Volatile.Read(ref _owner._disposeState) == 0;
+
+        public TrackChange(PlayerViewModel owner)
+        {
+            _owner = owner;
+            _version = Volatile.Read(ref owner._playRequestVersion);
+            Interlocked.Increment(ref owner._pendingTrackChanges);
+            owner.ResetPlaybackWatchdog();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Decrement(ref _owner._pendingTrackChanges) == 0 &&
+                _owner._playbackEnd == PlaybackEndState.Advancing && Volatile.Read(ref _owner._disposeState) == 0)
+            {
+                // 队列耗尽、FM 无可用曲目或解析终止，旧流已经自然结束。
+                _owner.StopAndReset();
+            }
+        }
+    }
+
     private void OnPlaybackTimerTick(object? sender, EventArgs e)
     {
+        if (_playbackEnd != PlaybackEndState.None)
+            return;
+
         if (IsDraggingProgress || HasPendingSeek())
         {
             _historyService.ResetListeningPosition();
@@ -72,7 +111,7 @@ public partial class PlayerViewModel
             _player.IsCrossfading ||
             _player.IsActiveLiveStream ||
             TotalDurationSeconds <= 0 ||
-            IsSwitchingQuality)
+            IsWatchdogSuppressed)
             return;
 
         var requestVersion = _playRequestVersion;
@@ -113,6 +152,7 @@ public partial class PlayerViewModel
 
     private void ResetPlaybackWatchdog()
     {
+        Interlocked.Increment(ref _watchdogVersion);
         _watchdogLastPositionSeconds = -1;
         _watchdogStalledSinceTick = 0;
         _watchdogStoppedSinceTick = 0;
@@ -121,7 +161,7 @@ public partial class PlayerViewModel
 
     private void HandleStoppedWhilePlayingWatchdog()
     {
-        if (!IsPlayingAudio)
+        if (!IsPlayingAudio || IsWatchdogSuppressed)
             return;
 
         var now = Environment.TickCount64;
@@ -151,6 +191,9 @@ public partial class PlayerViewModel
 
     private void CheckPlaybackStallWatchdog(double positionSeconds)
     {
+        if (IsWatchdogSuppressed)
+            return;
+
         if (!IsPlayingAudio || _player.IsPaused)
         {
             _watchdogStalledSinceTick = 0;
@@ -186,19 +229,21 @@ public partial class PlayerViewModel
 
     private void TriggerBackgroundPlaybackRecovery(string reason)
     {
-        if (Volatile.Read(ref _disposeState) != 0 ||
+        var playVersion = Volatile.Read(ref _playRequestVersion);
+        var watchdogVersion = Volatile.Read(ref _watchdogVersion);
+        if (IsWatchdogSuppressed || !IsPlayingAudio ||
             Interlocked.CompareExchange(ref _isWatchdogRecovering, 1, 0) != 0)
         {
             return;
         }
 
-        var playVersion = Volatile.Read(ref _playRequestVersion);
         _ = Task.Run(() =>
         {
             try
             {
-                if (Volatile.Read(ref _disposeState) != 0 ||
-                    playVersion != Volatile.Read(ref _playRequestVersion))
+                if (IsWatchdogSuppressed || !IsPlayingAudio || _player.IsPaused ||
+                    playVersion != Volatile.Read(ref _playRequestVersion) ||
+                    watchdogVersion != Volatile.Read(ref _watchdogVersion))
                 {
                     return;
                 }
@@ -596,6 +641,7 @@ public partial class PlayerViewModel
 
         await _playSongLock.WaitAsync();
         IsSwitchingQuality = true;
+        ResetPlaybackWatchdog();
         try
         {
             currentSong = CurrentPlayingSong;
@@ -610,6 +656,13 @@ public partial class PlayerViewModel
                 currentSong,
                 quality,
                 currentLoadCts.Token);
+            if (_playbackEnd != PlaybackEndState.None)
+            {
+                currentLoadCts.Dispose();
+                RevertQualitySelectionToCurrentQuality();
+                return false;
+            }
+
             if (sourceInfo.IsLocal)
             {
                 currentLoadCts.Dispose();
@@ -676,9 +729,10 @@ public partial class PlayerViewModel
 
             SyncCurrentLyricFromPosition(safePosition * 1000, preserveExistingText: true);
 
-            if (wasPlaying)
+            if (wasPlaying && IsPlayingAudio)
             {
                 _player.Play();
+                ResetPlaybackWatchdog();
                 _playbackTimer.Start();
                 IsPlayingAudio = true;
             }

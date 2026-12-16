@@ -307,6 +307,8 @@ public partial class PlayerViewModel
         if (!_player.StartCrossfade(_pendingTransitionProfile, remainingSec))
             return;
 
+        _playbackEnd = PlaybackEndState.None;
+        ResetPlaybackWatchdog();
         _autoTransitionStarted = true;
         _activeTransitionProfile = _pendingTransitionProfile;
         AdvancePersonalFmSessionForAutoTransition(_preparedNextSong);
