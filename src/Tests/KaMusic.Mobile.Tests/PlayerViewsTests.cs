@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -8,6 +10,7 @@ using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Logging;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
@@ -17,6 +20,11 @@ using AvaloniaSilkEffects.Koma;
 using AvaloniaSilkEffects.Lumiere;
 using AvaloniaSilkEffects.Sonnet;
 using AvaloniaSilkEffects.Tempera;
+using KuGou.Net.Clients;
+using KuGou.Net.Infrastructure.Http;
+using KuGou.Net.Protocol.Raw;
+using KuGou.Net.Protocol.Session;
+using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.Controls;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
@@ -1006,6 +1014,182 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
+    public void PlaybackArtworkUsesHighQualityInterpolationAcrossLayouts()
+    {
+        using var host = new Host();
+        host.SetTrack();
+        host.Sheet.Expand();
+        host.Layout();
+        AssertHighQuality(host.Expanded.Get<Image>("Artwork"));
+        AssertHighQuality(Assert.Single(host.Expanded.Get<StackPanel>("LyricsBar").GetVisualDescendants().OfType<Image>()));
+        AssertHighQuality(Assert.Single(Assert.IsType<Grid>(host.Sheet.SharedElementContent).GetVisualDescendants().OfType<Image>()));
+        host.View.Shell.NowPlaying.SelectedThemePreset = NowPlayingThemePreset.Standard;
+        host.Rotate(true);
+        var landscape = Assert.Single(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+        AssertHighQuality(Assert.Single(landscape.Get<Grid>("Classic").GetVisualDescendants().OfType<Image>()));
+        host.AssertClean();
+
+        static void AssertHighQuality(Image image) =>
+            Assert.Equal(BitmapInterpolationMode.HighQuality, RenderOptions.GetBitmapInterpolationMode(image));
+    }
+
+    [AvaloniaFact]
+    public void RoamingBackdropDoesNotMoveChannelsWhenArtworkArrives()
+    {
+        using var host = new Host();
+        var fm = OpenRoaming(host);
+        var channel = fm.Get<Image>("ChannelArtwork");
+        var before = host.Center(channel);
+        var ambient = fm.GetVisualDescendants().OfType<AmbientCover>().First();
+        using var frame = host.Window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        ambient.Source = frame;
+        host.Layout();
+        Assert.Equal(before, host.Center(channel));
+        host.AssertClean();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RoamingPullRefreshesChannelsAndOnlySignedInFm(bool signedIn)
+    {
+        using var host = new Host();
+        var shell = host.View.Shell;
+        var daily = shell.DailyRecommend;
+        if (signedIn)
+            SignIn(daily);
+        var fm = OpenRoaming(host);
+        var refresh = fm.Get<VelaPullToRefresh>("RoamingRefresh");
+        Assert.Same(shell.RefreshRoamingCommand, refresh.RefreshCommand);
+        Assert.Same(host.View.ActiveScroll, refresh.Content);
+        var discover = shell.Discover;
+        var previous = discover.TopCards[1];
+        previous.CardId = 2;
+        discover.SelectTopCardCommand.Execute(previous);
+        var transport = new ChannelTransport();
+        DiscoveryClient(discover) = new RecommendClient(new RawDiscoveryApi(transport), SessionManager(daily));
+
+        var start = host.Center(fm.Get<Border>("FmArtworkFrame"));
+        using var finger = host.Window.TouchBegin(start);
+        host.Window.TouchMove(finger, start + new Vector(0, 80));
+        host.Layout();
+        host.Window.TouchMove(finger, start + new Vector(0, 200));
+        host.Layout();
+        host.Window.TouchEnd(finger, start + new Vector(0, 200));
+        host.Layout();
+        Assert.True(refresh.IsRefreshing);
+        Assert.True(shell.RefreshRoamingCommand.IsRunning);
+        Assert.True(discover.RetryTopCardsCommand.IsRunning);
+        Assert.Equal(signedIn, daily.RefreshPersonalFmCommand.ExecutionTask != null);
+        Assert.Same(previous, discover.ActiveTopCard);
+
+        transport.Release.SetResult();
+        await shell.RefreshRoamingCommand.ExecutionTask!.WaitAsync(TestContext.Current.CancellationToken);
+        host.Layout();
+        Assert.False(refresh.IsRefreshing);
+        Assert.False(shell.RefreshRoamingCommand.IsRunning);
+        Assert.False(daily.IsFmLoading);
+        Assert.False(discover.IsTopCardsLoading);
+        Assert.NotSame(previous, discover.ActiveTopCard);
+        Assert.Equal(2, discover.ActiveTopCard?.CardId);
+        Assert.Same(discover.ActiveTopCard, Assert.Single(discover.TopCards, card => card.IsActive));
+        Assert.Equal("新推荐", Assert.Single(discover.ActiveTopCard!.Songs).Name);
+
+        transport.Fail = true;
+        var active = discover.ActiveTopCard;
+        await shell.RefreshRoamingCommand.ExecuteAsync(null);
+        host.Layout();
+        Assert.False(refresh.IsRefreshing);
+        Assert.Same(active, discover.ActiveTopCard);
+        host.AssertClean();
+    }
+
+    private sealed class ChannelTransport : IKgTransport
+    {
+        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Fail { get; set; }
+
+        public async Task<JsonElement> SendAsync(KgRequest request)
+        {
+            await Release.Task;
+            if (Fail)
+                throw new HttpRequestException();
+            return JsonSerializer.SerializeToElement(new { song_list = new[] { new { songname = "新推荐" } } });
+        }
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_discoveryClient")]
+    private static extern ref RecommendClient DiscoveryClient(DiscoverViewModel discover);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_sessionManager")]
+    private static extern ref KgSessionManager SessionManager(DailyRecommendViewModel daily);
+
+    private static void SignIn(DailyRecommendViewModel daily)
+    {
+        var session = SessionManager(daily).Session;
+        session.UserId = "42";
+        session.Token = "test";
+    }
+
+    [AvaloniaFact]
+    public async Task RoamingFmTunesAndShowsOnlyUpcomingSongsAndTheCurrentTransport()
+    {
+        using var host = new Host();
+        var daily = host.View.Shell.DailyRecommend;
+        SignIn(daily);
+        var fm = OpenRoaming(host);
+        var mode = fm.ButtonFor(daily.CyclePersonalFmModeCommand);
+        var pool = fm.ButtonFor(daily.TogglePersonalFmSongPoolCommand);
+        Assert.True(mode.IsEffectivelyVisible && pool.IsEffectivelyVisible);
+        Assert.Equal(daily.FmModeShortLabel, mode.Content);
+        Assert.Equal(daily.FmSongPoolButtonText, pool.Content);
+        var retry = Assert.Single(fm.GetVisualDescendants().OfType<Button>(), b => b.Content as string == "重新获取");
+        Assert.True(retry.IsEffectivelyVisible);
+        Assert.Same(daily.RefreshPersonalFmCommand, retry.Command);
+        daily.IsFmLoading = true;
+        host.Layout();
+        Assert.False(mode.IsEffectivelyEnabled || pool.IsEffectivelyEnabled);
+        Assert.False(retry.IsEffectivelyVisible);
+        Assert.Contains(fm.GetVisualDescendants().OfType<VelaSpinnerRing>(), ring => ring.IsEffectivelyVisible && ring.IsActive);
+        daily.IsFmLoading = false;
+        var songs = Enumerable.Range(1, 5).Select(i => new SongItem { Name = $"推荐 {i}", Singer = "歌手" }).ToArray();
+        daily.PersonalFmSongs.Add(songs[0]);
+        daily.CurrentFmPreviewSong = songs[0];
+        host.Layout();
+        Assert.Empty(Upcoming());
+        Assert.False(retry.IsEffectivelyVisible);
+        Assert.Equal("开启漫游", VisiblePlay().Content);
+        Assert.True(mode.IsEffectivelyEnabled && pool.IsEffectivelyEnabled);
+        var artwork = fm.Get<Image>("FmArtwork");
+        Assert.Equal(new Size(116, 116), fm.Get<Border>("FmArtworkFrame").Bounds.Size);
+        await host.WaitForArtworkAsync(artwork);
+        Assert.Equal(new Size(116, 116), artwork.Bounds.Size);
+        Assert.Equal(BitmapInterpolationMode.HighQuality, RenderOptions.GetBitmapInterpolationMode(artwork));
+        daily.PersonalFmSongs.AddRange(songs.Skip(1));
+        host.Layout();
+        Assert.Equal(songs[1..4], Upcoming());
+        daily.PersonalFmSongs.RemoveAt(0);
+        daily.CurrentFmPreviewSong = songs[1];
+        daily.IsFmActive = true;
+        host.Player.IsPlayingAudio = true;
+        host.Layout();
+        Assert.Equal(songs[2..], Upcoming());
+        Assert.Equal(songs[1].DisplayTitle, fm.Get<TextBlock>("FmTitle").Text);
+        Assert.Same(PlayerIcons.Pause, Assert.IsType<PathIcon>(VisiblePlay().Content).Data);
+        Assert.True(fm.ButtonFor(daily.DislikePersonalFmCommand).IsEffectivelyVisible);
+        Assert.True(fm.ButtonFor(host.Player.PlayNextCommand).IsEffectivelyVisible);
+        Assert.True(fm.ButtonFor(host.Player.ToggleLikeCommand).IsEffectivelyVisible);
+        host.AssertClean();
+
+        Button VisiblePlay() => Assert.Single(fm.GetVisualDescendants().OfType<Button>(),
+            b => b.Command == daily.PlayPersonalFmCommand && b.IsEffectivelyVisible);
+        SongItem[] Upcoming() => fm.GetVisualDescendants().OfType<Button>()
+            .Where(b => b.Command == daily.SelectPersonalFmSongCommand && b.IsEffectivelyVisible)
+            .Select(b => Assert.IsType<SongItem>(b.CommandParameter)).ToArray();
+    }
+
+    [AvaloniaFact]
     public void RoamingKeepsPersonalFmAndShowsLoadingAndRetryForEmptyChannels()
     {
         using var host = new Host();
@@ -1045,7 +1229,7 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
-    public void RoamingSwitchesChannelsPushesImmersiveDetailAndReturnsToTheSameTab()
+    public async Task RoamingSwitchesChannelsPushesImmersiveDetailAndReturnsToTheSameTab()
     {
         using var host = new Host();
         var shell = host.View.Shell;
@@ -1063,6 +1247,7 @@ public sealed class PlayerViewsTests
         Assert.Same(chips[1], Assert.Single(chips, chip => chip.Classes.Contains("active")));
         Assert.Single(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.Title);
         Assert.Contains(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.TrackCountText);
+        await host.WaitForArtworkAsync(fm.Get<Image>("ChannelArtwork"));
         Assert.Equal(new Size(64, 64), fm.Get<Image>("ChannelArtwork").Bounds.Size);
         Assert.Equal(card.PreviewSongs, fm.GetVisualDescendants().OfType<MobileMediaInfo>().Select(info => info.DataContext));
         discover.IsTopCardsLoading = true;
@@ -1191,6 +1376,15 @@ public sealed class PlayerViewsTests
             VelaSafeArea.SetSimulatedInsets(View, landscape ? new Thickness(59, 0, 59, 20) : new Thickness(0, 59, 0, 34));
             Window.Width = landscape ? 852 : 393;
             Window.Height = landscape ? 393 : 852;
+            Layout();
+        }
+
+        public async Task WaitForArtworkAsync(Image image)
+        {
+            // An Image without a decoded source can still have zero bounds inside a fixed-size frame.
+            for (var i = 0; i < 100 && image.Source is null; i++)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            Assert.NotNull(image.Source);
             Layout();
         }
 

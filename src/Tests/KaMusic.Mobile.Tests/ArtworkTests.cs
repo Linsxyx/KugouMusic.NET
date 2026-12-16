@@ -1,3 +1,4 @@
+using System.Net;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
@@ -43,6 +44,7 @@ public sealed class ArtworkTests
             var thumbnail = LocalImageSourceHelper.BuildEmbeddedCoverSource(track);
             var player = LocalImageSourceHelper.ForPlayback(thumbnail);
             Assert.NotEqual(thumbnail, player);
+            Assert.Equal(player, BoundedDiskCachedWebImageLoader.ForPlaybackCover(thumbnail));
             Assert.Equal(player, LocalImageSourceHelper.ForPlayback(player));
             Assert.True(LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(player, out var path));
             Assert.Equal(track, path);
@@ -54,6 +56,77 @@ public sealed class ArtworkTests
         finally
         {
             File.Delete(track);
+        }
+    }
+
+    [Theory]
+    [InlineData("imge", "400")]
+    [InlineData("imgessl", "240")]
+    [InlineData("img", "{size}")]
+    [InlineData("img", "100")]
+    [InlineData("img", "150")]
+    [InlineData("img", "480")]
+    public void OnlyPlaybackUpgradesKugouMusicCovers(string host, string size)
+    {
+        var prefix = $"https://{host}.kugou.com/2026/stdmusic/";
+        const string suffix = "/a%20b.jpg?sig=b%2Fc&path=/stdmusic/400/a.jpg";
+        var source = prefix + size + suffix;
+        Assert.Equal(prefix + "1080" + suffix, BoundedDiskCachedWebImageLoader.ForPlaybackCover(source));
+        Assert.Equal(source, LocalImageSourceHelper.ForPlayback(source));
+        Assert.Equal(source.Replace("{size}", "400"), BoundedDiskCachedWebImageLoader.TryNormalizeRemoteUrl(source));
+    }
+
+    [Theory]
+    [InlineData("https://other.example/stdmusic/400/song.jpg")]
+    [InlineData("https://img.kugou.com.example/stdmusic/400/song.jpg")]
+    [InlineData("https://img.kugou.com/artist/400/song.jpg?cover=/stdmusic/400/song.jpg")]
+    [InlineData("https://img.kugou.com/stdmusic/1080/song.jpg")]
+    [InlineData("https://img.kugou.com/stdmusic/1920/song.jpg")]
+    [InlineData("avares://KaMusic.AppCore/Assets/default_song.webp")]
+    [InlineData("/music/stdmusic/400/song.jpg")]
+    [InlineData(null)]
+    public void PlaybackLeavesOtherArtworkUnchanged(string? source) =>
+        Assert.Equal(source, BoundedDiskCachedWebImageLoader.ForPlaybackCover(source));
+
+    [Theory]
+    [InlineData(HttpStatusCode.NotFound, false)]
+    [InlineData(HttpStatusCode.Forbidden, true)]
+    [InlineData(HttpStatusCode.OK, true)]
+    public async Task FailedPlaybackCoverFallsBackOnceAndCachesUnderTheRequestedUrl(HttpStatusCode status, bool useDownloadClient)
+    {
+        const string url = "https://img.kugou.com/stdmusic/1080/song.jpg?sig=b%2Fc";
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var handler = new PlaybackHandler(status);
+            using var client = new HttpClient(handler);
+            using (var loader = new BoundedDiskCachedWebImageLoader(directory.FullName, TimeSpan.FromDays(7), client))
+            {
+                var bytes = await loader.GetExternalImageBytesAsync(url, useDownloadClient ? client : null);
+                Assert.Equal(handler.Cover, bytes);
+                Assert.Same(bytes, await loader.GetExternalImageBytesAsync(url));
+            }
+            using var next = new BoundedDiskCachedWebImageLoader(directory.FullName, TimeSpan.FromDays(7), client);
+            Assert.Equal(handler.Cover, await next.GetExternalImageBytesAsync(url));
+            Assert.Equal([url, "https://img.kugou.com/stdmusic/400/song.jpg?sig=b%2Fc"], handler.Requests);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    private sealed class PlaybackHandler(HttpStatusCode status) : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+        public byte[] Cover { get; } = [1, 2, 3];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(Requests.Count == 1
+                ? new HttpResponseMessage(status) { Content = new ByteArrayContent([]) }
+                : new HttpResponseMessage { Content = new ByteArrayContent(Cover) });
         }
     }
 

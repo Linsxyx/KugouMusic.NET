@@ -113,7 +113,7 @@
                 <Border CornerRadius="19" ClipToBounds="True">
                   <Grid>
                     <PathIcon Width="60" Height="60" Opacity="0.4" Data="{x:Static icons:MobileIcons.Radio}" />
-                    <Image Source="{Binding $parent[views:MobileMainView].TrackCover.Source}" Stretch="UniformToFill" />
+                    <Image Source="{Binding $parent[views:MobileMainView].TrackCover.Source}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
                   </Grid>
                 </Border>
               </Border>

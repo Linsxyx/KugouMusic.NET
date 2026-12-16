@@ -31,7 +31,7 @@ public sealed class BoundedDiskCachedWebImageLoader(
     private const int MaxPortraitDecodeWidth = 1920;
     private const long DefaultMaxDiskBytes = 256L * 1024 * 1024;
     private const int EmbeddedCoverDecodeWidth = 128;
-    private const int PlaybackCoverDecodeWidth = 480;
+    private const int PlaybackCoverDecodeWidth = 1080;
     private const int DiskMaintenanceWriteThreshold = 64;
     private const long DiskMaintenanceByteThreshold = 16L * 1024 * 1024;
     private static readonly TimeSpan DiskMaintenanceMinInterval = TimeSpan.FromSeconds(30);
@@ -341,9 +341,24 @@ public sealed class BoundedDiskCachedWebImageLoader(
             return diskBytes;
         }
 
-        var downloadedBytes = downloadClient == null
-            ? await LoadDataFromExternalAsync(url).ConfigureAwait(false)
-            : await downloadClient.GetByteArrayAsync(url).ConfigureAwait(false);
+        async Task<byte[]?> DownloadAsync(string source) => downloadClient == null
+            ? await LoadDataFromExternalAsync(source).ConfigureAwait(false)
+            : await downloadClient.GetByteArrayAsync(source).ConfigureAwait(false);
+
+        var fallback = ResizeKugouCover(url, fallback: true);
+        byte[]? downloadedBytes;
+        try
+        {
+            downloadedBytes = await DownloadAsync(url).ConfigureAwait(false);
+        }
+        catch (HttpRequestException) when (fallback != null)
+        {
+            downloadedBytes = null;
+        }
+
+        // Cache successful fallback bytes under the requested key to avoid repeated 1080 misses.
+        if (downloadedBytes is not { Length: > 0 } && fallback != null)
+            downloadedBytes = await DownloadAsync(fallback).ConfigureAwait(false);
         if (downloadedBytes is not { Length: > 0 })
             return null;
 
@@ -472,6 +487,40 @@ public sealed class BoundedDiskCachedWebImageLoader(
             if (_pendingEmbeddedLoads.TryGetValue(sourceKey, out var currentTask) && ReferenceEquals(currentTask, loadTask))
                 _pendingEmbeddedLoads.Remove(sourceKey);
         }
+    }
+
+    public static string? ForPlaybackCover(string? source)
+    {
+        var playback = LocalImageSourceHelper.ForPlayback(source);
+        return ResizeKugouCover(playback, fallback: false) ?? playback;
+    }
+
+    private static string? ResizeKugouCover(string? source, bool fallback)
+    {
+        const string prefix = "/stdmusic/";
+        if (source == null)
+            return null;
+
+        // Change only the size segment, preserving escaped paths and signed queries verbatim.
+        var index = source.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+        if (index < 0 || source.AsSpan(0, index).IndexOfAny('?', '#') >= 0)
+            return null;
+
+        var start = index + prefix.Length;
+        var slash = source.IndexOf('/', start);
+        if (slash < 0)
+            return null;
+
+        var size = source.AsSpan(start, slash - start);
+        var eligible = fallback
+            ? size is "1080"
+            : size is "100" or "150" or "240" or "400" or "480" || size.Equals("{size}", StringComparison.OrdinalIgnoreCase);
+        if (!eligible || !Uri.TryCreate(source, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") ||
+            !uri.Host.EndsWith(".kugou.com", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return string.Concat(source.AsSpan(0, start), fallback ? "400" : "1080", source.AsSpan(slash));
     }
 
     // The UI and native media session must use the same key for a templated KuGou cover.

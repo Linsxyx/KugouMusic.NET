@@ -83,7 +83,7 @@
                   <Viewbox Margin="8">
                     <PathIcon Width="20" Height="20" Data="{x:Static icons:MobileIcons.Radio}" Foreground="{DynamicResource VelaAccentBrush}" />
                   </Viewbox>
-                  <Image Stretch="UniformToFill" Source="{Binding #CoverLoader.Source}" />
+                  <Image Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding #CoverLoader.Source}" />
                 </Grid>
               </v:VelaExpandableSheet.SharedElementContent>
               <v:VelaExpandableSheet.CollapsedContent>

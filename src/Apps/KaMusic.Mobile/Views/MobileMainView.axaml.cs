@@ -7,7 +7,7 @@ using Avalonia.VisualTree;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views.Player;
-using KugouAvaloniaPlayer.Converters;
+using KugouAvaloniaPlayer.Services;
 using Vela.Avalonia.Controls;
 
 namespace KaMusic.Mobile.Views;
@@ -56,7 +56,7 @@ public partial class MobileMainView : UserControl
 
     public MobileShellViewModel Shell => (MobileShellViewModel)DataContext!;
     public Image TrackCover => CoverLoader;
-    public static FuncValueConverter<string?, string?> PlaybackCover { get; } = new(LocalImageSourceHelper.ForPlayback);
+    public static FuncValueConverter<string?, string?> PlaybackCover { get; } = new(BoundedDiskCachedWebImageLoader.ForPlaybackCover);
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {

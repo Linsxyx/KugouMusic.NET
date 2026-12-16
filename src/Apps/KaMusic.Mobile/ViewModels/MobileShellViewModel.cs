@@ -173,6 +173,13 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         Navigation.PushPage(_searchPage);
     }
 
+    [RelayCommand]
+    private Task RefreshRoamingAsync() => Task.WhenAll(
+        DailyRecommend.CanUsePersonalFm
+            ? DailyRecommend.RefreshPersonalFmCommand.ExecuteAsync(null)
+            : Task.CompletedTask,
+        Discover.RetryTopCardsCommand.ExecuteAsync(null));
+
     [RelayCommand] private void OpenDailyRecommend() => Navigation.PushPage(DailyRecommend);
     [RelayCommand] private void OpenNowPlaying() => IsNowPlayingExpanded = HasActiveTrack;
     [RelayCommand] private void ShowSongActions(SongItem song) => SongInteractions.ShowSongActions(song);

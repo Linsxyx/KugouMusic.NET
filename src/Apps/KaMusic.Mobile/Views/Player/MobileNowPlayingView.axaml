@@ -100,7 +100,7 @@
                       v:VelaExpandableSheet.IsSharedAnchor="{Binding !#NowPlaying.IsLyricsPageActive}">
                 <Grid>
                   <PathIcon Width="90" Height="90" Opacity="0.38" Data="{x:Static icons:MobileIcons.Radio}" />
-                  <Image x:Name="Artwork" Stretch="UniformToFill" Source="{Binding $parent[views:MobileMainView].TrackCover.Source}" />
+                  <Image x:Name="Artwork" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" Source="{Binding $parent[views:MobileMainView].TrackCover.Source}" />
                 </Grid>
               </Border>
               <Button x:Name="LyricPreview" Classes="ghost track-action" Click="OnPageClick"
@@ -216,7 +216,7 @@
                             v:VelaExpandableSheet.IsSharedAnchor="{Binding #NowPlaying.IsLyricsPageActive}">
                       <Grid>
                         <PathIcon Width="20" Height="20" Data="{x:Static icons:MobileIcons.Radio}" />
-                        <Image Source="{Binding #Artwork.Source}" Stretch="UniformToFill" />
+                        <Image Source="{Binding #Artwork.Source}" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality" />
                       </Grid>
                     </Border>
                     <Button Classes="ghost" Content="{Binding CurrentLyricDisplayModeText}" Command="{Binding ToggleLyricDisplayModeCommand}"

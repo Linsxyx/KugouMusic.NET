@@ -57,9 +57,13 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     public partial int SelectedDailySourceIndex { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFmPlaying), nameof(FmPlayIconPath))]
     public partial bool IsFmActive { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditFmConfiguration), nameof(FmStatusCaption), nameof(FmEmptyText))]
+    [NotifyPropertyChangedFor(nameof(ShowFmLoginState), nameof(ShowFmEmptyState), nameof(ShowFmSongs),
+        nameof(ShowFmControls), nameof(ShowCompactFmPreview))]
     public partial bool IsFmLoading { get; set; }
 
     [ObservableProperty]
@@ -100,6 +104,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
             });
         });
 
+        PersonalFmSongs.CollectionChanged += (_, _) => RaiseFmCollectionStateChanged();
         _player.PersonalFmStateChanged += SyncFmStateFromPlayer;
         _player.PropertyChanged += OnPlayerPropertyChanged;
     }
@@ -153,6 +158,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     public bool CanEditFmConfiguration => !IsFmLoading;
     public bool ShowFmControls => CanUsePersonalFm && !IsFmLoading && HasPersonalFmSongs;
     public bool ShowCompactFmPreview => ShowFmSongs && PersonalFmSongs.Count > 1;
+    public SongItem[] UpcomingFmSongs => PersonalFmSongs.AsValueEnumerable().Skip(1).Take(3).ToArray();
     public bool IsFmPlaying => IsFmActive && _player.IsPlayingAudio;
     public string FmCardTitle => PersonalFmPresentation.GetTitle(SelectedFmMode);
     public string FmModeShortLabel => PersonalFmPresentation.GetModeLabel(SelectedFmMode);
@@ -208,9 +214,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     {
         get
         {
-            var previewNames = PersonalFmSongs
-                .AsValueEnumerable().Skip(1)
-                .Take(3)
+            var previewNames = UpcomingFmSongs.AsValueEnumerable()
                 .Select(song => song.Name)
                 .Where(name => !string.IsNullOrWhiteSpace(name))
                 .ToArray();
@@ -248,7 +252,6 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
             PersonalFmSongs.Clear();
             CurrentFmPreviewSong = null;
             IsFmActive = false;
-            RaiseFmCollectionStateChanged();
             _player.ClearPersonalFmSession();
             return;
         }
@@ -579,7 +582,6 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
             PersonalFmSongs.Clear();
             CurrentFmPreviewSong = null;
             IsFmActive = false;
-            RaiseFmCollectionStateChanged();
             OnPropertyChanged(nameof(FmCardSubtitle));
             return;
         }
@@ -598,7 +600,6 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
             PersonalFmSongs.Clear();
             PersonalFmSongs.AddRange(songs);
             CurrentFmPreviewSong = PersonalFmSongs.AsValueEnumerable().FirstOrDefault();
-            RaiseFmCollectionStateChanged();
 
             if (restartIfActive && PersonalFmSongs.Count > 0)
             {
@@ -629,17 +630,8 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
 
             cts.Dispose();
             IsFmLoading = false;
-            OnPropertyChanged(nameof(FmEmptyText));
             OnPropertyChanged(nameof(FmCardSubtitle));
             OnPropertyChanged(nameof(FmPlayIconPath));
-            OnPropertyChanged(nameof(ShowFmLoginState));
-            OnPropertyChanged(nameof(ShowFmEmptyState));
-            OnPropertyChanged(nameof(ShowFmSongs));
-            OnPropertyChanged(nameof(CanEditFmConfiguration));
-            OnPropertyChanged(nameof(ShowFmControls));
-            OnPropertyChanged(nameof(ShowCompactFmPreview));
-            OnPropertyChanged(nameof(FmStatusCaption));
-            OnPropertyChanged(nameof(CompactFmPreviewSongsText));
         }
     }
 
@@ -661,7 +653,6 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
                 PersonalFmSongs.Clear();
                 PersonalFmSongs.AddRange(_player.GetPersonalFmDisplaySongs(5));
                 CurrentFmPreviewSong = PersonalFmSongs.AsValueEnumerable().FirstOrDefault();
-                RaiseFmCollectionStateChanged();
             }
 
             OnPropertyChanged(nameof(IsFmPlaying));
@@ -763,6 +754,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
 
     private void RaiseFmCollectionStateChanged()
     {
+        OnPropertyChanged(nameof(UpcomingFmSongs));
         OnPropertyChanged(nameof(HasPersonalFmSongs));
         OnPropertyChanged(nameof(ShowFmEmptyState));
         OnPropertyChanged(nameof(ShowFmSongs));
