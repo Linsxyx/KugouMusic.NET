@@ -199,6 +199,11 @@ public sealed class ArtworkTests
             Assert.NotNull(thumb);
             Assert.Equal(120, thumb.PixelSize.Width);
             Assert.Equal(1, handler.Requests);
+
+            // Repeated requests for the same URL and decode width reuse the cached decoded Bitmap.
+            var thumbRepeat = await loader.ProvideImageAsync(thumbUrl!).WaitAsync(token);
+            Assert.Same(thumb, thumbRepeat);
+            Assert.Equal(1, handler.Requests);
         }
         finally
         {

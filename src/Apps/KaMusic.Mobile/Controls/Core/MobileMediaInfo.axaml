@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             xmlns:views="using:KaMusic.Mobile.Views"
              xmlns:asyncImageLoader="using:AsyncImageLoader"
              x:Class="KaMusic.Mobile.Controls.Core.MobileMediaInfo" x:DataType="core:MobileMediaInfo" x:Name="Media">
   <UserControl.Styles>
@@ -49,7 +50,7 @@
   </UserControl.Styles>
   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
     <Border Classes="cover" Background="{DynamicResource VelaSurfaceMutedBrush}" ClipToBounds="True">
-      <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding #Media.Artwork}" />
+      <Image Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding #Media.Artwork, Converter={x:Static views:MobileMainView.ThumbnailCover}}" />
     </Border>
     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="5">
       <TextBlock Classes="title" Text="{Binding #Media.Title}" />

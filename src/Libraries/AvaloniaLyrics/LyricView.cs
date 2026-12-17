@@ -815,7 +815,7 @@ public class LyricView : ItemsControl
 
     private void OnLayoutUpdated(object? sender, EventArgs e)
     {
-        if (_isUserScrolling)
+        if (_isUserScrolling || !IsActive || !IsEffectivelyVisible || ItemCount == 0)
             return;
 
         if (RefreshMeasuredHeights())

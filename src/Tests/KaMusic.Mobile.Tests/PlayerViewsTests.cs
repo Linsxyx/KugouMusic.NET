@@ -537,6 +537,21 @@ public sealed class PlayerViewsTests
         host.Layout();
         Assert.Equal(320, progress.Maximum);
         Assert.Equal(280, progress.Value);
+
+        // While the full player is collapsed, 16ms playback ticks do not churn its hidden slider.
+        var fullSlider = host.Expanded.Get<VelaElasticSlider>("ProgressSlider");
+        var collapsedValue = fullSlider.Value;
+        player.IsPlayingAudio = true;
+        player.CurrentPositionSeconds = 285;
+        Assert.Equal(collapsedValue, fullSlider.Value);
+        host.Sheet.Expand();
+        host.Layout();
+        Assert.Equal(320, fullSlider.Maximum);
+        Assert.Equal(285, fullSlider.Value);
+        player.CurrentPositionSeconds = 285.05;
+        Assert.Equal(285, fullSlider.Value);
+        player.IsPlayingAudio = false;
+        Assert.Equal(285.05, fullSlider.Value);
         host.AssertClean();
     }
 

@@ -400,12 +400,16 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
                     return;
 
                 if (replaceExisting)
+                {
                     _selectedPlaylistSongsDefaultOrder.Clear();
-
-                if (songItems.Count > 0)
-                    _selectedPlaylistSongsDefaultOrder.AddRange(songItems);
-
-                ApplySongSort();
+                    if (songItems.Count > 0)
+                        _selectedPlaylistSongsDefaultOrder.AddRange(songItems);
+                    ApplySongSort();
+                }
+                else if (songItems.Count > 0)
+                {
+                    AddSongsInDefaultOrder(songItems);
+                }
 
                 _currentPage = page;
                 _hasMoreSongs = hasMoreSongs;
@@ -911,8 +915,15 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
 
     private void AddSongsInDefaultOrder(IEnumerable<SongItem> songs)
     {
-        _selectedPlaylistSongsDefaultOrder.AddRange(songs);
-        ApplySongSort();
+        var items = songs as IReadOnlyCollection<SongItem> ?? new List<SongItem>(songs);
+        if (items.Count == 0)
+            return;
+
+        _selectedPlaylistSongsDefaultOrder.AddRange(items);
+        if (GetSortMode(CurrentSortText) == PlaylistSongSortMode.Default)
+            SelectedPlaylistSongs.AddRange(items);
+        else
+            ApplySongSort();
     }
 
     private void ApplySongSort()

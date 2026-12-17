@@ -20,6 +20,7 @@ public sealed class AppDelegate : AvaloniaAppDelegate<MobileApp>
         TopLevel.AutoSafeAreaPaddingProperty.OverrideDefaultValue<MobileMainView>(false);
         return base.CustomizeAppBuilder(builder)
             .With(new iOSPlatformOptions { RenderingMode = [iOSRenderingMode.Metal, iOSRenderingMode.OpenGl] })
+            .With(new SkiaOptions { MaxGpuResourceSizeBytes = 96L * 1024 * 1024 })
             .WithInterFont()
             .With(new FontManagerOptions
             {

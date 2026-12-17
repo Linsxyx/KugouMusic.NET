@@ -97,9 +97,9 @@
     </v:VelaSegmentedControl>
     <Grid Grid.Row="2" IsVisible="{Binding ShowLocalInitialLoading}">
       <StackPanel Spacing="12" IsVisible="{Binding IsLoading}">
-        <v:VelaSkeleton IsLoading="True" Height="72" />
-        <v:VelaSkeleton IsLoading="True" Height="72" />
-        <v:VelaSkeleton IsLoading="True" Height="72" />
+        <v:VelaSkeleton IsLoading="{Binding IsLoading}" Height="72" />
+        <v:VelaSkeleton IsLoading="{Binding IsLoading}" Height="72" />
+        <v:VelaSkeleton IsLoading="{Binding IsLoading}" Height="72" />
       </StackPanel>
       <v:VelaEmptyState VerticalAlignment="Center" IsVisible="{Binding !IsLoading}"
                         Title="暂时无法读取播放记录" Icon="{StaticResource VelaIconAlertCircle}">
@@ -228,7 +228,7 @@
         </Button>
         <Button Grid.Column="2" Classes="ghost" Content="刷新" MinHeight="44" Command="{Binding RefreshCloudHistoryCommand}" />
       </Grid>
-      <v:VelaSkeleton Grid.Row="2" Height="112" VerticalAlignment="Top" IsLoading="True" IsVisible="{Binding ShowCloudLoading}" />
+      <v:VelaSkeleton Grid.Row="2" Height="112" VerticalAlignment="Top" IsLoading="{Binding ShowCloudLoading}" IsVisible="{Binding ShowCloudLoading}" />
       <v:VelaEmptyState Grid.Row="2" VerticalAlignment="Center" IsVisible="{Binding ShowCloudEmpty}" Icon="{StaticResource VelaIconInbox}"
                         Title="{Binding CloudEmptyTitle}" Description="{Binding CloudEmptyDescription}" />
       <v:VelaPullToRefresh Grid.Row="2" IsVisible="{Binding ShowCloudList}" RefreshCommand="{Binding RefreshCloudHistoryCommand}"

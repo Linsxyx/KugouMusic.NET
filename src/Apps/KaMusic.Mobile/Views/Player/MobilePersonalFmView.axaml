@@ -196,7 +196,7 @@
               <Button Grid.Column="2" Classes="ghost more" Content="全部歌曲  ›" Command="{Binding OpenActiveTopCardCommand}"
                       IsVisible="{Binding HasActiveTopCard}" />
             </Grid>
-            <v:VelaSkeleton Height="260" CornerRadius="22" IsLoading="True">
+            <v:VelaSkeleton Height="260" CornerRadius="22" IsLoading="{Binding $self.IsVisible}">
               <v:VelaSkeleton.IsVisible>
                 <MultiBinding Converter="{x:Static BoolConverters.And}">
                   <Binding Path="IsTopCardsLoading" />
@@ -234,7 +234,7 @@
                   </player:AmbientCover>
                   <Grid ColumnDefinitions="64,*,44" Margin="12" ColumnSpacing="12">
                     <Border Classes="artwork" Height="64">
-                      <Image x:Name="ChannelArtwork" Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard?.Cover}" />
+                      <Image x:Name="ChannelArtwork" Stretch="UniformToFill" asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard?.Cover, Converter={x:Static views:MobileMainView.ThumbnailCover}}" />
                     </Border>
                     <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
                       <TextBlock Classes="track" Text="{Binding ActiveTopCard?.Title}" FontSize="17" FontWeight="Bold" />

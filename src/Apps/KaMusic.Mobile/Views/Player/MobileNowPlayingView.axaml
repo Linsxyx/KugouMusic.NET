@@ -153,10 +153,10 @@
                           Data="M1 3H20 M1 10H12 M1 17H9 M18 13V23 M13 18H23" />
                   </Button>
                 </Grid>
-                <v:VelaElasticSlider x:Name="ProgressSlider" Grid.Row="3" Classes="seek slim" Minimum="0" Maximum="{Binding Player.TotalDurationSeconds}"
-                                     Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}" AutomationProperties.Name="播放进度" />
+                <v:VelaElasticSlider x:Name="ProgressSlider" Grid.Row="3" Classes="seek slim" Minimum="0"
+                                     AutomationProperties.Name="播放进度" />
                 <Grid Grid.Row="4" Margin="12,-9,12,0" IsHitTestVisible="False">
-                  <TextBlock Classes="time" Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}" />
+                  <TextBlock x:Name="CurrentTimeText" Classes="time" Text="00:00" />
                   <TextBlock Classes="time" HorizontalAlignment="Right" Text="{Binding Player.TotalDurationSeconds, Converter={StaticResource SecondsToTimeConverter}}" />
                 </Grid>
                 <Grid x:Name="Transport" Grid.Row="5" ColumnDefinitions="44,*,72,*,44" Margin="0,24,0,0">

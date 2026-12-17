@@ -26,8 +26,8 @@
             </v:VelaSegmentedControl>
           </ScrollViewer>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="6,0" IsVisible="{Binding IsLoading}">
-            <v:VelaSkeleton Height="156" IsLoading="True" CornerRadius="16" />
-            <v:VelaSkeleton Grid.Column="1" Height="156" IsLoading="True" CornerRadius="16" />
+            <v:VelaSkeleton Height="156" IsLoading="{Binding IsLoading}" CornerRadius="16" />
+            <v:VelaSkeleton Grid.Column="1" Height="156" IsLoading="{Binding IsLoading}" CornerRadius="16" />
           </Grid>
           <StackPanel IsVisible="{Binding !IsLoading}">
             <v:VelaEmptyState Title="暂无主题歌单" Description="试试其他标签或下拉刷新" IsVisible="{Binding !Playlists.Count}">

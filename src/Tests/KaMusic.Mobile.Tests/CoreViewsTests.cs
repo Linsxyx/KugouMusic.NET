@@ -992,13 +992,13 @@ public sealed class CoreViewsTests
         liked.Count = 19;
         Assert.Equal("19 首歌曲", page.GetControl<TextBlock>("LikedCount").Text);
         var cards = page.GetControl<ItemsControl>("Playlists");
-        Assert.Equal(2, Assert.IsType<Avalonia.Controls.Primitives.UniformGrid>(cards.ItemsPanelRoot).Columns);
+        Assert.Equal(2, Assert.IsType<KaMusic.Mobile.Controls.Core.VirtualizingTwoColumnPanel>(cards.ItemsPanelRoot).Columns);
         Assert.Contains(host.Visible<TextBlock>(), t => t.Text == "3 首");
         host.Tap(Named("切换视图"));
         Assert.IsType<VirtualizingStackPanel>(cards.ItemsPanelRoot);
         Assert.Equal("3 首歌曲", Assert.Single(host.Visible<MobileMediaInfo>()).Subtitle);
         host.Tap(Named("切换视图"));
-        Assert.Equal(2, Assert.IsType<Avalonia.Controls.Primitives.UniformGrid>(cards.ItemsPanelRoot).Columns);
+        Assert.Equal(2, Assert.IsType<KaMusic.Mobile.Controls.Core.VirtualizingTwoColumnPanel>(cards.ItemsPanelRoot).Columns);
         shell.Library.Items.Clear();
         host.Layout();
         Assert.Same(shell.Profile.OpenLoginCommand, Assert.Single(host.Visible<Button>(), b => b.Content is "登录同步歌单").Command);
@@ -1008,6 +1008,22 @@ public sealed class CoreViewsTests
         host.Tap(page.GetControl<VelaSegmentedControl>("LibraryTabs").ContainerFromIndex(1)!);
         host.Tap(Assert.Single(host.Visible<Button>(), b => b.Content is "去发现好歌"));
         Assert.Equal(0, shell.SelectedTabIndex);
+    }
+
+    [AvaloniaFact]
+    public void LibraryTwoColumnGridVirtualizesLargePlaylistCollections()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        shell.Library.Items.AddRange(Enumerable.Range(1, 80).Select(i =>
+            new PlaylistItem { Name = $"歌单 {i}", Type = PlaylistType.Online, Count = i }));
+        shell.SelectedTabIndex = 2;
+        var page = host.Check<MobileLibraryView>(shell.Library);
+        var cards = page.GetControl<ItemsControl>("Playlists");
+        Assert.IsType<KaMusic.Mobile.Controls.Core.VirtualizingTwoColumnPanel>(cards.ItemsPanelRoot);
+        Assert.Equal(80, cards.ItemCount);
+        var realized = cards.GetRealizedContainers().Count();
+        Assert.InRange(realized, 4, 24);
     }
 
     [AvaloniaFact]

@@ -31,7 +31,7 @@
         </ItemsControl>
       </ScrollViewer>
       <Grid Grid.Row="1" IsVisible="{Binding !RankSections.Count}">
-        <v:VelaSkeleton Height="152" CornerRadius="18" VerticalAlignment="Top" IsLoading="True"
+        <v:VelaSkeleton Height="152" CornerRadius="18" VerticalAlignment="Top" IsLoading="{Binding LoadAllRanksCommand.IsRunning}"
                         IsVisible="{Binding LoadAllRanksCommand.IsRunning}" />
         <v:VelaEmptyState Title="暂无榜单" Description="请检查网络连接后重试" IsVisible="{Binding !LoadAllRanksCommand.IsRunning}">
           <v:VelaEmptyState.ActionContent>

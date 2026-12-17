@@ -145,7 +145,7 @@
                     <Grid>
                       <Image Source="{Binding QrCodeImageUrl, Converter={StaticResource QrImage}}" Stretch="Uniform"
                              AutomationProperties.Name="登录二维码" />
-                      <v:VelaSkeleton IsLoading="True" CornerRadius="10">
+                      <v:VelaSkeleton IsLoading="{Binding $self.IsVisible}" CornerRadius="10">
                         <v:VelaSkeleton.IsVisible>
                           <MultiBinding Converter="{x:Static BoolConverters.And}">
                             <Binding Path="!IsQrExpired" />

@@ -17,14 +17,14 @@
               AutomationProperties.Name="{Binding Name}"
               Command="{Binding $parent[ItemsControl].((vm:MyPlaylistsViewModel)DataContext).OpenPlaylistCommand}">
         <StackPanel Spacing="8">
-          <Border Height="{Binding $self.Bounds.Width}" Classes="artwork" CornerRadius="16">
+          <core:SquareBorder Classes="artwork" CornerRadius="16">
             <Grid>
-              <Image images:ImageLoader.Source="{Binding Cover}" Stretch="UniformToFill" />
+              <Image images:ImageLoader.Source="{Binding Cover, Converter={x:Static views:MobileMainView.CardCover}}" Stretch="UniformToFill" />
               <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Background="#990D0C16" Padding="9,3" CornerRadius="12">
                 <TextBlock FontSize="12" FontWeight="Medium" Foreground="White" Text="{Binding Count, StringFormat='{}{0} 首'}" />
               </Border>
             </Grid>
-          </Border>
+          </core:SquareBorder>
           <TextBlock Margin="2,0" Text="{Binding Name}" FontSize="14" FontWeight="Medium" TextWrapping="Wrap" MaxLines="2"
                      TextTrimming="CharacterEllipsis" />
         </StackPanel>
@@ -72,6 +72,9 @@
     </Style>
     <Style Selector="ItemsControl.tiles">
       <Setter Property="ItemTemplate" Value="{StaticResource GridCard}" />
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate><core:VirtualizingTwoColumnPanel Columns="2" /></ItemsPanelTemplate>
+      </Setter>
     </Style>
     <Style Selector="ItemsControl.results">
       <Setter Property="ItemTemplate" Value="{StaticResource ListRow}" />
@@ -180,7 +183,7 @@
             </Button>
           </Grid>
           <Grid IsVisible="{Binding !#Playlists.ItemCount}">
-            <v:VelaSkeleton IsVisible="{Binding IsLoadingPlaylists}" Height="68" CornerRadius="14" IsLoading="True" />
+            <v:VelaSkeleton IsVisible="{Binding IsLoadingPlaylists}" Height="68" CornerRadius="14" IsLoading="{Binding IsLoadingPlaylists}" />
             <StackPanel IsVisible="{Binding !IsLoadingPlaylists}" Spacing="12" Margin="0,34,0,0">
               <PathIcon Width="32" Height="30" Data="{x:Static icons:MobileIcons.Library}" Opacity="0.6"
                         Foreground="{DynamicResource VelaTextSecondaryBrush}" />

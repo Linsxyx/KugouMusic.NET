@@ -45,8 +45,12 @@ public partial class MobileNowPlayingView : UserControl
         private set => SetValue(IsLyricsPageActiveProperty, value);
     }
 
+    private const double MinProgressStepDip = 0.5;
+
     private NowPlayingViewModel? _model;
+    private PlayerViewModel? _player;
     private PlayerViewModel? _dragPlayer;
+    private int _lastDisplayedSecond = -1;
     private IMobileActionSheetService? Sheets => this.FindAncestorOfType<MobileMainView>()?.Shell.ActionSheets;
 
     public MobileNowPlayingView()
@@ -60,6 +64,12 @@ public partial class MobileNowPlayingView : UserControl
         StagePager.AddHandler(PointerReleasedEvent, OnPageRelease, RoutingStrategies.Tunnel);
         StagePager.PointerCaptureLost += OnPageCaptureLost;
         BindSeek(ProgressSlider);
+        ProgressSlider.SizeChanged += (_, _) => SyncProgress(force: true);
+        ProgressSlider.ValueChanged += (_, value) =>
+        {
+            if (_dragPlayer is not null)
+                UpdateCurrentTimeText(value);
+        };
         SizeChanged += (_, _) => UpdateStage();
         AttachedToVisualTree += (_, _) =>
         {
@@ -88,11 +98,15 @@ public partial class MobileNowPlayingView : UserControl
     {
         if (ReferenceEquals(model, _model)) return;
         if (_model is not null) _model.PropertyChanged -= OnModelChanged;
+        if (_player is not null) _player.PropertyChanged -= OnPlayerChanged;
         CancelSeek();
         LandscapeHost.Child = null;
         _model = model;
+        _player = model?.Player;
         if (_model is not null) _model.PropertyChanged += OnModelChanged;
+        if (_player is not null) _player.PropertyChanged += OnPlayerChanged;
         UpdateStage();
+        SyncProgress(force: true);
     }
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -100,11 +114,75 @@ public partial class MobileNowPlayingView : UserControl
         if (e.PropertyName is not (nameof(NowPlayingViewModel.IsOpen) or nameof(NowPlayingViewModel.SelectedThemePreset)))
             return;
 
+        if (e.PropertyName == nameof(NowPlayingViewModel.IsOpen) && _model?.IsOpen == true)
+            SyncProgress(force: true);
+
         // Portrait is already mounted and sized at the collapsed stop.
         if (IsLandscape(Bounds.Size) || LandscapeHost.Child is not null)
             UpdateStage();
         else if (_model?.IsOpen != true)
             ResetPager();
+    }
+
+    private void OnPlayerChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(PlayerViewModel.TotalDurationSeconds)
+            or nameof(PlayerViewModel.CurrentPlayingSong)
+            or nameof(PlayerViewModel.IsPlayingAudio))
+        {
+            if (_model?.IsOpen == true)
+                SyncProgress(force: true);
+            return;
+        }
+
+        if (e.PropertyName == nameof(PlayerViewModel.CurrentPositionSeconds) &&
+            _model?.IsOpen == true && _dragPlayer is null)
+        {
+            SyncProgress(force: false);
+        }
+    }
+
+    // Skip 16ms playback churn while the expanded player is collapsed, and coalesce visible updates when open.
+    private void SyncProgress(bool force)
+    {
+        if (_player is null)
+        {
+            if (ProgressSlider.Maximum != 0) ProgressSlider.Maximum = 0;
+            if (ProgressSlider.Value != 0) ProgressSlider.Value = 0;
+            UpdateCurrentTimeText(0);
+            return;
+        }
+
+        var duration = _player.TotalDurationSeconds;
+        var safeDuration = double.IsFinite(duration) && duration > 0 ? duration : 0;
+        if (ProgressSlider.Maximum != safeDuration)
+            ProgressSlider.Maximum = safeDuration;
+
+        var position = safeDuration > 0 ? Math.Clamp(_player.CurrentPositionSeconds, 0, safeDuration) : 0;
+        UpdateCurrentTimeText(position);
+
+        var trackWidth = ProgressSlider.Bounds.Width;
+        if (force || !_player.IsPlayingAudio || safeDuration <= 0 || trackWidth <= 0 || position <= 0 || position >= safeDuration)
+        {
+            if (Math.Abs(ProgressSlider.Value - position) > 1e-6)
+                ProgressSlider.Value = position;
+            return;
+        }
+
+        var minStepSeconds = safeDuration * (MinProgressStepDip / trackWidth);
+        if (Math.Abs(position - ProgressSlider.Value) >= minStepSeconds)
+            ProgressSlider.Value = position;
+    }
+
+    private void UpdateCurrentTimeText(double seconds)
+    {
+        var wholeSeconds = double.IsFinite(seconds) && seconds > 0 ? (int)Math.Floor(seconds) : 0;
+        if (wholeSeconds == _lastDisplayedSecond)
+            return;
+        _lastDisplayedSecond = wholeSeconds;
+        var minutes = wholeSeconds / 60;
+        var rem = wholeSeconds % 60;
+        CurrentTimeText.Text = string.Create(CultureInfo.InvariantCulture, $"{minutes:D2}:{rem:D2}");
     }
 
     private void UpdateStage()
@@ -304,13 +382,19 @@ public partial class MobileNowPlayingView : UserControl
     {
         var player = _dragPlayer;
         _dragPlayer = null;
-        if (sender is VelaElasticSlider slider) player?.CommitProgressDrag(slider.Value);
+        if (sender is VelaElasticSlider slider)
+        {
+            player?.CommitProgressDrag(slider.Value);
+            UpdateCurrentTimeText(slider.Value);
+        }
     }
 
     private void CancelSeek()
     {
         _dragPlayer?.CancelProgressDrag();
         _dragPlayer = null;
+        if (_model?.IsOpen == true)
+            SyncProgress(force: true);
     }
 
     private void OnLyricTapped(object? sender, TappedEventArgs e)

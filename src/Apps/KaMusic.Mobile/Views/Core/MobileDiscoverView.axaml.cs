@@ -3,6 +3,7 @@ using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using KuGou.Net.Abstractions.Models;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KaMusic.Mobile.Views.Core;
@@ -12,7 +13,7 @@ public partial class MobileDiscoverView : UserControl
     // AppCore uses bundled placeholder covers for missing artwork. Let the feature gradients show instead.
     public static readonly IValueConverter HeroArtwork = new FuncValueConverter<string?, string?>(cover =>
         string.IsNullOrWhiteSpace(cover) || cover.StartsWith("avares://KaMusic.AppCore/Assets/", StringComparison.OrdinalIgnoreCase)
-            ? null : cover);
+            ? null : BoundedDiskCachedWebImageLoader.ForThumbnailCover(cover, 384));
 
     private DiscoverTopCard[] _albumSources = [];
 

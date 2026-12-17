@@ -43,10 +43,16 @@
                   Content="批量" Command="{Binding #Tracks.ShowBatchCommand}" IsEnabled="{Binding !!#Rows.ItemCount}" />
         </Grid>
         <StackPanel IsVisible="{Binding !#Rows.ItemCount}">
-          <StackPanel Margin="8,18" Spacing="14" IsVisible="{Binding #Tracks.IsLoading}">
-            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
-            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
-            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="True" />
+          <StackPanel x:Name="LoadingSkeletons" Margin="8,18" Spacing="14">
+            <StackPanel.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="!#Rows.ItemCount" />
+                <Binding Path="#Tracks.IsLoading" />
+              </MultiBinding>
+            </StackPanel.IsVisible>
+            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="{Binding #LoadingSkeletons.IsVisible}" />
+            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="{Binding #LoadingSkeletons.IsVisible}" />
+            <v:VelaSkeleton Height="48" CornerRadius="12" IsLoading="{Binding #LoadingSkeletons.IsVisible}" />
           </StackPanel>
           <v:VelaEmptyState Margin="0,18" Title="{Binding #Tracks.EmptyTitle}" IsVisible="{Binding !#Tracks.IsLoading}" />
         </StackPanel>

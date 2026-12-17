@@ -53,7 +53,7 @@
         <TextBlock Classes="caption" Text="正在导入 Jellyfin 音乐库…" IsVisible="{Binding IsImportingJellyfinLibrary}" />
         <TextBlock Classes="caption" Text="正在读取音乐文件…" IsVisible="{Binding IsLoadingMore}" />
       </StackPanel>
-      <v:VelaSkeleton Grid.Row="1" Height="120" VerticalAlignment="Top" IsVisible="{Binding IsInitialLoading}" IsLoading="True" />
+      <v:VelaSkeleton Grid.Row="1" Height="120" VerticalAlignment="Top" IsVisible="{Binding IsInitialLoading}" IsLoading="{Binding IsInitialLoading}" />
       <v:VelaEmptyState Grid.Row="1" Title="还没有本地音乐" Icon="{StaticResource VelaIconFolder}" VerticalAlignment="Center"
                         Description="添加音乐文件夹，或连接 Jellyfin 媒体库。" IsVisible="{Binding ShowEmptyLibraryState}">
         <v:VelaEmptyState.ActionContent>

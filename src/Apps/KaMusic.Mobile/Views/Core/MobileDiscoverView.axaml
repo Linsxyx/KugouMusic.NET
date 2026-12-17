@@ -200,15 +200,15 @@
               <v:VelaSegmentedItem Content="Hi-Res" />
             </v:VelaSegmentedControl>
           </Grid>
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+          <Grid x:Name="PlaylistsSkeleton" ColumnDefinitions="*,*" ColumnSpacing="12">
             <Grid.IsVisible>
               <MultiBinding Converter="{x:Static BoolConverters.And}">
                 <Binding Path="IsPlaylistsLoading" />
                 <Binding Path="!Playlists.Count" />
               </MultiBinding>
             </Grid.IsVisible>
-            <v:VelaSkeleton Height="194" CornerRadius="20" />
-            <v:VelaSkeleton Grid.Column="1" Height="194" CornerRadius="20" />
+            <v:VelaSkeleton Height="194" CornerRadius="20" IsLoading="{Binding #PlaylistsSkeleton.IsVisible}" />
+            <v:VelaSkeleton Grid.Column="1" Height="194" CornerRadius="20" IsLoading="{Binding #PlaylistsSkeleton.IsVisible}" />
           </Grid>
           <ScrollViewer Classes="shelf" Height="194" IsVisible="{Binding !!Playlists.Count}">
             <ItemsControl Classes="covers" ItemsSource="{Binding Playlists}">
@@ -231,7 +231,7 @@
             <TextBlock Text="排行榜" Classes="section" />
             <Button Grid.Column="1" Classes="ghost more" Content="全部榜单  ›" Command="{Binding OpenRanksPageCommand}" />
           </Grid>
-          <v:VelaSkeleton Height="122" CornerRadius="20">
+          <v:VelaSkeleton Height="122" CornerRadius="20" IsLoading="{Binding $self.IsVisible}">
             <v:VelaSkeleton.IsVisible>
               <MultiBinding Converter="{x:Static BoolConverters.And}">
                 <Binding Path="IsRanksLoading" />
@@ -247,7 +247,7 @@
                           Command="{Binding $parent[ItemsControl].((vm:DiscoverViewModel)DataContext).OpenRankCardCommand}">
                     <Grid ColumnDefinitions="82,*" ColumnSpacing="12">
                       <Border Classes="artwork" Height="82" VerticalAlignment="Center">
-                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}" Stretch="UniformToFill" />
+                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={x:Static views:MobileMainView.CardCover}}" Stretch="UniformToFill" />
                       </Border>
                       <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
@@ -271,7 +271,7 @@
           <Button Classes="secondary touch" HorizontalAlignment="Stretch" IsVisible="{Binding ShowRanksEmpty}"
                   Command="{Binding RetryRanksCommand}" Content="重新加载排行榜" />
 
-          <v:VelaSkeleton Height="194" CornerRadius="20">
+          <v:VelaSkeleton Height="194" CornerRadius="20" IsLoading="{Binding $self.IsVisible}">
             <v:VelaSkeleton.IsVisible>
               <MultiBinding Converter="{x:Static BoolConverters.And}">
                 <Binding Path="IsTopCardsLoading" />

@@ -37,9 +37,9 @@
     </StackPanel>
     <Grid Grid.Row="1" Margin="12,0">
       <StackPanel Margin="6,14" Spacing="14" IsVisible="{Binding IsSearching}">
-        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="True" />
-        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="True" />
-        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="True" />
+        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="{Binding IsSearching}" />
+        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="{Binding IsSearching}" />
+        <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="{Binding IsSearching}" />
       </StackPanel>
       <v:VelaEmptyState IsVisible="{Binding IsCurrentResultEmpty}" Title="没有找到匹配的结果" Description="试试其他关键词或切换分类" />
       <Grid IsVisible="{Binding ShowInitialPrompt}" IsHitTestVisible="False">

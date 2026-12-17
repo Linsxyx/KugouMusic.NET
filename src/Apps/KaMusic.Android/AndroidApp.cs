@@ -20,6 +20,7 @@ public sealed class AndroidApp(IntPtr handle, JniHandleOwnership ownership)
         // MobileMainView already applies insets to its header and bottom bar.
         TopLevel.AutoSafeAreaPaddingProperty.OverrideDefaultValue<MobileMainView>(false);
         return base.CustomizeAppBuilder(builder)
+            .With(new SkiaOptions { MaxGpuResourceSizeBytes = 96L * 1024 * 1024 })
             .WithInterFont()
             .With(AndroidFontConfiguration.CreateOptions());
     }

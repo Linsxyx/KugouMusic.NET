@@ -103,8 +103,8 @@
                 </Grid>
                 <StackPanel Margin="10,0,10,24" IsVisible="{Binding !IsSongListVisible}">
                   <UniformGrid Columns="2" IsVisible="{Binding IsLoadingAlbums}">
-                    <v:VelaSkeleton Height="156" Margin="6" IsLoading="True" CornerRadius="16" />
-                    <v:VelaSkeleton Height="156" Margin="6" IsLoading="True" CornerRadius="16" />
+                    <v:VelaSkeleton Height="156" Margin="6" IsLoading="{Binding IsLoadingAlbums}" CornerRadius="16" />
+                    <v:VelaSkeleton Height="156" Margin="6" IsLoading="{Binding IsLoadingAlbums}" CornerRadius="16" />
                   </UniformGrid>
                   <Grid IsVisible="{Binding !IsLoadingAlbums}">
                     <v:VelaEmptyState x:Name="EmptyAlbums" Title="暂无专辑" Margin="0,18" IsVisible="{Binding !#Albums.ItemCount}" />

@@ -25,7 +25,9 @@
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RunAOTCompilation>true</RunAOTCompilation>
-    <AndroidEnableProfiledAot>true</AndroidEnableProfiledAot>
+    <!-- Full AOT compiles Avalonia, Vela and app hot paths instead of falling back to Mono JIT. -->
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <AndroidEnableSGenConcurrent>true</AndroidEnableSGenConcurrent>
     <!-- Mono AOT requires trimming (XA1030). Keep application assemblies intact. -->
     <PublishTrimmed>true</PublishTrimmed>
     <AndroidLinkMode>SdkOnly</AndroidLinkMode>
