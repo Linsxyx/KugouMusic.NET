@@ -195,7 +195,8 @@ public partial class DiscoverViewModel : PageViewModelBase
         IPlaybackCommands playbackCommands,
         IKugouToastManager toastManager,
         IMessenger messenger,
-        ILogger<DiscoverViewModel> logger)
+        ILogger<DiscoverViewModel> logger,
+        PageLoadOptions? pageLoadOptions = null)
     {
         _playlistClient = playlistClient;
         _discoveryClient = discoveryClient;
@@ -207,7 +208,10 @@ public partial class DiscoverViewModel : PageViewModelBase
         _toastManager = toastManager;
         _messenger = messenger;
         _logger = logger;
-        _ = LoadContentAsync();
+        if (pageLoadOptions?.DeferInitialLoad == true)
+            IsLoading = IsTopCardsLoading = IsPlaylistsLoading = IsRanksLoading = true;
+        else
+            _ = LoadContentAsync();
     }
 
     public override string DisplayName => "探索发现";

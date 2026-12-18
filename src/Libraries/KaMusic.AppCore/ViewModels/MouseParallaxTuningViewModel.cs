@@ -9,6 +9,7 @@ namespace KugouAvaloniaPlayer.ViewModels;
 public sealed partial class MouseParallaxTuningViewModel : ObservableObject
 {
     private readonly MouseParallaxSettings _settings;
+    private readonly bool _isInitializing = true;
 
     public MouseParallaxTuningViewModel(MouseParallaxSettings settings)
     {
@@ -19,6 +20,7 @@ public sealed partial class MouseParallaxTuningViewModel : ObservableObject
         Response = _settings.Response;
         OriginX = _settings.OriginX;
         OriginY = _settings.OriginY;
+        _isInitializing = false;
     }
 
     [ObservableProperty]
@@ -49,7 +51,7 @@ public sealed partial class MouseParallaxTuningViewModel : ObservableObject
     partial void OnEnabledChanged(bool value)
     {
         _settings.Enabled = value;
-        SettingsManager.Save();
+        SaveChanges();
     }
 
     partial void OnMaxTiltChanged(double value)
@@ -62,7 +64,7 @@ public sealed partial class MouseParallaxTuningViewModel : ObservableObject
         }
 
         _settings.MaxTilt = normalized;
-        SettingsManager.Save();
+        SaveChanges();
     }
 
     partial void OnResponseChanged(double value)
@@ -75,7 +77,7 @@ public sealed partial class MouseParallaxTuningViewModel : ObservableObject
         }
 
         _settings.Response = normalized;
-        SettingsManager.Save();
+        SaveChanges();
     }
 
     partial void OnOriginXChanged(double value)
@@ -88,7 +90,7 @@ public sealed partial class MouseParallaxTuningViewModel : ObservableObject
         }
 
         _settings.OriginX = normalized;
-        SettingsManager.Save();
+        SaveChanges();
     }
 
     partial void OnOriginYChanged(double value)
@@ -101,14 +103,23 @@ public sealed partial class MouseParallaxTuningViewModel : ObservableObject
         }
 
         _settings.OriginY = normalized;
-        SettingsManager.Save();
+        SaveChanges();
+    }
+
+    private void SaveChanges()
+    {
+        if (!_isInitializing)
+            SettingsManager.Save();
     }
 
     private static void Normalize(MouseParallaxSettings settings)
     {
+        var original = (settings.MaxTilt, settings.Response, settings.OriginX, settings.OriginY);
         settings.MaxTilt = Math.Clamp(settings.MaxTilt, 0, 40);
         settings.Response = Math.Clamp(settings.Response, 0.5, 20);
         settings.OriginX = Math.Clamp(settings.OriginX, 0, 1);
         settings.OriginY = Math.Clamp(settings.OriginY, 0, 1);
+        if (original != (settings.MaxTilt, settings.Response, settings.OriginX, settings.OriginY))
+            SettingsManager.Save();
     }
 }

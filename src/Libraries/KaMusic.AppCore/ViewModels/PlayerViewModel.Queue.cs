@@ -529,12 +529,18 @@ public partial class PlayerViewModel
 
     public async Task RestoreCachedPlaybackQueueAsync()
     {
+        var version = Volatile.Read(ref _playRequestVersion);
         var snapshot = await Task.Run(_queueCacheService.Load);
         if (snapshot is not { Songs.Count: > 0 })
             return;
 
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            // The UI can already accept playback commands while the snapshot is read.
+            if (!IsCurrentPlayRequest(version) || CurrentPlayingSong != null ||
+                PlaybackQueue.Count != 0 || IsPersonalFmSessionActive)
+                return;
+
             _isRestoringCachedQueue = true;
             try
             {

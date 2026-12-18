@@ -11,7 +11,7 @@ public static class AppSqliteStore
     {
         lock (SyncRoot)
         {
-            EnsureCreated();
+            AppDatabase.EnsureDatabaseCreated();
             using var connection = AppDatabase.CreateConnection();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT value FROM kv_store WHERE scope = $scope AND key = $key LIMIT 1;";
@@ -25,7 +25,7 @@ public static class AppSqliteStore
     {
         lock (SyncRoot)
         {
-            EnsureCreated();
+            AppDatabase.EnsureDatabaseCreated();
             using var connection = AppDatabase.CreateConnection();
             using var command = connection.CreateCommand();
             command.CommandText =
@@ -48,7 +48,7 @@ public static class AppSqliteStore
     {
         lock (SyncRoot)
         {
-            EnsureCreated();
+            AppDatabase.EnsureDatabaseCreated();
             using var connection = AppDatabase.CreateConnection();
             using var command = connection.CreateCommand();
             command.CommandText = "DELETE FROM kv_store WHERE scope = $scope AND key = $key;";
@@ -68,27 +68,6 @@ public static class AppSqliteStore
         catch
         {
             // Best effort cleanup for migrated legacy JSON files.
-        }
-    }
-
-    private static void EnsureCreated()
-    {
-        AppDatabase.EnsureDatabaseCreated();
-        RestrictFileAccess(AppDatabase.DatabasePath);
-    }
-
-    private static void RestrictFileAccess(string path)
-    {
-        if (OperatingSystem.IsWindows() || !File.Exists(path))
-            return;
-
-        try
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-        catch
-        {
-            // Best effort: older file systems may not support Unix file modes.
         }
     }
 }

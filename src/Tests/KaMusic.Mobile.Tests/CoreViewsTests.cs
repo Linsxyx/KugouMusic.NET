@@ -93,7 +93,7 @@ public sealed class CoreViewsTests
     }
 
     [AvaloniaFact]
-    public void PopulatedSectionsDoNotCollapseOrShowSkeletonsDuringRefresh()
+    public async Task PopulatedSectionsDoNotCollapseOrShowSkeletonsDuringRefresh()
     {
         using var host = new Host();
         var shell = host.Shell;
@@ -117,6 +117,8 @@ public sealed class CoreViewsTests
         Assert.False(Assert.Single(host.Visible<VelaPullToRefresh>()).IsRefreshing);
         Assert.True(shell.Navigation.PopPage());
         shell.SelectedTabIndex = 2;
+        // Finish the first visit before simulating the next refresh.
+        await shell.Library.LoadAllPlaylistsCommand.ExecutionTask!;
         shell.Library.IsLoadingPlaylists = true;
         host.Layout();
         Assert.Single(host.Visible<VelaSkeleton>());

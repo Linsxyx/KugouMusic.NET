@@ -66,7 +66,10 @@ public partial class MobileLibraryView : UserControl
             return;
         }
         if (Liked.CommandParameter is not PlaylistItem)
-            await model.LoadAllPlaylistsCommand.ExecuteAsync(null);
+        {
+            var load = model.LoadAllPlaylistsCommand;
+            await (load.ExecutionTask is { IsCompleted: false } pending ? pending : load.ExecuteAsync(null));
+        }
         if (Liked.CommandParameter is not PlaylistItem liked || shell.Navigation.CurrentPage != model ||
             !model.OpenPlaylistCommand.CanExecute(liked))
             return;

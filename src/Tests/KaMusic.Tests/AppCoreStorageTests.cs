@@ -49,6 +49,34 @@ public sealed class AppCoreStorageTests : IDisposable
     }
 
     [Fact]
+    public void SchemaInitializationIsScopedToTheStorageRootAndCanBeReset()
+    {
+        AppSqliteStore.SaveValue("test", "key", "first");
+        var original = AppStoragePaths.DataDirectory;
+        AppStoragePaths.Configure(Path.Combine(_root, "other"), AppStoragePaths.CacheDirectory);
+        Assert.Null(AppSqliteStore.LoadValue("test", "key"));
+        AppSqliteStore.SaveValue("test", "key", "second");
+
+        AppStoragePaths.Configure(original, AppStoragePaths.CacheDirectory);
+        Assert.Equal("first", AppSqliteStore.LoadValue("test", "key"));
+        AppDatabase.CloseAllPools();
+        File.Delete(AppDatabase.DatabasePath);
+        Assert.Null(AppSqliteStore.LoadValue("test", "key"));
+    }
+
+    [Fact]
+    public void FailedSetupCanBeRetriedInTheSameDirectory()
+    {
+        var blocked = Path.Combine(_root, "blocked");
+        File.WriteAllText(blocked, "temporarily unavailable");
+        AppStoragePaths.Configure(blocked, AppStoragePaths.CacheDirectory);
+        Assert.ThrowsAny<IOException>(AppDatabase.EnsureDatabaseCreated);
+        File.Delete(blocked);
+        AppSqliteStore.SaveValue("test", "key", "recovered");
+        Assert.Equal("recovered", AppSqliteStore.LoadValue("test", "key"));
+    }
+
+    [Fact]
     public void SessionUsesHostProtectorForBothStorageAndRetrieval()
     {
         var persistence = new KugouSessionPersistence(new TestProtector());

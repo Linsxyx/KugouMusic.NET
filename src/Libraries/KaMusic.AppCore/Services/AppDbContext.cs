@@ -9,11 +9,16 @@ namespace KugouAvaloniaPlayer.Services;
 
 public static class AppDatabase
 {
+    private static readonly object SchemaGate = new();
+    private static string? _initializedPath;
+
     public static string DatabasePath => Path.Combine(AppStoragePaths.DataDirectory, "kugou-player.db");
 
-    public static SqliteConnection CreateConnection()
+    public static SqliteConnection CreateConnection() => CreateConnection(DatabasePath);
+
+    private static SqliteConnection CreateConnection(string path)
     {
-        var connection = new SqliteConnection($"Data Source={DatabasePath}");
+        var connection = new SqliteConnection($"Data Source={path}");
         connection.Open();
         EnableForeignKeys(connection);
         return connection;
@@ -29,11 +34,26 @@ public static class AppDatabase
 
     public static void EnsureDatabaseCreated()
     {
-        var directory = Path.GetDirectoryName(DatabasePath);
+        lock (SchemaGate)
+        {
+            var path = DatabasePath;
+            if (_initializedPath == path && File.Exists(path))
+                return;
+
+            // Only cache successful setup. Switching storage roots must initialize the new database.
+            CreateSchema(path);
+            RestrictFileAccess(path);
+            _initializedPath = path;
+        }
+    }
+
+    private static void CreateSchema(string path)
+    {
+        var directory = Path.GetDirectoryName(path);
         if (!string.IsNullOrWhiteSpace(directory) && !Directory.Exists(directory))
             Directory.CreateDirectory(directory);
 
-        using var connection = CreateConnection();
+        using var connection = CreateConnection(path);
         using var command = connection.CreateCommand();
         command.CommandText =
             """
@@ -89,12 +109,31 @@ public static class AppDatabase
         command.ExecuteNonQuery();
     }
 
+    private static void RestrictFileAccess(string path)
+    {
+        if (OperatingSystem.IsWindows() || !File.Exists(path))
+            return;
+
+        try
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        catch
+        {
+            // Best effort: older file systems may not support Unix file modes.
+        }
+    }
+
     /// <summary>主动释放所有 SQLite 连接池，避免进程退出阶段在 ProcessExit 中执行阻塞式 WAL checkpoint。</summary>
     public static void CloseAllPools()
     {
         try
         {
-            SqliteConnection.ClearAllPools();
+            lock (SchemaGate)
+            {
+                _initializedPath = null;
+                SqliteConnection.ClearAllPools();
+            }
         }
         catch
         {

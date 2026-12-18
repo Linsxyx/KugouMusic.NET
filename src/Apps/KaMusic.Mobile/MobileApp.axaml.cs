@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AsyncImageLoader;
 using Avalonia;
 using Avalonia.Controls;
@@ -6,6 +7,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using KaMusic.Mobile.Services;
+using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views;
 using KuGou.Net.Infrastructure.Http;
 using KugouAvaloniaPlayer.Models;
@@ -27,6 +29,8 @@ public partial class MobileApp : Application
     private HttpClient? _images;
     private BoundedDiskCachedWebImageLoader? _loader;
     private bool _audioStarted;
+    private bool _startupScheduled;
+    private long _startupTimestamp;
 
     public static void ConfigurePlatform(IMobilePlatformServices platform) =>
         _platform = platform ?? throw new ArgumentNullException(nameof(platform));
@@ -58,6 +62,7 @@ public partial class MobileApp : Application
         if (_owned is { } existing)
             return existing.Value;
 
+        _startupTimestamp = Stopwatch.GetTimestamp();
         AppStoragePaths.Configure(_platform.DataDirectory, _platform.CacheDirectory);
         Directory.CreateDirectory(AppStoragePaths.DataDirectory);
         Directory.CreateDirectory(AppStoragePaths.CacheDirectory);
@@ -86,19 +91,12 @@ public partial class MobileApp : Application
                 _ => ThemeVariant.Default
             };
             ActualThemeVariantChanged += OnThemeChanged;
-            if (!_platform.IsHeadlessTest && _platform.IsAudioEnabled)
-            {
-                _platform.InitializeAudioEngine();
-                _audioStarted = true;
-            }
             _provider = new MobileAppServiceProvider();
             var owned = _provider.CreateRoot(_logging, Dispatcher.UIThread, _platform);
             _owned = owned;
             var root = owned.Value;
             root.ShellViewModel.Navigation.CurrentPageChanged += OnPageChanged;
-            root.MediaSession.Initialize(null, root.ShellViewModel.Player);
-            if (!_platform.IsHeadlessTest)
-                _ = root.ShellViewModel.InitializeAsync();
+            Log.Information("移动端服务初始化完成，耗时 {Elapsed} ms", Stopwatch.GetElapsedTime(_startupTimestamp).TotalMilliseconds);
             return root;
         }
         catch
@@ -110,6 +108,43 @@ public partial class MobileApp : Application
 
     public MobileMainView CreateMainView() =>
         new() { DataContext = EnsureRootInitialized().ShellViewModel };
+
+    internal void OnMainViewAttached(MobileShellViewModel shell)
+    {
+        if (_startupScheduled || _owned?.Value is not { } root || root.ShellViewModel != shell)
+            return;
+
+        // A recreated Activity reuses the running player. Let the first layout run before
+        // opening the audio device, but initialize it ahead of queued user input.
+        _startupScheduled = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!ReferenceEquals(_owned?.Value, root))
+                return;
+
+            var start = Stopwatch.GetTimestamp();
+            try
+            {
+                if (!_platform.IsHeadlessTest && _platform.IsAudioEnabled)
+                {
+                    _platform.InitializeAudioEngine();
+                    _audioStarted = true;
+                }
+                root.MediaSession.Initialize(null, shell.Player);
+            }
+            catch (Exception error)
+            {
+                Log.Error(error, "移动端音频或媒体会话初始化失败");
+                shell.ToastManager.CreateToast().WithTitle("音频初始化失败，播放可能受限")
+                    .Dismiss().After(TimeSpan.FromSeconds(4)).Queue();
+            }
+            Log.Information("移动端主视图加载 {ViewMs} ms，音频及媒体会话初始化 {AudioMs} ms",
+                Stopwatch.GetElapsedTime(_startupTimestamp, start).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+
+            _ = shell.InitializeAsync();
+        }, DispatcherPriority.Loaded);
+    }
 
     // The player and immersive headers keep a dark scrim in both themes.
     public void SyncSystemBars() => _platform.SyncSystemBars(
@@ -129,6 +164,7 @@ public partial class MobileApp : Application
         _owned?.Value.MediaSession.Shutdown();
         _owned?.Dispose();
         _owned = null;
+        _startupScheduled = false;
         _provider?.Dispose();
         _provider = null;
         if (_audioStarted)

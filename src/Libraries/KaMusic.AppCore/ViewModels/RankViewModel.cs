@@ -59,13 +59,15 @@ public partial class RankViewModel : PageViewModelBase
         RankClient rankClient,
         INavigationService navigationService,
         IKugouToastManager toastManager,
-        ILogger<RankViewModel> logger)
+        ILogger<RankViewModel> logger,
+        PageLoadOptions? pageLoadOptions = null)
     {
         _rankClient = rankClient;
         _navigationService = navigationService;
         _toastManager = toastManager;
         _logger = logger;
-        _ = LoadAllRanks();
+        if (pageLoadOptions?.DeferInitialLoad != true)
+            _ = LoadAllRanks();
     }
 
     public override string DisplayName => "排行榜";

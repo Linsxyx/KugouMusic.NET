@@ -98,6 +98,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<IPlaybackCommands>().To((PlayerViewModel playerViewModel) => playerViewModel)
 
         .Bind<PlaybackSettingsService>().As(Singleton).To<PlaybackSettingsService>()
+        .Bind<PageLoadOptions>().As(Singleton).To(_ => new PageLoadOptions { DeferInitialLoad = true })
         .Bind<LoginViewModel>().As(Singleton).To<LoginViewModel>()
         .Bind<SearchViewModel>().As(Singleton).To<SearchViewModel>()
         .Bind<UserCloudViewModel>().As(Singleton).To<UserCloudViewModel>()
@@ -122,7 +123,7 @@ public sealed partial class MobileAppServiceProvider
     private static HttpClient CreateHttpClient(CookieContainer cookieContainer, KgSignatureHandler signatureHandler,
         IMobilePlatformServices platform)
     {
-        // AppCore starts discovery and chart requests in its constructors.
+        // Headless tests can navigate to any page without contacting the live APIs.
         signatureHandler.InnerHandler = platform.IsHeadlessTest
             ? new OfflineHandler()
             : KgPrimaryHandler.Create(cookieContainer);

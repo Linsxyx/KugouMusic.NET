@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.Logging;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
@@ -43,6 +44,42 @@ namespace KaMusic.Mobile.Tests;
 
 public sealed class PlayerViewsTests
 {
+    [AvaloniaFact]
+    public void ExpandedPlayerWaitsForFirstUseWithoutArtworkAndSurvivesTrackChanges()
+    {
+        using var host = new Host();
+        Assert.Null(host.Sheet.ExpandedContent);
+        host.SetTrack();
+        Assert.Null(host.Sheet.ExpandedContent);
+
+        host.View.Shell.OpenNowPlayingCommand.Execute(null);
+        host.Layout();
+        var expanded = host.Expanded;
+        Assert.Same(host.View.Shell.NowPlaying, expanded.DataContext);
+        Assert.Equal("起风了", expanded.Get<TextBlock>("SongTitle").Text);
+        host.Sheet.Collapse();
+        host.Player.CurrentPlayingSong = new SongItem { Name = "下一首" };
+        host.Sheet.Expand();
+        host.Layout();
+        Assert.Same(expanded, host.Expanded);
+        Assert.Equal("下一首", expanded.Get<TextBlock>("SongTitle").Text);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void QueuedArtworkPrewarmSkipsADetachedView()
+    {
+        using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+        using var cover = new Bitmap(asset);
+        using var host = new Host();
+        host.SetTrack();
+        host.View.TrackCover.Source = cover;
+        Assert.Null(host.Sheet.ExpandedContent);
+        host.Window.Content = null;
+        host.Layout();
+        Assert.Null(host.Sheet.ExpandedContent);
+    }
+
     [AvaloniaFact]
     public void RotationMountsOnlyTheSelectedLandscapeRendererAndRestoresPortraitLyrics()
     {
@@ -342,7 +379,7 @@ public sealed class PlayerViewsTests
         model.SelectedThemePreset = NowPlayingThemePreset.Pendolo;
         host.Player.SetNowPlayingVisualizerEnabled(true);
         host.Rotate(true);
-        Assert.Empty(host.Expanded.GetVisualDescendants().OfType<MobileLandscapeView>());
+        Assert.Null(host.Sheet.ExpandedContent);
         host.Sheet.Expand();
         host.Layout();
         var surface = Assert.Single(host.Expanded.GetVisualDescendants().OfType<PendoloVisualizerControl>());
@@ -390,6 +427,7 @@ public sealed class PlayerViewsTests
 
         var start = host.Center(mini);
         var middle = start.WithY(start.Y - 338);
+        Assert.Null(sheet.ExpandedContent);
         host.Window.MouseDown(start, MouseButton.Left);
         host.Window.MouseMove(middle, RawInputModifiers.LeftMouseButton);
         host.Layout();
@@ -539,6 +577,10 @@ public sealed class PlayerViewsTests
         Assert.Equal(280, progress.Value);
 
         // While the full player is collapsed, 16ms playback ticks do not churn its hidden slider.
+        sheet.Expand();
+        host.Layout();
+        sheet.Collapse();
+        host.Layout();
         var fullSlider = host.Expanded.Get<VelaElasticSlider>("ProgressSlider");
         var collapsedValue = fullSlider.Value;
         player.IsPlayingAudio = true;
@@ -838,11 +880,11 @@ public sealed class PlayerViewsTests
     {
         using var host = new Host();
         var player = host.Player;
-        var expanded = host.Expanded;
         var model = host.View.Shell.NowPlaying;
         host.SetTrack();
         host.Sheet.Expand();
         host.Layout();
+        var expanded = host.Expanded;
         Assert.Same(model, expanded.DataContext);
         Assert.Equal("起风了", expanded.Get<TextBlock>("SongTitle").Text);
         var cover = expanded.Get<Grid>("ArtworkStage");
@@ -899,9 +941,10 @@ public sealed class PlayerViewsTests
         using var host = new Host();
         var song = host.SetTrack();
         Assert.False(host.Sheet.IsExpanded);
-        var backdrop = Assert.Single(host.Expanded.GetVisualDescendants().OfType<AmbientCover>());
-        Assert.Null(backdrop.Source);
+        Assert.Null(host.Sheet.ExpandedContent);
         song.Cover = "avares://KaMusic.AppCore/Assets/LikeList.jpg";
+        await host.WaitForArtworkAsync(host.View.TrackCover);
+        var backdrop = Assert.Single(host.Expanded.GetVisualDescendants().OfType<AmbientCover>());
         for (var i = 0; i < 100 && backdrop.Source == null; i++)
         {
             await Task.Delay(15, TestContext.Current.CancellationToken);

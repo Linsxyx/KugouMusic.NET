@@ -18,7 +18,6 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     private readonly ILoginInitializationService _login;
     private readonly MobilePage _searchPage;
     private int _accountVersion;
-    private bool _startupUpdateChecked;
 
     public MobileShellViewModel(
         IMobilePlatformServices platform, MobileNavigationService navigation,
@@ -97,17 +96,20 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     {
         try
         {
-            var version = _accountVersion;
-            var account = await _login.InitializeLocalSessionAsync();
-            if (version == _accountVersion)
-                Profile.SetAccount(account.IsLoggedIn, account.Profile);
-            if (Platform.IsAudioEnabled)
+            if (Platform.IsHeadlessTest)
             {
-                await Player.RestoreCachedPlaybackQueueAsync();
-                Player.ApplySavedPlaybackModePreference();
+                await Discover.LoadContentAsync();
+                return;
             }
-            await Task.WhenAll(DailyRecommend.LoadContentAsync(),
-                Profile.IsLoggedIn ? Player.LoadLikeListAsync() : Task.CompletedTask);
+
+            // The local session already provides the cache key. A slow profile request
+            // must not hold up the cached queue or the home page.
+            await Task.WhenAll(
+                RestorePlaybackAsync(),
+                InitializeAccountAsync(),
+                DailyRecommend.LoadContentAsync(),
+                Discover.LoadContentAsync(),
+                CheckForUpdatesOnStartupAsync());
         }
         catch (Exception error)
         {
@@ -115,12 +117,23 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         }
     }
 
-    internal void OnMainViewAttached()
+    private async Task RestorePlaybackAsync()
     {
-        if (_startupUpdateChecked || Platform.IsHeadlessTest)
+        if (!Platform.IsAudioEnabled)
             return;
-        _startupUpdateChecked = true;
-        _ = CheckForUpdatesOnStartupAsync();
+        await Player.RestoreCachedPlaybackQueueAsync();
+        Player.ApplySavedPlaybackModePreference();
+    }
+
+    private async Task InitializeAccountAsync()
+    {
+        var version = _accountVersion;
+        var account = await _login.InitializeLocalSessionAsync();
+        if (version != _accountVersion)
+            return;
+        Profile.SetAccount(account.IsLoggedIn, account.Profile);
+        if (account.IsLoggedIn)
+            await Player.LoadLikeListAsync();
     }
 
     internal async Task<UpdateCheckResult?> CheckForUpdatesOnStartupAsync()
@@ -163,6 +176,17 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     private void OnPageChanged(PageViewModelBase? page)
     {
         IsNowPlayingExpanded = false;
+        // Opening a chart card pushes its detail directly and does not need the list.
+        if (page == Rank && Rank.RankSections.Count == 0 && Rank.LoadAllRanksCommand.ExecutionTask is null)
+            _ = Rank.LoadAllRanksCommand.ExecuteAsync(null);
+        if (page == Library && Library.Items.Count == 0 && Library.LoadAllPlaylistsCommand.ExecutionTask is null)
+            _ = Library.LoadAllPlaylistsCommand.ExecuteAsync(null);
+
+        // Both tabs show the local track count. Share the first read with the full library page.
+        var local = Profile.LocalMusic;
+        if ((page == Library || page == Profile || page == local) && local.LoadLocalLibraryCommand.ExecutionTask is null)
+            _ = local.LoadLocalLibraryCommand.ExecuteAsync(null);
+
         if (page == Profile.Settings || page == Profile.Equalizer)
             Profile.Settings.RefreshChannelRouting();
         Profile.UpdateHistoryActivity();
@@ -212,6 +236,7 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _accountVersion++;
         _messenger.UnregisterAll(this);
         Navigation.CurrentPageChanged -= OnPageChanged;
         Player.PropertyChanged -= OnPlayerChanged;

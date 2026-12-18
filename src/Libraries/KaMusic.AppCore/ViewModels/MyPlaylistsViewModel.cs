@@ -83,7 +83,8 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
         IExternalPlaylistImportService externalPlaylistImportService,
         INavigationService navigationService,
         IMessenger messenger,
-        ILogger<MyPlaylistsViewModel> logger)
+        ILogger<MyPlaylistsViewModel> logger,
+        PageLoadOptions? pageLoadOptions = null)
     {
         _userClient = userClient;
         _playlistClient = playlistClient;
@@ -98,13 +99,25 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
         _logger = logger;
         CurrentSortText = GetSortText(SettingsManager.Settings.UserPlaylistSongSortMode);
 
-        _ = LoadAllPlaylists();
+        if (pageLoadOptions?.DeferInitialLoad != true)
+            _ = LoadAllPlaylists();
 
-        _messenger.Register<AuthStateChangedEvent>(this, (_, _) => _ = ReloadPlaylistsAsync(accountChanged: true));
-        _messenger.Register<PlaylistCollectionChangedEvent>(this,
-            (_, message) => _ = SchedulePlaylistsRefreshAsync(
-                $"PlaylistCollectionChanged:{message.Kind}",
-                1500));
+        _messenger.Register<AuthStateChangedEvent>(this, (_, _) => RefreshIfLoaded());
+        _messenger.Register<PlaylistCollectionChangedEvent>(this, (_, change) => RefreshIfLoaded(change));
+    }
+
+    private void RefreshIfLoaded(PlaylistCollectionChangedEvent? change = null)
+    {
+        if (_libraryLoadVersion == 0)
+        {
+            // Add-to-playlist can populate this cache before the library tab has ever opened.
+            _userCreatedPlaylistCacheService.Clear();
+            return;
+        }
+
+        _ = change is null
+            ? ReloadPlaylistsAsync(accountChanged: true)
+            : SchedulePlaylistsRefreshAsync($"PlaylistCollectionChanged:{change.Kind}", 1500);
     }
 
     // 标识当前选中的歌单是否为网络歌单
@@ -132,8 +145,12 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
             return;
         }
 
-        SettingsManager.Settings.UserPlaylistSongSortMode = GetSortMode(value);
-        SettingsManager.Save();
+        var mode = GetSortMode(value);
+        if (SettingsManager.Settings.UserPlaylistSongSortMode != mode)
+        {
+            SettingsManager.Settings.UserPlaylistSongSortMode = mode;
+            SettingsManager.Save();
+        }
         ApplySongSort();
     }
 

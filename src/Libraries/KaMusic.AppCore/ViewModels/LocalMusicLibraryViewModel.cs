@@ -122,7 +122,8 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         IPlaybackCommands playbackCommands,
         ITrackPlaylistSearchDialogService trackPlaylistSearchDialogService,
         IKugouToastManager toastManager,
-        ILogger<LocalMusicLibraryViewModel> logger)
+        ILogger<LocalMusicLibraryViewModel> logger,
+        PageLoadOptions? pageLoadOptions = null)
     {
         _createPlaylistDialogService = createPlaylistDialogService;
         _folderPickerService = folderPickerService;
@@ -135,7 +136,8 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         _logger = logger;
         CurrentSortText = GetSortText(SettingsManager.Settings.LocalPlaylistSongSortMode);
 
-        _ = LoadLocalLibraryAsync();
+        if (pageLoadOptions?.DeferInitialLoad != true)
+            _ = LoadLocalLibraryAsync();
     }
 
     public bool IsLocalPlaylist => SelectedPlaylist?.Type == PlaylistType.Local;
@@ -190,8 +192,12 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             return;
         }
 
-        SettingsManager.Settings.LocalPlaylistSongSortMode = GetSortMode(value);
-        SettingsManager.Save();
+        var mode = GetSortMode(value);
+        if (SettingsManager.Settings.LocalPlaylistSongSortMode != mode)
+        {
+            SettingsManager.Settings.LocalPlaylistSongSortMode = mode;
+            SettingsManager.Save();
+        }
         ApplySongSort();
     }
 

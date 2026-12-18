@@ -547,6 +547,9 @@ public partial class PlayerViewModel
     partial void OnMusicVolumeChanged(float value)
     {
         _player.SetVolume(value);
+        if (SettingsManager.Settings.MusicVolume == value)
+            return;
+
         SettingsManager.Settings.MusicVolume = value;
         SettingsManager.Save();
     }
@@ -555,8 +558,11 @@ public partial class PlayerViewModel
     {
         var normalized = Math.Clamp(value, 0.5f, 2.0f);
         _player.SetPlaybackSpeed(normalized);
-        SettingsManager.Settings.PlaybackSpeed = normalized;
-        SettingsManager.Save();
+        if (SettingsManager.Settings.PlaybackSpeed != normalized)
+        {
+            SettingsManager.Settings.PlaybackSpeed = normalized;
+            SettingsManager.Save();
+        }
 
         var selection = FormatPlaybackSpeedSelection(normalized);
         if (!string.Equals(PlaybackSpeedSelection, selection, StringComparison.Ordinal))
@@ -587,8 +593,11 @@ public partial class PlayerViewModel
 
     partial void OnMusicQualityChanged(string value)
     {
-        SettingsManager.Settings.MusicQuality = value;
-        SettingsManager.Save();
+        if (SettingsManager.Settings.MusicQuality != value)
+        {
+            SettingsManager.Settings.MusicQuality = value;
+            SettingsManager.Save();
+        }
 
         if (!string.Equals(QualitySelection, value, StringComparison.OrdinalIgnoreCase))
             SetQualitySelectionSilently(value);

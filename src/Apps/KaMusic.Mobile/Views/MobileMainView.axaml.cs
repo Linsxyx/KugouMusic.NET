@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
@@ -45,7 +46,19 @@ public partial class MobileMainView : UserControl
         PlayerSheet.PropertyChanged += (_, change) =>
         {
             if (change.Property == VelaExpandableSheet.ExpansionProgressProperty)
+            {
+                // A drag moves the sheet before IsExpanded is committed on release.
+                if (PlayerSheet.ExpansionProgress > 0)
+                    EnsureExpandedPlayer();
                 UpdateTabVisibility();
+            }
+            else if (change.Property == VelaExpandableSheet.IsExpandedProperty && PlayerSheet.IsExpanded)
+                EnsureExpandedPlayer();
+        };
+        CoverLoader.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == Image.SourceProperty)
+                PrewarmExpandedPlayer();
         };
         BottomInset.PropertyChanged += (_, change) =>
         {
@@ -74,7 +87,11 @@ public partial class MobileMainView : UserControl
         shell.PropertyChanged += OnShellChanged;
         shell.Navigation.AttachStack(MainNavStack);
         ActivateTab(shell);
-        shell.OnMainViewAttached();
+        if (shell.IsNowPlayingExpanded)
+            EnsureExpandedPlayer();
+        else
+            PrewarmExpandedPlayer();
+        (Application.Current as MobileApp)?.OnMainViewAttached(shell);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -122,6 +139,34 @@ public partial class MobileMainView : UserControl
                 UpdatePlayerInsets();
             (Application.Current as MobileApp)?.SyncSystemBars();
         }
+    }
+
+    private void PrewarmExpandedPlayer()
+    {
+        // Postpone the full layout and blurred backdrop until there is artwork to prepare.
+        if (_attached is null || CoverLoader.Source is null || PlayerSheet.ExpandedContent is not null)
+            return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_attached?.HasActiveTrack == true && CoverLoader.Source is not null)
+                EnsureExpandedPlayer();
+        }, DispatcherPriority.Background);
+    }
+
+    private void EnsureExpandedPlayer()
+    {
+        if (_attached is not { } shell || PlayerSheet.ExpandedContent is not null)
+            return;
+
+        var player = new MobileNowPlayingView { DataContext = shell.NowPlaying };
+        player.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != MobileNowPlayingView.IsLyricsPageActiveProperty)
+                return;
+            PlayerSheet.Classes.Set("lyrics", player.IsLyricsPageActive);
+            FlightCover.Classes.Set("artwork", !player.IsLyricsPageActive);
+        };
+        PlayerSheet.ExpandedContent = player;
     }
 
     private void UpdatePlayerInsets()

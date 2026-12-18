@@ -76,9 +76,9 @@
                                    MinimizeProgress="{Binding #BottomTabBar.MinimizeProgress}"
                                    MinimizedLeadingOffset="76" MinimizedTrailingOffset="76"
                                    BackdropTarget="{Binding #MainNavStack}"
-                                   CollapsedSharedCornerRadius="11" Classes.lyrics="{Binding #ExpandedPlayer.IsLyricsPageActive}">
+                                   CollapsedSharedCornerRadius="11">
               <v:VelaExpandableSheet.SharedElementContent>
-                <Grid x:Name="FlightCover" Classes.artwork="{Binding !#ExpandedPlayer.IsLyricsPageActive}"
+                <Grid x:Name="FlightCover" Classes="artwork"
                       Background="{DynamicResource VelaAccentSubtleBrush}">
                   <Viewbox Margin="8">
                     <PathIcon Width="20" Height="20" Data="{x:Static icons:MobileIcons.Radio}" Foreground="{DynamicResource VelaAccentBrush}" />
@@ -89,9 +89,6 @@
               <v:VelaExpandableSheet.CollapsedContent>
                 <player:MobileMiniPlayerBar DataContext="{Binding Player}" />
               </v:VelaExpandableSheet.CollapsedContent>
-              <v:VelaExpandableSheet.ExpandedContent>
-                <player:MobileNowPlayingView x:Name="ExpandedPlayer" DataContext="{Binding NowPlaying}" />
-              </v:VelaExpandableSheet.ExpandedContent>
             </v:VelaExpandableSheet>
             <v:VelaToastHost x:Name="ToastHost" MaxVisible="2" />
           </Grid>
