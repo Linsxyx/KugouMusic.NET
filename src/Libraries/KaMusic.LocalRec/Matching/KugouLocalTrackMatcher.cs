@@ -20,6 +20,9 @@ public sealed partial class KugouLocalTrackMatcher(
 {
     public const long CacheTtlSeconds = 30L * 86400L;
 
+    private const double ExactArtistScore = 30.0;
+    private const double ConfidentScore = 58.0;
+
     private static readonly string[] BadVersionTokens =
     [
         "dj", "加速", "0.8x", "0.9x", "1.1x", "1.2x",
@@ -84,8 +87,52 @@ public sealed partial class KugouLocalTrackMatcher(
         return (2.0 * prev[n]) / (m + n);
     }
 
-    public static double ScoreCandidate(SourceTrack src, JsonElement cand)
+    private static IEnumerable<string> CandidateArtists(JsonElement cand)
     {
+        yield return GetStr(cand, "SingerName");
+        if (cand.TryGetProperty("Singers", out var singers) && singers.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var singer in singers.EnumerateArray())
+                yield return GetStr(singer, "name");
+        }
+    }
+
+    // null = insufficient credits on either side, 0 = no artist in common.
+    private static double? ScoreArtists(SourceTrack src, IEnumerable<string> artists)
+    {
+        var srcArtistNorms = src.Artists.Select(NormalizeText).Where(a => a.Length > 0).ToArray();
+        var candArtistNorms = artists.Select(NormalizeText).Where(a => a.Length > 0).ToArray();
+        if (srcArtistNorms.Length == 0 || candArtistNorms.Length == 0)
+            return null;
+
+        var bestArtist = 0.0;
+        foreach (var sa in srcArtistNorms)
+        {
+            foreach (var ca in candArtistNorms)
+            {
+                if (sa == ca)
+                    return ExactArtistScore;
+                if (sa.Contains(ca, StringComparison.Ordinal) || ca.Contains(sa, StringComparison.Ordinal))
+                {
+                    bestArtist = Math.Max(bestArtist, 24.0);
+                }
+                else
+                {
+                    var r = SimilarityRatio(sa, ca);
+                    if (r >= 0.6)
+                        bestArtist = Math.Max(bestArtist, 22.0 * r);
+                }
+            }
+        }
+
+        return bestArtist;
+    }
+
+    public static double ScoreCandidate(SourceTrack src, JsonElement cand) => ScoreCandidate(src, cand, out _);
+
+    private static double ScoreCandidate(SourceTrack src, JsonElement cand, out bool exactArtist)
+    {
+        exactArtist = false;
         var hash = GetStr(cand, "FileHash");
         if (string.IsNullOrWhiteSpace(hash))
             return -999.0;
@@ -120,58 +167,13 @@ public sealed partial class KugouLocalTrackMatcher(
             }
         }
 
-        // 2. Artist similarity (up to 30)
-        var candArtistNorms = new List<string>();
-        var singerName = GetStr(cand, "SingerName");
-        if (!string.IsNullOrEmpty(singerName))
-        {
-            var n = NormalizeText(singerName);
-            if (!string.IsNullOrEmpty(n)) candArtistNorms.Add(n);
-        }
-        if (cand.TryGetProperty("Singers", out var singersEl) && singersEl.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var s in singersEl.EnumerateArray())
-            {
-                var sn = GetStr(s, "name");
-                if (!string.IsNullOrEmpty(sn))
-                {
-                    var n = NormalizeText(sn);
-                    if (!string.IsNullOrEmpty(n)) candArtistNorms.Add(n);
-                }
-            }
-        }
-
-        var srcArtistNorms = src.Artists
-            .Select(NormalizeText)
-            .Where(static a => !string.IsNullOrEmpty(a))
-            .ToList();
-
-        var bestArtist = 0.0;
-        foreach (var sa in srcArtistNorms)
-        {
-            foreach (var ca in candArtistNorms)
-            {
-                if (sa == ca)
-                {
-                    bestArtist = Math.Max(bestArtist, 30.0);
-                }
-                else if (sa.Contains(ca, StringComparison.Ordinal) || ca.Contains(sa, StringComparison.Ordinal))
-                {
-                    bestArtist = Math.Max(bestArtist, 24.0);
-                }
-                else
-                {
-                    var r = SimilarityRatio(sa, ca);
-                    if (r >= 0.6)
-                        bestArtist = Math.Max(bestArtist, 22.0 * r);
-                }
-            }
-        }
-
-        if (bestArtist == 0.0 && srcArtistNorms.Count > 0)
-            score -= 4.0;
-        else
-            score += bestArtist;
+        // 2. A matching title and duration alone can exceed the early-exit threshold.
+        // Missing credits can be a fallback, but conflicting credits cannot.
+        var artist = ScoreArtists(src, CandidateArtists(cand));
+        if (artist == 0)
+            return -999.0;
+        exactArtist = artist == ExactArtistScore;
+        score += artist ?? (src.Artists.Count > 0 ? -4.0 : 0.0);
 
         // 3. Duration closeness (up to 28)
         var candDur = GetLong(cand, "Duration");
@@ -239,15 +241,19 @@ public sealed partial class KugouLocalTrackMatcher(
         if (useCache)
         {
             var cached = store.GetCachedMatch(cacheHash, CacheTtlSeconds);
-            if (cached?.Song != null && !string.IsNullOrWhiteSpace(cached.Song.Hash))
+            if (cached?.Song is { } song && !string.IsNullOrWhiteSpace(song.Hash))
             {
-                return cached.Song with
-                {
-                    RecommendReason = string.IsNullOrWhiteSpace(src.Reason) ? cached.Song.RecommendReason : src.Reason,
-                    SourcePlatform = src.Platform,
-                    SourceFeed = src.FeedName,
-                    SourceId = src.ExternalId
-                };
+                var artists = (song.Singers ?? []).Select(s => s.Name).Prepend(song.SingerName);
+                if (ScoreArtists(src, artists) != ExactArtistScore)
+                    store.RemoveCachedMatch(cacheHash);
+                else
+                    return song with
+                    {
+                        RecommendReason = string.IsNullOrWhiteSpace(src.Reason) ? song.RecommendReason : src.Reason,
+                        SourcePlatform = src.Platform,
+                        SourceFeed = src.FeedName,
+                        SourceId = src.ExternalId
+                    };
             }
         }
 
@@ -260,6 +266,7 @@ public sealed partial class KugouLocalTrackMatcher(
 
         JsonElement? bestCand = null;
         var bestScore = -999.0;
+        var bestHasExactArtist = false;
 
         for (var i = 0; i < queries.Count; i++)
         {
@@ -270,10 +277,11 @@ public sealed partial class KugouLocalTrackMatcher(
                 var candidates = ExtractCandidateList(raw);
                 foreach (var cand in candidates)
                 {
-                    var sc = ScoreCandidate(src, cand);
-                    if (sc > bestScore)
+                    var sc = ScoreCandidate(src, cand, out var exactArtist);
+                    if (sc > bestScore || (sc == bestScore && exactArtist && !bestHasExactArtist))
                     {
                         bestScore = sc;
+                        bestHasExactArtist = exactArtist;
                         bestCand = cand.Clone();
                     }
                 }
@@ -287,7 +295,8 @@ public sealed partial class KugouLocalTrackMatcher(
                 // Ignore individual search failure and try fallback query
             }
 
-            if (i == 0 && bestScore >= 58.0)
+            // Partial artist names and aliases may still be useful as a fallback.
+            if (i == 0 && bestHasExactArtist && bestScore >= ConfidentScore)
                 break;
 
             if (i + 1 < queries.Count)
@@ -298,7 +307,8 @@ public sealed partial class KugouLocalTrackMatcher(
             return null;
 
         var matched = ToDailySong(src, bestCand.Value, bestScore);
-        store.SaveCachedMatch(cacheHash, matched);
+        if (bestHasExactArtist && bestScore >= ConfidentScore)
+            store.SaveCachedMatch(cacheHash, matched);
         return matched;
     }
 

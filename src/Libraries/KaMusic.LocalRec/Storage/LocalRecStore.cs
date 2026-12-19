@@ -111,6 +111,8 @@ public sealed class LocalRecStore(ILocalRecKeyValueStore backend)
         }
     }
 
+    internal void RemoveCachedMatch(string cacheKeyHash) => backend.Delete(MatchCacheScope, cacheKeyHash);
+
     public void SaveCachedMatch(string cacheKeyHash, KuGou.Net.Abstractions.Models.DailyRecommendSong song)
     {
         if (string.IsNullOrWhiteSpace(cacheKeyHash) || string.IsNullOrWhiteSpace(song.Hash))
