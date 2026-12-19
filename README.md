@@ -106,16 +106,6 @@ npx @linsxyx/kamusic
 - Linux: `x64` / `arm64`
 - macOS: Apple Silicon (`arm64`) / Intel (`x64`)
 
-### Linux SQLite 依赖
-
-Linux x64 / arm64 使用系统 SQLite（`libsqlite3.so.0`），不随播放器打包 SQLite 原生库。UOS / Debian / Ubuntu 如缺少该库，可安装运行时包：
-
-```bash
-sudo apt install libsqlite3-0
-```
-
-Windows 和 macOS 继续使用随程序附带的 SQLite。
-
 ### 自动更新
 
 项目通过 **Velopack + GitHub Releases** 提供更新能力。
@@ -222,6 +212,11 @@ xattr -dr com.apple.quarantine /Applications/KugouAvaloniaPlayer.app
 
 完整版本历史请查看 [Releases](https://github.com/Linsxyx/KugouMusic.NET/releases)。
 
+### v5.1.3
+- 支持多平台每日推荐
+- 新增一个勉强能用的由pc版改的移动端，不推荐使用，移动端建议使用flutter版的kamusic
+- 修复部分已知问题
+
 ### v5.0.0
 - UI全面升级，底部控制栏支持多种材质
 - 酷狗历史记录同步云端，全面改造历史记录页面
@@ -233,13 +228,6 @@ xattr -dr com.apple.quarantine /Applications/KugouAvaloniaPlayer.app
 - 优化导航栏相关交互
 - 支持更多音频格式，增强多声道支持
 - 修复部分页面显示效果
-- 修复部分已知问题
-
-### v4.2.0
-- 播放页新增两个仿Folia播放器的播放主题
-- 修复排行榜获取失败
-- 部分页面支持esc返回
-- 优化设置页面
 - 修复部分已知问题
 
 ## 开发者入口
