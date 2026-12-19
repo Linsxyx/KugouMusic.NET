@@ -8,6 +8,9 @@ public sealed record TrackAnalysisSnapshot
 
     public double Bpm { get; init; }
 
+    // Lowest RMS of three consecutive opening windows. Null for incomplete reads.
+    public double? SustainedIntroRms { get; init; }
+
     public double StartRms { get; init; }
 
     public double EndRms { get; init; }
@@ -27,6 +30,9 @@ public sealed record TrackAnalysisSnapshot
     public double IntroActivityRatio { get; init; }
 
     public double TailSilenceSec { get; init; }
+
+    // Only populated by a complete decode through EOF, never by live telemetry.
+    public double ConfirmedTailSilenceSec { get; init; }
 
     public double InvalidTailSec { get; init; }
 

@@ -10,6 +10,8 @@ namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class PlayerViewModel
 {
+    private bool _preparedNormalizationReady;
+
     private void ResetTransitionPipeline(bool cancelPreparedTrack)
     {
         CancelAndDisposeTransitionCancellation();
@@ -18,6 +20,7 @@ public partial class PlayerViewModel
         _isPreparingNextTrack = false;
         _pendingTransitionProfile = null;
         _pendingTransitionSong = null;
+        _preparedNormalizationReady = false;
         _preparedNextTrack = null;
         _preparedNextSong = null;
         _preparedNextSource = null;
@@ -141,14 +144,12 @@ public partial class PlayerViewModel
                 return;
             }
 
+            if (requestVersion != _playRequestVersion || linkedCts.IsCancellationRequested)
+                return;
+
             var preparedSource = _player.PreparedSource ?? sourceInfo.Source;
             var preparedIsLocal = sourceInfo.IsLocal ||
                                   (!RemoteAudioCache.IsHttpUrl(preparedSource) && LocalMediaAccess.Exists(preparedSource));
-            var hasCachedGain = _audioEffectsService.TryGetCachedNormalizationGain(
-                preparedSource,
-                preparedIsLocal,
-                out var cachedGain);
-            _player.SetPreparedNormalizationGain(cachedGain);
             _prepareFailureSongKey = null;
             _preparedNextSong = nextSong;
             _preparedNextSource = preparedSource;
@@ -162,16 +163,7 @@ public partial class PlayerViewModel
                 DurationSeconds = nextSong.DurationSeconds
             };
 
-            if (!hasCachedGain && !_player.IsPreparedLiveStream)
-            {
-                _ = ApplyPreparedNormalizationInBackgroundAsync(
-                    requestVersion,
-                    nextSong,
-                    preparedSource,
-                    preparedIsLocal,
-                    nextSong.DurationSeconds,
-                    transitionCts.Token);
-            }
+            RefreshPreparedNormalization();
         }
         catch (OperationCanceledException)
         {
@@ -187,28 +179,37 @@ public partial class PlayerViewModel
         }
     }
 
+    private void RefreshPreparedNormalization()
+    {
+        _preparedNormalizationReady = false;
+        if (_preparedNextTrack is not { } track || !_player.HasPreparedTrack ||
+            _player.IsPreparedLiveStream || _autoTransitionStarted)
+            return;
+
+        var hasCachedGain = _audioEffectsService.TryGetCachedNormalizationGain(track.Source, track.IsLocal, out var cachedGain);
+        _player.SetPreparedNormalizationGain(cachedGain);
+        _preparedNormalizationReady = hasCachedGain && _audioEffectsService.IsVolumeNormalizationEnabled;
+        if (!hasCachedGain)
+            _ = ApplyPreparedNormalizationInBackgroundAsync(
+                _playRequestVersion, track, EnsureTransitionCancellation().Token);
+    }
+
     private async Task ApplyPreparedNormalizationInBackgroundAsync(
         int requestVersion,
-        SongItem nextSong,
-        string source,
-        bool isLocal,
-        double durationSeconds,
+        PreparedTrack track,
         CancellationToken cancellationToken)
     {
         try
         {
             var gain = await _audioEffectsService.ResolveNormalizationGainAsync(
-                source,
-                isLocal,
-                durationSeconds,
-                cancellationToken);
-            if (requestVersion != _playRequestVersion ||
-                cancellationToken.IsCancellationRequested ||
-                _autoTransitionStarted ||
-                _preparedNextSong != nextSong)
+                track.Source, track.IsLocal, track.DurationSeconds, cancellationToken);
+            if (requestVersion != _playRequestVersion || cancellationToken.IsCancellationRequested ||
+                _autoTransitionStarted || !ReferenceEquals(_preparedNextTrack, track) ||
+                !_audioEffectsService.IsVolumeNormalizationEnabled || !_player.HasPreparedTrack)
                 return;
 
             _player.SetPreparedNormalizationGain(gain);
+            _preparedNormalizationReady = true;
         }
         catch (OperationCanceledException)
         {
@@ -287,25 +288,56 @@ public partial class PlayerViewModel
         }
     }
 
-    private void TryStartAutoCrossfade(double remainingSec)
+    private void TryStartAutoCrossfade(double remainingSec, double positionSec)
     {
         if (_autoTransitionStarted || _preparedNextSong == null || !_player.HasPreparedTrack)
             return;
 
-        if (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong)
+        TransitionProfile profile;
+        if (PreserveOutro)
         {
-            if (remainingSec > FallbackMixEntrySec)
+            // A late analysis or a fallback profile never authorizes an early mix.
+            if (_pendingTransitionSong != _preparedNextSong ||
+                _pendingTransitionProfile?.ProtectedEntryPositionSec is not double entry ||
+                positionSec < entry || _player.IsStopped || _player.IsPaused || _player.IsStalled ||
+                _preparedNextSong != GetUpcomingSong())
                 return;
 
-            _pendingTransitionSong = _preparedNextSong;
-            _pendingTransitionProfile = BuildFallbackTransitionProfile(remainingSec);
+            // Catalog durations may be rounded. Use the active decoder's clock.
+            remainingSec = _player.GetDuration().TotalSeconds - positionSec;
+            if (remainingSec < 0.35)
+                return;
+
+            // Do not base the intro trim on a temporary 1x gain while the
+            // loudness measurement for the next song is still running.
+            if (_audioEffectsService.IsVolumeNormalizationEnabled && !_preparedNormalizationReady)
+                return;
+
+            // A silent handoff changes only deck gain, preserving user effects.
+            profile = _pendingTransitionProfile with
+            {
+                IsSilentHandoff = true,
+                OverlapSec = 0.35, ReleaseSec = 0.55, MixDurationSec = 0.9
+            };
+        }
+        else
+        {
+            if (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong)
+            {
+                if (remainingSec > FallbackMixEntrySec)
+                    return;
+
+                _pendingTransitionSong = _preparedNextSong;
+                _pendingTransitionProfile = BuildFallbackTransitionProfile(remainingSec);
+            }
+
+            profile = _pendingTransitionProfile;
+            if (remainingSec > profile.MixEntrySec)
+                return;
         }
 
-        if (remainingSec > _pendingTransitionProfile.MixEntrySec)
-            return;
-
         if (!IsPlayingAudio || !_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance) ||
-            !_player.StartCrossfade(_pendingTransitionProfile, remainingSec))
+            !_player.StartCrossfade(profile, remainingSec))
             return;
 
         _playbackEnd = PlaybackEndState.None;
@@ -313,7 +345,7 @@ public partial class PlayerViewModel
         SetActiveTrack(_preparedNextIsLocal, _preparedNextSource, MusicQuality);
         _playbackGuard.OnPlaybackStarted(PlaybackTriggerSource.AutoAdvance);
         _autoTransitionStarted = true;
-        _activeTransitionProfile = _pendingTransitionProfile;
+        _activeTransitionProfile = profile;
         AdvancePersonalFmSessionForAutoTransition(_preparedNextSong);
 
         // 自动过渡视为上一首完整播完；重叠部分从这里开始归到新歌。
@@ -337,6 +369,7 @@ public partial class PlayerViewModel
         ResetTailTelemetry();
         _pendingTransitionProfile = null;
         _pendingTransitionSong = null;
+        _preparedNormalizationReady = false;
         _preparedNextTrack = null;
         _preparedNextSong = null;
         _preparedNextSource = null;

@@ -123,7 +123,29 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
             Confidence = confidence
         };
 
-        return ShapeProfileForConfidence(profile);
+        // Apply the safety boundary AFTER confidence blending. A weak analysis
+        // must never pull it back towards the default 4.6 second early start.
+        var shaped = ShapeProfileForConfidence(profile);
+        return shaped with
+        {
+            ProtectedEntryPositionSec = GetProtectedEntry(currentAnalysis, shaped.MixEntrySec),
+            SustainedIntroRms = nextAnalysis.IsReliable ? nextAnalysis.SustainedIntroRms : null
+        };
+    }
+
+    internal static double? GetProtectedEntry(TrackAnalysisSnapshot analysis, double mixEntrySec)
+    {
+        const double minimumSilence = 0.8;
+        const double decayGuard = 0.2;
+        var silence = analysis.ConfirmedTailSilenceSec;
+        var duration = analysis.DurationSeconds;
+        if (!double.IsFinite(duration) || !double.IsFinite(silence) || !double.IsFinite(mixEntrySec) ||
+            silence < minimumSilence || silence >= duration || mixEntrySec <= 0)
+            return null;
+
+        // Keep the last note and its decay. The next intro can delay, but
+        // cannot advance the transition into the audible part of this track.
+        return duration - Math.Min(mixEntrySec, silence - decayGuard);
     }
 
     private static double EstimateBpmDifficulty(double currentBpm, double nextBpm)
@@ -271,7 +293,8 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
             var endBrightness = ReadWindowBrightness(handle, tailStart, tailWindowSec, sampleRate);
             var tailScanStart = Math.Max(0, effectiveDuration - TailScanWindowSec);
             var tailScanSec = Math.Min(TailScanWindowSec, effectiveDuration);
-            var invalidTailSec = EstimateInvalidTail(handle, tailScanStart, tailScanSec, sampleRate, channels);
+            var invalidTailSec = EstimateInvalidTail(handle, tailScanStart, tailScanSec, sampleRate, channels,
+                out var confirmedSilence);
             var dynamicWindowSec = Clamp(10.0 + invalidTailSec * 0.55, 8.0, 24.0);
             var startDynamicWindowSec = Math.Min(dynamicWindowSec, effectiveDuration);
             var startDynamicRms = introAvailable && startDynamicWindowSec == introWindowSec
@@ -295,9 +318,11 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
                 StartDynamicRms = startDynamicRms,
                 EndDynamicRms = endDynamicRms,
                 DynamicWindowSec = dynamicWindowSec,
-                IntroSilenceSec = introSilence,
+                IntroSilenceSec = introSilence.SilenceSec,
+                SustainedIntroRms = introSilence.SustainedRms,
                 IntroActivityRatio = introActivityRatio,
-                TailSilenceSec = tailSilence,
+                TailSilenceSec = tailSilence.SilenceSec,
+                ConfirmedTailSilenceSec = duration > 0 ? confirmedSilence : 0,
                 InvalidTailSec = invalidTailSec,
                 TailActivityRatio = tailActivityRatio,
                 TailWindowAvailable = tailAvailable,
@@ -335,7 +360,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         }
 
         double sumSquares = 0;
-        var sampleCount = ReadWindowSamples(handle, windowSec, sampleRate, channels, samples =>
+        var (sampleCount, _) = ReadWindowSamples(handle, windowSec, sampleRate, channels, samples =>
         {
             foreach (var value in samples)
             {
@@ -418,7 +443,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         return totalEnergy > 0 ? highEnergy / totalEnergy : 0;
     }
 
-    private static double EstimateEdgeSilence(
+    private static (double SilenceSec, double? SustainedRms) EstimateEdgeSilence(
         int handle,
         double startSec,
         double windowSec,
@@ -434,7 +459,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         windowRms = 0;
         if (windowSec <= 0 || !TrySeekSeconds(handle, startSec))
         {
-            return 0;
+            return (0, null);
         }
 
         var frameSize = Math.Max(256, channels * 512);
@@ -444,7 +469,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         double frameSumSquares = 0;
         double windowSumSquares = 0;
 
-        var sampleCount = ReadWindowSamples(handle, windowSec, sampleRate, channels, samples =>
+        var (sampleCount, _) = ReadWindowSamples(handle, windowSec, sampleRate, channels, samples =>
         {
             foreach (var sample in samples)
             {
@@ -472,15 +497,16 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
 
         if (sampleCount <= 0 || frameRms.Count == 0)
         {
-            return 0;
+            return (0, null);
         }
 
         windowRms = Math.Sqrt(windowSumSquares / sampleCount);
         edgeAvailable = true;
+        var sustainedRms = scanFromTail ? null : MeasureSustainedIntro(frameRms, sampleRate, sampleCount / channels);
         if (peak <= 0)
         {
             activityRatio = 0;
-            return windowSec;
+            return (windowSec, sustainedRms);
         }
 
         var threshold = Math.Max(peak * 0.18, 0.0025);
@@ -506,55 +532,99 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         if (edgeFrameIndex < 0)
         {
             activityRatio = 0;
-            return windowSec;
+            return (windowSec, sustainedRms);
         }
 
         var frameDuration = windowSec / frameRms.Count;
-        return scanFromTail
+        var silence = scanFromTail
             ? Math.Max(0, windowSec - (edgeFrameIndex + 1) * frameDuration)
             : Math.Max(0, edgeFrameIndex * frameDuration);
+        return (silence, sustainedRms);
     }
 
-    private static double EstimateInvalidTail(int handle, double startSec, double windowSec, int sampleRate, int channels)
+    // Reuse the existing 512-frame RMS blocks. A loud transient in just one
+    // window must not soften a drum hit or a piano attack.
+    internal static double? MeasureSustainedIntro(IReadOnlyList<double> frames, int sampleRate, int samplesPerChannel)
     {
+        var blocks = Math.Max(1, (int)Math.Round(0.15 * sampleRate / 512));
+        if (frames.Count < 3 * blocks || samplesPerChannel < 3 * blocks * 512)
+            return null;
+
+        var lowest = double.PositiveInfinity;
+        for (var window = 0; window < 3; window++)
+        {
+            double energy = 0;
+            for (var i = 0; i < blocks; i++)
+            {
+                var rms = frames[window * blocks + i];
+                energy += rms * rms;
+            }
+            lowest = Math.Min(lowest, Math.Sqrt(energy / blocks));
+        }
+        return double.IsFinite(lowest) ? lowest : null;
+    }
+
+    internal static double EstimateInvalidTail(int handle, double startSec, double windowSec, int sampleRate,
+        int channels, out double confirmedSilence)
+    {
+        confirmedSilence = 0;
         if (windowSec <= 0 || !TrySeekSeconds(handle, startSec))
         {
             return 0;
         }
 
+        // A time-based seek can land just before or after the target frame.
+        // Read through the decoder's EOF, bounded by one extra codec block.
+        const int toleranceFrames = 2048;
+        var startPosition = Bass.ChannelGetPosition(handle);
         var frameSize = Math.Max(256, channels * 512);
         var rms = new List<double>();
         var peak = 0d;
         var frameSampleCount = 0;
         double frameSumSquares = 0;
+        var framePeak = 0f;
+        var trailingSamples = 0;
 
-        var sampleCount = ReadWindowSamples(handle, windowSec, sampleRate, channels, samples =>
+        void FinishFrame()
+        {
+            AddFrameRms(rms, frameSumSquares, frameSampleCount, ref peak);
+            // Absolute limits, independent of loud passages. A peak on even one
+            // channel (e.g. a last plucked note) restarts the silence count.
+            trailingSamples = rms[^1] < 0.0001 && framePeak < 0.0005f
+                ? trailingSamples + frameSampleCount
+                : 0;
+            frameSampleCount = 0;
+            frameSumSquares = 0;
+            framePeak = 0;
+        }
+
+        var (sampleCount, reachedEnd) = ReadWindowSamples(handle, windowSec, sampleRate, channels, samples =>
         {
             foreach (var sample in samples)
             {
                 frameSumSquares += sample * sample;
-                frameSampleCount++;
-
-                if (frameSampleCount < frameSize)
-                {
-                    continue;
-                }
-
-                AddFrameRms(rms, frameSumSquares, frameSampleCount, ref peak);
-                frameSampleCount = 0;
-                frameSumSquares = 0;
+                framePeak = Math.Max(framePeak, Math.Abs(sample));
+                if (++frameSampleCount == frameSize)
+                    FinishFrame();
             }
-        });
+        }, extraFrames: toleranceFrames + 1);
 
         if (frameSampleCount > 0)
-        {
-            AddFrameRms(rms, frameSumSquares, frameSampleCount, ref peak);
-        }
+            FinishFrame();
 
         if (sampleCount <= 0 || rms.Count == 0)
-        {
             return 0;
-        }
+
+        // Allow small length/position discrepancies only after a real EOF.
+        // An interrupted read must never authorize an early transition.
+        var length = Bass.ChannelGetLength(handle);
+        var position = Bass.ChannelGetPosition(handle);
+        var toleranceBytes = (long)toleranceFrames * channels * sizeof(float);
+        if (reachedEnd && length > 0 && startPosition >= 0 && position > startPosition &&
+            Math.Abs(position - length) <= toleranceBytes &&
+            Math.Abs(position - startPosition - (long)sampleCount * sizeof(float)) <= toleranceBytes &&
+            !(startPosition == 0 && trailingSamples == sampleCount))
+            confirmedSilence = trailingSamples / ((double)sampleRate * channels);
 
         if (peak <= 1e-7)
         {
@@ -585,14 +655,15 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         return Math.Min(TailScanWindowSec, invalidTail);
     }
 
-    private static int ReadWindowSamples(
+    private static (int SampleCount, bool ReachedEnd) ReadWindowSamples(
         int handle,
         double windowSec,
         int sampleRate,
         int channels,
-        Action<ReadOnlySpan<float>> processSamples)
+        Action<ReadOnlySpan<float>> processSamples,
+        int extraFrames = 0)
     {
-        var requestedSamples = Math.Max(1024, (int)Math.Ceiling(windowSec * sampleRate) * channels);
+        var requestedSamples = Math.Max(1024, ((int)Math.Ceiling(windowSec * sampleRate) + extraFrames) * channels);
         var bufferLength = Math.Min(MaxPooledSampleBufferLength, requestedSamples);
         var buffer = ArrayPool<float>.Shared.Rent(bufferLength);
         var totalSamples = 0;
@@ -608,9 +679,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
                     samplesToRead * sizeof(float) | (int)DataFlags.Float);
 
                 if (bytesRead <= 0)
-                {
-                    break;
-                }
+                    return (totalSamples, Bass.LastError == Errors.Ended);
 
                 var samplesRead = Math.Min(samplesToRead, bytesRead / sizeof(float));
                 if (samplesRead <= 0)
@@ -621,7 +690,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
                 processSamples(buffer.AsSpan(0, samplesRead));
                 totalSamples += samplesRead;
 
-                if (samplesRead < samplesToRead)
+                if (extraFrames == 0 && samplesRead < samplesToRead)
                 {
                     break;
                 }
@@ -632,7 +701,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
             ArrayPool<float>.Shared.Return(buffer);
         }
 
-        return totalSamples;
+        return (totalSamples, false);
     }
 
     private static void AddFrameRms(List<double> frameRms, double sumSquares, int sampleCount, ref double peak)

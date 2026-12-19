@@ -6,6 +6,14 @@ public sealed record TransitionProfile
 
     public double MixEntrySec { get; init; } = 4.6;
 
+    // Absolute source position. A missing boundary means wait for PlaybackEnded.
+    public double? ProtectedEntryPositionSec { get; init; }
+
+    internal double? SustainedIntroRms { get; init; }
+
+    // Only the protected path can opt out of the two-track gain cap.
+    public bool IsSilentHandoff { get; init; }
+
     public double MixDurationSec { get; init; } = 6.8;
 
     public double OverlapSec { get; init; } = 4.6;

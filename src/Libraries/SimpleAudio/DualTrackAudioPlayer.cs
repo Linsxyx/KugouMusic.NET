@@ -425,10 +425,18 @@ public sealed class DualTrackAudioPlayer : IDisposable
             }
 
             ApplyDeckSettings(incomingDeck);
-            incomingDeck.SetTransitionGain(0f);
-            incomingDeck.SetTransitionTone(profile.IncomingToneDepth);
-            incomingDeck.SetReverbAmount(profile.IncomingReverbAmount);
-            incomingDeck.SetStereoWidth(profile.StereoWidth * 0.85f);
+            // Unknown intro: start at zero and use the same gain-only ramp.
+            // Null is reserved for an ordinary two-track crossfade.
+            float? entryGain = profile.IsSilentHandoff && profile.ProtectedEntryPositionSec.HasValue
+                ? GetSilentEntryGain(profile.SustainedIntroRms, GetEffectiveNormalizationGain(incomingDeck)) ?? 0f
+                : null;
+            incomingDeck.SetTransitionGain(entryGain ?? 0f);
+            if (!entryGain.HasValue)
+            {
+                incomingDeck.SetTransitionTone(profile.IncomingToneDepth);
+                incomingDeck.SetReverbAmount(profile.IncomingReverbAmount);
+                incomingDeck.SetStereoWidth(profile.StereoWidth * 0.85f);
+            }
             if (!incomingDeck.Play())
             {
                 LastErrorDetail = incomingDeck.LastErrorDetail ?? $"智能过渡启动新音轨失败: source={incomingSource}";
@@ -449,7 +457,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
             _crossfadeProgress = 0f;
             IsCrossfading = true;
             _crossfadeCancellation = new CancellationTokenSource();
-            _crossfadeTask = RunCrossfadeAsync(outgoingDeck, incomingDeck, profile, availableOverlapSec, _crossfadeCancellation.Token);
+            _crossfadeTask = RunCrossfadeAsync(outgoingDeck, incomingDeck, profile, availableOverlapSec, entryGain, _crossfadeCancellation.Token);
             return true;
         }
     }
@@ -569,11 +577,34 @@ public sealed class DualTrackAudioPlayer : IDisposable
         (_activeDeck, _standbyDeck) = (_standbyDeck, _activeDeck);
     }
 
+    internal static float? GetSilentEntryGain(double? sustainedRms, float normalizationGain)
+    {
+        if (sustainedRms is not double rms || !double.IsFinite(rms) || rms < 0 ||
+            !float.IsFinite(normalizationGain) || normalizationGain <= 0)
+            return null;
+
+        // Approximate post-normalization RMS before user volume, not integrated LUFS.
+        // Leave ordinary openings alone. Limit the temporary trim to 3 dB.
+        var level = rms * normalizationGain;
+        if (level <= 0)
+            return 1f;
+        var excessDb = 20 * Math.Log10(level) + 12;
+        var trimDb = Math.Clamp(excessDb * 0.5, 0, 3);
+        return (float)Math.Pow(10, -trimDb / 20);
+    }
+
+    internal static float RestoreIntroGain(float initialGain, double elapsedSec)
+    {
+        var t = Math.Clamp(elapsedSec / 0.45, 0, 1);
+        return Lerp(initialGain, 1f, (float)(t * t * (3 - 2 * t)));
+    }
+
     private async Task RunCrossfadeAsync(
         SimpleAudioPlayer outgoingDeck,
         SimpleAudioPlayer incomingDeck,
         TransitionProfile profile,
         double? availableOverlapSec,
+        float? entryGain,
         CancellationToken cancellationToken)
     {
         var plannedOverlapSec = profile.OverlapSec > 0
@@ -609,16 +640,26 @@ public sealed class DualTrackAudioPlayer : IDisposable
                 var releaseRatio = Math.Clamp(releaseElapsedSec / releaseSec, 0.0, 1.0);
                 var ratio = Math.Clamp(elapsedSec / durationSec, 0.0, 1.0);
                 _crossfadeProgress = (float)ratio;
-                ApplyCrossfadeState(
-                    outgoingDeck,
-                    incomingDeck,
-                    profile,
-                    elapsedSec,
-                    overlapSec,
-                    overlapRatio,
-                    releaseRatio,
-                    breathSec,
-                    outgoingEndedAtSec.HasValue);
+                if (entryGain is float initial)
+                {
+                    // The old deck is still running through verified silence.
+                    // Its nominal gain should not consume the new track's headroom.
+                    outgoingDeck.SetTransitionGain(0f);
+                    incomingDeck.SetTransitionGain(RestoreIntroGain(initial, elapsedSec));
+                }
+                else
+                {
+                    ApplyCrossfadeState(
+                        outgoingDeck,
+                        incomingDeck,
+                        profile,
+                        elapsedSec,
+                        overlapSec,
+                        overlapRatio,
+                        releaseRatio,
+                        breathSec,
+                        outgoingEndedAtSec.HasValue);
+                }
                 if (ratio >= 1.0 || outgoingEndedAtSec.HasValue && releaseRatio >= 1.0)
                 {
                     break;

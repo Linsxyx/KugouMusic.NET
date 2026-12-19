@@ -28,7 +28,9 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private const double FallbackMixDurationSec = 6.8;
     private const double FallbackMixEntrySec = 4.6;
     private const double PreloadWindowSec = 18.0;
-    private static readonly TimeSpan SeamlessVisualSwitchDelay = TimeSpan.FromSeconds(2);
+    private TimeSpan SeamlessVisualSwitchDelay => PreserveOutro
+        ? TimeSpan.FromMilliseconds(175)
+        : TimeSpan.FromSeconds(2);
     private const int TailTelemetryCapacity = 320;
     private static readonly TimeSpan LocalAudioLoadTimeout = TimeSpan.FromSeconds(12);
     private static readonly TimeSpan RemoteAudioLoadTimeout = TimeSpan.FromSeconds(60);
@@ -115,6 +117,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private bool _isPreparingNextTrack;
     [ObservableProperty]
     public partial bool IsSeamlessTransitionEnabled { get; set; }
+
+    public bool PreserveOutro { get; private set; }
 
     [ObservableProperty]
     public partial bool IsSwitchingQuality { get; set; }
@@ -210,6 +214,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         MusicQuality = SettingsManager.Settings.MusicQuality;
         PlaybackSpeed = Math.Clamp(SettingsManager.Settings.PlaybackSpeed, 0.5f, 2.0f);
         IsSeamlessTransitionEnabled = SettingsManager.Settings.EnableSeamlessTransition;
+        PreserveOutro = SettingsManager.Settings.PreserveOutro;
         IsNowPlayingVisualizerEnabled = SettingsManager.Settings.EnableNowPlayingVisualizer;
         MusicVolume = Math.Clamp(SettingsManager.Settings.MusicVolume, 0f, 1f);
         QualitySelection = MusicQuality;
@@ -502,7 +507,9 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                 isLocal,
                 durationSeconds,
                 cancellationToken);
-            if (requestVersion != _playRequestVersion || cancellationToken.IsCancellationRequested)
+            if (requestVersion != _playRequestVersion || cancellationToken.IsCancellationRequested ||
+                !_audioEffectsService.IsVolumeNormalizationEnabled ||
+                !string.Equals(source, _player.ActiveSource, StringComparison.Ordinal))
                 return;
 
             _player.SetActiveNormalizationGain(gain);
