@@ -40,7 +40,7 @@ public sealed class CustomDailyRecommendClient
         _disposeClient = disposeClient;
     }
 
-    private static readonly string[] PathFeedSources = ["all", "ytmusic", "netease", "qqmusic"];
+    private static readonly string[] PathFeedSources = ["all", "netease", "qqmusic", "ytmusic"];
 
     public static string NormalizeSource(string? source)
     {

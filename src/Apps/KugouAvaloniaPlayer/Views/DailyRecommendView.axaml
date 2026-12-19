@@ -4,6 +4,7 @@
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:models="using:KugouAvaloniaPlayer.Models"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:localControls="using:KugouAvaloniaPlayer.Controls"
@@ -313,13 +314,15 @@
                                     VerticalAlignment="Center"
                                     IsVisible="{Binding IsCustomDailySourceEnabled}">
                             <vela:VelaSegmentedControl Classes="DailySourceSegment"
+                                                       IsVisible="{Binding ShowDailySourceSwitcher}"
+                                                       ItemsSource="{Binding AvailableDailySources}"
                                                        SelectedIndex="{Binding SelectedDailySourceIndex, Mode=TwoWay}"
                                                        VerticalAlignment="Center">
-                                <vela:VelaSegmentedItem Content="全部聚合" />
-                                <vela:VelaSegmentedItem Content="YTMusic" />
-                                <vela:VelaSegmentedItem Content="网易云" />
-                                <vela:VelaSegmentedItem Content="QQ 音乐" />
-                                <vela:VelaSegmentedItem Content="酷狗原生" />
+                                <vela:VelaSegmentedControl.ItemTemplate>
+                                    <DataTemplate x:DataType="models:DailyRecommendSourceOption">
+                                        <TextBlock Text="{Binding DisplayName}" />
+                                    </DataTemplate>
+                                </vela:VelaSegmentedControl.ItemTemplate>
                             </vela:VelaSegmentedControl>
                             <Button Classes="fm-inline-icon"
                                     Width="34"

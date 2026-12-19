@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             xmlns:models="using:KugouAvaloniaPlayer.Models"
              xmlns:core="using:KaMusic.Mobile.Controls.Core"
              xmlns:v="using:Vela.Avalonia.Controls"
              x:Class="KaMusic.Mobile.Views.Core.MobileDailyRecommendView" x:DataType="vm:DailyRecommendViewModel">
@@ -23,13 +24,14 @@
                       IsEnabled="{Binding !IsDailyRecommendationsLoading}" Command="{Binding RefreshDailyRecommendationsCommand}" />
             </Grid>
           </Border>
-          <ScrollViewer Classes="shelf" IsVisible="{Binding IsCustomDailySourceEnabled}">
-            <v:VelaSegmentedControl SelectedIndex="{Binding SelectedDailySourceIndex, Mode=TwoWay}">
-              <v:VelaSegmentedItem Content="全部" />
-              <v:VelaSegmentedItem Content="YT Music" />
-              <v:VelaSegmentedItem Content="网易云" />
-              <v:VelaSegmentedItem Content="QQ 音乐" />
-              <v:VelaSegmentedItem Content="酷狗" />
+          <ScrollViewer Classes="shelf" IsVisible="{Binding ShowDailySourceSwitcher}">
+            <v:VelaSegmentedControl ItemsSource="{Binding AvailableDailySources}"
+                                    SelectedIndex="{Binding SelectedDailySourceIndex, Mode=TwoWay}">
+              <v:VelaSegmentedControl.ItemTemplate>
+                <DataTemplate x:DataType="models:DailyRecommendSourceOption">
+                  <TextBlock Text="{Binding ShortDisplayName}" />
+                </DataTemplate>
+              </v:VelaSegmentedControl.ItemTemplate>
             </v:VelaSegmentedControl>
           </ScrollViewer>
         </StackPanel>

@@ -1,3 +1,7 @@
+using System.Net;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -12,8 +16,13 @@ using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Core;
 using KaMusic.Mobile.Views.Extended;
 using KuGou.Net.Clients;
+using KuGou.Net.Infrastructure.Http;
+using KuGou.Net.Protocol.Raw;
+using KuGou.Net.Protocol.Session;
+using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 using Xunit;
 
@@ -65,9 +74,21 @@ public sealed class CustomDailySettingsTests
     }
 
     [AvaloniaFact]
-    public void SavingOnPhoneActivatesDailySourceSwitcherAndHidingKeepsSubscription()
+    public async Task SavingOnPhoneActivatesDailySourceSwitcherAndHidingKeepsSubscription()
     {
         using var host = new Host();
+        using var feedHttp = new HttpClient(new FeedStubHandler(new Dictionary<string, string?>
+        {
+            ["all"] = BuildFeedJson("聚合推荐", "ALL1", "聚合曲"),
+            ["netease"] = BuildFeedJson("网易云日推", "NE1", "网易云曲"),
+            ["qqmusic"] = BuildFeedJson("QQ 音乐日推", "QQ1", "QQ 音乐曲"),
+            ["ytmusic"] = BuildEmptyFeedJson()
+        }));
+        CustomDailyClient(host.Shell.DailyRecommend) = new CustomDailyRecommendClient(feedHttp, disposeClient: false);
+        DailyDiscoveryClient(host.Shell.DailyRecommend) = new RecommendClient(
+            new RawDiscoveryApi(new StaticNativeTransport(BuildFeedJson("酷狗原生", "KG1", "酷狗曲"))),
+            DailySessionManager(host.Shell.DailyRecommend));
+
         var settings = host.Settings;
         for (var i = 0; i < 5; i++)
             settings.TapVersionCommand.Execute(null);
@@ -104,6 +125,7 @@ public sealed class CustomDailySettingsTests
         var test = Assert.Single(buttons, b => b.Command == model.TestCustomDailyRecommendCommand);
         Assert.True(save.Bounds.Height >= 44 && test.Bounds.Height >= 44);
         host.Tap(save);
+        await host.WaitForAsync(() => host.Shell.DailyRecommend.ShowDailySourceSwitcher);
         Assert.Equal("已保存并应用到每日推荐。", model.CustomDailyRecommendStatus);
         Assert.Equal(Subscription, link.Text);
         Assert.True(host.Shell.DailyRecommend.IsCustomDailySourceEnabled);
@@ -129,7 +151,9 @@ public sealed class CustomDailySettingsTests
         var daily = host.Find<MobileDailyRecommendView>();
         var sources = Assert.Single(daily.GetVisualDescendants().OfType<VelaSegmentedControl>());
         Assert.True(sources.IsEffectivelyVisible);
-        Assert.Equal(4, sources.SelectedIndex);
+        Assert.Equal(["all", "netease", "qqmusic", "kugou"],
+            host.Shell.DailyRecommend.AvailableDailySources.Select(static s => s.Key).ToArray());
+        Assert.Equal(3, sources.SelectedIndex);
     }
 
     [AvaloniaFact]
@@ -200,6 +224,285 @@ public sealed class CustomDailySettingsTests
         Assert.False(model.IsTestingCustomDailyRecommend);
     }
 
+    [AvaloniaFact]
+    public async Task DynamicDailySourcesOrderNeteaseAndQqFirstAndUseCacheOnTabSwitch()
+    {
+        using var host = new Host();
+        var handler = new FeedStubHandler(new Dictionary<string, string?>
+        {
+            ["all"] = BuildFeedJson("聚合推荐", "ALL1", "聚合曲"),
+            ["netease"] = BuildFeedJson("网易云日推", "NE1", "网易云曲"),
+            ["qqmusic"] = BuildFeedJson("QQ 音乐日推", "QQ1", "QQ 音乐曲"),
+            ["ytmusic"] = BuildEmptyFeedJson()
+        });
+        using var http = new HttpClient(handler);
+        var vm = host.Shell.DailyRecommend;
+        CustomDailyClient(vm) = new CustomDailyRecommendClient(http, disposeClient: false);
+        DailyDiscoveryClient(vm) = new RecommendClient(
+            new RawDiscoveryApi(new StaticNativeTransport(BuildFeedJson("酷狗原生", "KG1", "酷狗曲"))),
+            DailySessionManager(vm));
+
+        SettingsManager.Settings.CustomDailyRecommend = new CustomDailyRecommendSettings
+        {
+            Enabled = true,
+            Url = "https://example.invalid/sub/order-test/all.json",
+            DefaultSource = "all"
+        };
+
+        host.Shell.OpenDailyRecommendCommand.Execute(null);
+        host.Layout();
+        await vm.LoadContentAsync();
+        host.Layout();
+
+        Assert.Equal(["all", "netease", "qqmusic", "kugou"],
+            vm.AvailableDailySources.Select(static s => s.Key).ToArray());
+        Assert.Equal("all", vm.SelectedDailySource);
+        Assert.Equal(0, vm.SelectedDailySourceIndex);
+        Assert.Equal("聚合曲", Assert.Single(vm.Songs).Name);
+
+        var daily = host.Find<MobileDailyRecommendView>();
+        var sources = Assert.Single(daily.GetVisualDescendants().OfType<VelaSegmentedControl>());
+        Assert.True(sources.IsEffectivelyVisible);
+        Assert.Equal(0, sources.SelectedIndex);
+        var labels = sources.GetVisualDescendants().OfType<VelaSegmentedItem>()
+            .Select(static item => item.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text ?? string.Empty)
+            .ToArray();
+        Assert.Equal(["全部", "网易云", "QQ 音乐", "酷狗"], labels);
+
+        var requestsBeforeSwitch = handler.RequestCount;
+        sources.SelectedIndex = 2; // QQ 音乐
+        await host.WaitForAsync(() => vm.Songs.Count == 1 && vm.Songs[0].Name == "QQ 音乐曲");
+        Assert.Equal("qqmusic", vm.SelectedDailySource);
+        Assert.Equal(requestsBeforeSwitch, handler.RequestCount);
+    }
+
+    [AvaloniaFact]
+    public async Task SingleCustomPlatformHidesAllAggregateAndResolvesDefaultSource()
+    {
+        using var host = new Host();
+        var handler = new FeedStubHandler(new Dictionary<string, string?>
+        {
+            ["all"] = BuildFeedJson("单平台聚合", "NE1", "网易云曲"),
+            ["netease"] = BuildFeedJson("网易云日推", "NE1", "网易云曲"),
+            ["qqmusic"] = BuildEmptyFeedJson(),
+            ["ytmusic"] = BuildEmptyFeedJson()
+        });
+        using var http = new HttpClient(handler);
+        var vm = host.Shell.DailyRecommend;
+        CustomDailyClient(vm) = new CustomDailyRecommendClient(http, disposeClient: false);
+        DailyDiscoveryClient(vm) = new RecommendClient(
+            new RawDiscoveryApi(new StaticNativeTransport(BuildFeedJson("酷狗原生", "KG1", "酷狗曲"))),
+            DailySessionManager(vm));
+
+        SettingsManager.Settings.CustomDailyRecommend = new CustomDailyRecommendSettings
+        {
+            Enabled = true,
+            Url = "https://example.invalid/sub/single-platform/all.json",
+            DefaultSource = "all"
+        };
+
+        host.Shell.OpenDailyRecommendCommand.Execute(null);
+        host.Layout();
+        await vm.LoadContentAsync();
+        host.Layout();
+
+        Assert.Equal(["netease", "kugou"], vm.AvailableDailySources.Select(static s => s.Key).ToArray());
+        Assert.Equal("netease", vm.SelectedDailySource);
+        Assert.Equal(0, vm.SelectedDailySourceIndex);
+        Assert.Equal("网易云曲", Assert.Single(vm.Songs).Name);
+
+        var daily = host.Find<MobileDailyRecommendView>();
+        var sources = Assert.Single(daily.GetVisualDescendants().OfType<VelaSegmentedControl>());
+        Assert.True(sources.IsEffectivelyVisible);
+        Assert.Equal(0, sources.SelectedIndex);
+        var labels = sources.GetVisualDescendants().OfType<VelaSegmentedItem>()
+            .Select(static item => item.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text ?? string.Empty)
+            .ToArray();
+        Assert.Equal(["网易云", "酷狗"], labels);
+    }
+
+    [AvaloniaFact]
+    public async Task RefreshShrinksAvailableSourcesEvictsCacheAndKeepsSwitcherSelected()
+    {
+        using var host = new Host();
+        var feeds = new Dictionary<string, string?>
+        {
+            ["all"] = BuildFeedJson("聚合推荐", "ALL1", "聚合曲"),
+            ["netease"] = BuildFeedJson("网易云日推", "NE1", "网易云曲"),
+            ["qqmusic"] = BuildFeedJson("QQ 音乐日推", "QQ1", "QQ 音乐曲"),
+            ["ytmusic"] = BuildEmptyFeedJson()
+        };
+        var handler = new FeedStubHandler(feeds);
+        using var http = new HttpClient(handler);
+        var vm = host.Shell.DailyRecommend;
+        CustomDailyClient(vm) = new CustomDailyRecommendClient(http, disposeClient: false);
+        DailyDiscoveryClient(vm) = new RecommendClient(
+            new RawDiscoveryApi(new StaticNativeTransport(BuildFeedJson("酷狗原生", "KG1", "酷狗曲"))),
+            DailySessionManager(vm));
+
+        const string url = "https://example.invalid/sub/refresh-shrink/all.json";
+        SettingsManager.Settings.CustomDailyRecommend = new CustomDailyRecommendSettings
+        {
+            Enabled = true,
+            Url = url,
+            DefaultSource = "qqmusic"
+        };
+
+        host.Shell.OpenDailyRecommendCommand.Execute(null);
+        host.Layout();
+        await vm.LoadContentAsync();
+        host.Layout();
+
+        Assert.Equal(["all", "netease", "qqmusic", "kugou"],
+            vm.AvailableDailySources.Select(static s => s.Key).ToArray());
+        Assert.Equal("qqmusic", vm.SelectedDailySource);
+        Assert.Equal(2, vm.SelectedDailySourceIndex);
+
+        var cache = DailyCache(vm);
+        var qqCacheKey = DailyRecommendCachePolicy.BuildCustomKey(url, "qqmusic");
+        Assert.True(cache.TryGetFresh(qqCacheKey, out _));
+
+        // 服务端移除 QQ 音乐，只剩网易云；刷新后应隐藏 QQ 音乐和多余的「全部聚合」，并自动切回网易云且选中索引 0。
+        feeds["qqmusic"] = BuildEmptyFeedJson();
+        await vm.RefreshDailyRecommendationsCommand.ExecuteAsync(null);
+        host.Layout();
+
+        Assert.Equal(["netease", "kugou"], vm.AvailableDailySources.Select(static s => s.Key).ToArray());
+        Assert.Equal("netease", vm.SelectedDailySource);
+        Assert.Equal(0, vm.SelectedDailySourceIndex);
+        Assert.Equal("网易云曲", Assert.Single(vm.Songs).Name);
+        Assert.False(cache.TryGetFresh(qqCacheKey, out _));
+
+        var daily = host.Find<MobileDailyRecommendView>();
+        var sources = Assert.Single(daily.GetVisualDescendants().OfType<VelaSegmentedControl>());
+        Assert.Equal(0, sources.SelectedIndex);
+    }
+
+    [AvaloniaFact]
+    public async Task AllEmptyCustomSourcesHideSwitcherAndFallbackToKuGouNative()
+    {
+        using var host = new Host();
+        var handler = new FeedStubHandler(new Dictionary<string, string?>
+        {
+            ["all"] = BuildEmptyFeedJson(),
+            ["netease"] = BuildEmptyFeedJson(),
+            ["qqmusic"] = BuildEmptyFeedJson(),
+            ["ytmusic"] = BuildEmptyFeedJson()
+        });
+        using var http = new HttpClient(handler);
+        var vm = host.Shell.DailyRecommend;
+        DailyCache(vm).Remove(DailyRecommendCachePolicy.BuildNativeKey(DailySessionManager(vm).Session.UserId));
+        CustomDailyClient(vm) = new CustomDailyRecommendClient(http, disposeClient: false);
+        DailyDiscoveryClient(vm) = new RecommendClient(
+            new RawDiscoveryApi(new StaticNativeTransport(BuildFeedJson("酷狗原生", "KG1", "酷狗原生曲"))),
+            DailySessionManager(vm));
+
+        SettingsManager.Settings.CustomDailyRecommend = new CustomDailyRecommendSettings
+        {
+            Enabled = true,
+            Url = "https://example.invalid/sub/all-empty/all.json",
+            DefaultSource = "all"
+        };
+
+        host.Shell.OpenDailyRecommendCommand.Execute(null);
+        host.Layout();
+        await vm.LoadContentAsync();
+        host.Layout();
+
+        Assert.Equal(["kugou"], vm.AvailableDailySources.Select(static s => s.Key).ToArray());
+        Assert.False(vm.ShowDailySourceSwitcher);
+        Assert.Equal("kugou", vm.SelectedDailySource);
+        Assert.Equal("酷狗原生曲", Assert.Single(vm.Songs).Name);
+    }
+
+    [Fact]
+    public void BuildAvailableSourcesAndOptionOrderFollowExpectedRules()
+    {
+        Assert.Equal(["all", "netease", "qqmusic", "ytmusic", "kugou"],
+            DailyRecommendSourceOption.All.Select(static s => s.Key).ToArray());
+
+        Assert.Equal(["all", "netease", "qqmusic", "ytmusic", "kugou"],
+            DailyRecommendViewModel.BuildAvailableSources(new HashSet<string> { "all", "ytmusic", "qqmusic", "netease" }).Select(static s => s.Key).ToArray());
+
+        Assert.Equal(["all", "netease", "qqmusic", "kugou"],
+            DailyRecommendViewModel.BuildAvailableSources(new HashSet<string> { "all", "netease", "qqmusic" }).Select(static s => s.Key).ToArray());
+
+        Assert.Equal(["netease", "kugou"],
+            DailyRecommendViewModel.BuildAvailableSources(new HashSet<string> { "all", "netease" }).Select(static s => s.Key).ToArray());
+
+        Assert.Equal(["qqmusic", "kugou"],
+            DailyRecommendViewModel.BuildAvailableSources(new HashSet<string> { "all", "qqmusic" }).Select(static s => s.Key).ToArray());
+
+        Assert.Equal(["netease", "qqmusic", "kugou"],
+            DailyRecommendViewModel.BuildAvailableSources(new HashSet<string> { "netease", "qqmusic" }).Select(static s => s.Key).ToArray());
+
+        Assert.Equal(["all", "kugou"],
+            DailyRecommendViewModel.BuildAvailableSources(new HashSet<string> { "all" }).Select(static s => s.Key).ToArray());
+
+        Assert.Equal(["kugou"],
+            DailyRecommendViewModel.BuildAvailableSources(new HashSet<string>()).Select(static s => s.Key).ToArray());
+    }
+
+    private static string BuildFeedJson(string subtitle, string hash, string name) =>
+        JsonSerializer.Serialize(new
+        {
+            status = 1,
+            error_code = 0,
+            data = new
+            {
+                creation_date = "20261219",
+                sub_title = subtitle,
+                song_list = new[]
+                {
+                    new { songname = name, author_name = "测试歌手", hash, time_length = 200 }
+                }
+            }
+        });
+
+    private static string BuildEmptyFeedJson() =>
+        """{"status":1,"error_code":0,"data":{"creation_date":"20261219","sub_title":"暂无数据","song_list":[]}}""";
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_customDailyRecommendClient")]
+    private static extern ref CustomDailyRecommendClient CustomDailyClient(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_discoveryClient")]
+    private static extern ref RecommendClient DailyDiscoveryClient(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_dailyCache")]
+    private static extern ref DailyRecommendCacheService DailyCache(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_sessionManager")]
+    private static extern ref KgSessionManager DailySessionManager(DailyRecommendViewModel daily);
+
+    private sealed class FeedStubHandler(Dictionary<string, string?> responses) : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            RequestCount++;
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            var file = path.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "all.json";
+            var source = file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? file[..^5] : "all";
+            if (!responses.TryGetValue(source, out var json) || json is null)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
+    private sealed class StaticNativeTransport(string json) : IKgTransport
+    {
+        public Task<JsonElement> SendAsync(KgRequest request)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return Task.FromResult(doc.RootElement.Clone());
+        }
+    }
+
     private sealed class ProbeHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -251,6 +554,20 @@ public sealed class CustomDailySettingsTests
             Dispatcher.UIThread.RunJobs();
             _window.UpdateLayout();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        }
+
+        public async Task WaitForAsync(Func<bool> predicate, int timeoutMs = 3000)
+        {
+            var deadline = Environment.TickCount64 + timeoutMs;
+            while (Environment.TickCount64 < deadline)
+            {
+                Layout();
+                if (predicate())
+                    return;
+                await Task.Delay(15);
+            }
+            Layout();
+            Assert.True(predicate(), "Timed out waiting for expected UI state.");
         }
 
         public Avalonia.Media.Imaging.Bitmap Render() =>

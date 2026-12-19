@@ -346,15 +346,15 @@ public class CustomDailyRecommendSettings
     public string DefaultSource { get; set; } = "all";
 }
 
-public sealed record DailyRecommendSourceOption(string Key, string DisplayName)
+public sealed record DailyRecommendSourceOption(string Key, string DisplayName, string ShortDisplayName)
 {
     public static readonly DailyRecommendSourceOption[] All =
     [
-        new("all", "全部聚合"),
-        new("ytmusic", "YTMusic"),
-        new("netease", "网易云"),
-        new("qqmusic", "QQ 音乐"),
-        new("kugou", "酷狗原生")
+        new("all", "全部聚合", "全部"),
+        new("netease", "网易云", "网易云"),
+        new("qqmusic", "QQ 音乐", "QQ 音乐"),
+        new("ytmusic", "YTMusic", "YT Music"),
+        new("kugou", "酷狗原生", "酷狗")
     ];
 
     public static DailyRecommendSourceOption Find(string? key)

@@ -83,4 +83,24 @@ public sealed class DailyRecommendCacheService
             Log.Warning(ex, "写入每日推荐缓存失败。key={CacheKey}", cacheKey);
         }
     }
+
+    public void Remove(string cacheKey)
+    {
+        if (string.IsNullOrWhiteSpace(cacheKey))
+            return;
+
+        lock (_gate)
+        {
+            _memory.Remove(cacheKey);
+        }
+
+        try
+        {
+            AppSqliteStore.DeleteValue(StoreScope, cacheKey);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "清理每日推荐缓存失败。key={CacheKey}", cacheKey);
+        }
+    }
 }
