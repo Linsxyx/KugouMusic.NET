@@ -699,7 +699,7 @@ public sealed class MobileShellTests
             host.Layout();
             var content = Assert.Single(stack.GetVisualDescendants().OfType<Control>(),
                 control => control.GetType() == view && control.DataContext == model);
-            if (model == collection || model == singer || model == shell.Profile.Login)
+            if (model == collection || model == singer || model == shell.DailyRecommend || model == shell.Profile.Login)
             {
                 Assert.Same(content, stack.CurrentContent);
                 Assert.Equal(model != shell.Profile.Login, shell.Navigation.IsImmersive);

@@ -81,13 +81,16 @@ public sealed class CoreViewsTests
             Assert.Same(daily.PlaySongCommand, play.Command);
             Assert.Same(songs[0], play.CommandParameter);
         }
+        var spotlight = home.GetControl<Border>("DailySpotlight");
+        Assert.True(spotlight.IsEffectivelyVisible);
+        Assert.Same(songs[0], spotlight.DataContext);
         var rows = home.GetControl<ItemsControl>("DailySongs");
-        Assert.Equal(songs.Take(5), rows.Items.Cast<SongItem>());
-        var buttons = rows.GetVisualDescendants().OfType<Button>().ToList();
-        Assert.Equal(songs.Take(5), buttons.Where(b => b.Command == daily.PlaySongCommand).Select(b => b.CommandParameter));
+        Assert.Equal(songs.Skip(1).Take(4), rows.Items.Cast<SongItem>());
+        var allButtons = preview.GetVisualDescendants().OfType<Button>().ToList();
+        Assert.Equal(songs.Take(5), allButtons.Where(b => b.Command == daily.PlaySongCommand && b.Name != "PlayAll").Select(b => b.CommandParameter));
         Assert.All(rows.GetVisualDescendants().OfType<MobileMediaInfo>(), info =>
             Assert.Equal(new Size(44, 44), info.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("cover")).Bounds.Size));
-        var actions = buttons.Single(b => b.Command == host.Shell.ShowSongActionsCommand && ReferenceEquals(b.CommandParameter, songs[1]));
+        var actions = allButtons.Single(b => b.Command == host.Shell.ShowSongActionsCommand && ReferenceEquals(b.CommandParameter, songs[1]));
         host.Tap(actions);
         Assert.Single(host.Visible<VelaActionSheet>());
     }
@@ -111,7 +114,7 @@ public sealed class CoreViewsTests
         host.Layout();
         Assert.Equal(extent, scroll.Extent);
         Assert.False(Assert.Single(host.Visible<VelaPullToRefresh>()).IsRefreshing);
-        host.Tap(Assert.Single(host.Visible<MobileDiscoverView>()).GetControl<Button>("AllDaily"));
+        host.Tap(Assert.Single(host.Visible<MobileDiscoverView>()).GetControl<Button>("DailyHero"));
         host.Check<MobileDailyRecommendView>(shell.DailyRecommend);
         Assert.Empty(host.Visible<VelaSkeleton>());
         Assert.False(Assert.Single(host.Visible<VelaPullToRefresh>()).IsRefreshing);
@@ -278,7 +281,12 @@ public sealed class CoreViewsTests
         using var host = new Host();
         const string title = "一张足够长的歌单或专辑名称用来验证单行省略号";
         var discover = host.Shell.Discover;
-        discover.Playlists.Add(new DiscoverPlaylist { Name = title, CreatorName = "创建者" });
+        discover.Playlists.AddRange([
+            new DiscoverPlaylist { Name = "主推歌单", CreatorName = "创建者" },
+            new DiscoverPlaylist { Name = "次推一", CreatorName = "创建者" },
+            new DiscoverPlaylist { Name = "次推二", CreatorName = "创建者" },
+            new DiscoverPlaylist { Name = title, CreatorName = "创建者" }
+        ]);
         var song = Track(1);
         song.AlbumName = title;
         discover.TopCards.Add(new DiscoverTopCard { Songs = { song } });
@@ -364,7 +372,7 @@ public sealed class CoreViewsTests
         Assert.Same(shell.DailyRecommend, shell.Navigation.CurrentPage);
         shell.Navigation.PopPage();
         host.Layout();
-        var fm = host.Visible<TextBlock>().Single(text => text.Text == "私人 FM");
+        var fm = host.Visible<TextBlock>().Single(text => text.Text == "私人漫游");
         host.Tap(fm);
         Assert.Equal(1, shell.SelectedTabIndex);
     }
@@ -1092,6 +1100,76 @@ public sealed class CoreViewsTests
         Assert.Equal(songs, host.Shell.Discover.SelectedDetailSongs);
         host.Tap(detail.GetControl<Button>("More"));
         Assert.Contains(Assert.Single(host.Visible<VelaActionSheet>()).Items, item => item.Title == "批量管理");
+    }
+
+    [AvaloniaFact]
+    public void DiscoverB2ShowsRecordSleeveShowcaseOnePlusTwoRanksAndImmersiveDailyDetail()
+    {
+        using var host = new Host();
+        var shell = host.Shell;
+        var daily = shell.DailyRecommend;
+        var discover = shell.Discover;
+        daily.Songs.AddRange(Enumerable.Range(1, 6).Select(Track));
+        discover.Playlists.AddRange(Enumerable.Range(1, 5).Select(i =>
+            new DiscoverPlaylist { Name = $"唱片歌单 {i}", PlayCount = i * 120_000, GlobalId = $"g{i}" }));
+        discover.RankCards.AddRange(Enumerable.Range(1, 4).Select(i =>
+        {
+            var card = new DiscoverRankCard { Name = $"榜单 {i}", RankId = i };
+            card.TopSongs.AddRange([
+                new DiscoverRankSongPreview { Index = 1, Name = $"冠军曲 {i}" },
+                new DiscoverRankSongPreview { Index = 2, Name = $"亚军曲 {i}" },
+                new DiscoverRankSongPreview { Index = 3, Name = $"季军曲 {i}" }
+            ]);
+            return card;
+        }));
+        discover.TopCards.Add(new DiscoverTopCard { Title = "小众宝藏", TagLabel = "小众宝藏", Songs = { Track(7) } });
+
+        var home = host.Check<MobileDiscoverView>(discover);
+        Assert.True(home.GetControl<Border>("DailyLeftCoverFrame").IsEffectivelyVisible);
+        Assert.True(home.GetControl<Border>("DailyRightCoverFrame").IsEffectivelyVisible);
+        Assert.Same(discover.Playlists[0], home.GetControl<Grid>("FeaturedPlaylistHost").DataContext);
+        Assert.Equal(2, home.GetControl<ItemsControl>("SecondaryPlaylists").ItemCount);
+        Assert.Equal(2, home.GetControl<ItemsControl>("MorePlaylists").ItemCount);
+        Assert.Same(discover.RankCards[0], home.GetControl<Button>("PrimaryRankCard").DataContext);
+        Assert.Equal(2, home.GetControl<ItemsControl>("SecondaryRanks").ItemCount);
+        Assert.True(home.GetControl<ScrollViewer>("MoreRanksShelf").IsEffectivelyVisible);
+        Assert.DoesNotContain(home.GetControl<Grid>("FeaturedPlaylistHost").GetVisualDescendants().OfType<TextBlock>(),
+            t => t.IsEffectivelyVisible && t.Text == "Hi-Res");
+        discover.SelectedPlaylistChannelIndex = 1;
+        host.Layout();
+        if (discover.Playlists.Count == 0)
+            discover.Playlists.Add(new DiscoverPlaylist { Name = "Hi-Res 典藏", PlayCount = 960_000, GlobalId = "hr1" });
+        host.Layout();
+        Assert.Contains(home.GetControl<Grid>("FeaturedPlaylistHost").GetVisualDescendants().OfType<TextBlock>(),
+            t => t.IsEffectivelyVisible && t.Text == "Hi-Res");
+
+        foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+        {
+            host.Window.RequestedThemeVariant = theme;
+            host.Layout();
+            Assert.NotNull(host.Window.CaptureRenderedFrame());
+        }
+
+        host.Tap(home.GetControl<Button>("DailyHero"));
+        var detail = host.Check<MobileDailyRecommendView>(daily);
+        Assert.True(shell.Navigation.IsImmersive);
+        Assert.False(string.IsNullOrWhiteSpace(detail.GetControl<TextBlock>("DayWatermark").Text));
+        Assert.True(detail.GetControl<Border>("LeftCoverFrame").IsEffectivelyVisible);
+        Assert.True(detail.GetControl<Border>("RightCoverFrame").IsEffectivelyVisible);
+        Assert.True(detail.GetControl<Button>("PlayAll").IsEffectivelyEnabled);
+        Assert.True(detail.GetControl<Button>("Shuffle").IsEffectivelyEnabled);
+        host.Tap(detail.GetControl<Button>("More"));
+        Assert.Contains(Assert.Single(host.Visible<VelaActionSheet>()).Items, item => item.Title == "随机播放全部");
+        shell.ActionSheets.Close();
+        host.Layout();
+        foreach (var theme in new[] { ThemeVariant.Dark, ThemeVariant.Light })
+        {
+            host.Window.RequestedThemeVariant = theme;
+            host.Layout();
+            Assert.NotNull(host.Window.CaptureRenderedFrame());
+        }
+        host.Tap(detail.GetControl<Button>("Back"));
+        Assert.Same(discover, shell.Navigation.CurrentPage);
     }
 
     private static SongItem Track(int index) => new()

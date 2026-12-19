@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <AvaloniaResource Include="Assets/*" />
     <InternalsVisibleTo Include="KaMusic.Mobile.Tests" />
     <EmbeddedResource Include="../KugouAvaloniaPlayer/Shaders/SukiAmbientBubble.sksl"
                       LogicalName="KaMusic.Mobile.Shaders.SukiAmbientBubble.sksl" />

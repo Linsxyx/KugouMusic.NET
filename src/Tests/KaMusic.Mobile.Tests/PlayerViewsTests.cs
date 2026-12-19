@@ -1267,20 +1267,21 @@ public sealed class PlayerViewsTests
         Assert.Equal("开启漫游", VisiblePlay().Content);
         Assert.True(mode.IsEffectivelyEnabled && pool.IsEffectivelyEnabled);
         var artwork = fm.Get<Image>("FmArtwork");
-        Assert.Equal(new Size(116, 116), fm.Get<Border>("FmArtworkFrame").Bounds.Size);
+        Assert.Equal(new Size(184, 184), fm.Get<Border>("FmArtworkFrame").Bounds.Size);
         await host.WaitForArtworkAsync(artwork);
-        Assert.Equal(new Size(116, 116), artwork.Bounds.Size);
+        Assert.Equal(new Size(184, 184), artwork.Bounds.Size);
         Assert.Equal(BitmapInterpolationMode.HighQuality, RenderOptions.GetBitmapInterpolationMode(artwork));
         daily.PersonalFmSongs.AddRange(songs.Skip(1));
         host.Layout();
-        Assert.Empty(Upcoming());
-        Assert.DoesNotContain(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "即将漫游");
+        Assert.Equal(songs.Skip(1).Take(3), Upcoming());
+        Assert.True(fm.Get<Button>("UpcomingSleeve0Button").IsEffectivelyVisible);
+        Assert.True(fm.Get<Button>("NextApproachingCue").IsEffectivelyVisible);
         daily.PersonalFmSongs.RemoveAt(0);
         daily.CurrentFmPreviewSong = songs[1];
         daily.IsFmActive = true;
         host.Player.IsPlayingAudio = true;
         host.Layout();
-        Assert.Empty(Upcoming());
+        Assert.Equal(songs.Skip(2).Take(3), Upcoming());
         Assert.Equal(songs[1].DisplayTitle, fm.Get<TextBlock>("FmTitle").Text);
         Assert.Same(PlayerIcons.Pause, Assert.IsType<PathIcon>(VisiblePlay().Content).Data);
         Assert.True(fm.ButtonFor(daily.DislikePersonalFmCommand).IsEffectivelyVisible);
@@ -1308,8 +1309,11 @@ public sealed class PlayerViewsTests
         Assert.Same(daily, fm.DataContext);
         Assert.Same(shell.Player, daily.Player);
         Assert.True(fm.ButtonFor(shell.Profile.OpenLoginCommand).IsEffectivelyVisible);
-        Assert.Contains(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "推荐歌曲");
+        var rail = fm.Get<VelaSegmentedControl>("RoamingChannelRail");
+        Assert.Equal(0, rail.SelectedIndex);
         Assert.DoesNotContain(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "今日推荐");
+        Assert.DoesNotContain(fm.GetVisualDescendants().OfType<Image>(), img =>
+            img.Source is Avalonia.Media.Imaging.Bitmap && img.Bounds.Width == 166);
         var skeleton = Assert.Single(fm.GetVisualDescendants().OfType<VelaSkeleton>());
         var retry = fm.ButtonFor(shell.Discover.RetryTopCardsCommand);
         Assert.True(skeleton.IsEffectivelyVisible);
@@ -1328,10 +1332,10 @@ public sealed class PlayerViewsTests
         daily.IsFmActive = true;
         shell.Player.CurrentLyricLine = new LyricLineViewModel { Content = "正在唱的这一句" };
         host.Layout();
+        Assert.True(fm.Get<StackPanel>("PersonalStreamSection").IsEffectivelyVisible);
+        Assert.False(fm.Get<StackPanel>("ChannelStreamSection").IsEffectivelyVisible);
         Assert.Equal(song.DisplayTitle, fm.Get<TextBlock>("FmTitle").Text);
         Assert.Equal(shell.Player.CurrentLyricLine.Content, fm.Get<TextBlock>("FmLyric").Text);
-        Assert.DoesNotContain(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "即将漫游");
-        Assert.DoesNotContain(fm.GetVisualDescendants().OfType<Button>(), b => b.Command == daily.SelectPersonalFmSongCommand);
         Assert.NotNull(fm.ButtonFor(daily.DislikePersonalFmCommand));
         Assert.NotNull(fm.ButtonFor(shell.Player.PlayNextCommand));
         Assert.NotNull(fm.ButtonFor(shell.Player.ToggleLikeCommand));
@@ -1346,27 +1350,41 @@ public sealed class PlayerViewsTests
         var discover = shell.Discover;
         var fm = OpenRoaming(host);
         var scroll = fm.Get<ScrollViewer>("TabScroll");
-        var chips = fm.GetVisualDescendants().OfType<Button>().Where(b => b.Command == discover.SelectTopCardCommand).ToArray();
-        Assert.Equal(discover.TopCards.Select(c => c.TagLabel), chips.Select(b => b.Content));
-        Assert.Contains("active", chips[0].Classes);
+        var rail = fm.Get<VelaSegmentedControl>("RoamingChannelRail");
+        var segments = rail.GetVisualDescendants().OfType<VelaSegmentedItem>().ToArray();
+        Assert.Equal(["私人漫游", ..discover.TopCards.Select(c => c.TagLabel)],
+            segments.Select(item => Assert.IsType<RoamChannelOption>(item.DataContext).Label));
+        Assert.Equal(0, rail.SelectedIndex);
+        Assert.True(fm.Get<StackPanel>("PersonalStreamSection").IsEffectivelyVisible);
+        Assert.False(fm.Get<StackPanel>("ChannelStreamSection").IsEffectivelyVisible);
+
+        // Select channel #1 (TopCards[0]) -> unified stream swaps cleanly to channel 0
+        rail.SelectedIndex = 1;
+        host.Layout();
+        Assert.False(fm.Get<StackPanel>("PersonalStreamSection").IsEffectivelyVisible);
+        Assert.True(fm.Get<StackPanel>("ChannelStreamSection").IsEffectivelyVisible);
         Assert.Contains(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == discover.TopCards[0].Description);
+
+        // Select channel #2 (TopCards[1]) -> stage + unified stream stay in lockstep
         discover.TopCards[1].Description = discover.TopCards[1].Title;
-        host.Click(chips[1]);
+        rail.SelectedIndex = 2;
+        host.Layout();
         var card = discover.TopCards[1];
         Assert.Same(card, discover.ActiveTopCard);
-        Assert.Same(chips[1], Assert.Single(chips, chip => chip.Classes.Contains("active")));
-        Assert.Single(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.Title);
-        Assert.Contains(fm.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.TrackCountText);
+        Assert.Equal(2, rail.SelectedIndex);
+        Assert.Single(fm.Get<StackPanel>("ChannelStreamSection").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.Title);
+        Assert.Contains(fm.Get<StackPanel>("ChannelStreamSection").GetVisualDescendants().OfType<TextBlock>(), t => t.Text == card.TrackCountText);
         await host.WaitForArtworkAsync(fm.Get<Image>("ChannelArtwork"));
         Assert.Equal(new Size(64, 64), fm.Get<Image>("ChannelArtwork").Bounds.Size);
-        Assert.Equal(card.PreviewSongs, fm.GetVisualDescendants().OfType<MobileMediaInfo>().Select(info => info.DataContext));
+        Assert.Equal(card.PreviewSongs,
+            fm.Get<StackPanel>("ChannelStreamSection").GetVisualDescendants().OfType<MobileMediaInfo>().Select(info => info.DataContext));
         discover.IsTopCardsLoading = true;
         host.Layout();
         Assert.False(Assert.Single(fm.GetVisualDescendants().OfType<VelaSkeleton>()).IsEffectivelyVisible);
         discover.IsTopCardsLoading = false;
         scroll.ScrollToEnd();
         host.Layout();
-        var actions = Assert.Single(fm.GetVisualDescendants().OfType<Button>(), b =>
+        var actions = Assert.Single(fm.Get<StackPanel>("ChannelStreamSection").GetVisualDescendants().OfType<Button>(), b =>
             b.Command == shell.ShowSongActionsCommand && ReferenceEquals(b.CommandParameter, card.Songs[1]));
         host.Click(actions);
         Assert.NotEmpty(host.Actions.Items);
@@ -1388,6 +1406,7 @@ public sealed class PlayerViewsTests
         Assert.Equal(1, shell.SelectedTabIndex);
         Assert.Same(scroll, host.View.ActiveScroll);
         Assert.Same(card, discover.ActiveTopCard);
+        Assert.Equal(2, rail.SelectedIndex);
         Assert.True(fm.IsEffectivelyVisible);
 
         shell.SelectedTabIndex = 0;
@@ -1414,16 +1433,68 @@ public sealed class PlayerViewsTests
         using var probe = new PlaybackProbe();
         var discover = host.View.Shell.Discover;
         var fm = OpenRoaming(host, probe.Song, startIndex);
+        fm.Get<VelaSegmentedControl>("RoamingChannelRail").SelectedIndex = 1;
+        host.Layout();
         fm.Get<ScrollViewer>("TabScroll").ScrollToEnd();
         host.Layout();
         var card = discover.TopCards[0];
         var header = fm.ButtonFor(discover.PlayActiveTopCardCommand);
         Assert.Equal("播放当前频道", AutomationProperties.GetName(header));
-        var rows = fm.GetVisualDescendants().OfType<Button>().Where(b => b.Command == discover.PlayTopCardSongCommand).ToArray();
+        var rows = fm.Get<StackPanel>("ChannelStreamSection").GetVisualDescendants().OfType<Button>()
+            .Where(b => b.Command == discover.PlayTopCardSongCommand).ToArray();
         Assert.Equal(card.PreviewSongs, rows.Select(b => b.CommandParameter));
         Assert.True(rows.Length < card.Songs.Count);
         host.Player.PlaybackQueue.Add(new SongItem { Name = "旧队列", Hash = "previous" });
         await probe.AssertSelectionAsync(host.Player, card.Songs, startIndex == 0 ? header : rows[startIndex], host.Click);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void RoamingVinylCrateSwitchesDividersAndFlipsThroughChannelRecords()
+    {
+        using var host = new Host();
+        var daily = host.View.Shell.DailyRecommend;
+        var discover = host.View.Shell.Discover;
+        SignIn(daily);
+        var fmSongs = Enumerable.Range(1, 4).Select(i => new SongItem { Name = $"漫游 {i}", Singer = "歌手", Hash = $"fm-{i}" }).ToArray();
+        daily.PersonalFmSongs.AddRange(fmSongs);
+        daily.CurrentFmPreviewSong = fmSongs[0];
+        var fm = OpenRoaming(host);
+
+        var rail = fm.Get<VelaSegmentedControl>("RoamingChannelRail");
+        Assert.Equal(0, rail.SelectedIndex);
+        Assert.True(fm.Get<StackPanel>("FmTextBlock").IsEffectivelyVisible);
+        Assert.True(fm.Get<StackPanel>("PersonalStreamSection").IsEffectivelyVisible);
+        Assert.False(fm.Get<StackPanel>("ChannelStreamSection").IsEffectivelyVisible);
+        Assert.True(fm.Get<Button>("UpcomingSleeve0Button").IsEffectivelyVisible);
+
+        rail.SelectedIndex = 2;
+        host.Layout();
+        Assert.True(fm.Get<StackPanel>("ChannelTextBlock").IsEffectivelyVisible);
+        Assert.True(fm.Get<StackPanel>("ChannelStreamSection").IsEffectivelyVisible);
+        Assert.False(fm.Get<StackPanel>("PersonalStreamSection").IsEffectivelyVisible);
+        Assert.Equal(discover.TopCards[1].TagLabel, fm.Get<TextBlock>("CrateBadgeText").Text);
+        Assert.Equal(discover.TopCards[1].Songs[0].DisplayTitle, fm.Get<TextBlock>("ChannelTrackTitle").Text);
+
+        var carousel = fm.Get<Grid>("CrateCarousel");
+        var center = host.Center(carousel);
+        host.Drag(center.WithX(center.X + 70), center.WithX(center.X - 70));
+        Assert.Equal(discover.TopCards[1].Songs[1].DisplayTitle, fm.Get<TextBlock>("ChannelTrackTitle").Text);
+        host.Drag(center.WithX(center.X - 70), center.WithX(center.X + 70));
+        Assert.Equal(discover.TopCards[1].Songs[0].DisplayTitle, fm.Get<TextBlock>("ChannelTrackTitle").Text);
+
+        rail.SelectedIndex = 0;
+        host.Layout();
+        Assert.True(fm.Get<StackPanel>("FmTextBlock").IsEffectivelyVisible);
+        Assert.True(fm.Get<Grid>("FmStateBar").IsEffectivelyVisible);
+        Assert.True(fm.Get<StackPanel>("PersonalStreamSection").IsEffectivelyVisible);
+        Assert.False(fm.Get<StackPanel>("ChannelStreamSection").IsEffectivelyVisible);
+        foreach (var theme in new[] { Avalonia.Styling.ThemeVariant.Dark, Avalonia.Styling.ThemeVariant.Light })
+        {
+            host.Window.RequestedThemeVariant = theme;
+            host.Layout();
+            Assert.NotNull(host.Window.CaptureRenderedFrame());
+        }
         host.AssertClean();
     }
 
