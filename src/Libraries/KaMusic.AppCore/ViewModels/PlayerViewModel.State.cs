@@ -96,10 +96,22 @@ public partial class PlayerViewModel
             PlaybackSpeed,
             IsPlayingAudio && !_player.IsPaused && !IsBuffering && !IsSwitchingQuality);
 
-        // The FFT snapshot is only consumed by the visualizer and by transition
-        // telemetry inside the analysis window; skip the BASS FFT otherwise.
+        // Transition analysis consumes its telemetry once. A queue change
+        // invalidates the pending profile and enables sampling again.
+        var canRunTransition = IsSeamlessTransitionEnabled &&
+            !_player.IsCrossfading &&
+            !_player.IsActiveLiveStream &&
+            TotalDurationSeconds > 0 &&
+            !IsWatchdogSuppressed;
         var remainingSec = Math.Max(0, TotalDurationSeconds - pos.TotalSeconds);
-        if (IsNowPlayingVisualizerEnabled || (IsSeamlessTransitionEnabled && remainingSec <= AnalysisWindowSec))
+        var needsTransitionSamples = canRunTransition &&
+            remainingSec <= AnalysisWindowSec &&
+            !_autoTransitionStarted &&
+            !_isAnalyzingTransition &&
+            !_player.IsPreparedLiveStream &&
+            (_isPreparingNextTrack || _preparedNextSong != null) &&
+            (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong);
+        if (IsNowPlayingVisualizerEnabled || needsTransitionSamples)
         {
             var analysisSnapshot = _player.GetActiveAnalysisSnapshot();
             if (IsSeamlessTransitionEnabled)
@@ -123,11 +135,7 @@ public partial class PlayerViewModel
             ResetTransitionPipeline(false);
         }
 
-        if (!IsSeamlessTransitionEnabled ||
-            _player.IsCrossfading ||
-            _player.IsActiveLiveStream ||
-            TotalDurationSeconds <= 0 ||
-            IsWatchdogSuppressed)
+        if (!canRunTransition)
             return;
 
         var requestVersion = _playRequestVersion;
