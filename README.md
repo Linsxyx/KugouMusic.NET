@@ -44,7 +44,6 @@
 - **桌面体验完整**：系统托盘、全局快捷键、系统媒体控制（SMTC / MPRIS / Now Playing）、桌面歌词、Windows 任务栏歌词、关闭行为与自动更新齐全
 - **对 Linux 深度友好**：除了跨平台桌面歌词，还提供基于 Rust + GTK4 + `gtk4-layer-shell` 的原生 Wayland 桌面歌词、原生托盘菜单与 PulseAudio/PipeWire 系统音频采集
 - **酷狗生态完整**：登录、每日推荐、私人 FM、发现、榜单、歌单、云盘、搜索、听歌识曲、云端播放历史同步、歌词与 VIP 状态均已接入
-- **多平台每日推荐聚合**：本地直连绑定网易云音乐、QQ 音乐、YouTube Music，将每日推荐聚合匹配到酷狗曲库播放（零服务端，凭证仅保存在本机）
 - **本地与私有媒体库**：支持导入本地音乐文件夹与 Jellyfin 媒体库，支持解析迁移网易云音乐、QQ 音乐歌单
 - **现代视觉与多套播放页主题**：基于 `Vela.Avalonia` 全面升级界面，提供液态玻璃等多种底部控制栏材质、自定义背景壁纸，以及 7 套沉浸式播放页主题（含原生 OpenGL 3D 运镜特效）
 - **高规格音频引擎**：支持 AV3A / FLAC / APE / DSD 等格式、多声道自适应与耳机双耳 3D 空间环绕、热切音质、10 段均衡器、音量平衡与智能无缝过渡
@@ -343,8 +342,8 @@ KugouMusic.NET
 │  │  ├─ KaMusic.Cli                   # 终端 TUI 播放器
 │  │  ├─ KgWebApi.Net                  # ASP.NET Core Web API
 │  │  ├─ KaMusic.Mobile                # 实验性移动端共享 UI
-│  │  ├─ KaMusic.Android               # Android 宿主（实验性）
-│  │  ├─ KaMusic.iOS                   # iOS 宿主（实验性）
+│  │  ├─ KaMusic.Android               # Android 版（实验性）
+│  │  ├─ KaMusic.iOS                   # iOS 版（实验性）
 │  │  ├─ KaMusic.Mobile.DesktopPreview # 移动端桌面预览宿主
 │  │  └─ AvaloniaSilkEffects.Showcase  # OpenGL 播放页特效示例
 │  ├─ Libraries
