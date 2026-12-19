@@ -48,7 +48,43 @@ public class TransitionAnalysisTests
         }
     }
 
-    private static void WriteTrack(string path, int seconds)
+    [Fact]
+    public async Task ExpandedDynamicStartWindowDoesNotReuseIntroRms()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"edge-dyn-{Guid.NewGuid():N}.wav");
+        Assert.True(Bass.Init(0) || Bass.LastError == Errors.Already, Bass.LastError.ToString());
+        Bass.CurrentDevice = 0;
+        try
+        {
+            WriteTrack(file, 44, introAmplitude: 0.25, tailSilenceStartSec: 38);
+            var track = new PreparedTrack { Id = "track-dyn", Source = file, IsLocal = true };
+            await new ManagedBassTransitionAnalysisService().AnalyzeAsync(track, track);
+            Assert.True(PersistentAudioAnalysisCache.TryLoadTrackAnalysis(file, true, out var analysis));
+
+            Assert.True(analysis.InvalidTailSec > 4.0);
+            Assert.True(analysis.DynamicWindowSec > 12.0);
+            Assert.NotEqual(analysis.StartRms, analysis.StartDynamicRms);
+
+            var pcm = File.ReadAllBytes(file);
+            var dynamicFrames = (int)Math.Ceiling(analysis.DynamicWindowSec * 22050);
+            double sum = 0;
+            for (var i = 0; i < dynamicFrames * 4; i += 2)
+            {
+                var sample = BitConverter.ToInt16(pcm, 44 + i) / 32768f;
+                sum += sample * sample;
+            }
+            var expectedDynamicRms = Math.Sqrt(sum / (dynamicFrames * 2));
+            Assert.Equal(expectedDynamicRms, analysis.StartDynamicRms, 8);
+        }
+        finally
+        {
+            Bass.CurrentDevice = 0;
+            Bass.Free();
+            File.Delete(file);
+        }
+    }
+
+    private static void WriteTrack(string path, int seconds, double? introAmplitude = null, double? tailSilenceStartSec = null)
     {
         const int rate = 22050;
         var frames = rate * seconds;
@@ -69,7 +105,11 @@ public class TransitionAnalysisTests
         for (var i = 0; i < frames; i++)
         {
             var t = (double)i / rate;
-            var amplitude = t < 39 ? 0.65 : 0.85;
+            var amplitude = tailSilenceStartSec is { } silenceStart && t >= silenceStart
+                ? 0.0
+                : introAmplitude is { } introAmp && t < 10
+                    ? introAmp
+                    : t < 39 ? 0.65 : 0.85;
             var sample = (short)(short.MaxValue * amplitude * Math.Sin(2 * Math.PI * 440 * t));
             writer.Write(sample);
             writer.Write(t < 39 ? sample : (short)0);

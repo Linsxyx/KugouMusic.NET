@@ -98,9 +98,19 @@ public partial class PlayerViewModel
 
         // Transition analysis consumes its telemetry once. A queue change
         // invalidates the pending profile and enables sampling again.
+        var canRunTransition = IsSeamlessTransitionEnabled &&
+            !_player.IsCrossfading &&
+            !_player.IsActiveLiveStream &&
+            TotalDurationSeconds > 0 &&
+            !IsWatchdogSuppressed;
         var remainingSec = Math.Max(0, TotalDurationSeconds - pos.TotalSeconds);
-        var needsTransitionSamples = IsSeamlessTransitionEnabled && remainingSec <= AnalysisWindowSec &&
-            !_isAnalyzingTransition && (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong);
+        var needsTransitionSamples = canRunTransition &&
+            remainingSec <= AnalysisWindowSec &&
+            !_autoTransitionStarted &&
+            !_isAnalyzingTransition &&
+            !_player.IsPreparedLiveStream &&
+            (_isPreparingNextTrack || _preparedNextSong != null) &&
+            (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong);
         if (IsNowPlayingVisualizerEnabled || needsTransitionSamples)
         {
             var analysisSnapshot = _player.GetActiveAnalysisSnapshot();
@@ -125,11 +135,7 @@ public partial class PlayerViewModel
             ResetTransitionPipeline(false);
         }
 
-        if (!IsSeamlessTransitionEnabled ||
-            _player.IsCrossfading ||
-            _player.IsActiveLiveStream ||
-            TotalDurationSeconds <= 0 ||
-            IsWatchdogSuppressed)
+        if (!canRunTransition)
             return;
 
         var requestVersion = _playRequestVersion;
