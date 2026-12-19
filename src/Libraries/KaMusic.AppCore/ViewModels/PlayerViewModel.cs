@@ -114,7 +114,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     [ObservableProperty]
     public partial bool IsPlayingAudio { get; set; }
 
-    private bool _isPreparingNextTrack;
+    private SongItem? _preparingNextSong;
     [ObservableProperty]
     public partial bool IsSeamlessTransitionEnabled { get; set; }
 

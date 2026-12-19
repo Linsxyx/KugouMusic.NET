@@ -50,6 +50,95 @@ public sealed class PlayerReliabilityTests : IDisposable
         _vm.PlaybackQueue.AddRange([_song, _next]);
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RemovingOnlyNextSongDiscardsPreloadBeforeAutoTransition(bool preserveOutro)
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.SetSeamlessTransitionEnabled(true);
+        _vm.SetPreserveOutro(preserveOutro);
+        await EnsurePreparedNextTrackAsync(_vm, PlayVersion(_vm), CancellationToken.None);
+        Assert.True(_audio.Player.HasPreparedTrack);
+
+        await _vm.RemoveFromQueueCommand.ExecuteAsync(_next);
+        TryStartAutoCrossfade(_vm, 2, 18);
+
+        Assert.Same(_song, _vm.CurrentPlayingSong);
+        Assert.False(_audio.Player.IsCrossfading);
+        Assert.False(_audio.Player.HasPreparedTrack);
+        Assert.True(_audio.Player.IsPlaying);
+    }
+
+    [AvaloniaFact]
+    public async Task EditingQueueKeepsUnchangedPreloadAndReplacesItWhenNextChanges()
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.SetSeamlessTransitionEnabled(true);
+        await EnsurePreparedNextTrackAsync(_vm, PlayVersion(_vm), CancellationToken.None);
+        var third = new SongItem { Name = "Third", Hash = "third" };
+        _vm.PlaybackQueue.Add(third);
+        Assert.True(_audio.Player.HasPreparedTrack);
+
+        ((IPlaybackCommands)_vm).AddToNext(third);
+        Assert.False(_audio.Player.HasPreparedTrack);
+        await EnsurePreparedNextTrackAsync(_vm, PlayVersion(_vm), CancellationToken.None);
+        Assert.Equal(["Second", "Third"], _audio.Prepared);
+        Assert.True(_audio.Player.HasPreparedTrack);
+    }
+
+    [AvaloniaFact]
+    public async Task LatePreloadCannotReplaceNewUpcomingSong()
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.SetSeamlessTransitionEnabled(true);
+        var delayed = _resolver.DelayNext();
+        var pending = EnsurePreparedNextTrackAsync(_vm, PlayVersion(_vm), CancellationToken.None);
+        var token = _resolver.Requests.Last().Token;
+        Assert.False(pending.IsCompleted);
+
+        await _vm.RemoveFromQueueCommand.ExecuteAsync(_next);
+        _vm.PlaybackQueue.Add(new SongItem { Name = "Third", Hash = "third" });
+        await EnsurePreparedNextTrackAsync(_vm, PlayVersion(_vm), CancellationToken.None);
+        delayed.SetResult(Remote(OriginalUrl));
+        await pending.WaitAsync(Timeout);
+
+        Assert.True(token.IsCancellationRequested);
+        Assert.Equal(["Third"], _audio.Prepared);
+        Assert.True(_audio.Player.HasPreparedTrack);
+    }
+
+    [AvaloniaFact]
+    public async Task ReorderingQueueDuringCrossfadeKeepsTheActiveTransition()
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.SetSeamlessTransitionEnabled(true);
+        _vm.SetPreserveOutro(false);
+        _vm.PlaybackQueue.Add(new SongItem { Name = "Third", Hash = "third" });
+        await EnsurePreparedNextTrackAsync(_vm, PlayVersion(_vm), CancellationToken.None);
+        TryStartAutoCrossfade(_vm, 2, 18);
+        Assert.Same(_next, _vm.CurrentPlayingSong);
+        Assert.True(_audio.Player.IsCrossfading);
+
+        Assert.True(_vm.MoveQueueItem(2, 0));
+        Assert.True(_audio.Player.IsCrossfading);
+        Assert.Same(_next, _vm.CurrentPlayingSong);
+    }
+
+    [AvaloniaFact]
+    public async Task RemovingAnotherSongDoesNotCancelSingleRepeat()
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.SetSeamlessTransitionEnabled(true);
+        _vm.ApplyPlayMode(PlayMode.RepeatOne, saveSettings: false);
+        await EnsurePreparedNextTrackAsync(_vm, PlayVersion(_vm), CancellationToken.None);
+
+        await _vm.RemoveFromQueueCommand.ExecuteAsync(_next);
+
+        Assert.True(_audio.Player.HasPreparedTrack);
+        Assert.Equal(["First"], _audio.Prepared);
+    }
+
     [AvaloniaFact]
     public async Task FavoriteChangesAndToggleCommandNotifyMediaSession()
     {
@@ -552,6 +641,7 @@ public sealed class PlayerReliabilityTests : IDisposable
         public const string BadUrl = "https://example.invalid/bad.wav";
         public DualTrackAudioPlayer Player => player;
         public List<string> Loads { get; } = [];
+        public List<string> Prepared { get; } = [];
         public RemoteAudioPlaybackSource? FirstStream { get; set; }
 
         public Task<bool> LoadAsync(string source, string songName, float normalizationGain, TimeSpan timeout,
@@ -566,7 +656,12 @@ public sealed class PlayerReliabilityTests : IDisposable
         }
 
         public Task<bool> PrepareNextAsync(string source, string songName, float normalizationGain, TimeSpan timeout,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
+            CancellationToken cancellationToken)
+        {
+            Prepared.Add(songName);
+            var stream = new MemoryStream(Wave, writable: false);
+            return Task.FromResult(Player.PrepareNext(stream, stream.Length, source, useUnbuffered: true));
+        }
         public void InvalidatePendingLoads() { }
         public void Dispose() { }
     }
@@ -631,6 +726,10 @@ public sealed class PlayerReliabilityTests : IDisposable
     private static extern void PausePlayback(PlayerViewModel vm, PlaybackPauseReason reason, bool cancelPendingChange);
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void OnPlaybackEnded(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern Task EnsurePreparedNextTrackAsync(PlayerViewModel vm, int version, CancellationToken token);
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void TryStartAutoCrossfade(PlayerViewModel vm, double remainingSec, double positionSec);
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void TriggerBackgroundPlaybackRecovery(PlayerViewModel vm, string reason);
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
