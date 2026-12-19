@@ -339,11 +339,29 @@ public class LocalPlaylistMeta
 
 public class CustomDailyRecommendSettings
 {
+    public const string ModeRemote = "remote";
+    public const string ModeLocal = "local";
+
     public bool LabUnlocked { get; set; }
     public bool Enabled { get; set; }
+    public string Mode { get; set; } = ModeRemote;
     public string Url { get; set; } = string.Empty;
     public string BearerToken { get; set; } = string.Empty;
     public string DefaultSource { get; set; } = "all";
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsLocalMode => string.Equals(Mode, ModeLocal, System.StringComparison.OrdinalIgnoreCase);
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsLocalActive => Enabled && IsLocalMode;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsRemoteActive => Enabled && !IsLocalMode;
+
+    public static string NormalizeMode(string? mode) =>
+        string.Equals(mode?.Trim(), ModeLocal, System.StringComparison.OrdinalIgnoreCase)
+            ? ModeLocal
+            : ModeRemote;
 }
 
 public sealed record DailyRecommendSourceOption(string Key, string DisplayName, string ShortDisplayName)

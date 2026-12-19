@@ -443,6 +443,78 @@ public sealed class CustomDailySettingsTests
             DailyRecommendViewModel.BuildAvailableSources(new HashSet<string>()).Select(static s => s.Key).ToArray());
     }
 
+    [AvaloniaFact]
+    public async Task MultiPlatformDailyIsVisibleByDefaultAndMutuallyExclusiveWithLab()
+    {
+        using var host = new Host();
+        var settings = host.Settings;
+        var page = host.Find<MobileSettingsView>();
+
+        // Before unlocking Lab: Lab is hidden, Multi-Platform Daily Recommend is open & visible by default
+        Assert.False(page.GetControl<VelaSettingsGroup>("LabSettingsGroup").IsVisible);
+        var openRow = page.GetControl<VelaSettingsRow>("MultiPlatformDailyRow");
+        Assert.True(openRow.IsEffectivelyVisible);
+        Assert.Equal("多平台每日推荐", openRow.Title);
+        Assert.Equal("未开启", openRow.Description);
+
+        // Open multi-platform binding page without unlocking Lab
+        settings.OpenMultiPlatformDailySettingsCommand.Execute(null);
+        host.Layout();
+        var localView = host.Find<MobileMultiPlatformDailyView>();
+        var localModel = Assert.IsType<MobileMultiPlatformDailyViewModel>(host.Shell.Navigation.CurrentPage);
+        Assert.Same(localModel, localView.DataContext);
+        Assert.False(localModel.MultiPlatformDailyEnabled);
+
+        localModel.MultiPlatformDailyEnabled = true;
+        host.Layout();
+        Assert.True(SettingsManager.Settings.CustomDailyRecommend.IsLocalActive);
+        Assert.False(SettingsManager.Settings.CustomDailyRecommend.IsRemoteActive);
+        Assert.Equal("已开启 · 全部聚合", settings.MultiPlatformDailySummary);
+        Assert.Equal("未开启", settings.CustomDailySummary);
+
+        // Paste panel mounts on demand & validates empty input
+        localModel.LocalDailyBinding.OpenNeteasePasteCommand.Execute(null);
+        host.Layout();
+        Assert.True(localModel.LocalDailyBinding.HasActivePaste);
+        await localModel.LocalDailyBinding.ActivePaste!.SubmitCommand.ExecuteAsync(null);
+        Assert.True(localModel.LocalDailyBinding.ActivePaste.HasErrorMessage);
+        localModel.LocalDailyBinding.ActivePaste.CancelCommand.Execute(null);
+        host.Layout();
+        Assert.False(localModel.LocalDailyBinding.HasActivePaste);
+
+        // Navigate back, unlock Lab, and turn ON Lab mode -> must automatically disable Multi-Platform mode
+        Assert.True(host.Shell.Navigation.GoBack());
+        host.Layout();
+        for (var i = 0; i < 5; i++)
+            settings.TapVersionCommand.Execute(null);
+        host.Layout();
+        settings.OpenCustomDailySettingsCommand.Execute(null);
+        host.Layout();
+        var labModel = Assert.IsType<MobileCustomDailySettingsViewModel>(host.Shell.Navigation.CurrentPage);
+        Assert.False(labModel.CustomDailyRecommendEnabled);
+
+        labModel.CustomDailyRecommendEnabled = true;
+        host.Layout();
+        Assert.True(SettingsManager.Settings.CustomDailyRecommend.IsRemoteActive);
+        Assert.False(SettingsManager.Settings.CustomDailyRecommend.IsLocalActive);
+        Assert.Equal("未开启", settings.MultiPlatformDailySummary);
+        Assert.Equal("已开启 · 全部聚合", settings.CustomDailySummary);
+
+        // Navigate back to Multi-Platform page -> toggle reflects OFF; turning it ON disables Lab again
+        Assert.True(host.Shell.Navigation.GoBack());
+        host.Layout();
+        settings.OpenMultiPlatformDailySettingsCommand.Execute(null);
+        host.Layout();
+        Assert.False(localModel.MultiPlatformDailyEnabled);
+
+        localModel.MultiPlatformDailyEnabled = true;
+        host.Layout();
+        Assert.True(SettingsManager.Settings.CustomDailyRecommend.IsLocalActive);
+        Assert.False(SettingsManager.Settings.CustomDailyRecommend.IsRemoteActive);
+        Assert.Equal("已开启 · 全部聚合", settings.MultiPlatformDailySummary);
+        Assert.Equal("未开启", settings.CustomDailySummary);
+    }
+
     private static string BuildFeedJson(string subtitle, string hash, string name) =>
         JsonSerializer.Serialize(new
         {

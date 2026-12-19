@@ -6,6 +6,7 @@
     <Project Path="src/Libraries/AvaloniaLyrics/AvaloniaLyrics.csproj" />
     <Project Path="src/Libraries/AvaloniaSilkEffects/AvaloniaSilkEffects.csproj" />
     <Project Path="src/Libraries/KaMusic.AppCore/KaMusic.AppCore.csproj" />
+    <Project Path="src/Libraries/KaMusic.LocalRec/KaMusic.LocalRec.csproj" />
     <Project Path="src/Libraries/KaMusic.NowPlayingThemes/KaMusic.NowPlayingThemes.csproj" />
     <Project Path="src/Libraries/KuGou.Net/KuGou.Net.csproj" />
     <Project Path="src/Apps/KugouAvaloniaPlayer\KugouAvaloniaPlayer.csproj" />

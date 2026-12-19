@@ -58,6 +58,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<IHttpClientFactory>().As(Singleton).To<SimpleHttpClientFactory>()
         .Bind<CustomDailyRecommendClient>().As(Singleton).To((IHttpClientFactory httpClientFactory) =>
             new CustomDailyRecommendClient(httpClientFactory))
+        .Bind<LocalDailyRecommendService>().As(Singleton).To<LocalDailyRecommendService>()
         .Bind<ICreatePlaylistDialogService>().As(Singleton).To<CreatePlaylistDialogService>()
         .Bind<IExternalPlaylistParser>().As(Singleton).To<ExternalPlaylistParser>()
         .Bind<IExternalPlaylistParseStrategy>().As(Singleton).To<NeteasePlaylistParseStrategy>()

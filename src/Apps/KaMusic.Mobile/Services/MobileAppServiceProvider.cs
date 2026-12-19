@@ -54,6 +54,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<IHttpClientFactory>().As(Singleton).To<SimpleHttpClientFactory>()
         .Bind<CustomDailyRecommendClient>().As(Singleton).To((IHttpClientFactory httpClientFactory) =>
             new CustomDailyRecommendClient(httpClientFactory))
+        .Bind<LocalDailyRecommendService>().As(Singleton).To<LocalDailyRecommendService>()
         .Bind<ICreatePlaylistDialogService>().As(Singleton).To<MobileCreatePlaylistDialogService>()
         .Bind<IExternalPlaylistParser>().As(Singleton).To<ExternalPlaylistParser>()
         .Bind<IExternalPlaylistParseStrategy>().As(Singleton).To<NeteasePlaylistParseStrategy>()
@@ -111,6 +112,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<EqSettingsViewModel>().As(Singleton).To<EqSettingsViewModel>()
         .Bind<RankViewModel>().As(Singleton).To<RankViewModel>()
         .Bind<MobileSettingsViewModel>().As(Singleton).To<MobileSettingsViewModel>()
+        .Bind<MobileMultiPlatformDailyViewModel>().As(Singleton).To<MobileMultiPlatformDailyViewModel>()
         .Bind<MobileCustomDailySettingsViewModel>().As(Singleton).To<MobileCustomDailySettingsViewModel>()
         .Bind<MobileProfileViewModel>().As(Singleton).To<MobileProfileViewModel>()
         .Bind<MobileShellViewModel>().As(Singleton).To<MobileShellViewModel>();

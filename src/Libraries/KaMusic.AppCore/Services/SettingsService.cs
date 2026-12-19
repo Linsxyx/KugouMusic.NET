@@ -129,6 +129,8 @@ public static class SettingsManager
         Settings.LocalPlaylistMetas ??= new Dictionary<string, LocalPlaylistMeta>();
         Settings.JellyfinServers ??= new Dictionary<string, JellyfinServerSettings>();
         Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        Settings.CustomDailyRecommend.Mode = CustomDailyRecommendSettings.NormalizeMode(
+            Settings.CustomDailyRecommend.Mode);
         Settings.CustomDailyRecommend.Url = Settings.CustomDailyRecommend.Url?.Trim() ?? string.Empty;
         Settings.CustomDailyRecommend.BearerToken = Settings.CustomDailyRecommend.BearerToken?.Trim() ?? string.Empty;
         Settings.CustomDailyRecommend.DefaultSource = KuGou.Net.Clients.CustomDailyRecommendClient.NormalizeSource(

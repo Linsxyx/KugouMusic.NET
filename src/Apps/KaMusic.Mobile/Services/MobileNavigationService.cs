@@ -240,6 +240,8 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
             }
             if (entry.Page is MobilePage { Model: LoginViewModel login })
                 login.StopQrPolling();
+            if (entry.Page is KaMusic.Mobile.ViewModels.MobileMultiPlatformDailyViewModel localDaily)
+                localDaily.StopQrPolling();
             if (entry.Page is MobilePage { Model: SearchViewModel search })
                 search.IsOpen = false;
             if (entry.Transient)

@@ -11,7 +11,7 @@
   <ScrollViewer>
     <StackPanel Classes="mobile-page" Spacing="20">
       <v:VelaSettingsGroup Header="推荐来源">
-        <v:VelaSettingsRow Title="自定义每日推荐源" Description="从自建服务获取推荐，失败时自动切回酷狗原生。">
+        <v:VelaSettingsRow Title="自定义每日推荐源" Description="通过订阅链接获取推荐，开启后将自动关闭「多平台每日推荐」，失败时切回酷狗原生。">
           <ToggleSwitch MinHeight="44" AutomationProperties.Name="自定义每日推荐源"
                         IsChecked="{Binding CustomDailyRecommendEnabled, Mode=TwoWay}" />
         </v:VelaSettingsRow>
@@ -20,7 +20,7 @@
         <StackPanel Margin="16,14" Spacing="8">
           <TextBlock Text="订阅链接" FontWeight="Medium" />
           <TextBlock Classes="caption" TextWrapping="Wrap"
-                     Text="粘贴服务端生成的专属单链接（如 http://host:8765/sub/.../all.json），无需 Token。" />
+                     Text="粘贴专属订阅链接（如 http://host:8765/sub/.../all.json），无需 Token。" />
           <TextBox MinHeight="44" HorizontalAlignment="Stretch" AutomationProperties.Name="订阅链接"
                    PlaceholderText="http://host:8765/sub/.../all.json" Text="{Binding CustomDailyRecommendUrl, Mode=TwoWay}" />
         </StackPanel>
@@ -47,7 +47,7 @@
         </StackPanel>
       </v:VelaSettingsGroup>
       <v:VelaSettingsGroup Header="实验室">
-        <v:VelaSettingsRow Title="隐藏实验室入口" Description="隐藏后已启用的订阅源会继续生效，连点版本号 5 次可重新显示"
+        <v:VelaSettingsRow Title="隐藏实验室入口" Description="隐藏后已启用的推荐源会继续生效，连点版本号 5 次可重新显示"
                            IsClickable="True" Command="{Binding HideCustomDailyLabCommand}" />
       </v:VelaSettingsGroup>
     </StackPanel>

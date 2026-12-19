@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../KuGou.Net/KuGou.Net.csproj" />
+    <ProjectReference Include="../KaMusic.LocalRec/KaMusic.LocalRec.csproj" />
     <ProjectReference Include="../SimpleAudio/SimpleAudio.csproj" />
     <ProjectReference Include="../AvaloniaLyrics/AvaloniaLyrics.csproj" />
     <ProjectReference Include="../KugouPlayer.ListeningHistory/KugouPlayer.ListeningHistory.csproj" />

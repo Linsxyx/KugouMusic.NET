@@ -53,6 +53,10 @@
         </Border>
       </v:VelaSettingsGroup>
       <ext:AudioOutputSettings />
+      <v:VelaSettingsGroup Header="每日推荐">
+        <v:VelaSettingsRow x:Name="MultiPlatformDailyRow" Title="多平台每日推荐" Description="{Binding MultiPlatformDailySummary}"
+                           IsClickable="True" ShowChevron="True" Command="{Binding OpenMultiPlatformDailySettingsCommand}" />
+      </v:VelaSettingsGroup>
       <v:VelaSettingsGroup Header="缓存" Description="清理后，封面和在线音乐会在需要时重新加载。">
         <v:VelaSettingsGroup.HeaderAction>
           <Button Classes="ghost" Content="刷新" Command="{Binding RefreshCacheSizesCommand}" />

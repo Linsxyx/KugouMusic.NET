@@ -25,6 +25,198 @@
             </localControls:SettingsRow>
         </localControls:SettingsCard>
 
+        <!-- 默认开放：多平台每日推荐 -->
+        <TextBlock Classes="GroupHeader" Text="每日推荐" />
+        <localControls:SettingsCard>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="多平台每日推荐" />
+                    <TextBlock Classes="RowHint" Text="绑定网易云音乐、QQ 音乐或 YouTube Music 账号，将每日推荐聚合到酷狗播放，失败时自动回退酷狗原生。" TextWrapping="Wrap" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding MultiPlatformDailyEnabled, Mode=TwoWay}" />
+            </localControls:SettingsRow>
+
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding MultiPlatformDailyEnabled}">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="网易云音乐" />
+                    <TextBlock Classes="RowHint" Text="{Binding LocalDailyBinding.NeteaseStatusText}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                    <Button Classes="Basic" Command="{Binding LocalDailyBinding.StartNeteaseQrCommand}">
+                        <TextBlock Text="扫码绑定" />
+                    </Button>
+                    <Button Classes="Basic" Command="{Binding LocalDailyBinding.OpenNeteasePasteCommand}">
+                        <TextBlock Text="粘贴 Cookie" />
+                    </Button>
+                    <Button Classes="Basic"
+                            IsVisible="{Binding LocalDailyBinding.IsNeteaseBound}"
+                            Command="{Binding LocalDailyBinding.UnbindNeteaseCommand}">
+                        <TextBlock Text="解绑" Foreground="{DynamicResource VelaDangerBrush}" />
+                    </Button>
+                </StackPanel>
+            </localControls:SettingsRow>
+
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding MultiPlatformDailyEnabled}">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="QQ 音乐" />
+                    <TextBlock Classes="RowHint" Text="{Binding LocalDailyBinding.QqMusicStatusText}" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                    <Button Classes="Basic" Command="{Binding LocalDailyBinding.StartQqWeChatQrCommand}">
+                        <TextBlock Text="微信扫码" />
+                    </Button>
+                    <Button Classes="Basic" Command="{Binding LocalDailyBinding.StartQqQrCommand}">
+                        <TextBlock Text="QQ 扫码" />
+                    </Button>
+                    <Button Classes="Basic" Command="{Binding LocalDailyBinding.OpenQqMusicPasteCommand}">
+                        <TextBlock Text="粘贴 Cookie" />
+                    </Button>
+                    <Button Classes="Basic"
+                            IsVisible="{Binding LocalDailyBinding.IsQqMusicBound}"
+                            Command="{Binding LocalDailyBinding.UnbindQqMusicCommand}">
+                        <TextBlock Text="解绑" Foreground="{DynamicResource VelaDangerBrush}" />
+                    </Button>
+                </StackPanel>
+            </localControls:SettingsRow>
+
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding MultiPlatformDailyEnabled}">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="YouTube Music" />
+                    <TextBlock Classes="RowHint" Text="{Binding LocalDailyBinding.YtMusicStatusText}" />
+                    <TextBlock Classes="RowHint" Text="需当前网络可访问 Google，无法连接时将自动跳过且不影响其他平台。" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="Basic" Command="{Binding LocalDailyBinding.OpenYtMusicPasteCommand}">
+                        <TextBlock Text="粘贴请求头 / cURL" />
+                    </Button>
+                    <Button Classes="Basic"
+                            IsVisible="{Binding LocalDailyBinding.IsYtMusicBound}"
+                            Command="{Binding LocalDailyBinding.UnbindYtMusicCommand}">
+                        <TextBlock Text="解绑" Foreground="{DynamicResource VelaDangerBrush}" />
+                    </Button>
+                </StackPanel>
+            </localControls:SettingsRow>
+
+            <!-- 扫码面板（按需展开） -->
+            <ContentControl Content="{Binding LocalDailyBinding.ActiveQr}"
+                            IsVisible="{Binding LocalDailyBinding.HasActiveQr}">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:LocalQrBindingPanelViewModel">
+                        <Border Margin="14,10"
+                                Padding="16"
+                                CornerRadius="12"
+                                Background="{DynamicResource VelaSurfaceMutedBrush}"
+                                BorderBrush="{DynamicResource VelaBorderBrush}"
+                                BorderThickness="1">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16">
+                                <Border Padding="8" CornerRadius="10" Background="White" VerticalAlignment="Center">
+                                    <Image Source="{Binding QrBitmap}" Width="168" Height="168" Stretch="Uniform" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" />
+                                    <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Classes="RowHint" />
+                                    <WrapPanel Orientation="Horizontal">
+                                        <Button Classes="Basic" Margin="0,0,8,6" Command="{Binding RefreshCommand}">
+                                            <TextBlock Text="刷新二维码" />
+                                        </Button>
+                                        <Button Classes="Basic" Margin="0,0,8,6"
+                                                IsVisible="{Binding CanCopyQrUrl}"
+                                                Command="{Binding CopyQrUrlCommand}">
+                                            <TextBlock Text="复制扫码链接" />
+                                        </Button>
+                                        <Button Classes="Basic" Margin="0,0,8,6" Command="{Binding SaveQrImageCommand}">
+                                            <TextBlock Text="保存二维码" />
+                                        </Button>
+                                        <Button Classes="Basic" Margin="0,0,8,6" Command="{Binding CancelCommand}">
+                                            <TextBlock Text="取消" />
+                                        </Button>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+
+            <!-- 粘贴凭证面板（按需展开） -->
+            <ContentControl Content="{Binding LocalDailyBinding.ActivePaste}"
+                            IsVisible="{Binding LocalDailyBinding.HasActivePaste}">
+                <ContentControl.ContentTemplate>
+                    <DataTemplate x:DataType="vm:LocalPasteBindingPanelViewModel">
+                        <Border Margin="14,10"
+                                Padding="16"
+                                CornerRadius="12"
+                                Background="{DynamicResource VelaSurfaceMutedBrush}"
+                                BorderBrush="{DynamicResource VelaBorderBrush}"
+                                BorderThickness="1">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" />
+                                <TextBlock Text="{Binding Hint}" TextWrapping="Wrap" Classes="RowHint" />
+                                <TextBox AcceptsReturn="True"
+                                         TextWrapping="Wrap"
+                                         MinHeight="84"
+                                         MaxHeight="150"
+                                         PlaceholderText="{Binding Placeholder}"
+                                         Text="{Binding RawInput, Mode=TwoWay}" />
+                                <TextBlock Text="{Binding ErrorMessage}"
+                                           IsVisible="{Binding HasErrorMessage}"
+                                           Foreground="{DynamicResource VelaDangerBrush}"
+                                           TextWrapping="Wrap"
+                                           FontSize="12" />
+                                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                                    <Button Classes="Basic" Command="{Binding CancelCommand}">
+                                        <TextBlock Text="取消" />
+                                    </Button>
+                                    <Button Classes="Basic"
+                                            IsEnabled="{Binding !IsSubmitting}"
+                                            Command="{Binding SubmitCommand}">
+                                        <TextBlock Text="验证并绑定" />
+                                    </Button>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ContentControl.ContentTemplate>
+            </ContentControl>
+
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding MultiPlatformDailyEnabled}">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="默认来源" />
+                    <TextBlock Classes="RowHint" Text="开启后也可在每日推荐页面顶部随时切换来源。" />
+                </StackPanel>
+                <ComboBox Classes="sm"
+                          Grid.Column="1"
+                          ItemsSource="{Binding AvailableCustomDailyRecommendSources}"
+                          SelectedItem="{Binding SelectedCustomDailyRecommendSource, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate DataType="models:DailyRecommendSourceOption">
+                            <TextBlock Text="{Binding DisplayName}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </localControls:SettingsRow>
+
+            <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding MultiPlatformDailyEnabled}">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="同步推荐" />
+                    <TextBlock Classes="RowHint"
+                               Text="{Binding LocalDailyBinding.SyncStatusText}"
+                               IsVisible="{Binding LocalDailyBinding.HasSyncStatusText}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Classes="RowHint"
+                               Text="账号凭证仅保存在本机，当日已同步内容会缓存秒开。"
+                               IsVisible="{Binding !LocalDailyBinding.HasSyncStatusText}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+                <Button Grid.Column="1"
+                        Classes="Basic"
+                        IsEnabled="{Binding !LocalDailyBinding.IsSyncingNow}"
+                        Command="{Binding LocalDailyBinding.SyncLocalDailyNowCommand}">
+                    <TextBlock Text="立即同步" />
+                </Button>
+            </localControls:SettingsRow>
+        </localControls:SettingsCard>
+
         <TextBlock Classes="GroupHeader" Text="诊断" />
         <localControls:SettingsCard>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
@@ -46,7 +238,7 @@
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
                     <TextBlock Classes="RowTitle" Text="恢复默认设置" Foreground="{DynamicResource VelaDangerBrush}" />
-                    <TextBlock Classes="RowHint" Text="保留本地音乐记录和服务器配置。" />
+                    <TextBlock Classes="RowHint" Text="保留本地音乐记录和配置信息。" />
                 </StackPanel>
                 <Button Grid.Column="1" Classes="Basic" Command="{Binding ResetAllSettingsCommand}" MinWidth="88">
                     <TextBlock Text="重置" Foreground="{DynamicResource VelaDangerBrush}" />
@@ -54,11 +246,11 @@
             </localControls:SettingsRow>
         </localControls:SettingsCard>
 
-        <!-- 半隐藏实验室入口：在「关于」连续点击版本号 5 次解锁 -->
+        <!-- 半隐藏实验室入口：在「关于」连续点击版本号 5 次解锁（仅用于订阅链接模式，与多平台每日推荐互斥） -->
         <StackPanel IsVisible="{Binding IsCustomDailyLabVisible}">
             <Grid Classes="GroupHeader" ColumnDefinitions="*,Auto">
                 <TextBlock Classes="GroupHeader" Text="实验室 · 自定义每日推荐" />
-                <Button Grid.Column="1" Classes="Basic" Command="{Binding HideCustomDailyLabCommand}" ToolTip.Tip="隐藏此卡片（已启用的订阅源会继续生效）">
+                <Button Grid.Column="1" Classes="Basic" Command="{Binding HideCustomDailyLabCommand}" ToolTip.Tip="隐藏此卡片（已启用的推荐源会继续生效）">
                     <TextBlock Text="隐藏入口" FontSize="12" />
                 </Button>
             </Grid>
@@ -66,14 +258,14 @@
                 <localControls:SettingsRow ColumnDefinitions="*,Auto">
                     <StackPanel>
                         <TextBlock Classes="RowTitle" Text="自定义每日推荐源" />
-                        <TextBlock Classes="RowHint" Text="从自建聚合服务拉取 YTMusic / 网易云 / QQ 音乐日推，失败时自动回退酷狗原生。" />
+                        <TextBlock Classes="RowHint" Text="通过订阅链接拉取每日推荐，开启后将自动关闭「多平台每日推荐」，失败时回退酷狗原生。" TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch Grid.Column="1" IsChecked="{Binding CustomDailyRecommendEnabled, Mode=TwoWay}" />
                 </localControls:SettingsRow>
                 <localControls:SettingsRow ColumnDefinitions="*,Auto" IsVisible="{Binding CustomDailyRecommendEnabled}">
                     <StackPanel>
                         <TextBlock Classes="RowTitle" Text="订阅链接" />
-                        <TextBlock Classes="RowHint" Text="粘贴服务端生成的专属单链接（如 http://host:8765/sub/.../all.json），无需 Token。" />
+                        <TextBlock Classes="RowHint" Text="粘贴专属订阅链接（如 http://host:8765/sub/.../all.json），无需 Token。" />
                     </StackPanel>
                     <TextBox Grid.Column="1"
                              Width="320"

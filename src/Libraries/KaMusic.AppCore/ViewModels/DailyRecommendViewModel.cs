@@ -29,6 +29,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     private static readonly string[] ProbeCustomSources = ["all", "netease", "qqmusic", "ytmusic"];
     private readonly RecommendClient _discoveryClient;
     private readonly CustomDailyRecommendClient _customDailyRecommendClient;
+    private readonly LocalDailyRecommendService _localRecService;
     private readonly DailyRecommendCacheService _dailyCache;
     private readonly IMessenger _messenger;
     private readonly ILogger<DailyRecommendViewModel> _logger;
@@ -96,6 +97,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     public DailyRecommendViewModel(
         RecommendClient discoveryClient,
         CustomDailyRecommendClient customDailyRecommendClient,
+        LocalDailyRecommendService localRecService,
         DailyRecommendCacheService dailyCache,
         IMessenger messenger,
         PlayerViewModel player,
@@ -106,6 +108,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     {
         _discoveryClient = discoveryClient;
         _customDailyRecommendClient = customDailyRecommendClient;
+        _localRecService = localRecService;
         _dailyCache = dailyCache;
         _messenger = messenger;
         _player = player;
@@ -115,6 +118,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         _logger = logger;
 
         SyncCustomDailySettings(resetSelectedSource: true);
+        _localRecService.TriggerBackgroundWarmupIfNeeded();
         _messenger.Register<CustomDailyRecommendSettingsChangedEvent>(this, static (recipient, message) =>
         {
             var vm = (DailyRecommendViewModel)recipient;
@@ -455,7 +459,10 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     {
         var cfg = SettingsManager.Settings.CustomDailyRecommend;
         var wasEnabled = IsCustomDailySourceEnabled;
-        var enabled = cfg is { Enabled: true } && !string.IsNullOrWhiteSpace(cfg.Url);
+        var isLocalMode = cfg is { Enabled: true, IsLocalMode: true };
+        var enabled = isLocalMode
+            ? _localRecService.HasAnyBoundPlatform()
+            : cfg is { Enabled: true } && !string.IsNullOrWhiteSpace(cfg.Url);
         IsCustomDailySourceEnabled = enabled;
 
         if (!enabled)
@@ -467,7 +474,9 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
             return;
         }
 
-        var subscriptionKey = BuildSubscriptionKey(cfg!.Url, cfg.BearerToken);
+        var subscriptionKey = isLocalMode
+            ? $"local:{_localRecService.BuildBoundSignature()}"
+            : BuildSubscriptionKey(cfg!.Url, cfg.BearerToken);
         var subscriptionChanged = _probeSnapshot != null
                                   && !string.Equals(_probeSnapshot.SubscriptionKey, subscriptionKey, StringComparison.Ordinal);
         if (subscriptionChanged)
@@ -478,7 +487,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         }
 
         var preferredSource = resetSelectedSource || !wasEnabled || subscriptionChanged
-            ? CustomDailyRecommendClient.NormalizeSource(cfg.DefaultSource)
+            ? CustomDailyRecommendClient.NormalizeSource(cfg!.DefaultSource)
             : CustomDailyRecommendClient.NormalizeSource(SelectedDailySource);
 
         var now = DateTimeOffset.Now;
@@ -491,7 +500,32 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
             return;
         }
 
-        if (TryBuildCustomCacheKeys(cfg.Url, out var cacheKeys))
+        if (isLocalMode)
+        {
+            var localSources = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var source in ProbeCustomSources)
+            {
+                if (_dailyCache.TryGetFresh(LocalDailyRecommendService.BuildLocalCacheKey(source), out var cached) && cached != null)
+                    localSources.Add(source);
+            }
+
+            if (localSources.Count == 0)
+            {
+                var bound = _localRecService.GetBoundPlatforms();
+                foreach (var p in bound)
+                    localSources.Add(p);
+                if (bound.Count > 1)
+                    localSources.Add("all");
+            }
+
+            ApplyAvailableSources(
+                BuildAvailableSources(localSources),
+                preferredSource,
+                resolveToAvailable: true);
+            return;
+        }
+
+        if (TryBuildCustomCacheKeys(cfg!.Url, out var cacheKeys))
         {
             var cachedCustomSources = new HashSet<string>(StringComparer.Ordinal);
             foreach (var source in ProbeCustomSources)
@@ -646,6 +680,12 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
 
         var cfg = SettingsManager.Settings.CustomDailyRecommend;
         var nativeCacheKey = DailyRecommendCachePolicy.BuildNativeKey(_sessionManager.Session.UserId);
+        if (IsCustomDailySourceEnabled && cfg is { Enabled: true, IsLocalMode: true })
+        {
+            await LoadLocalDailyRecommendationsAsync(requestVersion, nativeCacheKey, forceRefresh);
+            return;
+        }
+
         if (!IsCustomDailySourceEnabled
             || cfg == null
             || !TryBuildCustomCacheKeys(cfg.Url, out var customCacheKeys))
@@ -852,6 +892,204 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
                     IsDailyRecommendationsLoading = false;
             });
         }
+    }
+
+    private async Task LoadLocalDailyRecommendationsAsync(
+        int requestVersion,
+        string nativeCacheKey,
+        bool forceRefresh)
+    {
+        var requestedSource = CustomDailyRecommendClient.NormalizeSource(SelectedDailySource);
+        var subscriptionKey = $"local:{_localRecService.BuildBoundSignature()}";
+        var now = DateTimeOffset.Now;
+
+        if (requestedSource == "kugou" && !forceRefresh)
+        {
+            await LoadNativeDailyRecommendationsAsync(requestVersion, nativeCacheKey, forceRefresh: false);
+            return;
+        }
+
+        if (!forceRefresh)
+        {
+            var cachedEntries = new Dictionary<string, DailyRecommendCacheEntry>(StringComparer.Ordinal);
+            foreach (var source in ProbeCustomSources)
+            {
+                if (_dailyCache.TryGetFresh(LocalDailyRecommendService.BuildLocalCacheKey(source), out var entry) && entry != null)
+                    cachedEntries[source] = entry;
+            }
+
+            if (cachedEntries.Count > 0)
+            {
+                var resolved = await CommitProbeSnapshotAsync(
+                    subscriptionKey,
+                    now,
+                    new HashSet<string>(cachedEntries.Keys, StringComparer.Ordinal),
+                    preferredSource: requestedSource);
+
+                if (requestVersion != _dailyLoadVersion)
+                    return;
+
+                if (resolved != "kugou" && cachedEntries.TryGetValue(resolved, out var targetEntry))
+                {
+                    _logger.LogInformation("命中本地直连日推缓存。source={Source}, count={Count}", resolved, targetEntry.Response.Songs.Count);
+                    await ApplyDailyRecommendationsAsync(requestVersion, targetEntry.Response, targetEntry.Subtitle);
+                    return;
+                }
+            }
+        }
+
+        var probeVersion = Interlocked.Increment(ref _dailyProbeVersion);
+        var probeCts = ResetDailyProbeCancellation();
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (requestVersion == _dailyLoadVersion)
+            {
+                IsDailyRecommendationsLoading = true;
+                DailyRecommendSubtitle = "正在拉取各平台今日推荐...";
+            }
+        });
+
+        try
+        {
+            var result = await _localRecService.SyncAsync(
+                onProgress: progress =>
+                {
+                    if (progress.IsFinal || probeCts.IsCancellationRequested || _isDisposed || requestVersion != _dailyLoadVersion)
+                        return;
+
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (requestVersion != _dailyLoadVersion || _isDisposed)
+                            return;
+
+                        var activeTab = CustomDailyRecommendClient.NormalizeSource(SelectedDailySource);
+                        if (activeTab == "kugou")
+                            return;
+
+                        DailyRecommendResponse? resp = null;
+                        string? sub = null;
+                        if (progress.PartialResponses.TryGetValue(activeTab, out var exact))
+                        {
+                            resp = exact;
+                            progress.PartialSubtitles.TryGetValue(activeTab, out sub);
+                        }
+                        else if (progress.PartialResponses.TryGetValue("all", out var allResp))
+                        {
+                            resp = allResp;
+                            progress.PartialSubtitles.TryGetValue("all", out sub);
+                        }
+                        else
+                        {
+                            foreach (var kv in progress.PartialResponses)
+                            {
+                                if (kv.Value != null)
+                                {
+                                    resp = kv.Value;
+                                    progress.PartialSubtitles.TryGetValue(kv.Key, out sub);
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (resp?.Songs is { Count: > 0 })
+                        {
+                            ApplySongsImmediateOnUiThread(
+                                resp,
+                                string.IsNullOrWhiteSpace(sub) ? resp.SubTitle : sub);
+                        }
+                    });
+                },
+                useMatchCache: true,
+                ct: probeCts.Token);
+
+            if (probeCts.IsCancellationRequested || _isDisposed || probeVersion != _dailyProbeVersion)
+                return;
+
+            var availableKeys = new HashSet<string>(result.Responses.Keys, StringComparer.Ordinal);
+            var preferredAfterSync = requestVersion == _dailyLoadVersion
+                ? requestedSource
+                : CustomDailyRecommendClient.NormalizeSource(SelectedDailySource);
+
+            var resolvedSource = await CommitProbeSnapshotAsync(
+                subscriptionKey,
+                DateTimeOffset.Now,
+                availableKeys,
+                preferredSource: preferredAfterSync);
+
+            if (requestVersion != _dailyLoadVersion)
+                return;
+
+            if (resolvedSource != "kugou" && result.Responses.TryGetValue(resolvedSource, out var finalResp))
+            {
+                var finalSub = result.Subtitles.TryGetValue(resolvedSource, out var s) && !string.IsNullOrWhiteSpace(s)
+                    ? s
+                    : finalResp.SubTitle;
+                await ApplyDailyRecommendationsAsync(requestVersion, finalResp, finalSub);
+                return;
+            }
+
+            if (requestedSource != "kugou")
+            {
+                string errMsg;
+                if (result.Errors.Count > 0)
+                {
+                    var parts = new List<string>(result.Errors.Count);
+                    foreach (var kv in result.Errors)
+                        parts.Add($"{kv.Key}: {kv.Value}");
+                    errMsg = string.Join("；", parts);
+                }
+                else
+                {
+                    errMsg = "已绑定的平台暂未获取到可匹配歌曲";
+                }
+                ShowToast("多平台每日推荐", $"{errMsg}，已回退酷狗原生推荐", NotificationType.Warning);
+            }
+
+            await LoadNativeDailyRecommendationsAsync(requestVersion, nativeCacheKey, forceRefresh: false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "本地直连每日推荐同步失败");
+            if (requestVersion == _dailyLoadVersion)
+            {
+                ShowToast("多平台每日推荐", $"同步失败，已回退酷狗原生：{ex.Message}", NotificationType.Warning);
+                await LoadNativeDailyRecommendationsAsync(requestVersion, nativeCacheKey, forceRefresh: false);
+            }
+        }
+        finally
+        {
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (requestVersion == _dailyLoadVersion)
+                    IsDailyRecommendationsLoading = false;
+            });
+        }
+    }
+
+    private void ApplySongsImmediateOnUiThread(DailyRecommendResponse response, string subtitle)
+    {
+        var songs = response.Songs
+            .AsValueEnumerable().Select(item => new SongItem
+            {
+                Name = item.Name,
+                Singer = item.SingerName,
+                Hash = item.Hash,
+                AlbumId = item.AlbumId,
+                AlbumAudioId = item.MixSongId,
+                AlbumName = item.AlbumName,
+                AudioId = item.AudioId,
+                Singers = item.Singers,
+                Cover = string.IsNullOrWhiteSpace(item.SizableCover) ? DefaultCover : item.SizableCover,
+                DurationSeconds = item.Duration
+            }).ToArray();
+
+        DailyRecommendSubtitle = string.IsNullOrWhiteSpace(subtitle) ? DefaultDailySubtitle : subtitle;
+        IsDailyRecommendationsLoading = false;
+        Songs.Clear();
+        Songs.AddRange(songs);
     }
 
     private async Task<CustomSourceProbeOutcome> ProbeSingleCustomSourceAsync(

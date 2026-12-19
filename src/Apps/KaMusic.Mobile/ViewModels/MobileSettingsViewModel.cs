@@ -33,6 +33,7 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     private readonly EqSettingsViewModel _equalizer;
     private readonly MobileNavigationService _navigation;
     private readonly MobileCustomDailySettingsViewModel _customDaily;
+    private readonly MobileMultiPlatformDailyViewModel _multiPlatformDaily;
     private readonly DispatcherTimer _effectsSave = new() { Interval = TimeSpan.FromMilliseconds(300) };
     private readonly SemaphoreSlim _cacheGate = new(1, 1);
     private string _previousPreset = "自定义";
@@ -40,7 +41,8 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     public MobileSettingsViewModel(PlaybackSettingsService playback, MobileAppUpdateService updates,
         IKugouToastManager toasts, IMobilePlatformServices platform,
         IPlaybackCoordinator coordinator, EqSettingsViewModel equalizer, PlayerViewModel player,
-        MobileNavigationService navigation, MobileCustomDailySettingsViewModel customDaily)
+        MobileNavigationService navigation, MobileCustomDailySettingsViewModel customDaily,
+        MobileMultiPlatformDailyViewModel multiPlatformDaily)
     {
         _playback = playback;
         _updates = updates;
@@ -50,7 +52,9 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
         _equalizer = equalizer;
         _navigation = navigation;
         _customDaily = customDaily;
+        _multiPlatformDaily = multiPlatformDaily;
         _customDaily.SettingsSaved += RefreshCustomDailyEntry;
+        _multiPlatformDaily.SettingsSaved += RefreshCustomDailyEntry;
         Player = player;
         _updates.PropertyChanged += (_, change) => OnPropertyChanged(change);
         _effectsSave.Tick += (_, _) => FlushEffects();
@@ -76,12 +80,18 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
 
     public bool HasLabUnlockHint => !string.IsNullOrWhiteSpace(LabUnlockHint);
     public bool IsCustomDailyLabVisible => SettingsManager.Settings.CustomDailyRecommend?.LabUnlocked == true;
-    public string CustomDailySummary => SettingsManager.Settings.CustomDailyRecommend is { Enabled: true } cfg
+
+    public string MultiPlatformDailySummary => SettingsManager.Settings.CustomDailyRecommend is { IsLocalActive: true } cfg
+        ? $"已开启 · {DailyRecommendSourceOption.Find(cfg.DefaultSource).DisplayName}"
+        : "未开启";
+
+    public string CustomDailySummary => SettingsManager.Settings.CustomDailyRecommend is { IsRemoteActive: true } cfg
         ? $"已开启 · {DailyRecommendSourceOption.Find(cfg.DefaultSource).DisplayName}"
         : "未开启";
 
     private void RefreshCustomDailyEntry()
     {
+        OnPropertyChanged(nameof(MultiPlatformDailySummary));
         OnPropertyChanged(nameof(CustomDailySummary));
         OnPropertyChanged(nameof(IsCustomDailyLabVisible));
         if (!IsCustomDailyLabVisible)
@@ -119,6 +129,13 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
         SettingsManager.Save();
         RefreshCustomDailyEntry();
         LabUnlockHint = "已解锁实验室入口，可在下方「实验室」配置自定义每日推荐。";
+    }
+
+    [RelayCommand]
+    private void OpenMultiPlatformDailySettings()
+    {
+        _multiPlatformDaily.LoadFromSettings();
+        _navigation.PushPage(_multiPlatformDaily);
     }
 
     [RelayCommand]

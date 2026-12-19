@@ -41,7 +41,7 @@ public sealed partial class MobileCustomDailySettingsViewModel(
         _loading = true;
         try
         {
-            CustomDailyRecommendEnabled = cfg.Enabled;
+            CustomDailyRecommendEnabled = cfg.IsRemoteActive;
             CustomDailyRecommendUrl = cfg.Url ?? string.Empty;
             _storedBearerToken = cfg.BearerToken ?? string.Empty;
             SelectedCustomDailyRecommendSource = DailyRecommendSourceOption.Find(cfg.DefaultSource);
@@ -57,8 +57,27 @@ public sealed partial class MobileCustomDailySettingsViewModel(
     {
         if (_loading)
             return;
-        Config.Enabled = value;
+
+        var cfg = Config;
+        var wasLocalActive = cfg.IsLocalActive;
+        if (value)
+        {
+            cfg.Enabled = true;
+            cfg.Mode = CustomDailyRecommendSettings.ModeRemote;
+        }
+        else if (!cfg.IsLocalMode)
+        {
+            cfg.Enabled = false;
+        }
+
         SaveAndApply();
+
+        if (value && wasLocalActive)
+        {
+            toasts.CreateToast().OfType(NotificationType.Information)
+                .WithTitle("已开启自定义推荐源，已自动关闭多平台每日推荐")
+                .Dismiss().After(TimeSpan.FromSeconds(3)).Queue();
+        }
     }
 
     partial void OnSelectedCustomDailyRecommendSourceChanged(DailyRecommendSourceOption value)
@@ -96,7 +115,15 @@ public sealed partial class MobileCustomDailySettingsViewModel(
 
         CustomDailyRecommendUrl = url;
         var cfg = Config;
-        cfg.Enabled = CustomDailyRecommendEnabled;
+        if (CustomDailyRecommendEnabled)
+        {
+            cfg.Enabled = true;
+            cfg.Mode = CustomDailyRecommendSettings.ModeRemote;
+        }
+        else if (!cfg.IsLocalMode)
+        {
+            cfg.Enabled = false;
+        }
         cfg.Url = url;
         cfg.DefaultSource = sourceKey;
         SaveAndApply();
@@ -126,7 +153,7 @@ public sealed partial class MobileCustomDailySettingsViewModel(
             var count = response?.Songs.Count ?? 0;
             if (count == 0)
             {
-                CustomDailyRecommendStatus = $"连接成功，但返回歌曲数为 0（{response?.SubTitle ?? "请先在服务端控制台同步数据"}）。";
+                CustomDailyRecommendStatus = $"连接成功，但返回歌曲数为 0（{response?.SubTitle ?? "请先在订阅源同步数据"}）。";
             }
             else
             {
