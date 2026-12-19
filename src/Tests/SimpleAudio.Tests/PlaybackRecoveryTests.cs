@@ -85,6 +85,38 @@ public sealed class PlaybackRecoveryTests : IDisposable
         Assert.True(SpinWait.SpinUntil(() => player.IsPlaying, TimeSpan.FromSeconds(2)));
     }
 
+    [Fact]
+    public void SilentHandoffWithUnknownIntroPreservesSpatialEffects()
+    {
+        using var player = new DualTrackAudioPlayer();
+        var first = SilentWave();
+        var second = SilentWave();
+        player.SetSurround(true);
+        Assert.True(player.Load(first, first.Length, "first.wav"));
+        var outgoing = ActiveDeck(player);
+        Assert.True(player.Play());
+        Assert.True(player.PrepareNext(second, second.Length, "second.wav"));
+        Assert.True(player.StartCrossfade(TransitionProfile.Default with
+        {
+            IsSilentHandoff = true, ProtectedEntryPositionSec = 0, SustainedIntroRms = null,
+            IncomingReverbAmount = 0, StereoWidth = 0
+        }));
+
+        var incoming = ActiveDeck(player);
+        Assert.Equal(0f, TransitionGain(outgoing));
+        Assert.Equal(SimpleAudioPlayer.LiveHouseReverbAmount, ReverbAmount(incoming));
+        Assert.Equal(SimpleAudioPlayer.LiveHouseStereoWidth, StereoWidth(incoming));
+        Assert.InRange(TransitionGain(incoming), 0f, 0.99f);
+        Assert.True(SpinWait.SpinUntil(() => TransitionGain(incoming) == 1f, TimeSpan.FromSeconds(2)));
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_TransitionGain")]
+    private static extern float TransitionGain(SimpleAudioPlayer player);
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_ReverbAmount")]
+    private static extern float ReverbAmount(SimpleAudioPlayer player);
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_StereoWidth")]
+    private static extern float StereoWidth(SimpleAudioPlayer player);
+
     [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_Stream")]
     private static extern int GetStream(SimpleAudioPlayer player);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_activeDeck")]

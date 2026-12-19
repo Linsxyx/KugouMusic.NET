@@ -74,7 +74,8 @@ public sealed class PlaybackAudioEffectsService(
                 !string.IsNullOrWhiteSpace(currentSong.LocalFilePath) && LocalMediaAccess.Exists(currentSong.LocalFilePath),
                 currentSong.DurationSeconds,
                 CancellationToken.None);
-            _player.SetActiveNormalizationGain(gain);
+            if (_isVolumeNormalizationEnabled && string.Equals(source, _player.ActiveSource, StringComparison.Ordinal))
+                _player.SetActiveNormalizationGain(gain);
         }
         catch (Exception ex)
         {

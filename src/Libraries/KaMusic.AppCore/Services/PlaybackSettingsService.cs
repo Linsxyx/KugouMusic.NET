@@ -38,6 +38,7 @@ public sealed class PlaybackSettingsService(PlayerViewModel player)
     {
         SettingsManager.Settings.PreserveOutro = value;
         SettingsManager.Save();
+        player.SetPreserveOutro(value);
     }
 
     public void SetNowPlayingVisualizer(bool value)

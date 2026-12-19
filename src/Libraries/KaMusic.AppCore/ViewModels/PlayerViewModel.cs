@@ -28,7 +28,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private const double FallbackMixDurationSec = 6.8;
     private const double FallbackMixEntrySec = 4.6;
     private const double PreloadWindowSec = 18.0;
-    private static TimeSpan SeamlessVisualSwitchDelay => SettingsManager.Settings.PreserveOutro
+    private TimeSpan SeamlessVisualSwitchDelay => PreserveOutro
         ? TimeSpan.FromMilliseconds(175)
         : TimeSpan.FromSeconds(2);
     private const int TailTelemetryCapacity = 320;
@@ -117,6 +117,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private bool _isPreparingNextTrack;
     [ObservableProperty]
     public partial bool IsSeamlessTransitionEnabled { get; set; }
+
+    public bool PreserveOutro { get; private set; }
 
     [ObservableProperty]
     public partial bool IsSwitchingQuality { get; set; }
@@ -212,6 +214,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         MusicQuality = SettingsManager.Settings.MusicQuality;
         PlaybackSpeed = Math.Clamp(SettingsManager.Settings.PlaybackSpeed, 0.5f, 2.0f);
         IsSeamlessTransitionEnabled = SettingsManager.Settings.EnableSeamlessTransition;
+        PreserveOutro = SettingsManager.Settings.PreserveOutro;
         IsNowPlayingVisualizerEnabled = SettingsManager.Settings.EnableNowPlayingVisualizer;
         MusicVolume = Math.Clamp(SettingsManager.Settings.MusicVolume, 0f, 1f);
         QualitySelection = MusicQuality;
@@ -505,6 +508,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                 durationSeconds,
                 cancellationToken);
             if (requestVersion != _playRequestVersion || cancellationToken.IsCancellationRequested ||
+                !_audioEffectsService.IsVolumeNormalizationEnabled ||
                 !string.Equals(source, _player.ActiveSource, StringComparison.Ordinal))
                 return;
 

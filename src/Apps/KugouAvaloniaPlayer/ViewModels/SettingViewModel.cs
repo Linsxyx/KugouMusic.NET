@@ -1308,6 +1308,7 @@ public partial class SettingViewModel : PageViewModelBase
         Player.UpdateAudioEffects(SelectedEQPreset, EnableSurround);
         Player.SetVolumeNormalizationEnabled(EnableVolumeNormalization);
         Player.SetSeamlessTransitionEnabled(EnableSeamlessTransition);
+        Player.SetPreserveOutro(PreserveOutro);
         Player.SetNowPlayingVisualizerEnabled(EnableNowPlayingVisualizer);
         Player.SetChannelMode(SelectedAudioChannelMode.Mode);
         ApplySavedOutputDevice();

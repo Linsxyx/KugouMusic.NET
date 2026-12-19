@@ -739,6 +739,8 @@ public partial class PlayerViewModel
         }
     }
 
+    public void SetPreserveOutro(bool enabled) => PreserveOutro = enabled;
+
     public void SetNowPlayingVisualizerEnabled(bool enabled)
     {
         if (IsNowPlayingVisualizerEnabled == enabled)
@@ -755,6 +757,9 @@ public partial class PlayerViewModel
             _ = _audioEffectsService.SetVolumeNormalizationEnabledAsync(CurrentPlayingSong);
         else
             _audioEffectsService.DisableVolumeNormalization();
+
+        // A track prepared while normalization was off has no measured gain yet.
+        RefreshPreparedNormalization();
     }
 
     public bool SetOutputDevice(int deviceId)

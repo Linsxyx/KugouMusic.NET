@@ -425,8 +425,10 @@ public sealed class DualTrackAudioPlayer : IDisposable
             }
 
             ApplyDeckSettings(incomingDeck);
-            var entryGain = profile.IsSilentHandoff && profile.ProtectedEntryPositionSec.HasValue
-                ? GetSilentEntryGain(profile.SustainedIntroRms, GetEffectiveNormalizationGain(incomingDeck))
+            // Unknown intro: start at zero and use the same gain-only ramp.
+            // Null is reserved for an ordinary two-track crossfade.
+            float? entryGain = profile.IsSilentHandoff && profile.ProtectedEntryPositionSec.HasValue
+                ? GetSilentEntryGain(profile.SustainedIntroRms, GetEffectiveNormalizationGain(incomingDeck)) ?? 0f
                 : null;
             incomingDeck.SetTransitionGain(entryGain ?? 0f);
             if (!entryGain.HasValue)

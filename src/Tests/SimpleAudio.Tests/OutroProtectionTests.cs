@@ -55,24 +55,27 @@ public class OutroProtectionTests
     [InlineData("fade")]
     [InlineData("silence")]
     [InlineData("note-then-silence")]
-    public async Task DecodedTailProtectsQuietMusicAndOnlySkipsContiguousSilence(string ending)
+    [InlineData("silence", 100)]
+    [InlineData("final-sample", 100)]
+    public async Task DecodedTailProtectsQuietMusicAndOnlySkipsContiguousSilence(string ending, int extraFrames = 0)
     {
         var file = Path.Combine(Path.GetTempPath(), $"outro-{Guid.NewGuid():N}.wav");
         Assert.True(Bass.Init(0) || Bass.LastError == Errors.Already, Bass.LastError.ToString());
         Bass.CurrentDevice = 0;
         try
         {
-            WriteTrack(file, ending);
+            WriteTrack(file, ending, extraFrames: extraFrames);
             var current = new PreparedTrack { Id = "track", Source = file, IsLocal = true, DurationSeconds = 43 };
             var next = new PreparedTrack { Id = "next", Source = "", CachedAnalysis = new TrackAnalysisSnapshot
                 { IsReliable = true, IntroSilenceSec = 5 } };
             var profile = await new ManagedBassTransitionAnalysisService().AnalyzeAsync(current, next);
             Assert.True(PersistentAudioAnalysisCache.TryLoadTrackAnalysis(file, true, out var cached));
-            Assert.InRange(cached.DurationSeconds, 43.99, 44.01);
+            var duration = 44 + extraFrames / 22050.0;
+            Assert.Equal(duration, cached.DurationSeconds, 6);
             if (ending is "silence" or "note-then-silence")
             {
                 var last = ending == "silence" ? 39 : 42;
-                Assert.InRange(cached.ConfirmedTailSilenceSec, 44 - last - 0.03, 44 - last + 0.001);
+                Assert.InRange(cached.ConfirmedTailSilenceSec, duration - last - 0.03, duration - last + 0.001);
                 Assert.InRange(profile.ProtectedEntryPositionSec!.Value, last + 0.199, last + 0.231);
             }
             else
@@ -85,6 +88,37 @@ public class OutroProtectionTests
         finally
         {
             Bass.CurrentDevice = 0;
+            Bass.Free();
+            File.Delete(file);
+        }
+    }
+
+    [Theory]
+    [InlineData("silence", 1, true)]
+    [InlineData("final-sample", 1, false)]
+    [InlineData("silence", 22050, false)]
+    public void TailScanChecksActualEndAfterSeek(string ending, int framesShort, bool expectSilence)
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"tail-seek-{Guid.NewGuid():N}.wav");
+        Assert.True(Bass.Init(0) || Bass.LastError == Errors.Already, Bass.LastError.ToString());
+        Bass.CurrentDevice = 0;
+        try
+        {
+            const int rate = 22050;
+            WriteTrack(file, ending, extraFrames: 100);
+            var handle = Bass.CreateStream(file, 0, 0, BassFlags.Decode | BassFlags.Float);
+            Assert.NotEqual(0, handle);
+            // Simulate a rounded seek. A one-frame gap can be read through, a
+            // whole missing second must never count as verified silence.
+            var start = 4 + (100 - framesShort) / (double)rate;
+            ManagedBassTransitionAnalysisService.EstimateInvalidTail(handle, start, 40, rate, 2, out var silence);
+            if (expectSilence)
+                Assert.InRange(silence, 4.97, 5.01);
+            else
+                Assert.Equal(0, silence);
+        }
+        finally
+        {
             Bass.Free();
             File.Delete(file);
         }
@@ -147,9 +181,11 @@ public class OutroProtectionTests
         }
     }
 
-    private static void WriteTrack(string path, string ending, string intro = "strong")
+    private static void WriteTrack(string path, string ending, string intro = "strong", int extraFrames = 0)
     {
-        const int rate = 22050, frames = rate * 44, byteCount = frames * 4;
+        const int rate = 22050;
+        var frames = rate * 44 + extraFrames;
+        var byteCount = frames * 4;
         using var writer = new BinaryWriter(File.Create(path));
         writer.Write("RIFF"u8);
         writer.Write(36 + byteCount);
@@ -178,6 +214,8 @@ public class OutroProtectionTests
             if (t < 1 && (intro == "soft" || (intro == "attack" && t >= 0.08)))
                 amplitude = 0.04;
             var sample = (short)(short.MaxValue * amplitude * Math.Sin(2 * Math.PI * 440 * t));
+            if (ending == "final-sample" && i == frames - 1)
+                sample = 8192;
             writer.Write(sample);
             writer.Write(t < 39 ? sample : (short)0);
         }
