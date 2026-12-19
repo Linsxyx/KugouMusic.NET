@@ -90,6 +90,7 @@ public sealed class BoundedDiskCachedWebImageLoader(
     /// <summary>
     ///     获取远程图片，并可在解码阶段限制宽度，用于控制大图的解码内存；
     ///     decodePixelWidth 非正时保持原始尺寸。
+    ///     返回的 Bitmap 可能来自共享解码缓存，调用方不得手动 Dispose。
     /// </summary>
     public async Task<Bitmap?> ProvideImageAsync(string url, int? decodePixelWidth)
     {
@@ -239,7 +240,7 @@ public sealed class BoundedDiskCachedWebImageLoader(
     }
 
     private static string BuildCoverCacheKey(string remoteUrl, int? decodePixelWidth, BitmapInterpolationMode interpolationMode) =>
-        $"{remoteUrl}\n{decodePixelWidth ?? 0}\n{(int)interpolationMode}";
+        $"{remoteUrl}\n{(decodePixelWidth is > 0 ? decodePixelWidth.Value : 0)}\n{(int)interpolationMode}";
 
     private bool TryGetCoverBitmapFromCache(string key, out Bitmap? bitmap)
     {
@@ -315,30 +316,42 @@ public sealed class BoundedDiskCachedWebImageLoader(
         // Share decoded cover bitmaps across recycled list containers and duplicate views.
         // Never synchronously dispose evicted entries here: live Image controls may still
         // reference them without a release callback; let GC/finalizer collect unreferenced bitmaps.
+        Bitmap? result;
+        Bitmap? unsharedToDispose = null;
         lock (_sync)
         {
             if (_disposed)
-                return decoded;
-
-            if (_coverBitmaps.TryGetValue(key, out var existing))
+            {
+                result = null;
+                unsharedToDispose = decoded;
+            }
+            else if (_coverBitmaps.TryGetValue(key, out var existing))
             {
                 _coverBitmapLru.Remove(existing.Node);
                 _coverBitmapLru.AddFirst(existing.Node);
-                return existing.Bitmap;
+                result = existing.Bitmap;
+                unsharedToDispose = decoded;
             }
-
-            var size = (long)decoded.PixelSize.Width * decoded.PixelSize.Height * 4;
-            if (size <= DefaultDecodedCoverCacheBytes)
+            else
             {
-                var node = new LinkedListNode<string>(key);
-                _coverBitmaps[key] = new CoverBitmapEntry(decoded, size, node);
-                _coverBitmapLru.AddFirst(node);
-                _coverBitmapBytes += size;
-                TrimCoverBitmapCache();
-            }
+                var size = (long)decoded.PixelSize.Width * decoded.PixelSize.Height * 4;
+                if (size <= DefaultDecodedCoverCacheBytes)
+                {
+                    var node = new LinkedListNode<string>(key);
+                    _coverBitmaps[key] = new CoverBitmapEntry(decoded, size, node);
+                    _coverBitmapLru.AddFirst(node);
+                    _coverBitmapBytes += size;
+                    TrimCoverBitmapCache();
+                }
 
-            return decoded;
+                result = decoded;
+            }
         }
+
+        if (unsharedToDispose is not null)
+            DisposeBitmapsInBackground([unsharedToDispose]);
+
+        return result;
     }
 
     private void TrimCoverBitmapCache()

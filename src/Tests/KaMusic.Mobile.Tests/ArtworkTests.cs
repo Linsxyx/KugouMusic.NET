@@ -1,8 +1,12 @@
 using System.Net;
+using AsyncImageLoader;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
+using KugouAvaloniaPlayer.Behaviors;
 using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.Services;
 using Xunit;
@@ -189,13 +193,13 @@ public sealed class ArtworkTests
             Assert.Equal(thumbUrl, BoundedDiskCachedWebImageLoader.ForThumbnailCover(thumbUrl, 120));
 
             using var loader = new BoundedDiskCachedWebImageLoader(directory.FullName, TimeSpan.FromDays(7), client);
-            using var full = await loader.ProvideImageAsync(rawUrl).WaitAsync(token);
+            var full = await loader.ProvideImageAsync(rawUrl).WaitAsync(token);
             Assert.NotNull(full);
             Assert.True(full.PixelSize.Width > 120);
 
             // Second request hits the shared byte memory cache without issuing a second HTTP call,
             // and decodes down to the requested thumbnail width.
-            using var thumb = await loader.ProvideImageAsync(thumbUrl!).WaitAsync(token);
+            var thumb = await loader.ProvideImageAsync(thumbUrl!).WaitAsync(token);
             Assert.NotNull(thumb);
             Assert.Equal(120, thumb.PixelSize.Width);
             Assert.Equal(1, handler.Requests);
@@ -203,10 +207,202 @@ public sealed class ArtworkTests
             // Repeated requests for the same URL and decode width reuse the cached decoded Bitmap.
             var thumbRepeat = await loader.ProvideImageAsync(thumbUrl!).WaitAsync(token);
             Assert.Same(thumb, thumbRepeat);
+            Assert.True(thumbRepeat!.Size.Width > 0);
             Assert.Equal(1, handler.Requests);
         }
         finally
         {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task NowPlayingRemoteImageBehaviorReleaseDoesNotDisposeSharedCachedCoverBitmap()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var previousLoader = ImageLoader.AsyncImageLoader;
+        Window? window = null;
+        try
+        {
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var buffer = new MemoryStream();
+            await asset.CopyToAsync(buffer, token);
+            var handler = new CoverHandler(buffer.ToArray());
+            handler.Release.SetResult();
+            using var client = new HttpClient(handler);
+            using var loader = new BoundedDiskCachedWebImageLoader(directory.FullName, TimeSpan.FromDays(7), client);
+            ImageLoader.AsyncImageLoader = loader;
+
+            const string url = "http://img.kugou.com/400/cover.jpg";
+            var nowPlayingImage = new Image();
+            NowPlayingRemoteImageBehavior.SetIsEnabled(nowPlayingImage, true);
+            NowPlayingRemoteImageBehavior.SetSource(nowPlayingImage, url);
+
+            var sharedCardImage = new Image();
+            ImageLoader.SetSource(sharedCardImage, url);
+
+            var panel = new StackPanel { Children = { nowPlayingImage, sharedCardImage } };
+            window = new Window { Width = 320, Height = 320, Content = panel };
+            window.Show();
+
+            for (var i = 0; i < 100 && (nowPlayingImage.Source is null || sharedCardImage.Source is null); i++)
+            {
+                await Task.Delay(10, token);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            var sharedBitmap = Assert.IsType<Bitmap>(sharedCardImage.Source);
+            Assert.Same(sharedBitmap, nowPlayingImage.Source);
+
+            // Closing NowPlaying or detaching its Image must not dispose the shared cover bitmap.
+            NowPlayingRemoteImageBehavior.SetIsEnabled(nowPlayingImage, false);
+            panel.Children.Remove(nowPlayingImage);
+            Assert.Null(nowPlayingImage.Source);
+
+            sharedCardImage.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.True(sharedBitmap.Size.Width > 0);
+
+            // Navigating to another page reusing the same cached URL must measure cleanly.
+            var nextPageImage = new Image();
+            ImageLoader.SetSource(nextPageImage, url);
+            panel.Children.Add(nextPageImage);
+            for (var i = 0; i < 100 && nextPageImage.Source is null; i++)
+            {
+                await Task.Delay(10, token);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.Same(sharedBitmap, nextPageImage.Source);
+            nextPageImage.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.True(((Bitmap)nextPageImage.Source!).Size.Width > 0);
+        }
+        finally
+        {
+            window?.Close();
+            ImageLoader.AsyncImageLoader = previousLoader;
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task NowPlayingRemoteImageBehaviorStaleLoadDoesNotDisposeSharedCachedCoverBitmap()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var previousLoader = ImageLoader.AsyncImageLoader;
+        Window? window = null;
+        try
+        {
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var buffer = new MemoryStream();
+            await asset.CopyToAsync(buffer, token);
+            var handler = new CoverHandler(buffer.ToArray());
+            using var client = new HttpClient(handler);
+            using var loader = new BoundedDiskCachedWebImageLoader(directory.FullName, TimeSpan.FromDays(7), client);
+            ImageLoader.AsyncImageLoader = loader;
+
+            const string url = "http://img.kugou.com/400/cover.jpg";
+            var nowPlayingImage = new Image();
+            var panel = new StackPanel { Children = { nowPlayingImage } };
+            window = new Window { Width = 320, Height = 320, Content = panel };
+            window.Show();
+
+            // Simulate Source applying before IsEnabled flips to false on startup.
+            NowPlayingRemoteImageBehavior.SetSource(nowPlayingImage, url);
+            NowPlayingRemoteImageBehavior.SetIsEnabled(nowPlayingImage, false);
+            handler.Release.SetResult();
+
+            for (var i = 0; i < 20; i++)
+            {
+                await Task.Delay(10, token);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            Assert.Null(nowPlayingImage.Source);
+
+            var nextPageImage = new Image();
+            ImageLoader.SetSource(nextPageImage, url);
+            panel.Children.Add(nextPageImage);
+            for (var i = 0; i < 100 && nextPageImage.Source is null; i++)
+            {
+                await Task.Delay(10, token);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            var bitmap = Assert.IsType<Bitmap>(nextPageImage.Source);
+            nextPageImage.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.True(bitmap.Size.Width > 0);
+        }
+        finally
+        {
+            window?.Close();
+            ImageLoader.AsyncImageLoader = previousLoader;
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task NowPlayingRemoteImageBehaviorPortraitPipelineReleasesRefCountSafely()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var directory = Directory.CreateTempSubdirectory();
+        var previousLoader = ImageLoader.AsyncImageLoader;
+        Window? window = null;
+        try
+        {
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var buffer = new MemoryStream();
+            await asset.CopyToAsync(buffer, token);
+            var handler = new CoverHandler(buffer.ToArray());
+            handler.Release.SetResult();
+            using var client = new HttpClient(handler);
+            using var loader = new BoundedDiskCachedWebImageLoader(directory.FullName, TimeSpan.FromDays(7), client);
+            ImageLoader.AsyncImageLoader = loader;
+
+            const string url = "http://img.kugou.com/400/cover.jpg";
+            var portraitA = new Image();
+            NowPlayingRemoteImageBehavior.SetIsEnabled(portraitA, true);
+            NowPlayingRemoteImageBehavior.SetUsePortraitPipeline(portraitA, true);
+            NowPlayingRemoteImageBehavior.SetDecodePixelWidth(portraitA, 0);
+            NowPlayingRemoteImageBehavior.SetSource(portraitA, url);
+
+            var portraitB = new Image();
+            NowPlayingRemoteImageBehavior.SetIsEnabled(portraitB, true);
+            NowPlayingRemoteImageBehavior.SetUsePortraitPipeline(portraitB, true);
+            NowPlayingRemoteImageBehavior.SetDecodePixelWidth(portraitB, 0);
+            NowPlayingRemoteImageBehavior.SetSource(portraitB, url);
+
+            var panel = new StackPanel { Children = { portraitA, portraitB } };
+            window = new Window { Width = 640, Height = 640, Content = panel };
+            window.Show();
+
+            for (var i = 0; i < 100 && (portraitA.Source is null || portraitB.Source is null); i++)
+            {
+                await Task.Delay(10, token);
+                Dispatcher.UIThread.RunJobs();
+            }
+
+            var sharedPortrait = Assert.IsType<Bitmap>(portraitA.Source);
+            Assert.Same(sharedPortrait, portraitB.Source);
+
+            NowPlayingRemoteImageBehavior.SetIsEnabled(portraitA, false);
+            Assert.Null(portraitA.Source);
+
+            portraitB.InvalidateMeasure();
+            window.UpdateLayout();
+            Assert.True(sharedPortrait.Size.Width > 0);
+
+            NowPlayingRemoteImageBehavior.SetIsEnabled(portraitB, false);
+            Assert.Null(portraitB.Source);
+        }
+        finally
+        {
+            window?.Close();
+            ImageLoader.AsyncImageLoader = previousLoader;
             directory.Delete(recursive: true);
         }
     }

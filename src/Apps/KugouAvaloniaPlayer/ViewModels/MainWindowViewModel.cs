@@ -285,7 +285,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         var clampedOpacity = Math.Clamp(customImageOpacity, 0.1, 1.0);
         var clampedBlur = Math.Clamp(customImageBlurRadius, 0.0, 30.0);
         var normalizedStyle = Enum.IsDefined(surfaceStyle) ? surfaceStyle : CustomBackgroundSurfaceStyle.Clear;
-        var bitmap = ResolveCustomBackgroundBitmap(useCustomImage, customImagePath, out var hasCustomImage);
+        var bitmap = ResolveCustomBackgroundBitmap(
+            useCustomImage,
+            customImagePath,
+            out var hasCustomImage,
+            out var previousBitmapToDispose);
 
         CustomBackgroundImage = bitmap;
         CustomBackgroundOpacity = clampedOpacity;
@@ -299,41 +303,48 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         Dispatcher.UIThread.Post(() =>
         {
-            if (Avalonia.Application.Current is not { } app) return;
-            app.Resources["KugouCustomBackgroundBrush"] = brush;
-            app.Resources["KugouHeroBackgroundImageVisible"] = !hasCustomImage;
+            if (Avalonia.Application.Current is { } app)
+            {
+                app.Resources["KugouCustomBackgroundBrush"] = brush;
+                app.Resources["KugouHeroBackgroundImageVisible"] = !hasCustomImage;
+            }
+
+            previousBitmapToDispose?.Dispose();
         });
     }
 
     private static Bitmap? ResolveCustomBackgroundBitmap(
         bool useCustomImage,
         string? path,
-        out bool hasCustomImage)
+        out bool hasCustomImage,
+        out Bitmap? previousBitmapToDispose)
     {
         hasCustomImage = false;
+        previousBitmapToDispose = null;
 
         if (!useCustomImage || string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
         {
-            ReleaseCachedCustomBackgroundBitmap();
+            previousBitmapToDispose = DetachCachedCustomBackgroundBitmap();
             return null;
         }
 
         try
         {
-            var bitmap = GetOrCreateCustomBackgroundBitmap(path);
+            var bitmap = GetOrCreateCustomBackgroundBitmap(path, out previousBitmapToDispose);
             hasCustomImage = true;
             return bitmap;
         }
         catch
         {
-            ReleaseCachedCustomBackgroundBitmap(path);
+            previousBitmapToDispose = DetachCachedCustomBackgroundBitmap();
             return null;
         }
     }
 
-    private static Bitmap GetOrCreateCustomBackgroundBitmap(string path)
+    private static Bitmap GetOrCreateCustomBackgroundBitmap(string path, out Bitmap? previousBitmapToDispose)
     {
         var decodeWidth = GetCustomBackgroundDecodeWidth();
+        previousBitmapToDispose = null;
 
         lock (CustomBackgroundImageSync)
         {
@@ -344,12 +355,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 return _sCachedCustomBackgroundBitmap;
             }
 
-            _sCachedCustomBackgroundBitmap?.Dispose();
             using var stream = File.OpenRead(path);
-            _sCachedCustomBackgroundBitmap = Bitmap.DecodeToWidth(stream, decodeWidth);
+            var decoded = Bitmap.DecodeToWidth(stream, decodeWidth);
+            previousBitmapToDispose = _sCachedCustomBackgroundBitmap;
+            _sCachedCustomBackgroundBitmap = decoded;
             _sCachedCustomBackgroundPath = path;
             _sCachedCustomBackgroundDecodeWidth = decodeWidth;
-            return _sCachedCustomBackgroundBitmap;
+            return decoded;
         }
     }
 
@@ -368,20 +380,21 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         return Math.Clamp(width, 1, MaxCustomBackgroundDecodeWidth);
     }
 
-    private static void ReleaseCachedCustomBackgroundBitmap(string? path = null)
+    private static Bitmap? DetachCachedCustomBackgroundBitmap(string? path = null)
     {
         lock (CustomBackgroundImageSync)
         {
             if (path is not null &&
                 !string.Equals(_sCachedCustomBackgroundPath, path, StringComparison.OrdinalIgnoreCase))
             {
-                return;
+                return null;
             }
 
-            _sCachedCustomBackgroundBitmap?.Dispose();
+            var previous = _sCachedCustomBackgroundBitmap;
             _sCachedCustomBackgroundBitmap = null;
             _sCachedCustomBackgroundPath = null;
             _sCachedCustomBackgroundDecodeWidth = 0;
+            return previous;
         }
     }
 

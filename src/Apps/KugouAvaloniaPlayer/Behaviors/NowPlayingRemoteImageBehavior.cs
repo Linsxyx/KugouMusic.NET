@@ -44,7 +44,6 @@ public static class NowPlayingRemoteImageBehavior
         IsEnabledProperty.Changed.AddClassHandler<Image>(OnLoadingPropertyChanged);
         DecodePixelWidthProperty.Changed.AddClassHandler<Image>(OnLoadingPropertyChanged);
         UsePortraitPipelineProperty.Changed.AddClassHandler<Image>(OnLoadingPropertyChanged);
-        Image.SourceProperty.Changed.AddClassHandler<Image>(OnImageSourceChanged);
     }
 
     public static string? GetSource(AvaloniaObject element) => element.GetValue(SourceProperty);
@@ -70,17 +69,11 @@ public static class NowPlayingRemoteImageBehavior
         States.GetValue(image, static owner => new ImageState(owner)).Reload();
     }
 
-    private static void OnImageSourceChanged(Image image, AvaloniaPropertyChangedEventArgs args)
-    {
-        if (States.TryGetValue(image, out var state))
-            state.TrackAppliedBitmap(args.GetNewValue<Avalonia.Media.IImage?>() as Bitmap);
-    }
-
     private sealed class ImageState
     {
         private readonly Image _image;
-        private Bitmap? _ownedBitmap;
-        private bool _ownedBitmapIsPortraitCached;
+        private Bitmap? _appliedBitmap;
+        private BoundedDiskCachedWebImageLoader? _portraitBitmapOwner;
         private int _loadVersion;
         private int _lastRequestedDecodeWidth;
         private bool _isAttached;
@@ -130,7 +123,7 @@ public static class NowPlayingRemoteImageBehavior
 
         private void OnSizeChanged(object? sender, SizeChangedEventArgs args)
         {
-            if (!GetUsePortraitPipeline(_image) || !_isAttached)
+            if (!GetUsePortraitPipeline(_image) || !_isAttached || !GetIsEnabled(_image))
                 return;
 
             // Image bounds can change when Source is cleared or assigned. Only reload
@@ -141,33 +134,30 @@ public static class NowPlayingRemoteImageBehavior
                 Reload();
         }
 
-        public void TrackAppliedBitmap(Bitmap? bitmap)
-        {
-            if (bitmap == null ||
-                LocalArtworkImageBehavior.OwnsBitmap(_image, bitmap) ||
-                ReferenceEquals(_ownedBitmap, bitmap))
-                return;
-
-            // 位图由本行为之外的写入方应用到控件上，这里接管其生命周期，
-            // 确保释放时（Release）一定会被 Dispose，而不是依赖其他组件。
-            var previous = _ownedBitmap;
-            var previousWasCached = _ownedBitmapIsPortraitCached;
-            _ownedBitmap = bitmap;
-            _ownedBitmapIsPortraitCached = false;
-            ReleaseBitmap(previous, previousWasCached);
-        }
-
         private async Task LoadAndApplyAsync(string source, int decodePixelWidth, bool usePortraitPipeline, int version)
         {
             Bitmap? bitmap = null;
+            BoundedDiskCachedWebImageLoader? portraitOwner = null;
             try
             {
                 var loader = ImageLoader.AsyncImageLoader;
-                bitmap = loader is BoundedDiskCachedWebImageLoader boundedLoader && usePortraitPipeline
-                    ? await boundedLoader.ProvidePortraitImageAsync(source, decodePixelWidth > 0 ? decodePixelWidth : 1280).ConfigureAwait(false)
-                    : loader is BoundedDiskCachedWebImageLoader boundedLoader2
-                    ? await boundedLoader2.ProvideImageAsync(source, decodePixelWidth).ConfigureAwait(false)
-                    : await loader.ProvideImageAsync(source).ConfigureAwait(false);
+                if (usePortraitPipeline && loader is BoundedDiskCachedWebImageLoader portraitLoader)
+                {
+                    portraitOwner = portraitLoader;
+                    bitmap = await portraitLoader
+                        .ProvidePortraitImageAsync(source, decodePixelWidth > 0 ? decodePixelWidth : 1280)
+                        .ConfigureAwait(false);
+                }
+                else if (loader is BoundedDiskCachedWebImageLoader boundedLoader)
+                {
+                    bitmap = await boundedLoader
+                        .ProvideImageAsync(source, decodePixelWidth)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    bitmap = await loader.ProvideImageAsync(source).ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException)
             {
@@ -183,32 +173,32 @@ public static class NowPlayingRemoteImageBehavior
                 {
                     if (version != _loadVersion || !_isAttached || !GetIsEnabled(_image))
                     {
-                        ReleaseBitmap(bitmap, usePortraitPipeline);
+                        ReleasePortraitBitmap(bitmap, portraitOwner);
                         bitmap = null;
                         return;
                     }
 
-                    ApplyOwnedBitmap(bitmap, usePortraitPipeline);
+                    ApplyBitmap(bitmap, portraitOwner);
                     bitmap = null;
                 });
             }
             catch
             {
-                ReleaseBitmap(bitmap, usePortraitPipeline);
+                ReleasePortraitBitmap(bitmap, portraitOwner);
             }
         }
 
-        private void ApplyOwnedBitmap(Bitmap? bitmap, bool usePortraitPipeline)
+        private void ApplyBitmap(Bitmap? bitmap, BoundedDiskCachedWebImageLoader? portraitOwner)
         {
             if (bitmap is null)
                 return;
 
-            var previous = _ownedBitmap;
-            var previousWasCached = _ownedBitmapIsPortraitCached;
-            _ownedBitmap = bitmap;
-            _ownedBitmapIsPortraitCached = usePortraitPipeline;
+            var previous = _appliedBitmap;
+            var previousPortraitOwner = _portraitBitmapOwner;
+            _appliedBitmap = bitmap;
+            _portraitBitmapOwner = portraitOwner;
             _image.Source = bitmap;
-            ReleaseBitmap(previous, previousWasCached);
+            ReleasePortraitBitmap(previous, previousPortraitOwner);
         }
 
         private void OnAttachedToVisualTree(object? sender, VisualTreeAttachmentEventArgs args)
@@ -230,10 +220,10 @@ public static class NowPlayingRemoteImageBehavior
 
         private void Release()
         {
-            var bitmap = _ownedBitmap;
-            _ownedBitmap = null;
-            var isPortraitCached = _ownedBitmapIsPortraitCached;
-            _ownedBitmapIsPortraitCached = false;
+            var bitmap = _appliedBitmap;
+            _appliedBitmap = null;
+            var portraitOwner = _portraitBitmapOwner;
+            _portraitBitmapOwner = null;
 
             if (bitmap == null)
                 return;
@@ -241,16 +231,15 @@ public static class NowPlayingRemoteImageBehavior
             if (ReferenceEquals(_image.Source, bitmap))
                 _image.Source = null;
 
-            ReleaseBitmap(bitmap, isPortraitCached);
+            ReleasePortraitBitmap(bitmap, portraitOwner);
         }
 
-        private void ReleaseBitmap(Bitmap? bitmap, bool portraitCached)
+        private static void ReleasePortraitBitmap(Bitmap? bitmap, BoundedDiskCachedWebImageLoader? portraitOwner)
         {
-            if (bitmap == null) return;
-            if (portraitCached && ImageLoader.AsyncImageLoader is BoundedDiskCachedWebImageLoader loader)
-                loader.ReleasePortraitBitmap(bitmap);
-            else
-                bitmap.Dispose();
+            // Cover and generic loader bitmaps may be cached and shared across live Image controls,
+            // so only ref-counted portrait bitmaps are explicitly released back to the loader.
+            if (bitmap is not null && portraitOwner is not null)
+                portraitOwner.ReleasePortraitBitmap(bitmap);
         }
     }
 }

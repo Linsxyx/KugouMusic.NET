@@ -158,12 +158,12 @@
           VerticalAlignment="Stretch"
           ClipToBounds="True">
         <Panel>
-            <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Player.PreparedNextCover}"
+            <Image behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsOpen}"
                                  behaviors:LocalArtworkImageBehavior.DecodePixelWidth="320"
                                  behaviors:LocalArtworkImageBehavior.UseDefaultFallback="False"
-                                 behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsOpen}"
-                                 behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.PreparedNextCover, Converter={StaticResource RemoteImageSourceConverter}}"
+                                 behaviors:LocalArtworkImageBehavior.Source="{Binding Player.PreparedNextCover}"
                                  behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
+                                 behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.PreparedNextCover, Converter={StaticResource RemoteImageSourceConverter}}"
                                  Width="1"
                                  Height="1"
                                  Opacity="0"
@@ -177,12 +177,12 @@
                    ClipToBounds="False"
                    IsHitTestVisible="False">
                 <Image x:Name="BackgroundSourceImage"
-                       behaviors:LocalArtworkImageBehavior.Source="{Binding NowPlayingBackgroundImageSource}"
+                       behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsOpen}"
                        behaviors:LocalArtworkImageBehavior.DecodePixelWidth="960"
                        behaviors:LocalArtworkImageBehavior.DecodeInterpolationMode="HighQuality"
-                       behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsOpen}"
-                       behaviors:NowPlayingRemoteImageBehavior.Source="{Binding NowPlayingBackgroundImageSource, Converter={StaticResource RemoteImageSourceConverter}}"
+                       behaviors:LocalArtworkImageBehavior.Source="{Binding NowPlayingBackgroundImageSource}"
                        behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
+                       behaviors:NowPlayingRemoteImageBehavior.Source="{Binding NowPlayingBackgroundImageSource, Converter={StaticResource RemoteImageSourceConverter}}"
                        Width="1"
                        Height="1"
                        Opacity="0"
@@ -195,17 +195,17 @@
                        Margin="-96"
                        Opacity="{Binding BackgroundImageOpacity}"
                        Classes="NowPlayingBackgroundLayer" />
-                <Image behaviors:NowPlayingRemoteImageBehavior.Source="{Binding PortraitBackgroundA, Converter={StaticResource RemoteImageSourceConverter}}"
-                       behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
+                <Image behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
                        behaviors:NowPlayingRemoteImageBehavior.UsePortraitPipeline="True"
                        behaviors:NowPlayingRemoteImageBehavior.DecodePixelWidth="0"
+                       behaviors:NowPlayingRemoteImageBehavior.Source="{Binding PortraitBackgroundA, Converter={StaticResource RemoteImageSourceConverter}}"
                        Stretch="UniformToFill"
                        Opacity="{Binding PortraitLayerAOpacity}"
                        Classes="NowPlayingBackgroundLayer" />
-                <Image behaviors:NowPlayingRemoteImageBehavior.Source="{Binding PortraitBackgroundB, Converter={StaticResource RemoteImageSourceConverter}}"
-                       behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
+                <Image behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
                        behaviors:NowPlayingRemoteImageBehavior.UsePortraitPipeline="True"
                        behaviors:NowPlayingRemoteImageBehavior.DecodePixelWidth="0"
+                       behaviors:NowPlayingRemoteImageBehavior.Source="{Binding PortraitBackgroundB, Converter={StaticResource RemoteImageSourceConverter}}"
                        Stretch="UniformToFill"
                        Opacity="{Binding PortraitLayerBOpacity}"
                        Classes="NowPlayingBackgroundLayer" />
@@ -225,12 +225,12 @@
 
         <Image x:Name="FoliaCoverImage"
                Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
-               behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover}"
+               behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsExternalLatentBackdropActive}"
                behaviors:LocalArtworkImageBehavior.DecodePixelWidth="50"
                behaviors:LocalArtworkImageBehavior.UseDefaultFallback="False"
-               behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsExternalLatentBackdropActive}"
-               behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover, Converter={StaticResource RemoteImageSourceConverter}}"
-               behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsExternalLatentBackdropActive}" />
+               behaviors:LocalArtworkImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover}"
+               behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsExternalLatentBackdropActive}"
+               behaviors:NowPlayingRemoteImageBehavior.Source="{Binding Player.DisplayedPlayingSong?.Cover, Converter={StaticResource RemoteImageSourceConverter}}" />
         <controls:NativeResolutionHost IsHitTestVisible="False">
             <controls:LatentBackgroundControl x:Name="FoliaBackground"
                    Player="{Binding Player}"
