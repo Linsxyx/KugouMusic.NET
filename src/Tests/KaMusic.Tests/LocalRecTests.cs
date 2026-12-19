@@ -106,7 +106,14 @@ public sealed class LocalRecTests
         var bare = NeteaseLocalSource.NormalizeCookieInput("abcdef0123456789abcdef0123456789abcdef");
         Assert.Contains("MUSIC_U=abcdef0123456789abcdef0123456789abcdef", bare);
         Assert.Contains("os=pc", bare);
-        Assert.Contains("appver=2.9.7", bare);
+        Assert.Contains("appver=8.9.70", bare);
+
+        // EAPI encrypt/decrypt round-trip
+        var eapiHex = NeteaseLocalSource.EapiEncrypt("/api/login/qrcode/unikey", "{\"type\":3}");
+        Assert.NotEmpty(eapiHex);
+        Assert.All(eapiHex, c => Assert.True(char.IsAsciiHexDigitUpper(c)));
+        var decrypted = NeteaseLocalSource.EapiDecrypt(Convert.FromHexString(eapiHex));
+        Assert.StartsWith("/api/login/qrcode/unikey-36cd479b6b5-{\"type\":3}-36cd479b6b5-", decrypted);
     }
 
     [Fact]

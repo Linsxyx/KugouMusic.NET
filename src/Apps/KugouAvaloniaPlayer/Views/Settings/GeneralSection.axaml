@@ -116,18 +116,18 @@
                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="14" />
                                     <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap" Classes="RowHint" />
                                     <WrapPanel Orientation="Horizontal">
-                                        <Button Classes="Basic" Margin="0,0,8,6" Command="{Binding RefreshCommand}">
-                                            <TextBlock Text="刷新二维码" />
+                                        <Button Classes="Basic" Margin="0,0,6,6" Command="{Binding RefreshCommand}">
+                                            <TextBlock Text="刷新" />
                                         </Button>
-                                        <Button Classes="Basic" Margin="0,0,8,6"
+                                        <Button Classes="Basic" Margin="0,0,6,6"
                                                 IsVisible="{Binding CanCopyQrUrl}"
                                                 Command="{Binding CopyQrUrlCommand}">
-                                            <TextBlock Text="复制扫码链接" />
+                                            <TextBlock Text="复制链接" />
                                         </Button>
-                                        <Button Classes="Basic" Margin="0,0,8,6" Command="{Binding SaveQrImageCommand}">
-                                            <TextBlock Text="保存二维码" />
+                                        <Button Classes="Basic" Margin="0,0,6,6" Command="{Binding SaveQrImageCommand}">
+                                            <TextBlock Text="保存图片" />
                                         </Button>
-                                        <Button Classes="Basic" Margin="0,0,8,6" Command="{Binding CancelCommand}">
+                                        <Button Classes="Basic" Margin="0,0,0,6" Command="{Binding CancelCommand}">
                                             <TextBlock Text="取消" />
                                         </Button>
                                     </WrapPanel>

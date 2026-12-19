@@ -18,6 +18,7 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
 {
     private const string PresetKey = "0CoJUm6Qyw8W8jud";
     private const string IvText = "0102030405060708";
+    private const string EapiKey = "e82ckenh8dichen8";
     private const string Base62Alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
     private const string RsaModulusHex =
@@ -26,13 +27,45 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
     private const string DefaultUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+    private const string DesktopClientAppVer = "3.1.17.204416";
+    private const string DesktopClientUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.17.204416";
+
     private static readonly byte[] PresetKeyBytes = Encoding.ASCII.GetBytes(PresetKey);
     private static readonly byte[] IvBytes = Encoding.ASCII.GetBytes(IvText);
+    private static readonly byte[] EapiKeyBytes = Encoding.ASCII.GetBytes(EapiKey);
     private static readonly BigInteger RsaModulus = ParseUnsignedBigEndianHex(RsaModulusHex);
     private static readonly BigInteger RsaExponent = new(0x10001);
 
     public string Name => LocalRecPlatforms.Netease;
     public string DisplayName => LocalRecPlatforms.GetDisplayName(LocalRecPlatforms.Netease);
+
+    public static string EapiEncrypt(string apiPath, string payloadJson)
+    {
+        var digestInput = $"nobody{apiPath}use{payloadJson}md5forencrypt";
+        var digestHex = Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(digestInput)));
+        var plain = $"{apiPath}-36cd479b6b5-{payloadJson}-36cd479b6b5-{digestHex}";
+
+        using var aes = Aes.Create();
+        aes.Key = EapiKeyBytes;
+        aes.Mode = CipherMode.ECB;
+        aes.Padding = PaddingMode.PKCS7;
+        using var enc = aes.CreateEncryptor();
+        var plainBytes = Encoding.UTF8.GetBytes(plain);
+        var cipher = enc.TransformFinalBlock(plainBytes, 0, plainBytes.Length);
+        return Convert.ToHexString(cipher); // uppercase hex
+    }
+
+    public static string EapiDecrypt(byte[] cipherBytes)
+    {
+        using var aes = Aes.Create();
+        aes.Key = EapiKeyBytes;
+        aes.Mode = CipherMode.ECB;
+        aes.Padding = PaddingMode.PKCS7;
+        using var dec = aes.CreateDecryptor();
+        var plain = dec.TransformFinalBlock(cipherBytes, 0, cipherBytes.Length);
+        return Encoding.UTF8.GetString(plain);
+    }
 
     public static (string Params, string EncSecKey) WeapiEncrypt(string jsonText, string? fixedSecretKey = null)
     {
@@ -80,16 +113,18 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
         if (!hasOs)
             sb.Append("; os=pc");
         if (!hasAppver)
-            sb.Append("; appver=2.9.7");
+            sb.Append("; appver=8.9.70");
 
         return sb.ToString();
     }
 
     public async Task<QrLoginSession> CreateQrSessionAsync(CancellationToken ct = default)
     {
-        var (doc, _) = await WeapiPostAsync(
-            "https://music.163.com/weapi/login/qrcode/unikey",
-            "{\"type\":1}",
+        var deviceId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+        var (doc, _) = await EapiPostAsync(
+            "/api/login/qrcode/unikey",
+            "{\"type\":3}",
+            deviceId,
             cookie: null,
             ct);
 
@@ -109,17 +144,21 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
                 SessionId: unikey,
                 QrUrl: qrUrl,
                 QrImageBytes: pngBytes,
-                ExtraToken: unikey,
+                ExtraToken: deviceId,
                 CreatedAtUnix: DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         }
     }
 
     public async Task<QrPollResult> PollQrSessionAsync(QrLoginSession session, CancellationToken ct = default)
     {
-        var payload = $"{{\"key\":\"{EscapeJson(session.SessionId)}\",\"type\":1}}";
-        var (doc, setCookies) = await WeapiPostAsync(
-            "https://music.163.com/weapi/login/qrcode/client/login",
+        var deviceId = string.IsNullOrWhiteSpace(session.ExtraToken)
+            ? Convert.ToHexString(RandomNumberGenerator.GetBytes(16))
+            : session.ExtraToken;
+        var payload = $"{{\"key\":\"{EscapeJson(session.SessionId)}\",\"type\":3}}";
+        var (doc, setCookies) = await EapiPostAsync(
+            "/api/login/qrcode/client/login",
             payload,
+            deviceId,
             cookie: null,
             ct);
 
@@ -140,7 +179,11 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
                         ? "已扫码，请在手机上点击确认登录..."
                         : $"已扫码（{nickname}），请在手机上点击确认..."),
                 803 => await FinalizeQrLoginAsync(setCookies, nickname, ct),
-                _ => new QrPollResult(QrPollState.Error, string.IsNullOrWhiteSpace(msg) ? $"扫码状态异常 (code={code})" : msg)
+                _ => new QrPollResult(
+                    QrPollState.Error,
+                    string.IsNullOrWhiteSpace(msg)
+                        ? $"扫码状态异常 (code={code})，可点击刷新重试或改用「粘贴 Cookie」绑定。"
+                        : $"{msg}（若持续触发风控，可改用「粘贴 Cookie」绑定）")
             };
         }
     }
@@ -150,19 +193,24 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
         string fallbackNickname,
         CancellationToken ct)
     {
-        var parts = new List<string>();
+        var cookieMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var raw in setCookies)
         {
             var semi = raw.IndexOf(';');
             var kv = (semi >= 0 ? raw[..semi] : raw).Trim();
-            if (!string.IsNullOrEmpty(kv) && kv.Contains('='))
-                parts.Add(kv);
+            var eq = kv.IndexOf('=');
+            if (eq <= 0)
+                continue;
+            var key = kv[..eq].Trim();
+            var val = kv[(eq + 1)..].Trim();
+            if (!string.IsNullOrEmpty(key) && !string.IsNullOrEmpty(val))
+                cookieMap[key] = val;
         }
 
-        if (parts.Count == 0)
+        if (cookieMap.Count == 0)
             return new QrPollResult(QrPollState.Error, "登录成功但未收到 Cookie，请重试。");
 
-        var normalizedCookie = NormalizeCookieInput(string.Join("; ", parts));
+        var normalizedCookie = NormalizeCookieInput(string.Join("; ", cookieMap.Select(static kv => $"{kv.Key}={kv.Value}")));
         var verify = await VerifyCredentialAsync(normalizedCookie, ct);
         var accountName = verify.Ok && !string.IsNullOrWhiteSpace(verify.AccountName)
             ? verify.AccountName
@@ -352,22 +400,92 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
         }
     }
 
+    private async Task<(JsonDocument Doc, List<string> SetCookies)> EapiPostAsync(
+        string apiPath,
+        string innerJson,
+        string deviceId,
+        string? cookie,
+        CancellationToken ct)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var nowSec = now.ToUnixTimeSeconds();
+        var nowMs = now.ToUnixTimeMilliseconds();
+        var csrf = ExtractCsrfToken(cookie);
+        var requestId = $"{nowMs}_{Random.Shared.Next(1000, 9999)}";
+
+        var headerJson =
+            $"{{\"osver\":\"Microsoft-Windows-10-Professional-build-19045-64bit\",\"deviceId\":\"{EscapeJson(deviceId)}\",\"os\":\"pc\",\"appver\":\"{DesktopClientAppVer}\",\"versioncode\":\"140\",\"mobilename\":\"\",\"buildver\":\"{nowSec}\",\"resolution\":\"1920x1080\",\"__csrf\":\"{EscapeJson(csrf)}\",\"channel\":\"netease\",\"requestId\":\"{requestId}\"}}";
+
+        var trimmedInner = innerJson.Trim();
+        var mergedBody = trimmedInner.Length >= 2 && trimmedInner[0] == '{' && trimmedInner[^1] == '}'
+            ? (trimmedInner == "{}"
+                ? $"{{\"header\":\"{EscapeJson(headerJson)}\",\"e_r\":false}}"
+                : $"{trimmedInner[..^1]},\"header\":\"{EscapeJson(headerJson)}\",\"e_r\":false}}")
+            : $"{{\"header\":\"{EscapeJson(headerJson)}\",\"e_r\":false}}";
+
+        var encryptedParams = EapiEncrypt(apiPath, mergedBody);
+        var eapiPath = apiPath.StartsWith("/api/", StringComparison.Ordinal)
+            ? "/eapi/" + apiPath[5..]
+            : apiPath;
+        var fullUrl = $"https://interface.music.163.com{eapiPath}";
+
+        var fullCookie = string.IsNullOrWhiteSpace(cookie)
+            ? $"os=pc; appver={DesktopClientAppVer}; channel=netease; deviceId={deviceId}"
+            : $"{cookie.TrimEnd(';', ' ')}; os=pc; appver={DesktopClientAppVer}; channel=netease; deviceId={deviceId}";
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, fullUrl);
+        req.Headers.TryAddWithoutValidation("User-Agent", DesktopClientUserAgent);
+        req.Headers.TryAddWithoutValidation("Referer", "https://music.163.com/");
+        req.Headers.TryAddWithoutValidation("Cookie", fullCookie);
+        req.Content = new FormUrlEncodedContent(
+        [
+            new KeyValuePair<string, string>("params", encryptedParams)
+        ]);
+
+        var client = httpClientFactory();
+        using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+        resp.EnsureSuccessStatusCode();
+
+        var setCookies = resp.Headers.TryGetValues("Set-Cookie", out var vals)
+            ? vals.ToList()
+            : [];
+
+        var rawBytes = await resp.Content.ReadAsByteArrayAsync(ct);
+        var text = rawBytes.Length > 0 && rawBytes[0] == (byte)'{'
+            ? Encoding.UTF8.GetString(rawBytes)
+            : EapiDecrypt(rawBytes);
+
+        return (JsonDocument.Parse(text), setCookies);
+    }
+
     private async Task<(JsonDocument Doc, List<string> SetCookies)> WeapiPostAsync(
         string url,
         string payloadJson,
         string? cookie,
         CancellationToken ct)
     {
-        var (paramsVal, encSecKey) = WeapiEncrypt(payloadJson);
         var csrf = ExtractCsrfToken(cookie);
-        var fullUrl = string.IsNullOrEmpty(csrf) ? url : $"{url}?csrf_token={Uri.EscapeDataString(csrf)}";
+        var trimmed = payloadJson.Trim();
+        var payloadWithCsrf = trimmed.Contains("\"csrf_token\"", StringComparison.Ordinal)
+            ? trimmed
+            : trimmed == "{}"
+                ? $"{{\"csrf_token\":\"{EscapeJson(csrf)}\"}}"
+                : $"{trimmed[..^1]},\"csrf_token\":\"{EscapeJson(csrf)}\"}}";
+
+        var (paramsVal, encSecKey) = WeapiEncrypt(payloadWithCsrf);
+        var fullUrl = $"{url}?csrf_token={Uri.EscapeDataString(csrf)}";
+
+        var fullCookie = string.IsNullOrWhiteSpace(cookie)
+            ? "os=pc; appver=8.9.70"
+            : cookie.Contains("os=", StringComparison.OrdinalIgnoreCase)
+                ? cookie
+                : $"os=pc; appver=8.9.70; {cookie}";
 
         using var req = new HttpRequestMessage(HttpMethod.Post, fullUrl);
         req.Headers.TryAddWithoutValidation("User-Agent", DefaultUserAgent);
-        req.Headers.TryAddWithoutValidation("Referer", "https://music.163.com/");
+        req.Headers.TryAddWithoutValidation("Referer", "https://music.163.com");
         req.Headers.TryAddWithoutValidation("Origin", "https://music.163.com");
-        if (!string.IsNullOrWhiteSpace(cookie))
-            req.Headers.TryAddWithoutValidation("Cookie", cookie);
+        req.Headers.TryAddWithoutValidation("Cookie", fullCookie);
 
         req.Content = new FormUrlEncodedContent(
         [
