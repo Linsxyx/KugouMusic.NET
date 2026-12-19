@@ -172,6 +172,7 @@ internal sealed class PlaybackStateSnapshot
     public bool IsPlaying { get; init; }
     public bool IsPaused { get; init; }
     public bool IsShuffle { get; init; }
+    public bool IsRepeatOne { get; init; }
     public bool EnableSurround { get; init; }
     public AudioChannelMode AudioChannelMode { get; init; }
     public bool EnableSeamlessTransition { get; init; }
@@ -194,6 +195,7 @@ internal sealed class TerminalAppSettings
     public bool EnableSurround { get; set; }
     public bool EnableSeamlessTransition { get; set; }
     public bool Shuffle { get; set; }
+    public bool RepeatOne { get; set; }
     public TerminalLyricMode LyricMode { get; set; } = TerminalLyricMode.Translation;
     public TerminalImageMode ImageMode { get; set; } = TerminalImageMode.Auto;
     public TerminalThemeMode ThemeMode { get; set; } = TerminalThemeMode.Auto;

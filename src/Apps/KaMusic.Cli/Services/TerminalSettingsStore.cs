@@ -50,6 +50,11 @@ internal sealed class TerminalSettingsStore
                 settings.AudioChannelMode = AudioChannelMode.Auto;
             }
 
+            if (settings.RepeatOne && settings.Shuffle)
+            {
+                settings.Shuffle = false;
+            }
+
             settings.CustomDailyRecommendUrl = settings.CustomDailyRecommendUrl?.Trim() ?? string.Empty;
             settings.CustomDailyRecommendToken = settings.CustomDailyRecommendToken?.Trim() ?? string.Empty;
             settings.CustomDailyRecommendSource = CustomDailyRecommendClient.NormalizeSource(settings.CustomDailyRecommendSource);

@@ -24,7 +24,7 @@ internal enum LocalInputModalMode
 
 internal sealed class TerminalApp : IAsyncDisposable
 {
-    private const int SettingsHeaderItemCount = 9;
+    private const int SettingsHeaderItemCount = 10;
     private const int SeekStepSeconds = 10;
     private static int SettingsItemCount => SettingsHeaderItemCount + 10;
 
@@ -876,7 +876,15 @@ internal sealed class TerminalApp : IAsyncDisposable
 
                 break;
             case ConsoleKey.R:
-                await LoadPageAsync(_page, force: true);
+                if (key.KeyChar == 'R')
+                {
+                    _playback.ToggleRepeatOne();
+                }
+                else
+                {
+                    await LoadPageAsync(_page, force: true);
+                }
+
                 break;
             case ConsoleKey.U:
                 TriggerCheckOrApplyUpdate();
@@ -945,6 +953,9 @@ internal sealed class TerminalApp : IAsyncDisposable
                 break;
             case ConsoleKey.S:
                 _playback.ToggleShuffle();
+                break;
+            case ConsoleKey.R:
+                _playback.ToggleRepeatOne();
                 break;
             case ConsoleKey.T:
                 _playback.ToggleSeamlessTransition();
@@ -2824,15 +2835,18 @@ internal sealed class TerminalApp : IAsyncDisposable
                 _playback.ToggleShuffle();
                 break;
             case 5:
-                _playback.CycleLyricMode();
+                _playback.ToggleRepeatOne();
                 break;
             case 6:
-                CycleImageMode(direction);
+                _playback.CycleLyricMode();
                 break;
             case 7:
-                CycleThemeMode(direction);
+                CycleImageMode(direction);
                 break;
             case 8:
+                CycleThemeMode(direction);
+                break;
+            case 9:
                 TriggerCheckOrApplyUpdate();
                 break;
             default:

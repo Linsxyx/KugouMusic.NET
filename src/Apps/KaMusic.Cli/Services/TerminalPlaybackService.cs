@@ -228,7 +228,7 @@ internal sealed class TerminalPlaybackService : IDisposable
 
     public Task PlayNextAsync() => PlayNextInternalAsync(trackFinished: false);
 
-    private async Task PlayNextInternalAsync(bool trackFinished)
+    internal async Task PlayNextInternalAsync(bool trackFinished)
     {
         if (Volatile.Read(ref _disposeState) != 0)
         {
@@ -261,7 +261,15 @@ internal sealed class TerminalPlaybackService : IDisposable
                 return;
             }
 
-            _currentIndex = (_currentIndex + 1) % _queue.Count;
+            if (trackFinished && _settings.RepeatOne)
+            {
+                _currentIndex = Math.Clamp(_currentIndex, 0, _queue.Count - 1);
+            }
+            else
+            {
+                _currentIndex = (_currentIndex + 1) % _queue.Count;
+            }
+
             await PlayCurrentCoreAsync();
         }
         finally
@@ -481,6 +489,11 @@ internal sealed class TerminalPlaybackService : IDisposable
     public void ToggleShuffle()
     {
         _settings.Shuffle = !_settings.Shuffle;
+        if (_settings.Shuffle)
+        {
+            _settings.RepeatOne = false;
+        }
+
         ResetTransitionPipeline(cancelPreparedTrack: true);
         var current = CurrentSong;
         if (_settings.Shuffle && !_isPersonalFmQueue && current != null)
@@ -502,6 +515,34 @@ internal sealed class TerminalPlaybackService : IDisposable
             _currentIndex = _queue.IndexOf(current);
         }
 
+        StatusMessage = _settings.Shuffle ? "随机播放已开启" : "随机播放已关闭";
+        _settingsStore.Save(_settings);
+    }
+
+    public void ToggleRepeatOne()
+    {
+        _settings.RepeatOne = !_settings.RepeatOne;
+        ResetTransitionPipeline(cancelPreparedTrack: true);
+        if (_settings.RepeatOne && _settings.Shuffle)
+        {
+            _settings.Shuffle = false;
+            var current = CurrentSong;
+            if (!_isPersonalFmQueue && _queueDefaultOrder.Count == _queue.Count)
+            {
+                var index = ResolveSongIndex(_queueDefaultOrder, current);
+                if (index >= 0)
+                {
+                    _queue = _queueDefaultOrder.ToList();
+                    _currentIndex = index;
+                }
+            }
+            else if (current != null)
+            {
+                _currentIndex = _queue.IndexOf(current);
+            }
+        }
+
+        StatusMessage = _settings.RepeatOne ? "单曲循环已开启" : "单曲循环已关闭";
         _settingsStore.Save(_settings);
     }
 
@@ -603,6 +644,7 @@ internal sealed class TerminalPlaybackService : IDisposable
             IsPlaying = isPlaying,
             IsPaused = _player.IsPaused,
             IsShuffle = _settings.Shuffle,
+            IsRepeatOne = _settings.RepeatOne,
             EnableSurround = _settings.EnableSurround,
             AudioChannelMode = _settings.AudioChannelMode,
             EnableSeamlessTransition = _settings.EnableSeamlessTransition,
@@ -620,6 +662,8 @@ internal sealed class TerminalPlaybackService : IDisposable
         UpdateTransitionPipeline(snapshot);
         return snapshot;
     }
+
+    public bool IsRepeatOne => _settings.RepeatOne;
 
     public string MusicQuality => _settings.MusicQuality;
 
@@ -844,6 +888,7 @@ internal sealed class TerminalPlaybackService : IDisposable
     private void UpdateTransitionPipeline(PlaybackStateSnapshot snapshot)
     {
         if (!_settings.EnableSeamlessTransition ||
+            (_settings.RepeatOne && !_isPersonalFmQueue) ||
             _player.IsStopped ||
             _player.IsCrossfading ||
             _player.IsActiveLiveStream ||
@@ -1151,7 +1196,7 @@ internal sealed class TerminalPlaybackService : IDisposable
             return _personalFm.UpcomingSong;
         }
 
-        if (_queue.Count <= 1 || CurrentSong == null)
+        if (_settings.RepeatOne || _queue.Count <= 1 || CurrentSong == null)
         {
             return null;
         }

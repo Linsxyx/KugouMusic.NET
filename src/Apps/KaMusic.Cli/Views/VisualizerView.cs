@@ -219,7 +219,7 @@ internal sealed class VisualizerView
 
         DrawProgressLine(canvas, inner.X, inner.Y + 1, inner.W, snapshot.Position, snapshot.Duration, accent, theme);
         var hints =
-            $"Space {(snapshot.IsPlaying ? "暂停" : "播放")}   ←/→ 快退/快进   n/b 切歌   l 歌词({snapshot.LyricMode})   p 图片协议   i/Esc 返回";
+            $"Space {(snapshot.IsPlaying ? "暂停" : "播放")}   ←/→ 快退/快进   n/b 切歌   R 单曲({(snapshot.IsRepeatOne ? "开" : "关")})   l 歌词({snapshot.LyricMode})   p 图片协议   i/Esc 返回";
         canvas.TextAligned(inner, inner.Y + 2, hints, theme.MutedStyle, 1);
     }
 

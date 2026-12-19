@@ -537,7 +537,8 @@ internal static class WorkspaceViews
                 $"当前设备 {SimpleAudioPlayer.GetCurrentOutputDeviceSpeakerCount()} 声道 · 自动 / 耳机3D / 强制2.0 / 直出"),
             ("环绕音效", settings.EnableSurround ? "开启" : "关闭", "立体声空间增强"),
             ("智能无缝过渡", settings.EnableSeamlessTransition ? "开启" : "关闭", "自动分析拍点与交叉混音"),
-            ("随机播放", settings.Shuffle ? "开启" : "关闭", "快捷键 s"),
+            ("随机播放", settings.Shuffle ? "开启" : "关闭", "快捷键 s（与单曲循环互斥）"),
+            ("单曲循环", settings.RepeatOne ? "开启" : "关闭", "快捷键 R（与随机播放互斥）"),
             ("歌词显示模式", settings.LyricMode.ToString(), "原文 / 翻译 / 罗马音 / 组合（快捷键 l）"),
             ("终端图片协议",
                 settings.ImageMode == TerminalImageMode.Auto
@@ -683,8 +684,9 @@ internal static class WorkspaceViews
             canvas.Text(inner.X, inner.Bottom - 2,
                 $"音质 {quality}  音量 {(int)Math.Round(snapshot.Volume * 100)}%  队列 {snapshot.Queue.Count}",
                 theme.MutedStyle, inner.W);
+            var playMode = snapshot.IsRepeatOne ? "单曲循环" : snapshot.IsShuffle ? "随机" : "顺序";
             var flags =
-                $"随机 {(snapshot.IsShuffle ? "开" : "关")} · 环绕 {(snapshot.EnableSurround ? "开" : "关")} · 过渡 {(snapshot.EnableSeamlessTransition ? "开" : "关")}";
+                $"模式 {playMode} · 环绕 {(snapshot.EnableSurround ? "开" : "关")} · 过渡 {(snapshot.EnableSeamlessTransition ? "开" : "关")}";
             canvas.Text(inner.X, inner.Bottom - 1, flags, theme.FaintStyle, inner.W);
         }
     }
@@ -705,7 +707,11 @@ internal static class WorkspaceViews
             return;
         }
 
-        var stateIcon = snapshot.IsPlaying ? "▶ 播放" : snapshot.IsPaused ? "⏸ 暂停" : "⏹ 停止";
+        var stateIcon = snapshot.IsPlaying
+            ? (snapshot.IsRepeatOne ? "▶ 单曲" : "▶ 播放")
+            : snapshot.IsPaused
+                ? (snapshot.IsRepeatOne ? "⏸ 单曲" : "⏸ 暂停")
+                : "⏹ 停止";
         var stateColor = snapshot.IsPlaying ? theme.Playing : snapshot.IsPaused ? theme.Warning : theme.Muted;
         var songText = snapshot.CurrentSong == null
             ? "未选择曲目"
@@ -834,7 +840,7 @@ internal static class WorkspaceViews
             ("t / l", "智能过渡 / 歌词模式切换"),
             ("F5 / F6 / L", "扫码登录 / 短信登录 / 退出登录"),
             ("u / U", "检查 npm 更新 / 发现新版本时一键更新重启"),
-            ("/   r   q", "搜索 / 刷新当前页 / 退出程序")
+            ("/   r / R   q", "搜索 / 刷新当前页 · 单曲循环 / 退出程序")
         ];
 
         var inner = modal.Inset(3, 2);
