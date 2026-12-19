@@ -41,6 +41,9 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+#if KUGOU_MACOS
+        InitializeMacApplicationMenu();
+#endif
 #if DEBUG
         this.AttachDeveloperTools();
 #endif
@@ -108,6 +111,7 @@ public partial class App : Application
                 if (activatableLifetime != null)
                     activatableLifetime.Activated += OnApplicationActivated;
 
+                AttachMacApplicationMenuHandlers(vm, mainWindowService);
 #endif
                 desktop.ShutdownRequested += (_, _) => mainWindow.CanClose = true;
 
@@ -115,6 +119,7 @@ public partial class App : Application
                 desktop.Exit += (s, e) =>
                 {
 #if KUGOU_MACOS
+                    DetachMacApplicationMenuHandlers();
                     if (activatableLifetime != null)
                         activatableLifetime.Activated -= OnApplicationActivated;
 #endif

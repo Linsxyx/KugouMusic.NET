@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="KugouAvaloniaPlayer.App"
+             Name="KA Music"
              xmlns:local="using:KugouAvaloniaPlayer"
              xmlns:vela="using:Vela.Avalonia"
              xmlns:velaGlass="using:Vela.Avalonia.Glass"

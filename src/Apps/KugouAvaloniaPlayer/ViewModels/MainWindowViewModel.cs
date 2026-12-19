@@ -707,6 +707,25 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         NavigateToPage(_settingViewModel);
     }
 
+    public void OpenSettings(string? section = null)
+    {
+        if (!string.IsNullOrWhiteSpace(section))
+        {
+            _settingViewModel.SwitchSettingsSectionCommand.Execute(section);
+        }
+        else if (string.Equals(_settingViewModel.SelectedSettingsSection, "about", StringComparison.Ordinal))
+        {
+            _settingViewModel.SwitchSettingsSectionCommand.Execute("appearance");
+        }
+
+        NowPlaying.CloseCommand.Execute(null);
+
+        if (IsLoggedIn)
+            _ = _settingViewModel.LoadUserInfoAsync();
+
+        NavigateToPage(_settingViewModel);
+    }
+
     [RelayCommand]
     private void RequestWindowToggleFullScreen()
     {

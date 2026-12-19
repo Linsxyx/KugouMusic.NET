@@ -63,14 +63,19 @@ internal sealed class Program
             .LogToTrace();
 
 #if KUGOU_MACOS
-        builder = builder.With(new AvaloniaNativePlatformOptions
-        {
-            RenderingMode =
-            [
-                AvaloniaNativeRenderingMode.OpenGl,
-                AvaloniaNativeRenderingMode.Software,
-            ],
-        });
+        builder = builder
+            .With(new AvaloniaNativePlatformOptions
+            {
+                RenderingMode =
+                [
+                    AvaloniaNativeRenderingMode.OpenGl,
+                    AvaloniaNativeRenderingMode.Software,
+                ],
+            })
+            .With(new MacOSPlatformOptions
+            {
+                DisableDefaultApplicationMenuItems = true,
+            });
 #elif KUGOU_WINDOWS
         builder = builder.With(new Win32PlatformOptions
         {
