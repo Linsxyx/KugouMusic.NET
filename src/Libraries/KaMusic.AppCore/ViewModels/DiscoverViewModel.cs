@@ -740,9 +740,13 @@ public partial class DiscoverViewModel : PageViewModelBase
     private static SongItem MapTopCardSong(TopCardSong item)
     {
         var singers = ResolveTopCardSingers(item);
-        var singerText = singers.Count > 0
+        var singerText = singers.Count > 1
             ? string.Join("、", singers.AsValueEnumerable().Select(singer => singer.Name).ToArray())
-            : string.IsNullOrWhiteSpace(item.SingerName) ? "未知" : item.SingerName;
+            : !string.IsNullOrWhiteSpace(item.SingerName)
+                ? item.SingerName
+                : singers.Count > 0
+                    ? singers[0].Name
+                    : "未知";
 
         return new SongItem
         {
@@ -765,7 +769,8 @@ public partial class DiscoverViewModel : PageViewModelBase
     {
         return item.Singers
             .AsValueEnumerable()
-            .Where(singer => singer.Id > 0 && !string.IsNullOrWhiteSpace(singer.Name))
+            .Where(singer => !string.IsNullOrWhiteSpace(singer.Name))
+            .Select(singer => singer.Id > 0 ? singer : singer with { Id = -1 })
             .ToList();
     }
 

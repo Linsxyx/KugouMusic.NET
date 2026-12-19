@@ -10,7 +10,6 @@ using AvaloniaLyrics;
 using KaMusic.Mobile.Controls.Extended;
 using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.Services;
-using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
@@ -413,17 +412,10 @@ public partial class MobileNowPlayingView : UserControl
         if (DataContext is not NowPlayingViewModel model || model.Player.CurrentPlayingSong is not { } song)
             return;
 
-        if (song.Singers.Count > 1)
-        {
-            Sheets?.ShowActionSheet(song.Singers.Select(singer => new VelaActionSheetItem
-            {
-                Title = singer.Name, OnClick = () => model.ViewSingerCommand.Execute(singer)
-            }), Header("查看歌手"));
-        }
-        else if (song.Singers.Count > 0 || !string.IsNullOrWhiteSpace(song.Singer))
-        {
-            model.ViewSingerCommand.Execute(song.Singers.FirstOrDefault() ?? new SingerLite { Id = -1, Name = song.Singer });
-        }
+        if (this.FindAncestorOfType<MobileMainView>()?.Shell.SongInteractions is { } interactions)
+            interactions.OpenSinger(song, singer => model.ViewSingerCommand.Execute(singer));
+        else if (MobileSongInteractionService.ResolveSingers(song) is [var only, ..])
+            model.ViewSingerCommand.Execute(only);
     }
 
     private void OnAudioEffectsClick(object? sender, RoutedEventArgs e)

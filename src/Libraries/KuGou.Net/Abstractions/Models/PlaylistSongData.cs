@@ -131,7 +131,7 @@ public record SingerLite : KgBaseModel
     public string SingerPic
     {
         get;
-        set => field = value.Replace("{size}", "400");
+        set => field = value?.Replace("{size}", "400") ?? "";
     } = "";
 }
 
