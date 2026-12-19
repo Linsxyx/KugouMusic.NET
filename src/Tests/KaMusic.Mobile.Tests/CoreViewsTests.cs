@@ -954,27 +954,34 @@ public sealed class CoreViewsTests
     }
 
     [AvaloniaFact]
-    public void LibraryKeepsLikedSeparateFromCreatedAndCollected()
+    public void LibraryKeepsLikedSeparateFromCreatedCollectedAndAlbums()
     {
         using var host = new Host();
         var shell = host.Shell;
         var created = new PlaylistItem { Name = "自建", Type = PlaylistType.Online };
         var collected = new PlaylistItem { Name = "收藏", Type = PlaylistType.Online, UserPlaylistType = 1 };
+        var album = new PlaylistItem { Name = "叶惠美", Type = PlaylistType.Album, Count = 11 };
         var liked = new PlaylistItem { Name = "我喜欢", IsLikePlaylist = true };
-        shell.Library.Items.AddRange([created, collected, liked]);
+        shell.Library.Items.AddRange([created, collected, album, liked]);
         shell.SelectedTabIndex = 2;
         var view = host.Check<MobileLibraryView>(shell.Library);
         Assert.Same(liked, view.FindControl<Button>("Liked")!.CommandParameter);
         var list = view.FindControl<ItemsControl>("Playlists")!;
         Assert.Same(created, Assert.Single(list.Items));
-        host.Tap(view.FindControl<VelaSegmentedControl>("LibraryTabs")!.ContainerFromIndex(1)!);
+        var tabs = view.FindControl<VelaSegmentedControl>("LibraryTabs")!;
+        host.Tap(tabs.ContainerFromIndex(1)!);
         Assert.Same(collected, Assert.Single(list.Items));
+        host.Tap(tabs.ContainerFromIndex(2)!);
+        Assert.Same(album, Assert.Single(list.Items));
+        shell.Library.Items.Remove(album);
+        Assert.Empty(list.Items);
+        host.Tap(tabs.ContainerFromIndex(1)!);
         shell.Library.Items.Remove(collected);
         Assert.Empty(list.Items);
     }
 
     [AvaloniaFact]
-    public void LibraryUsesCoverGridCompactRowsAndLiveSourceShortcuts()
+    public async Task LibraryUsesCoverGridCompactRowsAndLiveSourceBentoCards()
     {
         using var host = new Host();
         var shell = host.Shell;
@@ -982,14 +989,27 @@ public sealed class CoreViewsTests
         shell.Library.Items.AddRange([liked, new PlaylistItem { Name = "自建", Type = PlaylistType.Online, Count = 3 }]);
         shell.SelectedTabIndex = 2;
         var page = host.Check<MobileLibraryView>(shell.Library);
+        if (shell.Profile.LocalMusic.LoadLocalLibraryCommand.ExecutionTask is { } loadLocal)
+            await loadLocal;
+        shell.Profile.LocalMusic.TotalTrackCount = 126;
+        shell.Profile.LocalMusic.FolderPlaylistCount = 3;
+        shell.Profile.LocalMusic.JellyfinPlaylistCount = 1;
+        host.Layout();
         Button Named(string name) => Assert.Single(host.Visible<Button>(), b => AutomationProperties.GetName(b) == name);
         Assert.Same(shell.Library.ImportExternalPlaylistCommand, Named("导入歌单").Command);
         shell.Library.IsImportingExternalPlaylist = true;
         Assert.False(Named("导入歌单").IsEffectivelyEnabled);
         Assert.Same(shell.Library.ShowCreatePlaylistDialogCommand, Named("新建歌单").Command);
-        Assert.Same(shell.Profile.OpenLocalMusicCommand, Named("本地与 Jellyfin").Command);
-        Assert.Same(shell.Profile.OpenCloudCommand, Named("我的云盘").Command);
-        Assert.Equal(56, Named("我的云盘").Bounds.Height);
+        var localCard = Named("本地媒体");
+        var cloudCard = Named("音乐云盘");
+        Assert.Same(shell.Profile.OpenLocalMusicCommand, localCard.Command);
+        Assert.Same(shell.Profile.OpenCloudCommand, cloudCard.Command);
+        Assert.True(localCard.Bounds.Height >= 80);
+        Assert.Equal(localCard.Bounds.Height, cloudCard.Bounds.Height, 1);
+        Assert.Equal("本地 3 · Jellyfin 1", page.GetControl<TextBlock>("LocalBreakdown").Text);
+        shell.Profile.LocalMusic.FolderPlaylistCount = 0;
+        shell.Profile.LocalMusic.JellyfinPlaylistCount = 2;
+        Assert.Equal("Jellyfin 2 个歌单", page.GetControl<TextBlock>("LocalBreakdown").Text);
         Assert.Equal(44, Named("播放我喜欢的音乐").Bounds.Width);
         liked.Count = 19;
         Assert.Equal("19 首歌曲", page.GetControl<TextBlock>("LikedCount").Text);
@@ -1007,7 +1027,7 @@ public sealed class CoreViewsTests
         shell.Profile.IsLoggedIn = true;
         host.Layout();
         Assert.Same(shell.Library.ShowCreatePlaylistDialogCommand, Assert.Single(host.Visible<Button>(), b => b.Content is "新建歌单").Command);
-        host.Tap(page.GetControl<VelaSegmentedControl>("LibraryTabs").ContainerFromIndex(1)!);
+        host.Tap(page.GetControl<VelaSegmentedControl>("LibraryTabs").ContainerFromIndex(2)!);
         host.Tap(Assert.Single(host.Visible<Button>(), b => b.Content is "去发现好歌"));
         Assert.Equal(0, shell.SelectedTabIndex);
     }

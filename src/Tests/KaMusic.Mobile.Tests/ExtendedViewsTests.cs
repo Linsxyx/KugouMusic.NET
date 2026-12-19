@@ -32,30 +32,65 @@ namespace KaMusic.Mobile.Tests;
 public sealed class ExtendedViewsTests
 {
     [AvaloniaFact]
-    public void QuickBarKeepsFourAccessibleShortcutsInOneRow()
+    public void ProfileBentoCardsShowFootprintAudioStudioAndAccentSwatches()
     {
         using var host = new Host();
-        var bar = host.Find<MobileProfileView>().GetControl<Border>("QuickBar");
-        var buttons = Assert.IsType<Grid>(bar.Child).Children.Cast<Button>().ToArray();
-        Assert.InRange(bar.Bounds.Height, 86, 92);
-        Assert.Equal(["播放历史与统计", "均衡器与音效", "音乐云盘", "本地与 Jellyfin"], buttons.Select(AutomationProperties.GetName));
-        Assert.Equal(["听歌足迹", "均衡音效", "音乐云盘", "本地音乐"], buttons.Select(button =>
-            button.GetVisualDescendants().OfType<TextBlock>().First().Text));
-        Assert.All(buttons, button =>
-        {
-            Assert.Equal(buttons[0].Bounds.Y, button.Bounds.Y);
-            Assert.InRange(button.Bounds.Width, 86, 89);
-            var disc = Assert.Single(button.GetVisualDescendants().OfType<Border>(), b => b.Classes.Contains("disc"));
-            Assert.Equal(new Size(38, 38), disc.Bounds.Size);
-            var status = Assert.Single(button.GetVisualDescendants().OfType<TextBlock>(),
-                text => text.IsEffectivelyVisible && text.Classes.Contains("byline"));
-            Assert.Equal(11, status.FontSize);
-            Assert.Equal(Avalonia.Media.TextWrapping.NoWrap, status.TextWrapping);
-        });
+        var profile = host.Profile;
+        var page = host.Find<MobileProfileView>();
+        var footprint = page.GetControl<Border>("FootprintCard");
+        var studio = page.GetControl<Button>("AudioStudioButton");
+        var eqViz = page.GetControl<KaMusic.Mobile.Controls.Extended.MiniEqVisualizer>("EqVisualizer");
+        var heatmap = page.GetControl<KaMusic.Mobile.Controls.Extended.MiniListeningHeatmap>("FootprintHeatmap");
+
+        Assert.True(footprint.IsEffectivelyVisible);
+        Assert.True(studio.IsEffectivelyVisible);
+        Assert.Equal("均衡器与音效", AutomationProperties.GetName(studio));
+        Assert.False(heatmap.IsEffectivelyVisible);
+
+        var today = DateTime.Today;
+        profile.History.ListenedMetric = new("实听时长", 18.7, " 小时", 1, "+12%", HistoryDeltaTone.Success, "收听");
+        profile.History.PlaysMetric = new("播放次数", 236, " 次", 0, null, HistoryDeltaTone.Neutral, "次数");
+        profile.History.SongsMetric = new("听过的歌", 94, " 首", 0, null, HistoryDeltaTone.Neutral, "曲目");
+        profile.History.PeakHourText = "最常在 22:00 听歌";
+        profile.History.HeatmapEntries = [new(today.AddDays(-2), 25), new(today.AddDays(-1), 40), new(today, 65)];
+        profile.History.VisibleTopArtists =
+        [
+            new(1, 101, "周杰伦", null, "42 次", 1.0),
+            new(2, 102, "陈奕迅", null, "31 次", 0.74),
+            new(3, 103, "孙燕姿", null, "22 次", 0.52),
+            new(4, 104, "林俊杰", null, "15 次", 0.36)
+        ];
+        profile.History.HasData = true;
+        host.Layout();
+
+        Assert.True(heatmap.IsEffectivelyVisible);
+        Assert.Equal("本机近30天 · 最常在 22:00 听歌", page.GetControl<TextBlock>("FootprintSubtitle").Text);
+        var topArtists = page.GetControl<ItemsControl>("TopArtists");
+        Assert.Equal(3, topArtists.ItemCount);
+        Assert.Equal(["周杰伦", "陈奕迅", "孙燕姿"], topArtists.Items.Cast<HistoryArtistRow>().Select(a => a.Name));
+
+        var prevRevision = eqViz.Revision;
+        profile.Equalizer.SelectedPreset = "流行";
+        host.Layout();
+        Assert.True(eqViz.Revision > prevRevision);
+        Assert.True(eqViz.IsEqActive);
+
+        var scroll = page.GetControl<ScrollViewer>("TabScroll");
+        scroll.ScrollToEnd();
+        host.Layout();
+        var swatches = page.GetControl<ItemsControl>("AccentSwatches").GetVisualDescendants().OfType<Button>().ToArray();
+        Assert.Equal(profile.Settings.AccentOptions.Length, swatches.Length);
+        var greenSwatch = Assert.Single(swatches, b => AutomationProperties.GetName(b) == "薄荷绿");
+        host.Tap(greenSwatch);
+        Assert.Equal(VelaAccent.Green, profile.Settings.SelectedAccent.Accent);
+        Assert.Equal(VelaAccent.Green, host.App.Styles.OfType<VelaTheme>().Single().Accent);
+        Assert.Contains("selected", greenSwatch.Classes);
+        using var frame = host.Render();
+        Assert.Equal(new PixelSize(393, 852), frame.PixelSize);
     }
 
     [AvaloniaFact]
-    public void GuestProfileHasOneShortcutPerFeatureAndOpensAllFiveDetails()
+    public void GuestProfileOwnsIdentityFootprintAudioAndSettingsWithoutDuplicatingLibrarySources()
     {
         using var host = new Host();
         var profile = host.Profile;
@@ -89,17 +124,23 @@ public sealed class ExtendedViewsTests
         Assert.Equal(new PixelSize(393, 852), guestFrame.PixelSize);
 
         var buttons = page.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToList();
-        (Control Target, PageViewModelBase Model, Type Page)[] cases =
+        Assert.DoesNotContain(buttons, b => b.Command == profile.OpenCloudCommand || b.Command == profile.OpenLocalMusicCommand);
+
+        (Control Target, PageViewModelBase Model, Type Page, bool ScrollToEnd)[] cases =
         [
-            (Assert.Single(buttons, b => b.Command == profile.OpenHistoryCommand), profile.History, typeof(MobileHistoryView)),
-            (Assert.Single(buttons, b => b.Command == profile.OpenEqualizerCommand), profile.Equalizer, typeof(MobileEqSettingsView)),
-            (Assert.Single(buttons, b => b.Command == profile.OpenCloudCommand), profile.Cloud, typeof(MobileUserCloudView)),
-            (Assert.Single(buttons, b => b.Command == profile.OpenLocalMusicCommand), profile.LocalMusic, typeof(MobileLocalMusicView)),
-            (rows[1], profile.Settings, typeof(MobileSettingsView))
+            (page.GetControl<Button>("OpenFootprint"), profile.History, typeof(MobileHistoryView), false),
+            (page.GetControl<Button>("AudioStudioButton"), profile.Equalizer, typeof(MobileEqSettingsView), false),
+            (rows[1], profile.Settings, typeof(MobileSettingsView), true)
         ];
 
-        foreach (var (target, model, type) in cases)
+        var scroll = page.GetControl<ScrollViewer>("TabScroll");
+        foreach (var (target, model, type, scrollToEnd) in cases)
         {
+            if (scrollToEnd)
+            {
+                scroll.ScrollToEnd();
+                host.Layout();
+            }
             host.Tap(target);
             Assert.Same(model, host.Shell.Navigation.CurrentPage);
             var view = Assert.Single(host.View.GetVisualDescendants().OfType<UserControl>(), item => item.GetType() == type);
@@ -120,6 +161,9 @@ public sealed class ExtendedViewsTests
         using var host = new Host();
         var profile = host.Profile;
         var page = host.Find<MobileProfileView>();
+        var scroll = page.GetControl<ScrollViewer>("TabScroll");
+        scroll.ScrollToEnd();
+        host.Layout();
         var theme = Assert.Single(page.GetVisualDescendants().OfType<VelaSegmentedControl>());
         var items = theme.GetVisualDescendants().OfType<VelaSegmentedItem>().ToArray();
         Assert.Equal(profile.Settings.ThemeOptions, items.Select(item => item.Content));
@@ -137,6 +181,8 @@ public sealed class ExtendedViewsTests
         var rows = page.GetVisualDescendants().OfType<VelaSettingsRow>().ToArray();
         profile.Settings.Player.MusicQuality = AudioQuality.High;
         Assert.Equal("高品", rows[1].Description);
+        scroll.ScrollToEnd();
+        host.Layout();
         host.Tap(rows[2]);
         Assert.False(string.IsNullOrWhiteSpace(profile.Settings.UpdateMessage));
     }

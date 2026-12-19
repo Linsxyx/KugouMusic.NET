@@ -40,6 +40,17 @@ public sealed partial class MobileProfileViewModel(
         .Select(row => row.Song)
         .ToArray();
 
+    internal HistoryArtistRow[] GetTopArtistsPreview() => History.VisibleTopArtists
+        .Take(3)
+        .ToArray();
+
+    [RelayCommand]
+    private void SelectAccent(AccentOption? option)
+    {
+        if (option is not null)
+            Settings.SelectedAccent = option;
+    }
+
     // The tab deck keeps views alive. Only the foreground page should drive history refreshes.
     internal void UpdateHistoryActivity()
     {
