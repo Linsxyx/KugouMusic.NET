@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <Compile Include="../../Apps/KugouAvaloniaPlayer/Services/DesktopLyric/WaylandLyricProtocol.cs" Link="Lyrics/WaylandLyricProtocol.cs" />
+    <Compile Include="../../Apps/KugouAvaloniaPlayer/ViewModels/ReleaseNoteItemViewModel.cs" Link="ReleaseNotes/ReleaseNoteItemViewModel.cs" />
     <Compile Include="../../Apps/KaMusic.Cli/Services/TerminalSessionPersistence.cs" Link="Session/TerminalSessionPersistence.cs" />
     <!-- 歌单分页与播放队列顺序的纯逻辑（不依赖网络/音频）。 -->
     <Compile Include="../../Apps/KaMusic.Cli/Services/TerminalPlaylistPaging.cs" Link="Playlist/TerminalPlaylistPaging.cs" />

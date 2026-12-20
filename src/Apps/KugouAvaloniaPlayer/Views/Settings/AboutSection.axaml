@@ -55,28 +55,139 @@
 
         <Grid Classes="GroupHeader" ColumnDefinitions="*,Auto">
             <TextBlock Classes="GroupHeader" Text="更新日志" />
-            <Button Grid.Column="1" Classes="Basic" Command="{Binding RefreshReleaseNotesCommand}" IsEnabled="{Binding !IsLoadingReleaseNotes}">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <PathIcon Data="{x:Static kc:KugouIcons.Refresh}" Width="12" Height="12" />
-                    <TextBlock Text="刷新" FontSize="12" />
-                </StackPanel>
-            </Button>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom" Margin="0,0,0,2">
+                <Button Classes="Basic" MinHeight="28" Padding="10,4" Command="{Binding OpenAllReleasesCommand}" Cursor="Hand" ToolTip.Tip="在 GitHub 查看所有发布版本">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <PathIcon Data="{x:Static kc:KugouIcons.Link}" Width="12" Height="12" />
+                        <TextBlock Text="全部版本" FontSize="12" />
+                    </StackPanel>
+                </Button>
+                <Button Classes="Basic" MinHeight="28" Padding="10,4" Command="{Binding RefreshReleaseNotesCommand}" IsEnabled="{Binding !IsLoadingReleaseNotes}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="{x:Static kc:KugouIcons.Refresh}" Width="12" Height="12" />
+                        <TextBlock Text="刷新" FontSize="12" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
         </Grid>
         <TextBlock Classes="RowHint" Text="{Binding ReleaseNotesStatus}" IsVisible="{Binding IsReleaseNotesStatusVisible}" Margin="4,0,0,10" />
-        <ItemsControl ItemsSource="{Binding RecentReleaseNotes}">
+        <ItemsControl ItemsSource="{Binding RecentReleaseNotes}" IsVisible="{Binding HasReleaseNotes}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate><localControls:SettingsCard /></ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="vm:ReleaseNoteItemViewModel">
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="16,14">
-                        <Ellipse Width="8" Height="8" Margin="0,6,0,0" VerticalAlignment="Top" Fill="{DynamicResource VelaAccentBrush}" />
-                        <StackPanel Grid.Column="1" Spacing="6">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="18,16">
+                        <Ellipse Classes="ReleaseTimelineDot" Classes.active="{Binding IsHighlightedNode}" />
+                        <StackPanel Grid.Column="1" Spacing="10">
                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                                <TextBlock Text="{Binding Title}" FontSize="{StaticResource VelaTextSm}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Column="1" Text="{Binding PublishedAt}" FontSize="{StaticResource VelaTextXs}" VerticalAlignment="Center" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,8,0"
+                                               TextWrapping="Wrap" />
+                                    <Border Classes="ReleaseBadge latest" IsVisible="{Binding IsLatest}" Margin="0,0,6,0">
+                                        <TextBlock Text="最新" />
+                                    </Border>
+                                    <Border Classes="ReleaseBadge current" IsVisible="{Binding IsCurrentVersion}" Margin="0,0,6,0">
+                                        <TextBlock Text="当前版本" />
+                                    </Border>
+                                    <Border Classes="ReleaseBadge prerelease" IsVisible="{Binding IsPrerelease}" Margin="0,0,6,0">
+                                        <TextBlock Text="预览版" />
+                                    </Border>
+                                </WrapPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding PublishedAt}"
+                                               FontSize="{StaticResource VelaTextXs}"
+                                               FontFeatures="+tnum"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource VelaTextMutedBrush}" />
+                                    <Button Classes="ReleaseLink subtle"
+                                            IsVisible="{Binding HasUrl}"
+                                            Command="{Binding OpenReleaseCommand}"
+                                            ToolTip.Tip="在 GitHub 查看此版本详情">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <PathIcon Data="{x:Static kc:KugouIcons.Link}" Width="12" Height="12" />
+                                            <TextBlock Text="详情" />
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
                             </Grid>
-                            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontSize="{StaticResource VelaTextXs}" LineHeight="19" Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+
+                            <TextBlock Text="{Binding Summary}"
+                                       IsVisible="{Binding !HasStructuredGroups}"
+                                       TextWrapping="Wrap"
+                                       FontSize="{StaticResource VelaTextXs}"
+                                       LineHeight="20"
+                                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+
+                            <ItemsControl ItemsSource="{Binding VisibleGroups}" IsVisible="{Binding HasStructuredGroups}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="10" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:ReleaseNoteGroupViewModel">
+                                        <StackPanel Spacing="6">
+                                            <Border Classes="ReleaseGroupTag"
+                                                    Classes.highlight="{Binding IsHighlight}"
+                                                    Classes.breaking="{Binding IsBreaking}"
+                                                    Classes.feature="{Binding IsFeature}"
+                                                    Classes.fix="{Binding IsFix}"
+                                                    Classes.improvement="{Binding IsImprovement}"
+                                                    IsVisible="{Binding ShowHeader}">
+                                                <TextBlock Text="{Binding Title}" />
+                                            </Border>
+                                            <ItemsControl ItemsSource="{Binding Items}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Spacing="4" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="x:String">
+                                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                                            <Ellipse Width="4"
+                                                                     Height="4"
+                                                                     Margin="3,8,0,0"
+                                                                     VerticalAlignment="Top"
+                                                                     Fill="{DynamicResource VelaTextMutedBrush}" />
+                                                            <TextBlock Grid.Column="1"
+                                                                       Text="{Binding .}"
+                                                                       TextWrapping="Wrap"
+                                                                       FontSize="{StaticResource VelaTextXs}"
+                                                                       LineHeight="20"
+                                                                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <WrapPanel Orientation="Horizontal" Margin="-6,0,0,0" IsVisible="{Binding HasFooterRow}">
+                                <Button Classes="ReleaseLink"
+                                        IsVisible="{Binding CanToggleExpand}"
+                                        Command="{Binding ToggleExpandCommand}"
+                                        Content="{Binding ExpandToggleText}"
+                                        Margin="0,0,8,0" />
+                                <Button Classes="ReleaseLink subtle"
+                                        IsVisible="{Binding HasCompareUrl}"
+                                        Command="{Binding OpenCompareCommand}"
+                                        Content="完整变更对比"
+                                        Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding ContributorsDisplay}"
+                                           IsVisible="{Binding HasContributors}"
+                                           FontSize="{StaticResource VelaTextXs}"
+                                           VerticalAlignment="Center"
+                                           Margin="6,0,0,0"
+                                           Foreground="{DynamicResource VelaTextMutedBrush}" />
+                            </WrapPanel>
                         </StackPanel>
                     </Grid>
                 </DataTemplate>

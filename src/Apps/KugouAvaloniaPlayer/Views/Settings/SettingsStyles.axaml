@@ -173,6 +173,114 @@
         <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
     </Style>
 
+    <!-- Release timeline visual language -->
+    <Style Selector="Ellipse.ReleaseTimelineDot">
+        <Setter Property="Width" Value="8" />
+        <Setter Property="Height" Value="8" />
+        <Setter Property="Margin" Value="0,7,0,0" />
+        <Setter Property="VerticalAlignment" Value="Top" />
+        <Setter Property="Fill" Value="{DynamicResource VelaBorderStrongBrush}" />
+    </Style>
+    <Style Selector="Ellipse.ReleaseTimelineDot.active">
+        <Setter Property="Width" Value="9" />
+        <Setter Property="Height" Value="9" />
+        <Setter Property="Margin" Value="0,6,0,0" />
+        <Setter Property="Fill" Value="{DynamicResource VelaAccentBrush}" />
+    </Style>
+
+    <Style Selector="Border.ReleaseBadge">
+        <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+        <Setter Property="Padding" Value="7,2" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseBadge > TextBlock">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseBadge.latest">
+        <Setter Property="Background" Value="{DynamicResource VelaSuccessSubtleBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseBadge.latest > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource VelaSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseBadge.current">
+        <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseBadge.current > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseBadge.prerelease">
+        <Setter Property="Background" Value="{DynamicResource VelaWarningSubtleBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseBadge.prerelease > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource VelaWarningBrush}" />
+    </Style>
+
+    <Style Selector="Border.ReleaseGroupTag">
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="7,2" />
+        <Setter Property="HorizontalAlignment" Value="Left" />
+        <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag > TextBlock">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.highlight">
+        <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.highlight > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.breaking">
+        <Setter Property="Background" Value="{DynamicResource VelaDangerSubtleBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.breaking > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource VelaDangerBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.feature">
+        <Setter Property="Background" Value="{DynamicResource VelaSuccessSubtleBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.feature > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource VelaSuccessBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.fix">
+        <Setter Property="Background" Value="{DynamicResource VelaWarningSubtleBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.fix > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource VelaWarningBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.improvement">
+        <Setter Property="Background" Value="{DynamicResource VelaInfoSubtleBrush}" />
+    </Style>
+    <Style Selector="Border.ReleaseGroupTag.improvement > TextBlock">
+        <Setter Property="Foreground" Value="{DynamicResource VelaInfoBrush}" />
+    </Style>
+
+    <Style Selector="Button.ReleaseLink">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="6,3" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+        <Setter Property="FontSize" Value="{StaticResource VelaTextXs}" />
+    </Style>
+    <Style Selector="Button.ReleaseLink:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
+    </Style>
+    <Style Selector="Button.ReleaseLink.subtle">
+        <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+    </Style>
+    <Style Selector="Button.ReleaseLink.subtle:pointerover /template/ ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+    </Style>
+
     <Style Selector="ComboBox.SettingsCategoryPicker">
         <Setter Property="FontWeight" Value="Normal" />
     </Style>

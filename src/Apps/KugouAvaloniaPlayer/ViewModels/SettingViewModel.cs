@@ -32,6 +32,7 @@ public partial class SettingViewModel : PageViewModelBase
     private const string SettingsSectionUpdate = "about";
     private const string SettingsSectionAccount = "account";
     private const string RepositoryUrl = "https://github.com/Linsxyx/KugouMusic.NET";
+    private const string ReleasesUrl = $"{RepositoryUrl}/releases";
     private const string LyricScopeDesktop = "桌面歌词";
     private const string LyricScopePlayPage = "播放页面歌词";
     private const string LyricTargetMain = "歌词";
@@ -549,6 +550,12 @@ public partial class SettingViewModel : PageViewModelBase
     private void OpenRepository()
     {
         OpenUrl(RepositoryUrl);
+    }
+
+    [RelayCommand]
+    private void OpenAllReleases()
+    {
+        OpenUrl(ReleasesUrl);
     }
 
     [RelayCommand]
@@ -1669,10 +1676,26 @@ public partial class SettingViewModel : PageViewModelBase
 
         try
         {
-            var releases = await _releaseService.GetRecentReleasesAsync(3);
+            var releases = await _releaseService.GetRecentReleasesAsync(5);
+            var currentVersion = GetCurrentVersion();
+            var assignedLatest = false;
+
             RecentReleaseNotes.Clear();
-            foreach (var release in releases)
-                RecentReleaseNotes.Add(new ReleaseNoteItemViewModel(release));
+            for (var i = 0; i < releases.Count; i++)
+            {
+                var release = releases[i];
+                var isLatest = !assignedLatest && !release.IsPrerelease;
+                if (isLatest)
+                    assignedLatest = true;
+
+                var isCurrent = ReleaseNoteItemViewModel.IsVersionMatch(release.TagName, currentVersion);
+                RecentReleaseNotes.Add(new ReleaseNoteItemViewModel(
+                    release,
+                    OpenUrl,
+                    isLatest: isLatest,
+                    isCurrentVersion: isCurrent,
+                    index: i));
+            }
 
             ReleaseNotesStatus = RecentReleaseNotes.Count == 0
                 ? "暂时没有获取到发布说明，可前往 Releases 页面查看。"
@@ -2110,11 +2133,4 @@ public partial class SettingViewModel : PageViewModelBase
             IsTestingCustomDailyRecommend = false;
         }
     }
-}
-
-public sealed class ReleaseNoteItemViewModel(GitHubReleaseInfo release)
-{
-    public string Title { get; } = release.Title;
-    public string PublishedAt { get; } = release.PublishedAt;
-    public string Summary { get; } = release.Summary;
 }
