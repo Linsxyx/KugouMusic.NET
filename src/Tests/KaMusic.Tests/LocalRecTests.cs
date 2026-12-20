@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,7 +16,7 @@ public sealed class LocalRecTests
 {
     private sealed class InMemoryKvStore : ILocalRecKeyValueStore
     {
-        private readonly Dictionary<(string Scope, string Key), string> _data = new();
+        private readonly ConcurrentDictionary<(string Scope, string Key), string> _data = new();
 
         public string? Load(string scope, string key) =>
             _data.TryGetValue((scope, key), out var val) ? val : null;
@@ -24,7 +25,7 @@ public sealed class LocalRecTests
             _data[(scope, key)] = value;
 
         public void Delete(string scope, string key) =>
-            _data.Remove((scope, key));
+            _data.TryRemove((scope, key), out _);
     }
 
     private sealed class StubRecommendSource(
@@ -256,6 +257,85 @@ public sealed class LocalRecTests
         Assert.Equal(1, searchCalls);
     }
 
+    private static SourceTrack SameTitleTrack() => new()
+    {
+        Platform = LocalRecPlatforms.Netease, ExternalId = "same-title",
+        Title = "晴天", Artists = ["甲"], DurationSec = 240
+    };
+
+    private static JsonElement SearchResult(string artist, string hash, params string[] singers) =>
+        JsonSerializer.SerializeToElement(new
+        {
+            status = 1,
+            data = new
+            {
+                lists = new[]
+                {
+                    new
+                    {
+                        FileHash = hash, OriSongName = "晴天", SingerName = artist, Duration = 240,
+                        Singers = singers.Select(name => new { name }).ToArray()
+                    }
+                }
+            }
+        });
+
+    [Theory]
+    [InlineData("乙")]
+    [InlineData("甲乙")]
+    [InlineData("")]
+    public async Task SameTitleAndDurationCannotShortCircuitArtistFallback(string firstArtist)
+    {
+        var queries = new List<string>();
+        var store = new LocalRecStore(new InMemoryKvStore());
+        var matcher = new KugouLocalTrackMatcher((query, _, _) =>
+        {
+            queries.Add(query);
+            return Task.FromResult(queries.Count == 1
+                ? SearchResult(firstArtist, "WRONG")
+                : SearchResult("甲", "RIGHT"));
+        }, store);
+
+        var track = SameTitleTrack();
+        Assert.Equal("RIGHT", (await matcher.MatchOneAsync(track))?.Hash);
+        Assert.Equal("RIGHT", (await matcher.MatchOneAsync(track))?.Hash);
+        Assert.Equal(["晴天 甲", "晴天"], queries);
+    }
+
+    [Fact]
+    public async Task ConflictingArtistsAreRejectedEvenFromOldCache()
+    {
+        var track = SameTitleTrack();
+        var store = new LocalRecStore(new InMemoryKvStore());
+        store.SaveCachedMatch(track.CacheKeyHash, new() { Hash = "OLD", Name = "晴天", SingerName = "乙" });
+        var calls = 0;
+        var matcher = new KugouLocalTrackMatcher((_, _, _) =>
+        {
+            calls++;
+            return Task.FromResult(SearchResult("丙", "WRONG"));
+        }, store);
+
+        Assert.Null(await matcher.MatchOneAsync(track));
+        Assert.Equal(2, calls);
+        Assert.Null(store.GetCachedMatch(track.CacheKeyHash, KugouLocalTrackMatcher.CacheTtlSeconds));
+    }
+
+    [Fact]
+    public async Task MissingArtistIsAnUncachedFallbackButListedCollaboratorIsTrusted()
+    {
+        var track = SameTitleTrack();
+        var store = new LocalRecStore(new InMemoryKvStore());
+        var calls = 0;
+        var matcher = new KugouLocalTrackMatcher((_, _, _) => Task.FromResult(++calls <= 2
+            ? SearchResult("", "UNKNOWN")
+            : SearchResult("乙", "DUET", "乙", "甲")), store);
+
+        Assert.Equal("UNKNOWN", (await matcher.MatchOneAsync(track))?.Hash);
+        Assert.Equal("DUET", (await matcher.MatchOneAsync(track))?.Hash);
+        Assert.Equal("DUET", (await matcher.MatchOneAsync(track))?.Hash);
+        Assert.Equal(3, calls);
+    }
+
     [Fact]
     public async Task LocalDailyRecommendEngine_StreamsWave1PromotesConsensusIsolatesErrorsAndAppliesCooldown()
     {
@@ -323,6 +403,7 @@ public sealed class LocalRecTests
             (kw, ps, ct) =>
             {
                 var title = kw.Split(' ')[0];
+                var artist = neteaseTracks.Concat(qqTracks).Append(day2ExtraTrack).First(t => t.Title == title).PrimaryArtist;
                 var hash = title == "ConsensusTrack" ? "HASH_CONSENSUS" : $"HASH_{title.ToUpperInvariant()}";
                 var json = $$"""
                 {
@@ -331,8 +412,8 @@ public sealed class LocalRecTests
                     "lists": [{
                       "FileHash": "{{hash}}",
                       "OriSongName": "{{title}}",
-                      "FileName": "Singer - {{title}}",
-                      "SingerName": "ArtistShared",
+                      "FileName": "{{artist}} - {{title}}",
+                      "SingerName": "{{artist}}",
                       "Duration": 205,
                       "IsOriginal": 1
                     }]
