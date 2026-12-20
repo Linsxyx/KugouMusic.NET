@@ -75,7 +75,7 @@ public partial class PlayerViewModel
             CurrentPlayingSong != null && _player.IsActiveRemoteUrlExpired)
         {
             _ = TryRecoverRemoteSourceAsync(CurrentPlayingSong, Volatile.Read(ref _playRequestVersion),
-                CurrentPositionSeconds);
+                CurrentPlaybackPositionSeconds);
             return;
         }
 
@@ -89,12 +89,7 @@ public partial class PlayerViewModel
         IsBuffering = _player.IsStalled;
 
         var pos = _player.GetPosition();
-        SetCurrentPositionSilently(pos.TotalSeconds);
-        CheckPlaybackStallWatchdog(pos.TotalSeconds);
-        _historyService.Tick(
-            pos.TotalSeconds,
-            PlaybackSpeed,
-            IsPlayingAudio && !_player.IsPaused && !IsBuffering && !IsSwitchingQuality);
+        _lastKnownPositionSeconds = pos.TotalSeconds;
 
         // Transition analysis consumes its telemetry once. A queue change
         // invalidates the pending profile and enables sampling again.
@@ -104,6 +99,7 @@ public partial class PlayerViewModel
             TotalDurationSeconds > 0 &&
             !IsWatchdogSuppressed;
         var remainingSec = Math.Max(0, TotalDurationSeconds - pos.TotalSeconds);
+        var needsTransitionPreload = canRunTransition && remainingSec <= PreloadWindowSec;
         var needsTransitionSamples = canRunTransition &&
             remainingSec <= AnalysisWindowSec &&
             !_autoTransitionStarted &&
@@ -111,18 +107,37 @@ public partial class PlayerViewModel
             !_player.IsPreparedLiveStream &&
             (_preparingNextSong != null || _preparedNextSong != null) &&
             (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong);
-        if (IsNowPlayingVisualizerEnabled || needsTransitionSamples)
+
+        var tickPolicy = ResolvePlaybackTickPolicy(needsTransitionPreload, needsTransitionSamples);
+        ApplyPlaybackTimerInterval(tickPolicy.Interval);
+
+        if (tickPolicy.SuppressUiPositionUpdates)
+            _systemMediaSessionService.UpdateTimeline(pos.TotalSeconds, TotalDurationSeconds);
+        else
+            SetCurrentPositionSilently(pos.TotalSeconds);
+
+        CheckPlaybackStallWatchdog(pos.TotalSeconds);
+        _historyService.Tick(
+            pos.TotalSeconds,
+            PlaybackSpeed,
+            IsPlayingAudio && !_player.IsPaused && !IsBuffering && !IsSwitchingQuality);
+
+        var runVisualizer = IsNowPlayingVisualizerEnabled && !tickPolicy.SuppressVisualizer;
+        if (runVisualizer || needsTransitionSamples)
         {
             var analysisSnapshot = _player.GetActiveAnalysisSnapshot();
             if (IsSeamlessTransitionEnabled)
                 CaptureTailTelemetry(analysisSnapshot);
-            if (IsNowPlayingVisualizerEnabled)
+            if (runVisualizer)
                 UpdateNowPlayingVisualizer(analysisSnapshot);
         }
 
-        if (!_isDelayingVisualSwitch)
+        if (!_isDelayingVisualSwitch && tickPolicy.SyncLyrics)
         {
+            var previousLine = CurrentLyricLine;
             SyncCurrentLyricFromPosition(pos.TotalMilliseconds);
+            if (!ReferenceEquals(previousLine, CurrentLyricLine) && IsBackgroundSuspended)
+                ApplyPlaybackTimerInterval(ResolvePlaybackTickPolicy(needsTransitionPreload, needsTransitionSamples).Interval);
         }
 
         if (_autoTransitionStarted &&
@@ -150,6 +165,109 @@ public partial class PlayerViewModel
             _ = EnsureTransitionAnalysisAsync(requestVersion, currentLoadCts.Token);
 
         TryStartAutoCrossfade(remainingSec, pos.TotalSeconds);
+    }
+
+    public void SetBackgroundExecutionState(
+        bool isInBackground,
+        bool isScreenInteractive = true,
+        bool hasActiveFloatingLyrics = false)
+    {
+        if (Volatile.Read(ref _disposeState) != 0)
+            return;
+
+        var wasSuspended = IsBackgroundSuspended;
+        var wasSyncingLyrics = ResolveCurrentPlaybackTickPolicy().SyncLyrics;
+
+        _isAppInBackground = isInBackground;
+        _isScreenInteractive = isScreenInteractive;
+        _hasActiveFloatingLyrics = hasActiveFloatingLyrics;
+
+        var nowSuspended = IsBackgroundSuspended;
+        var nextPolicy = ResolveCurrentPlaybackTickPolicy();
+        ApplyPlaybackTimerInterval(nextPolicy.Interval);
+
+        if (wasSuspended && !nowSuspended)
+        {
+            SyncForegroundPlaybackState();
+            return;
+        }
+
+        if (!wasSuspended && nowSuspended)
+        {
+            _historyService.FlushListening();
+            return;
+        }
+
+        if (nowSuspended && !wasSyncingLyrics && nextPolicy.SyncLyrics)
+        {
+            var posSeconds = ReadAuthoritativePositionSeconds();
+            _lastKnownPositionSeconds = posSeconds;
+            if (!_isDelayingVisualSwitch)
+                SyncCurrentLyricFromPosition(posSeconds * 1000, preserveExistingText: true);
+            _systemMediaSessionService.UpdateTimeline(posSeconds, TotalDurationSeconds);
+            ApplyPlaybackTimerInterval(ResolveCurrentPlaybackTickPolicy().Interval);
+        }
+    }
+
+    private void SyncForegroundPlaybackState()
+    {
+        var posSeconds = ReadAuthoritativePositionSeconds();
+        _lastKnownPositionSeconds = posSeconds;
+        if (!IsDraggingProgress && !HasPendingSeek())
+        {
+            SetCurrentPositionSilently(posSeconds);
+            if (!_isDelayingVisualSwitch)
+                SyncCurrentLyricFromPosition(posSeconds * 1000, preserveExistingText: true);
+        }
+
+        NowPlayingArtworkOpacity = 1;
+        NowPlayingArtworkTranslateY = 0;
+        NowPlayingLyricsOpacity = 1;
+        NowPlayingLyricsTranslateY = 0;
+    }
+
+    private double ReadAuthoritativePositionSeconds()
+    {
+        if (!_player.IsStopped && (IsPlayingAudio || _player.IsPaused))
+            return _player.GetPosition().TotalSeconds;
+        return _lastKnownPositionSeconds;
+    }
+
+    private PlaybackTickPolicy ResolveCurrentPlaybackTickPolicy()
+    {
+        var canRunTransition = IsSeamlessTransitionEnabled &&
+            !_player.IsCrossfading &&
+            !_player.IsActiveLiveStream &&
+            TotalDurationSeconds > 0 &&
+            !IsWatchdogSuppressed;
+        var remainingSec = Math.Max(0, TotalDurationSeconds - CurrentPlaybackPositionSeconds);
+        var needsTransitionPreload = canRunTransition && remainingSec <= PreloadWindowSec;
+        var needsTransitionSamples = canRunTransition &&
+            remainingSec <= AnalysisWindowSec &&
+            !_autoTransitionStarted &&
+            !_isAnalyzingTransition &&
+            !_player.IsPreparedLiveStream &&
+            (_preparingNextSong != null || _preparedNextSong != null) &&
+            (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong);
+        return ResolvePlaybackTickPolicy(needsTransitionPreload, needsTransitionSamples);
+    }
+
+    private PlaybackTickPolicy ResolvePlaybackTickPolicy(bool needsTransitionPreload, bool needsTransitionSamples)
+    {
+        var isWordLevel = CurrentLyricLine is { IsKrcWordLevel: true, Words.Count: > 0 };
+        return PlaybackBackgroundPolicy.Resolve(
+            _isAppInBackground,
+            _isScreenInteractive,
+            _hasActiveFloatingLyrics,
+            isWordLevel,
+            needsTransitionPreload,
+            needsTransitionSamples);
+    }
+
+    private void ApplyPlaybackTimerInterval(TimeSpan interval)
+    {
+        if (_playbackTimer.Interval != interval)
+            _playbackTimer.Interval = interval;
     }
 
     public void BeginProgressDrag()
@@ -284,7 +402,7 @@ public partial class PlayerViewModel
                             CurrentPlayingSong == null || (!failed && _activeTrackSourceUrl == null))
                             return;
 
-                        _ = TryRecoverRemoteSourceAsync(CurrentPlayingSong, playVersion, CurrentPositionSeconds);
+                        _ = TryRecoverRemoteSourceAsync(CurrentPlayingSong, playVersion, CurrentPlaybackPositionSeconds);
                     });
                 }
             }
@@ -393,6 +511,7 @@ public partial class PlayerViewModel
 
     private void SetCurrentPositionSilently(double seconds)
     {
+        _lastKnownPositionSeconds = seconds;
         _suppressSeekOnPositionChange = true;
         try
         {
@@ -581,7 +700,7 @@ public partial class PlayerViewModel
     {
         BeginNowPlayingSongTransition();
         _ = _systemMediaSessionService.UpdateSongAsync(value);
-        _systemMediaSessionService.UpdateTimeline(CurrentPositionSeconds, TotalDurationSeconds);
+        _systemMediaSessionService.UpdateTimeline(CurrentPlaybackPositionSeconds, TotalDurationSeconds);
     }
 
     partial void OnIsLikedChanged(bool value)
@@ -596,7 +715,7 @@ public partial class PlayerViewModel
 
     partial void OnTotalDurationSecondsChanged(double value)
     {
-        _systemMediaSessionService.UpdateTimeline(CurrentPositionSeconds, value);
+        _systemMediaSessionService.UpdateTimeline(CurrentPlaybackPositionSeconds, value);
     }
 
     partial void OnMusicQualityChanged(string value)
@@ -826,7 +945,7 @@ public partial class PlayerViewModel
             }
 
             var wasPlaying = IsPlayingAudio;
-            var resumePosition = CurrentPositionSeconds;
+            var resumePosition = CurrentPlaybackPositionSeconds;
             replacingStream = true;
             ResetTransitionPipeline(true);
             _playbackTimer.Stop();

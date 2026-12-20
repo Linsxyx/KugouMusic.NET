@@ -49,6 +49,10 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
     private readonly PlaybackGuard _playbackGuard = new();
     private readonly DualTrackAudioPlayer _player;
+    private bool _isAppInBackground;
+    private bool _isScreenInteractive = true;
+    private bool _hasActiveFloatingLyrics;
+    private double _lastKnownPositionSeconds;
     private CancellationTokenSource? _queueCacheSaveCancellation;
     // 在途请求仍会在 finally 释放信号量，不能与 WaitAsync/Release 并发 Dispose。
     private readonly SemaphoreSlim _playSongLock = new(1, 1);
@@ -251,6 +255,10 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
     public bool IsRepeatOneMode => _queueManager.IsRepeatOneMode;
     public bool IsShuffleMode => _queueManager.IsShuffleMode;
+    public bool IsBackgroundSuspended => _isAppInBackground || !_isScreenInteractive;
+    public double CurrentPlaybackPositionSeconds => IsBackgroundSuspended ? _lastKnownPositionSeconds : CurrentPositionSeconds;
+
+    public void FlushListeningHistory() => _historyService.FlushListening();
 
     public void ChangeVolume(float delta)
     {
@@ -489,6 +497,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         ResetPlaybackWatchdog();
         IsBuffering = false;
         IsPlayingAudio = true;
+        ApplyPlaybackTimerInterval(ResolveCurrentPlaybackTickPolicy().Interval);
         _playbackTimer.Start();
         return true;
     }

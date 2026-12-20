@@ -68,7 +68,12 @@ public partial class PlayerViewModel
             if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion || CurrentPlayingSong != song)
                 return;
 
-            SyncCurrentLyricFromPosition(CurrentPositionSeconds * 1000);
+            var tickPolicy = ResolveCurrentPlaybackTickPolicy();
+            if (tickPolicy.SyncLyrics)
+            {
+                SyncCurrentLyricFromPosition(CurrentPlaybackPositionSeconds * 1000);
+                ApplyPlaybackTimerInterval(ResolveCurrentPlaybackTickPolicy().Interval);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -144,6 +149,13 @@ public partial class PlayerViewModel
 
     private void BeginNowPlayingSongTransition()
     {
+        if (IsBackgroundSuspended)
+        {
+            NowPlayingArtworkOpacity = 1;
+            NowPlayingArtworkTranslateY = 0;
+            return;
+        }
+
         NowPlayingArtworkOpacity = 0.55;
         NowPlayingArtworkTranslateY = 16;
         Dispatcher.UIThread.Post(() =>
@@ -155,12 +167,26 @@ public partial class PlayerViewModel
 
     private void BeginNowPlayingLyricsTransition()
     {
+        if (IsBackgroundSuspended)
+        {
+            NowPlayingLyricsOpacity = 1;
+            NowPlayingLyricsTranslateY = 0;
+            return;
+        }
+
         NowPlayingLyricsOpacity = 0;
         NowPlayingLyricsTranslateY = 28;
     }
 
     private void CompleteNowPlayingLyricsTransition()
     {
+        if (IsBackgroundSuspended)
+        {
+            NowPlayingLyricsOpacity = 1;
+            NowPlayingLyricsTranslateY = 0;
+            return;
+        }
+
         Dispatcher.UIThread.Post(() =>
         {
             NowPlayingLyricsOpacity = 1;

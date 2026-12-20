@@ -21,7 +21,9 @@ public sealed class BoundedDiskCachedWebImageLoader(
     HttpClient? httpClient = null,
     int maxMemoryEntries = BoundedDiskCachedWebImageLoader.DefaultMaxMemoryEntries,
     long maxMemoryBytes = BoundedDiskCachedWebImageLoader.DefaultMaxMemoryBytes,
-    long maxDiskBytes = BoundedDiskCachedWebImageLoader.DefaultMaxDiskBytes)
+    long maxDiskBytes = BoundedDiskCachedWebImageLoader.DefaultMaxDiskBytes,
+    int maxDecodedCoverEntries = BoundedDiskCachedWebImageLoader.DefaultDecodedCoverMaxEntries,
+    long maxDecodedCoverBytes = BoundedDiskCachedWebImageLoader.DefaultDecodedCoverCacheBytes)
     : BaseWebImageLoader(httpClient ?? new HttpClient(), disposeHttpClient: httpClient == null)
 {
     public static string DefaultCacheDirectory => Path.Combine(AppStoragePaths.CacheDirectory, "image-cache");
@@ -46,6 +48,8 @@ public sealed class BoundedDiskCachedWebImageLoader(
     private readonly int _maxMemoryEntries = Math.Max(1, maxMemoryEntries);
     private readonly long _maxMemoryBytes = Math.Max(1, maxMemoryBytes);
     private readonly long _maxDiskBytes = Math.Max(1, maxDiskBytes);
+    private readonly int _maxDecodedCoverEntries = Math.Max(1, maxDecodedCoverEntries);
+    private readonly long _maxDecodedCoverBytes = Math.Max(1, maxDecodedCoverBytes);
     private readonly Lock _sync = new();
     private readonly Dictionary<string, CacheEntry> _memoryCache = new(StringComparer.Ordinal);
     private readonly Dictionary<string, WeakReference<Bitmap>> _embeddedBitmapCache = new(StringComparer.Ordinal);
@@ -178,11 +182,82 @@ public sealed class BoundedDiskCachedWebImageLoader(
         DisposeBitmapsInBackground(bitmapsToDispose);
     }
 
-    private List<Bitmap>? TrimDecodedBitmapCache()
+    public long MemoryCacheBytes
+    {
+        get { lock (_sync) return _memoryBytes; }
+    }
+
+    public long DecodedCoverCacheBytes
+    {
+        get { lock (_sync) return _coverBitmapBytes; }
+    }
+
+    public long DecodedBitmapCacheBytes
+    {
+        get { lock (_sync) return _decodedBitmapBytes; }
+    }
+
+    /// <summary>
+    /// Trims in-memory image caches according to OS lifecycle/memory pressure without disposing
+    /// shared cover bitmaps that may still be referenced by live Image controls.
+    /// </summary>
+    public void TrimMemory(MemoryTrimSeverity severity)
+    {
+        List<Bitmap>? bitmapsToDispose = null;
+        lock (_sync)
+        {
+            if (_disposed)
+                return;
+
+            // Encoded image bytes are backed by disk cache and can always be dropped safely.
+            _memoryCache.Clear();
+            _leastRecentlyUsed.Clear();
+            _memoryBytes = 0;
+
+            // Release all portrait bitmaps with zero active references.
+            bitmapsToDispose = TrimDecodedBitmapCache(targetBytes: 0);
+
+            // Drop strong cover-cache references: keep a modest warm subset on UiHidden,
+            // and drop the entire index under Moderate/Critical pressure. Live Image controls
+            // keep their own Bitmap references, so never synchronously Dispose here.
+            if (severity >= MemoryTrimSeverity.Moderate)
+            {
+                _coverBitmaps.Clear();
+                _coverBitmapLru.Clear();
+                _coverBitmapBytes = 0;
+            }
+            else
+            {
+                var retainedEntries = Math.Max(1, _maxDecodedCoverEntries / 4);
+                var retainedBytes = Math.Max(1, _maxDecodedCoverBytes / 4);
+                TrimCoverBitmapCache(retainedEntries, retainedBytes);
+            }
+
+            if (_embeddedBitmapCache.Count > 0)
+            {
+                List<string>? deadKeys = null;
+                foreach (var (key, weakRef) in _embeddedBitmapCache)
+                {
+                    if (!weakRef.TryGetTarget(out _))
+                        (deadKeys ??= []).Add(key);
+                }
+
+                if (deadKeys is not null)
+                {
+                    foreach (var key in deadKeys)
+                        _embeddedBitmapCache.Remove(key);
+                }
+            }
+        }
+
+        DisposeBitmapsInBackground(bitmapsToDispose);
+    }
+
+    private List<Bitmap>? TrimDecodedBitmapCache(long targetBytes = DefaultDecodedBitmapCacheBytes)
     {
         List<Bitmap>? bitmapsToDispose = null;
         var node = _decodedBitmapLru.Last;
-        while (_decodedBitmapBytes > DefaultDecodedBitmapCacheBytes && node != null)
+        while (_decodedBitmapBytes > targetBytes && node != null)
         {
             var previous = node.Previous;
             var entry = _decodedBitmaps[node.Value];
@@ -335,13 +410,13 @@ public sealed class BoundedDiskCachedWebImageLoader(
             else
             {
                 var size = (long)decoded.PixelSize.Width * decoded.PixelSize.Height * 4;
-                if (size <= DefaultDecodedCoverCacheBytes)
+                if (size <= _maxDecodedCoverBytes)
                 {
                     var node = new LinkedListNode<string>(key);
                     _coverBitmaps[key] = new CoverBitmapEntry(decoded, size, node);
                     _coverBitmapLru.AddFirst(node);
                     _coverBitmapBytes += size;
-                    TrimCoverBitmapCache();
+                    TrimCoverBitmapCache(_maxDecodedCoverEntries, _maxDecodedCoverBytes);
                 }
 
                 result = decoded;
@@ -354,9 +429,9 @@ public sealed class BoundedDiskCachedWebImageLoader(
         return result;
     }
 
-    private void TrimCoverBitmapCache()
+    private void TrimCoverBitmapCache(int maxEntries, long maxBytes)
     {
-        while (_coverBitmaps.Count > DefaultDecodedCoverMaxEntries || _coverBitmapBytes > DefaultDecodedCoverCacheBytes)
+        while (_coverBitmaps.Count > maxEntries || _coverBitmapBytes > maxBytes)
         {
             var node = _coverBitmapLru.Last;
             if (node is null)
