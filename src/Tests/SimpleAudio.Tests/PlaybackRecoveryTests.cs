@@ -9,6 +9,45 @@ public sealed class PlaybackRecoveryTests : IDisposable
 {
     public PlaybackRecoveryTests() => SimpleAudioPlayer.Initialize(0);
 
+    [Theory]
+    [InlineData(1.0, 1.7, 1f)]
+    [InlineData(4.3, 5.0, 1f)]
+    [InlineData(0.0, 1.2, 1.5f)]
+    public async Task SegmentLoopsWithoutEndingAndCanBeCleared(double start, double end, float speed)
+    {
+        using var player = new SimpleAudioPlayer();
+        var wave = SilentWave();
+        var ended = 0;
+        player.PlaybackEnded += () => Interlocked.Increment(ref ended);
+        Assert.True(player.Load(wave, wave.Length, "loop.wav", useUnbuffered: true));
+        player.SetPlaybackSpeed(speed);
+        Assert.False(player.SetSegmentLoop(TimeSpan.FromSeconds(end), TimeSpan.FromSeconds(start)));
+        Assert.True(player.Play());
+        Assert.True(SpinWait.SpinUntil(() => player.GetPosition().TotalSeconds > 0.1, TimeSpan.FromSeconds(2)));
+        Assert.True(player.SetSegmentLoop(TimeSpan.FromSeconds(start), TimeSpan.FromSeconds(end)));
+        player.SetPosition(TimeSpan.FromSeconds(start));
+
+        var wraps = 0;
+        var last = start;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        while (wraps < 2 && watch.Elapsed < TimeSpan.FromSeconds(5))
+        {
+            await Task.Delay(20);
+            var position = player.GetPosition().TotalSeconds;
+            if (last - position > 0.25)
+                wraps++;
+            last = position;
+            Assert.InRange(position, start - 0.1, end + 0.1);
+        }
+        Assert.Equal(2, wraps);
+        Assert.Equal(0, ended);
+        player.ClearSegmentLoop();
+        player.SetPosition(player.GetPosition());
+        Assert.False(player.HasSegmentLoop);
+        Assert.True(SpinWait.SpinUntil(() => player.GetPosition().TotalSeconds > end || ended == 1,
+            TimeSpan.FromSeconds(3)));
+    }
+
     [Fact]
     public async Task NaturalEnd_BlocksRecoveryUntilSeekOrReload()
     {
@@ -16,8 +55,10 @@ public sealed class PlaybackRecoveryTests : IDisposable
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         player.PlaybackEnded += () => ended.TrySetResult();
         var wave = SilentWave();
-        Assert.True(player.Load(wave, wave.Length, "silence.wav"), player.LastErrorDetail);
+        // The immediate seek must not race BASS filling a download buffer.
+        Assert.True(player.Load(wave, wave.Length, "silence.wav", useUnbuffered: true), player.LastErrorDetail);
         player.SetPosition(0.95);
+        Assert.InRange(player.GetPosition().TotalSeconds, 4.74, 4.76);
         Assert.True(player.Play(), player.LastErrorDetail);
         await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -63,7 +104,7 @@ public sealed class PlaybackRecoveryTests : IDisposable
         using var player = new DualTrackAudioPlayer();
         var first = SilentWave();
         var second = SilentWave();
-        Assert.True(player.Load(first, first.Length, "first.wav"));
+        Assert.True(player.Load(first, first.Length, "first.wav", useUnbuffered: true));
         var outgoing = ActiveDeck(player);
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         outgoing.PlaybackEnded += () => ended.TrySetResult();

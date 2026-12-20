@@ -72,6 +72,20 @@ public partial class MainWindow : KugouWindow
             DataContext is not MainWindowViewModel vm)
             return;
 
+        if (e.Key is Key.Oem4 or Key.Oem6 or Key.Oem5 &&
+            !_isDialogOpen && !SearchPalette.IsPaletteOpen && !IsTextInputFocused())
+        {
+            var player = vm.Player;
+            if (e.Key == Key.Oem4)
+                player.SetSegmentStart(player.CurrentPositionSeconds);
+            else if (e.Key == Key.Oem6)
+                player.SetSegmentEnd(player.CurrentPositionSeconds);
+            else
+                player.ClearSegmentLoopCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.I)
         {
             if (!_isDialogOpen &&

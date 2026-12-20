@@ -494,6 +494,7 @@ public partial class PlayerViewModel
 
     private void StopAndReset(bool switchingTrack = false)
     {
+        ResetSegmentLoop();
         if (!switchingTrack)
         {
             _playbackGuard.OnStopped();

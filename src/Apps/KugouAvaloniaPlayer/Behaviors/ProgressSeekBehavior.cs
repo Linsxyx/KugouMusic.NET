@@ -1,7 +1,12 @@
+using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Input;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 
@@ -55,6 +60,7 @@ public sealed class ProgressSeekBehavior
     private sealed class DragAttachment(VelaElasticSlider slider, PlayerViewModel player)
     {
         private bool _isDragging;
+        private VelaContextMenu? _loopMenu;
 
         public void Attach()
         {
@@ -64,6 +70,7 @@ public sealed class ProgressSeekBehavior
                 handledEventsToo: true);
             slider.AddHandler(InputElement.PointerCaptureLostEvent, OnPointerCaptureLost, RoutingStrategies.Bubble,
                 handledEventsToo: true);
+            slider.ContextRequested += OnContextRequested;
             slider.DetachedFromVisualTree += OnDetachedFromVisualTree;
         }
 
@@ -72,6 +79,8 @@ public sealed class ProgressSeekBehavior
             slider.RemoveHandler(InputElement.PointerPressedEvent, OnPointerPressed);
             slider.RemoveHandler(InputElement.PointerReleasedEvent, OnPointerReleased);
             slider.RemoveHandler(InputElement.PointerCaptureLostEvent, OnPointerCaptureLost);
+            slider.ContextRequested -= OnContextRequested;
+            _loopMenu?.Close();
             slider.DetachedFromVisualTree -= OnDetachedFromVisualTree;
 
             if (_isDragging)
@@ -79,6 +88,49 @@ public sealed class ProgressSeekBehavior
                 _isDragging = false;
                 player.CancelProgressDrag();
             }
+        }
+
+        private void OnContextRequested(object? sender, ContextRequestedEventArgs e)
+        {
+            var song = player.CurrentPlayingSong;
+            if (song == null || slider.Bounds.Width <= 0 || slider.Maximum <= 0)
+                return;
+
+            var track = slider.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "PART_Track");
+            var atPointer = e.TryGetPosition((Control?)track ?? slider, out var point);
+            var width = track?.Bounds.Width ?? slider.Bounds.Width;
+            var seconds = atPointer && width > 0 ? Math.Clamp(point.X / width, 0, 1) * slider.Maximum : slider.Value;
+            var time = PlayerViewModel.LoopTime(seconds);
+            _loopMenu?.Close();
+            _loopMenu = new VelaContextMenu { MenuMinWidth = 196 };
+            _loopMenu.Items.Add(new VelaMenuItem
+            {
+                Header = $"设为起点 A    {time}",
+                Command = new RelayCommand(() =>
+                {
+                    if (song == player.CurrentPlayingSong) player.SetSegmentStart(seconds);
+                })
+            });
+            _loopMenu.Items.Add(new VelaMenuItem
+            {
+                Header = $"设为终点 B    {time}",
+                IsEnabled = player.HasSegmentStart,
+                Command = new RelayCommand(() =>
+                {
+                    if (song == player.CurrentPlayingSong) player.SetSegmentEnd(seconds);
+                })
+            });
+            _loopMenu.Items.Add(new VelaMenuItem
+            {
+                Header = "取消片段循环",
+                IsEnabled = player.HasSegmentStart,
+                Command = new RelayCommand(() =>
+                {
+                    if (song == player.CurrentPlayingSong) player.ClearSegmentLoopCommand.Execute(null);
+                })
+            });
+            _loopMenu.ShowAt(slider, showAtPointer: atPointer);
+            e.Handled = true;
         }
 
         private void OnPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -102,6 +154,7 @@ public sealed class ProgressSeekBehavior
 
         private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e)
         {
+            _loopMenu?.Close();
             if (!_isDragging)
                 return;
 

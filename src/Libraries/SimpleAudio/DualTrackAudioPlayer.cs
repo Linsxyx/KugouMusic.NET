@@ -325,6 +325,13 @@ public sealed class DualTrackAudioPlayer : IDisposable
         _standbyDeck.SetNormalizationGain(GetEffectiveNormalizationGain(_standbyDeck));
     }
 
+    public bool HasSegmentLoop => _activeDeck.HasSegmentLoop;
+
+    public bool SetSegmentLoop(TimeSpan start, TimeSpan end) =>
+        !IsCrossfading && !IsActiveLiveStream && _activeDeck.SetSegmentLoop(start, end);
+
+    public void ClearSegmentLoop() => _activeDeck.ClearSegmentLoop();
+
     public void SetPosition(TimeSpan time)
     {
         _activeDeck.SetPosition(time);

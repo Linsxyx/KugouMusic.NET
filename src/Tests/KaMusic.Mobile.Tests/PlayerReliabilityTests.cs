@@ -51,6 +51,83 @@ public sealed class PlayerReliabilityTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task SegmentLoopRejectsInvalidMarkersWithoutLosingTheStart()
+    {
+        await _vm.PlaySongAsync(_song);
+        Assert.False(_vm.SetSegmentEnd(5));
+        Assert.False(_vm.SetSegmentStart(double.NaN));
+        _vm.TotalDurationSeconds = 21; // The decoder still ends at 20.
+        Assert.False(_vm.SetSegmentStart(19.9));
+        Assert.True(_vm.SetSegmentStart(4));
+        Assert.False(_vm.SetSegmentEnd(3));
+        Assert.False(_vm.SetSegmentEnd(4.49));
+        Assert.Equal(4d, _vm.SegmentStart);
+        Assert.Null(_vm.SegmentEnd);
+        Assert.True(_vm.SetSegmentEnd(4.5));
+        Assert.True(_audio.Player.HasSegmentLoop);
+    }
+
+    [AvaloniaFact]
+    public async Task SegmentLoopSurvivesPauseAndInsideSeekButClearsOnOutsideSeek()
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.TogglePlayPauseCommand.Execute(null);
+        Assert.True(_audio.Player.IsPaused);
+        Assert.True(_vm.SetSegmentStart(2));
+        Assert.True(_vm.SetSegmentEnd(4));
+        Assert.True(_audio.Player.HasSegmentLoop);
+        Assert.True(_audio.Player.IsPaused);
+        _vm.TogglePlayPauseCommand.Execute(null);
+        Assert.True(_audio.Player.IsPlaying);
+        _vm.BeginProgressDrag();
+        _vm.CommitProgressDrag(3);
+        Assert.True(_audio.Player.HasSegmentLoop);
+        _vm.BeginProgressDrag();
+        _vm.CommitProgressDrag(5);
+        Assert.False(_audio.Player.HasSegmentLoop);
+        Assert.Null(_vm.SegmentStart);
+        Assert.Null(_vm.SegmentEnd);
+    }
+
+    [AvaloniaFact]
+    public async Task SegmentLoopReservesOutroAndIsClearedOnTrackChange()
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.SetSeamlessTransitionEnabled(true);
+        Assert.True(_vm.SetSegmentStart(17));
+        Assert.True(_vm.SetSegmentEnd(19));
+        OnPlaybackTimerTick(_vm, null, EventArgs.Empty);
+        Assert.False(_audio.Player.HasPreparedTrack);
+        Assert.Same(_song, _vm.CurrentPlayingSong);
+        Assert.Single(_resolver.Requests);
+
+        await _vm.PlaySongAsync(_next);
+        Assert.Null(_vm.SegmentStart);
+        Assert.Null(_vm.SegmentEnd);
+        Assert.False(_audio.Player.HasSegmentLoop);
+        Assert.True(_vm.IsSeamlessTransitionEnabled);
+    }
+
+    [AvaloniaFact]
+    public async Task SegmentLoopButtonMarksBothPointsAndClearsWithoutChangingMode()
+    {
+        await _vm.PlaySongAsync(_song);
+        _vm.ApplyPlayMode(PlayMode.RepeatOne, saveSettings: false);
+        SetCurrentPositionSilently(_vm, 0);
+        _vm.ToggleSegmentLoopCommand.Execute(null);
+        Assert.Equal(0d, _vm.SegmentStart);
+        Assert.Null(_vm.SegmentEnd);
+        SetCurrentPositionSilently(_vm, 1);
+        _vm.ToggleSegmentLoopCommand.Execute(null);
+        Assert.Equal(1d, _vm.SegmentEnd);
+        Assert.True(_audio.Player.HasSegmentLoop);
+        _vm.ToggleSegmentLoopCommand.Execute(null);
+        Assert.Null(_vm.SegmentStart);
+        Assert.False(_audio.Player.HasSegmentLoop);
+        Assert.True(_vm.IsRepeatOneMode);
+    }
+
+    [AvaloniaFact]
     public async Task FavoriteChangesAndToggleCommandNotifyMediaSession()
     {
         UseFavorites(_song);

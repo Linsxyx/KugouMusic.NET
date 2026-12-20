@@ -11,6 +11,12 @@
              ClipToBounds="False">
 
     <UserControl.Styles>
+        <Style Selector="TextBlock.LoopLabel">
+            <Setter Property="Foreground" Value="#DFFFFFFF" />
+        </Style>
+        <Style Selector="TextBlock.marked">
+            <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+        </Style>
         <!-- 基础容器样式与尺寸过渡动画 -->
         <Style Selector="Border#BarBorder">
             <Setter Property="Background" Value="#E5121928" />
@@ -317,6 +323,13 @@
                             Spacing="6"
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center">
+                    <Button Classes="Basic" VerticalAlignment="Center"
+                            Padding="4,0" MinWidth="36" Height="20" Cursor="Hand"
+                            Command="{Binding Player.ToggleSegmentLoopCommand}" ToolTip.Tip="{Binding Player.SegmentLoopHint}"
+                            AutomationProperties.Name="{Binding Player.SegmentLoopHint}">
+                        <TextBlock Text="{Binding Player.SegmentLoopLabel}" Classes="LoopLabel" FontSize="11" FontWeight="SemiBold"
+                                   Classes.marked="{Binding Player.HasSegmentStart}" />
+                    </Button>
                     <Button Command="{Binding Player.CyclePlayModeCommand}"
                             Classes="Basic BarBtn"
                             ToolTip.Tip="播放模式">

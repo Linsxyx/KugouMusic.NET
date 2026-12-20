@@ -96,9 +96,15 @@ public partial class PlayerViewModel
             PlaybackSpeed,
             IsPlayingAudio && !_player.IsPaused && !IsBuffering && !IsSwitchingQuality);
 
+        if (SegmentEnd.HasValue && !_player.HasSegmentLoop)
+        {
+            ResetSegmentLoop();
+            SegmentWarning("音源变化或跳转失败，已退出片段循环。");
+        }
+
         // Transition analysis consumes its telemetry once. A queue change
         // invalidates the pending profile and enables sampling again.
-        var canRunTransition = IsSeamlessTransitionEnabled &&
+        var canRunTransition = IsSeamlessTransitionEnabled && !HasSegmentStart &&
             !_player.IsCrossfading &&
             !_player.IsActiveLiveStream &&
             TotalDurationSeconds > 0 &&
@@ -417,6 +423,10 @@ public partial class PlayerViewModel
 
     private void RequestSeek(double targetSeconds)
     {
+        if (SegmentStart is double start && SegmentEnd is double end &&
+            (targetSeconds < start || targetSeconds >= end))
+            ResetSegmentLoop();
+
         _systemMediaSessionService.UpdateTimeline(targetSeconds, TotalDurationSeconds);
         SyncCurrentLyricFromPosition(targetSeconds * 1000);
 

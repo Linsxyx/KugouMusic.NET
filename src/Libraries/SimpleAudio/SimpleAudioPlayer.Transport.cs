@@ -606,6 +606,57 @@ public partial class SimpleAudioPlayer : IDisposable
         return PlaybackSpeed;
     }
 
+    public bool HasSegmentLoop => _state.Playback is { } playback &&
+        Volatile.Read(ref playback.LoopSync) != 0 && Volatile.Read(ref playback.LoopStartBytes) >= 0;
+
+    public bool SetSegmentLoop(TimeSpan start, TimeSpan end)
+    {
+        var playback = _state.Playback;
+        if (playback == null || start < TimeSpan.Zero || end <= start)
+            return false;
+
+        var channel = playback.Channel;
+        var length = Bass.ChannelGetLength(channel);
+        var a = Bass.ChannelSeconds2Bytes(channel, start.TotalSeconds);
+        var b = Bass.ChannelSeconds2Bytes(channel, end.TotalSeconds);
+        if (length <= 0 || a < 0 || b <= a || a >= length)
+            return false;
+
+        ClearSegmentLoop();
+        var atEnd = b >= length;
+        var sync = Bass.ChannelSetSync(channel, SyncFlags.Mixtime | (atEnd ? SyncFlags.End : SyncFlags.Position),
+            atEnd ? 0 : b, _loopSyncProc, playback.Generation);
+        if (sync == 0)
+            return false;
+
+        Volatile.Write(ref playback.LoopStartBytes, a);
+        Volatile.Write(ref playback.LoopSync, sync);
+        return true;
+    }
+
+    public void ClearSegmentLoop()
+    {
+        var playback = _state.Playback;
+        if (playback == null)
+            return;
+        var sync = Interlocked.Exchange(ref playback.LoopSync, 0);
+        if (sync != 0)
+            Bass.ChannelRemoveSync(playback.Channel, sync);
+    }
+
+    // Runs on the mixer thread. No UI work, allocations or playback restarts here.
+    private void OnLoopBoundary(int handle, int channel, int data, IntPtr user)
+    {
+        var playback = _state.Playback;
+        if (playback == null || playback.Channel != channel || playback.Generation != user ||
+            Volatile.Read(ref playback.LoopSync) != handle)
+            return;
+
+        var start = Volatile.Read(ref playback.LoopStartBytes);
+        if (start >= 0 && !Bass.ChannelSetPosition(channel, start))
+            Volatile.Write(ref playback.LoopStartBytes, -1);
+    }
+
     public void SetPosition(TimeSpan time)
     {
         var playback = _state.Playback;
@@ -711,6 +762,8 @@ public partial class SimpleAudioPlayer : IDisposable
     {
         var playback = _state.Playback;
         if (playback == null || playback.Channel != channel || playback.Generation != user ||
+            // A mix-time loop at EOF also triggers the ordinary end notification.
+            (HasSegmentLoop && Bass.ChannelIsActive(channel) != PlaybackState.Stopped) ||
             Interlocked.Exchange(ref playback.Ended, 1) != 0)
             return;
 
