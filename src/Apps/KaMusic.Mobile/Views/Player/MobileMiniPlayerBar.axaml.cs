@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using KaMusic.Mobile.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 
@@ -33,6 +34,7 @@ public partial class MobileMiniPlayerBar : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        MobileBackgroundLifecycle.SuspendedChanged += OnBackgroundSuspendedChanged;
         AttachSheet(this.FindAncestorOfType<VelaExpandableSheet>());
         AttachPlayer(DataContext as PlayerViewModel);
         UpdateQueueVisibility();
@@ -41,9 +43,16 @@ public partial class MobileMiniPlayerBar : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        MobileBackgroundLifecycle.SuspendedChanged -= OnBackgroundSuspendedChanged;
         AttachSheet(null);
         AttachPlayer(null);
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnBackgroundSuspendedChanged(bool suspended)
+    {
+        if (!suspended && this.IsAttachedToVisualTree())
+            SyncProgress(force: true);
     }
 
     protected override void OnDataContextChanged(EventArgs e)

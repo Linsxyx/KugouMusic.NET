@@ -54,10 +54,12 @@ internal sealed class AndroidFloatingLyricService
     private bool _sessionStopped;
     private bool _isAttached;
     private bool _toolbarVisible;
+    private bool _screenInteractive = true;
 
     public event Action? StateChanged;
 
     internal bool IsEnabled => _enabled && HasOverlayPermission();
+    internal bool IsOverlayActive => _isAttached && _screenInteractive;
     internal bool IsLocked => _locked;
     internal bool ShowTranslation => _showTranslation;
     internal float FontSizeSp => _fontSizeSp;
@@ -278,16 +280,41 @@ internal sealed class AndroidFloatingLyricService
         });
     }
 
+    internal void SetScreenInteractive(bool interactive)
+    {
+        RunOnMain(() =>
+        {
+            if (_screenInteractive == interactive)
+                return;
+
+            _screenInteractive = interactive;
+            if (!interactive)
+            {
+                SetToolbarVisible(false);
+            }
+            else if (_isAttached)
+            {
+                SyncFromPlayer();
+            }
+
+            NotifyStateChanged();
+        });
+    }
+
     internal void UpdatePosition(double positionSeconds)
     {
-        if (!_isAttached || _lyricView == null)
+        if (!_isAttached || !_screenInteractive || _lyricView == null)
             return;
 
         var posMs = double.IsFinite(positionSeconds) && positionSeconds > 0 ? positionSeconds * 1000.0 : 0.0;
         if (Looper.MyLooper() == Looper.MainLooper)
             _lyricView.UpdatePositionMs(posMs);
         else
-            _mainHandler.Post(() => _lyricView?.UpdatePositionMs(posMs));
+            _mainHandler.Post(() =>
+            {
+                if (_screenInteractive)
+                    _lyricView?.UpdatePositionMs(posMs);
+            });
     }
 
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -302,14 +329,15 @@ internal sealed class AndroidFloatingLyricService
 
     private void SyncFromPlayer()
     {
-        if (_lyricView == null)
+        if (!_screenInteractive || _lyricView == null)
             return;
         var player = _player;
         var song = player?.DisplayedPlayingSong;
         var line = player?.CurrentLyricLine;
         var playing = player?.IsPlayingAudio == true;
-        var posMs = player is { CurrentPositionSeconds: > 0 } p && double.IsFinite(p.CurrentPositionSeconds)
-            ? p.CurrentPositionSeconds * 1000.0
+        var posSeconds = player?.CurrentPlaybackPositionSeconds ?? 0;
+        var posMs = posSeconds > 0 && double.IsFinite(posSeconds)
+            ? posSeconds * 1000.0
             : 0.0;
         _lyricView.UpdateContent(line, song, playing, posMs);
     }
@@ -362,6 +390,7 @@ internal sealed class AndroidFloatingLyricService
             SyncFromPlayer();
             _windowManager.AddView(_rootView!, _layoutParams);
             _isAttached = true;
+            NotifyStateChanged();
         }
         catch (Exception ex)
         {
@@ -396,7 +425,10 @@ internal sealed class AndroidFloatingLyricService
         }
         finally
         {
+            var wasAttached = _isAttached;
             _isAttached = false;
+            if (wasAttached)
+                NotifyStateChanged();
         }
     }
 

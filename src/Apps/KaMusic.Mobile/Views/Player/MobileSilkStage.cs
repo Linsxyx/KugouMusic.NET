@@ -31,6 +31,7 @@ internal sealed class MobileSilkStage : UserControl
     private Image? _cover;
     private int _coverGeneration;
     private bool _reported;
+    private bool _palettePending;
 
     public MobileSilkStage(NowPlayingViewModel model, FumeVisualizerControl? fume = null)
     {
@@ -99,8 +100,9 @@ internal sealed class MobileSilkStage : UserControl
         base.OnAttachedToVisualTree(e);
         _topLevel = TopLevel.GetTopLevel(this);
         if (_topLevel is not null) _topLevel.ScalingChanged += ResizeSurface;
+        _surface.RenderingActivityChanged += OnSurfaceRenderingActivityChanged;
         _playback?.Attach();
-        _fumeDiagnostics?.Start();
+        SyncFumeDiagnosticsTimer();
         if (_latent is null) return;
         _cover = this.FindAncestorOfType<MobileMainView>()?.TrackCover;
         if (_cover is not null) _cover.PropertyChanged += OnCoverChanged;
@@ -113,7 +115,9 @@ internal sealed class MobileSilkStage : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         ReportFrames("detach");
+        _surface.RenderingActivityChanged -= OnSurfaceRenderingActivityChanged;
         _fumeDiagnostics?.Stop();
+        _palettePending = false;
         _playback?.Detach();
         if (_topLevel is not null) _topLevel.ScalingChanged -= ResizeSurface;
         _topLevel = null;
@@ -125,6 +129,36 @@ internal sealed class MobileSilkStage : UserControl
         _model.Player.VisualizerUpdated -= UpdateAudio;
         _surface.BackdropPass = null;
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnSurfaceRenderingActivityChanged(object? sender, EventArgs e)
+    {
+        SyncFumeDiagnosticsTimer();
+        if (!_surface.IsEffectivelyRendering)
+            return;
+
+        UpdateAudio();
+        if (_palettePending)
+        {
+            _palettePending = false;
+            UpdatePalette();
+        }
+    }
+
+    private void SyncFumeDiagnosticsTimer()
+    {
+        if (_fumeDiagnostics is null)
+            return;
+
+        if (_surface.IsEffectivelyRendering && this.IsAttachedToVisualTree())
+        {
+            if (!_fumeDiagnostics.IsEnabled)
+                _fumeDiagnostics.Start();
+        }
+        else if (_fumeDiagnostics.IsEnabled)
+        {
+            _fumeDiagnostics.Stop();
+        }
     }
 
     private void OnModelChanged(object? sender, PropertyChangedEventArgs e)
@@ -154,7 +188,7 @@ internal sealed class MobileSilkStage : UserControl
 
     private void UpdateAudio()
     {
-        if (_surface.BackdropPass is not LatentBackdropPass pass) return;
+        if (!_surface.IsEffectivelyRendering || _surface.BackdropPass is not LatentBackdropPass pass) return;
         var player = _model.Player;
         var bars = player.NowPlayingVisualizerBars;
         float Band(int start, int end) => (float)NowPlayingThemeHelper.AverageBandEnergy(bars, start, end);
@@ -166,7 +200,17 @@ internal sealed class MobileSilkStage : UserControl
     private async void UpdatePalette()
     {
         var generation = ++_coverGeneration;
-        if (_surface.BackdropPass is not LatentBackdropPass pass) return;
+        if (_surface.BackdropPass is not LatentBackdropPass pass)
+        {
+            _palettePending = false;
+            return;
+        }
+        if (!_surface.IsEffectivelyRendering)
+        {
+            _palettePending = true;
+            return;
+        }
+        _palettePending = false;
         pass.Palette = LatentPalette.Midnight;
         if (_cover?.Source is not Bitmap bitmap) return;
         try

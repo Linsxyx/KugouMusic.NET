@@ -86,6 +86,8 @@ public partial class MobileMainView : UserControl
         shell.ActionSheets.AttachHost(SheetHost);
         shell.PropertyChanged += OnShellChanged;
         shell.Navigation.AttachStack(MainNavStack);
+        MobileBackgroundLifecycle.SuspendedChanged += OnBackgroundSuspendedChanged;
+        MobileBackgroundLifecycle.MemoryTrimRequested += OnMemoryTrimRequested;
         ActivateTab(shell);
         if (shell.IsNowPlayingExpanded)
             EnsureExpandedPlayer();
@@ -96,6 +98,8 @@ public partial class MobileMainView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        MobileBackgroundLifecycle.SuspendedChanged -= OnBackgroundSuspendedChanged;
+        MobileBackgroundLifecycle.MemoryTrimRequested -= OnMemoryTrimRequested;
         if (_attached is { } shell)
         {
             shell.PropertyChanged -= OnShellChanged;
@@ -141,14 +145,30 @@ public partial class MobileMainView : UserControl
         }
     }
 
+    private void OnBackgroundSuspendedChanged(bool suspended)
+    {
+        if (!suspended)
+            PrewarmExpandedPlayer();
+    }
+
+    private void OnMemoryTrimRequested(MemoryTrimSeverity severity)
+    {
+        if (!MobileBackgroundLifecycle.IsBackgroundSuspended || severity < MemoryTrimSeverity.Critical)
+            return;
+
+        PageDeck.ClearInactiveCache();
+    }
+
     private void PrewarmExpandedPlayer()
     {
         // Postpone the full layout and blurred backdrop until there is artwork to prepare.
-        if (_attached is null || CoverLoader.Source is null || PlayerSheet.ExpandedContent is not null)
+        if (_attached is null || CoverLoader.Source is null || PlayerSheet.ExpandedContent is not null ||
+            MobileBackgroundLifecycle.IsBackgroundSuspended)
             return;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_attached?.HasActiveTrack == true && CoverLoader.Source is not null)
+            if (_attached?.HasActiveTrack == true && CoverLoader.Source is not null &&
+                !MobileBackgroundLifecycle.IsBackgroundSuspended)
                 EnsureExpandedPlayer();
         }, DispatcherPriority.Background);
     }

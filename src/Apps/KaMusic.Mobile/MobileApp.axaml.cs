@@ -28,9 +28,19 @@ public partial class MobileApp : Application
     private SerilogLoggerFactory? _logging;
     private HttpClient? _images;
     private BoundedDiskCachedWebImageLoader? _loader;
+    private IActivatableLifetime? _activatableLifetime;
+    private bool _platformLifecycleHooked;
+    private bool _isAppInBackground;
+    private bool _isScreenInteractive = true;
     private bool _audioStarted;
     private bool _startupScheduled;
     private long _startupTimestamp;
+
+    private const int MobileImageMaxMemoryEntries = 96;
+    private const long MobileImageMaxMemoryBytes = 16L * 1024 * 1024;
+    private const long MobileImageMaxDiskBytes = 256L * 1024 * 1024;
+    private const int MobileImageMaxDecodedCoverEntries = 64;
+    private const long MobileImageMaxDecodedCoverBytes = 24L * 1024 * 1024;
 
     public static void ConfigurePlatform(IMobilePlatformServices platform) =>
         _platform = platform ?? throw new ArgumentNullException(nameof(platform));
@@ -49,6 +59,7 @@ public partial class MobileApp : Application
             desktop.MainWindow = CreateDesktopWindow(CreateMainView());
             desktop.Exit += (_, _) => Shutdown();
         }
+        AttachActivatableLifetime();
         base.OnFrameworkInitializationCompleted();
     }
 
@@ -78,7 +89,14 @@ public partial class MobileApp : Application
         {
             _images = new HttpClient(KgPrimaryHandler.Create());
             _loader = new BoundedDiskCachedWebImageLoader(
-                BoundedDiskCachedWebImageLoader.DefaultCacheDirectory, TimeSpan.FromDays(7), _images);
+                BoundedDiskCachedWebImageLoader.DefaultCacheDirectory,
+                TimeSpan.FromDays(7),
+                _images,
+                maxMemoryEntries: MobileImageMaxMemoryEntries,
+                maxMemoryBytes: MobileImageMaxMemoryBytes,
+                maxDiskBytes: MobileImageMaxDiskBytes,
+                maxDecodedCoverEntries: MobileImageMaxDecodedCoverEntries,
+                maxDecodedCoverBytes: MobileImageMaxDecodedCoverBytes);
             var previous = ImageLoader.AsyncImageLoader;
             ImageLoader.AsyncImageLoader = _loader;
             previous.Dispose();
@@ -96,6 +114,8 @@ public partial class MobileApp : Application
             _owned = owned;
             var root = owned.Value;
             root.ShellViewModel.Navigation.CurrentPageChanged += OnPageChanged;
+            AttachPlatformLifecycle();
+            SyncBackgroundExecutionState();
             Log.Information("移动端服务初始化完成，耗时 {Elapsed} ms", Stopwatch.GetElapsedTime(_startupTimestamp).TotalMilliseconds);
             return root;
         }
@@ -154,8 +174,135 @@ public partial class MobileApp : Application
     private void OnThemeChanged(object? sender, EventArgs e) => SyncSystemBars();
     private void OnPageChanged(PageViewModelBase? page) => SyncSystemBars();
 
+    private void AttachActivatableLifetime()
+    {
+        DetachActivatableLifetime();
+        _activatableLifetime = this.TryGetFeature<IActivatableLifetime>();
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated += OnLifetimeActivated;
+            _activatableLifetime.Deactivated += OnLifetimeDeactivated;
+        }
+    }
+
+    private void DetachActivatableLifetime()
+    {
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated -= OnLifetimeActivated;
+            _activatableLifetime.Deactivated -= OnLifetimeDeactivated;
+            _activatableLifetime = null;
+        }
+    }
+
+    private void AttachPlatformLifecycle()
+    {
+        if (_platformLifecycleHooked)
+            return;
+
+        _platformLifecycleHooked = true;
+        _isScreenInteractive = _platform.IsScreenInteractive;
+        _platform.ScreenInteractiveChanged += OnScreenInteractiveChanged;
+        _platform.FloatingLyricsStateChanged += OnFloatingLyricsStateChanged;
+    }
+
+    private void DetachPlatformLifecycle()
+    {
+        if (!_platformLifecycleHooked)
+            return;
+
+        _platformLifecycleHooked = false;
+        _platform.ScreenInteractiveChanged -= OnScreenInteractiveChanged;
+        _platform.FloatingLyricsStateChanged -= OnFloatingLyricsStateChanged;
+    }
+
+    private void OnLifetimeActivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind == ActivationKind.Background)
+            SetPlatformBackgroundState(false);
+    }
+
+    private void OnLifetimeDeactivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind == ActivationKind.Background)
+            SetPlatformBackgroundState(true);
+    }
+
+    private void OnScreenInteractiveChanged(bool interactive)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnScreenInteractiveChanged(interactive));
+            return;
+        }
+
+        if (_isScreenInteractive == interactive)
+            return;
+
+        _isScreenInteractive = interactive;
+        SyncBackgroundExecutionState();
+    }
+
+    private void OnFloatingLyricsStateChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnFloatingLyricsStateChanged);
+            return;
+        }
+
+        SyncBackgroundExecutionState();
+    }
+
+    public void SetPlatformBackgroundState(bool isInBackground)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => SetPlatformBackgroundState(isInBackground));
+            return;
+        }
+
+        if (_isAppInBackground == isInBackground)
+            return;
+
+        _isAppInBackground = isInBackground;
+        SyncBackgroundExecutionState();
+        if (isInBackground)
+            OnMemoryTrimRequested(MemoryTrimSeverity.UiHidden);
+    }
+
+    public void OnMemoryTrimRequested(MemoryTrimSeverity severity)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnMemoryTrimRequested(severity));
+            return;
+        }
+
+        _loader?.TrimMemory(severity);
+        _owned?.Value.ShellViewModel.Player.FlushListeningHistory();
+        MobileBackgroundLifecycle.RequestMemoryTrim(severity);
+        if (severity >= MemoryTrimSeverity.Moderate)
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+    }
+
+    private void SyncBackgroundExecutionState()
+    {
+        var suspended = _isAppInBackground || !_isScreenInteractive;
+        MobileBackgroundLifecycle.SetBackgroundSuspended(suspended);
+        _owned?.Value.ShellViewModel.Player.SetBackgroundExecutionState(
+            isInBackground: _isAppInBackground,
+            isScreenInteractive: _isScreenInteractive,
+            hasActiveFloatingLyrics: _platform.IsFloatingLyricsOverlayActive);
+    }
+
     public void Shutdown()
     {
+        DetachActivatableLifetime();
+        DetachPlatformLifecycle();
+        _isAppInBackground = false;
+        _isScreenInteractive = true;
+        MobileBackgroundLifecycle.SetBackgroundSuspended(false);
         if (_logging is null)
             return;
         ActualThemeVariantChanged -= OnThemeChanged;

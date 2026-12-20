@@ -32,6 +32,7 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     private TaskCompletionSource<Intent?>? _picker;
     private AlertDialog? _sourceDialog;
     private bool _notificationsRequested;
+    private volatile bool _isScreenInteractive = true;
 
     public string DataDirectory => Path.Combine(Application.Context.FilesDir!.AbsolutePath, "kugou");
     public string CacheDirectory => Path.Combine(Application.Context.CacheDir!.AbsolutePath, "kugou");
@@ -40,13 +41,25 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     public bool CanInstallUpdates => true;
     public bool SupportsFloatingLyrics => true;
     public bool IsFloatingLyricsEnabled => AndroidFloatingLyricService.Instance.IsEnabled;
+    public bool IsFloatingLyricsOverlayActive => AndroidFloatingLyricService.Instance.IsOverlayActive;
     public bool IsFloatingLyricsLocked => AndroidFloatingLyricService.Instance.IsLocked;
     public bool IsFloatingLyricsTranslationVisible => AndroidFloatingLyricService.Instance.ShowTranslation;
     public float FloatingLyricsFontSizeSp => AndroidFloatingLyricService.Instance.FontSizeSp;
+    public bool IsScreenInteractive => _isScreenInteractive;
     public event Action? FloatingLyricsStateChanged
     {
         add => AndroidFloatingLyricService.Instance.StateChanged += value;
         remove => AndroidFloatingLyricService.Instance.StateChanged -= value;
+    }
+    public event Action<bool>? ScreenInteractiveChanged;
+
+    internal void UpdateScreenInteractive(bool interactive)
+    {
+        AndroidFloatingLyricService.Instance.SetScreenInteractive(interactive);
+        if (_isScreenInteractive == interactive)
+            return;
+        _isScreenInteractive = interactive;
+        ScreenInteractiveChanged?.Invoke(interactive);
     }
 
     internal MainActivity? CurrentActivity => _activity;

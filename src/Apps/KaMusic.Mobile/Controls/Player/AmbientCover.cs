@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
+using KaMusic.Mobile.Services;
 using KugouAvaloniaPlayer.Services;
 
 namespace KaMusic.Mobile.Controls.Player;
@@ -15,6 +16,7 @@ public sealed class AmbientCover : Image
     private int _generation;
     private Bitmap? _renderedArtwork;
     private Bitmap? _blurred;
+    private bool _refreshDeferred;
 
     public AmbientCover()
     {
@@ -38,14 +40,25 @@ public sealed class AmbientCover : Image
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        MobileBackgroundLifecycle.SuspendedChanged += OnBackgroundSuspendedChanged;
         Refresh();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        MobileBackgroundLifecycle.SuspendedChanged -= OnBackgroundSuspendedChanged;
+        _refreshDeferred = false;
         ++_generation;
         Replace(null, null);
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnBackgroundSuspendedChanged(bool suspended)
+    {
+        if (suspended || !this.IsAttachedToVisualTree())
+            return;
+        if (_refreshDeferred || !ReferenceEquals(Artwork as Bitmap, _renderedArtwork))
+            Refresh();
     }
 
     private void Replace(Bitmap? artwork, Bitmap? blurred)
@@ -63,11 +76,21 @@ public sealed class AmbientCover : Image
         var generation = ++_generation;
         if (Artwork is not Bitmap cover)
         {
+            _refreshDeferred = false;
             Replace(null, null);
             return;
         }
         if (ReferenceEquals(cover, _renderedArtwork))
+        {
+            _refreshDeferred = false;
             return;
+        }
+        if (MobileBackgroundLifecycle.IsBackgroundSuspended)
+        {
+            _refreshDeferred = true;
+            return;
+        }
+        _refreshDeferred = false;
 
         try
         {

@@ -11,6 +11,7 @@ using KaMusic.Mobile.Controls.Extended;
 using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.Services;
 using KugouAvaloniaPlayer.Converters;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 using Vela.Avalonia.Motion;
@@ -76,10 +77,14 @@ public partial class MobileNowPlayingView : UserControl
             // moves, but only for contacts that began inside the portrait pager.
             _gestureHost = this.FindAncestorOfType<MobileMainView>() ?? (InputElement)StagePager;
             _gestureHost.AddHandler(PointerMovedEvent, OnPageMove, RoutingStrategies.Tunnel);
+            MobileBackgroundLifecycle.SuspendedChanged += OnBackgroundSuspendedChanged;
+            MobileBackgroundLifecycle.MemoryTrimRequested += OnMemoryTrimRequested;
             SetModel(DataContext as NowPlayingViewModel);
         };
         DetachedFromVisualTree += (_, _) =>
         {
+            MobileBackgroundLifecycle.SuspendedChanged -= OnBackgroundSuspendedChanged;
+            MobileBackgroundLifecycle.MemoryTrimRequested -= OnMemoryTrimRequested;
             _gestureHost?.RemoveHandler(PointerMovedEvent, OnPageMove);
             _gestureHost = null;
             SetModel(null);
@@ -184,9 +189,33 @@ public partial class MobileNowPlayingView : UserControl
         CurrentTimeText.Text = string.Create(CultureInfo.InvariantCulture, $"{minutes:D2}:{rem:D2}");
     }
 
+    private void OnBackgroundSuspendedChanged(bool suspended)
+    {
+        if (suspended || !this.IsAttachedToVisualTree())
+            return;
+
+        UpdateStage();
+        if (_model?.IsOpen == true)
+            SyncProgress(force: true);
+    }
+
+    private void OnMemoryTrimRequested(MemoryTrimSeverity severity)
+    {
+        if (!MobileBackgroundLifecycle.IsBackgroundSuspended || severity < MemoryTrimSeverity.Moderate)
+            return;
+
+        if (LandscapeHost.Child is not null)
+        {
+            CancelSeek();
+            LandscapeHost.Child = null;
+            PortraitStage.IsVisible = true;
+        }
+    }
+
     private void UpdateStage()
     {
-        if (_model is not { IsOpen: true } || !IsLandscape(Bounds.Size))
+        if (_model is not { IsOpen: true } || !IsLandscape(Bounds.Size) ||
+            MobileBackgroundLifecycle.IsBackgroundSuspended)
         {
             if (_model is not { IsOpen: true }) ResetPager();
             if (LandscapeHost.Child is not null) CancelSeek();
