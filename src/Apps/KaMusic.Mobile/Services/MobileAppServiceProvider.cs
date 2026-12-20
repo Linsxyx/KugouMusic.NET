@@ -8,6 +8,7 @@ using KuGou.Net.ExternalPlaylists;
 using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Infrastructure.Http.Handlers;
 using KuGou.Net.Protocol.Session;
+using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.Jellyfin;
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
@@ -51,7 +52,8 @@ public sealed partial class MobileAppServiceProvider
 
         .Bind<IKugouToastManager, MobileToastManager>().As(Singleton).To<MobileToastManager>()
         .Bind<IKugouDialogManager, MobileDialogManager>().As(Singleton).To<MobileDialogManager>()
-        .Bind<IHttpClientFactory>().As(Singleton).To<SimpleHttpClientFactory>()
+        .Bind<IHttpClientFactory>().As(Singleton).To((IMobilePlatformServices p) =>
+            p.IsHeadlessTest ? (IHttpClientFactory)new OfflineHttpClientFactory() : new SimpleHttpClientFactory())
         .Bind<CustomDailyRecommendClient>().As(Singleton).To((IHttpClientFactory httpClientFactory) =>
             new CustomDailyRecommendClient(httpClientFactory))
         .Bind<LocalDailyRecommendService>().As(Singleton).To<LocalDailyRecommendService>()
@@ -88,6 +90,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<FavoritePlaylistService>().As(Singleton).To<FavoritePlaylistService>()
         .Bind<CloudListeningSyncService>().As(Singleton).To<CloudListeningSyncService>()
         .Bind<PlaybackHistoryService>().As(Singleton).To<PlaybackHistoryService>()
+        .Bind<PersonalFmUiOptions>().As(Singleton).To(_ => new PersonalFmUiOptions(EnableHeartbeatInMainFm: false))
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
         .Bind<PlaybackAudioEffectsService>().As(Singleton).To<PlaybackAudioEffectsService>()
         .Bind<PlaybackVisualizerService>().As(Singleton).To<PlaybackVisualizerService>()
@@ -137,6 +140,11 @@ public sealed partial class MobileAppServiceProvider
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+    }
+
+    private sealed class OfflineHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(new OfflineHandler(), disposeHandler: true);
     }
 }
 

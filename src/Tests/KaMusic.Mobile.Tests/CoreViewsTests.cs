@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -11,6 +12,8 @@ using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using CommunityToolkit.Mvvm.Messaging;
+using KaMusic.LocalRec.Models;
 using KaMusic.Mobile.Controls.Core;
 using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.Services;
@@ -19,9 +22,12 @@ using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Core;
 using KaMusic.Tests;
 using KuGou.Net.Abstractions.Models;
+using KuGou.Net.Clients;
+using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
+using Microsoft.Extensions.Logging.Abstractions;
 using Vela.Avalonia.Controls;
 using Xunit;
 
@@ -73,7 +79,7 @@ public sealed class CoreViewsTests
         Assert.Same(host.Shell.OpenDailyRecommendCommand, home.GetControl<Button>("DailyHero").Command);
         Assert.Same(songs[0], home.GetControl<Image>("DailyArtwork").DataContext);
         Assert.True(home.GetControl<Button>("FmHero").IsEffectivelyVisible);
-        Assert.Same(daily.PlayPersonalFmCommand, home.GetControl<Button>("FmPlay").Command);
+        Assert.Same(daily.PlayHomeFmCommand, home.GetControl<Button>("FmPlay").Command);
         Assert.Contains(host.Visible<TextBlock>(), text => text.Text == daily.FmCardTagline);
         foreach (var name in new[] { "PlayAll", "DailyPlay" })
         {
@@ -1171,6 +1177,235 @@ public sealed class CoreViewsTests
         host.Tap(detail.GetControl<Button>("Back"));
         Assert.Same(discover, shell.Navigation.CurrentPage);
     }
+
+    [AvaloniaFact]
+    public async Task HomeCardSwitchesToNeteaseHeartbeatWhenBoundAndKeepsRoamingIsolated()
+    {
+        using var host = new Host();
+        var home = host.Check<MobileDiscoverView>(host.Shell.Discover);
+        var daily = host.Shell.DailyRecommend;
+        var player = host.Shell.Player;
+        var localRec = DailyLocalRec(daily);
+        var messenger = DailyMessenger(daily);
+        var session = DailySession(daily);
+        var fmService = PlayerFmService(player);
+
+        try
+        {
+            // Start cleanly unbound with signed-in KuGou session
+            localRec.UnbindPlatform(LocalRecPlatforms.Netease);
+            session.Session.Token = "test-kugou-token";
+            session.Session.UserId = "123456";
+            messenger.Send(new CustomDailyRecommendSettingsChangedEvent());
+            host.Layout();
+
+            // 1. Unbound: Home card stays "私人漫游", tapping FmHero navigates to Tab 1 ("漫游")
+            Assert.False(daily.IsHomeHeartbeatMode);
+            Assert.Equal("私人漫游", home.GetControl<TextBlock>("FmHeroTitle").Text);
+            Assert.Same(daily.PlayHomeFmCommand, home.GetControl<Button>("FmPlay").Command);
+            host.Tap(home.GetControl<Button>("FmHero"));
+            Assert.Equal(1, host.Shell.SelectedTabIndex);
+
+            // Switch back to Home tab
+            host.Shell.SelectedTabIndex = 0;
+            host.Layout();
+
+            // 2. Bind NetEase account -> Home card becomes "心动模式" while Tab 1 remains KuGou Normal FM
+            localRec.Store.SaveCredential(new PlatformCredential
+            {
+                Platform = LocalRecPlatforms.Netease,
+                RawSecret = "MUSIC_U=mobile_heartbeat_test",
+                AccountName = "测试云村用户",
+                UpdatedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            });
+            messenger.Send(new CustomDailyRecommendSettingsChangedEvent());
+            host.Layout();
+
+            Assert.True(daily.IsHomeHeartbeatMode);
+            Assert.Equal(PersonalFmMode.Normal, daily.SelectedFmMode);
+            Assert.Equal("心动模式", home.GetControl<TextBlock>("FmHeroTitle").Text);
+
+            var kugouSong = new SongItem { Name = "酷狗漫游曲", Singer = "酷狗歌手", Hash = "KG_ROAM_1" };
+            var hbSong1 = new SongItem
+            {
+                Name = "网易云心动曲一",
+                Singer = "云村歌手",
+                Hash = "NE_HB_1",
+                PlaybackSource = SongPlaybackSource.PersonalFm
+            };
+            var hbSong2 = new SongItem
+            {
+                Name = "网易云心动曲二",
+                Singer = "云村歌手",
+                Hash = "NE_HB_2",
+                PlaybackSource = SongPlaybackSource.PersonalFm
+            };
+
+            daily.PersonalFmSongs.Clear();
+            daily.PersonalFmSongs.Add(kugouSong);
+            daily.CurrentFmPreviewSong = kugouSong;
+            daily.HomeHeartbeatSongs.Clear();
+            daily.HomeHeartbeatSongs.Add(hbSong1);
+            daily.HomeHeartbeatSongs.Add(hbSong2);
+            daily.HomeHeartbeatPreviewSong = hbSong1;
+            host.Layout();
+
+            Assert.Equal("网易云心动曲一 · 云村歌手", home.GetControl<TextBlock>("FmHeroTagline").Text);
+            Assert.Same(kugouSong, daily.CurrentFmPreviewSong);
+
+            // 3. Activate NetEase Heartbeat session -> Home reflects active Heartbeat, Tab 1 stays isolated!
+            await fmService.StartAsync([hbSong1, hbSong2], PersonalFmMode.NeteaseHeartbeat, PersonalFmSongPoolId.Taste);
+            player.CurrentPlayingSong = hbSong1;
+            host.Layout();
+
+            Assert.True(daily.IsHomeHeartbeatActive);
+            Assert.False(daily.IsFmActive);
+            Assert.Equal(PersonalFmMode.Normal, daily.SelectedFmMode);
+            Assert.Same(kugouSong, Assert.Single(daily.PersonalFmSongs));
+
+            // Tapping FmHero opens NowPlaying directly instead of jumping to Tab 1
+            Assert.False(host.Shell.IsNowPlayingExpanded);
+            host.Tap(home.GetControl<Button>("FmHero"));
+            Assert.Equal(0, host.Shell.SelectedTabIndex);
+            Assert.True(host.Shell.IsNowPlayingExpanded);
+
+            // 4. Unbinding NetEase cleanly clears Heartbeat session and restores "私人漫游"
+            host.Shell.IsNowPlayingExpanded = false;
+            localRec.UnbindPlatform(LocalRecPlatforms.Netease);
+            messenger.Send(new CustomDailyRecommendSettingsChangedEvent());
+            host.Layout();
+
+            Assert.False(daily.IsHomeHeartbeatMode);
+            Assert.False(daily.IsHomeHeartbeatActive);
+            Assert.False(player.IsPersonalFmSessionActive);
+            Assert.Equal("私人漫游", home.GetControl<TextBlock>("FmHeroTitle").Text);
+        }
+        finally
+        {
+            localRec.UnbindPlatform(LocalRecPlatforms.Netease);
+            fmService.Clear();
+            session.Session.Token = string.Empty;
+            session.Session.UserId = "0";
+            messenger.Send(new CustomDailyRecommendSettingsChangedEvent());
+            host.Layout();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DesktopFmOptionsDefaultToHeartbeatCycleFourModesAndSkipOnDislikeOrRefresh()
+    {
+        using var host = new Host();
+        var mobileDaily = host.Shell.DailyRecommend;
+        var localRec = DailyLocalRec(mobileDaily);
+        var messenger = new WeakReferenceMessenger();
+        var session = DailySession(mobileDaily);
+
+        try
+        {
+            session.Session.Token = "desktop-test-token";
+            session.Session.UserId = "654321";
+            localRec.Store.SaveCredential(new PlatformCredential
+            {
+                Platform = LocalRecPlatforms.Netease,
+                RawSecret = "MUSIC_U=desktop_heartbeat_test",
+                AccountName = "桌面网易云",
+                UpdatedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            });
+
+            using var desktopDaily = new DailyRecommendViewModel(
+                DailyDiscovery(mobileDaily),
+                DailyCustomClient(mobileDaily),
+                localRec,
+                DailyCacheSvc(mobileDaily),
+                messenger,
+                host.Shell.Player,
+                DailySongInteractions(mobileDaily),
+                session,
+                DailyToast(mobileDaily),
+                new PersonalFmUiOptions(EnableHeartbeatInMainFm: true),
+                NullLogger<DailyRecommendViewModel>.Instance);
+
+            // Default to Heartbeat Radio with "混排" / "全新" pool wording and next-song tooltips
+            Assert.Equal(PersonalFmMode.NeteaseHeartbeat, desktopDaily.SelectedFmMode);
+            Assert.Equal("心动 Radio", desktopDaily.FmCardTitle);
+            Assert.Equal("混排", desktopDaily.FmSongPoolButtonText);
+            Assert.Equal("心动 · 红心混排", desktopDaily.FmCardTagline);
+            Assert.Equal("不喜欢并切下一首", desktopDaily.FmDislikeTooltip);
+            Assert.Equal("下一首", desktopDaily.FmRefreshTooltip);
+
+            desktopDaily.SelectedFmSongPoolId = PersonalFmSongPoolId.Style;
+            Assert.Equal("全新", desktopDaily.FmSongPoolButtonText);
+            Assert.Equal("心动 · 全新发现", desktopDaily.FmCardTagline);
+
+            // Preview Dislike & Refresh both advance to the next song in Heartbeat mode
+            var s1 = new SongItem { Name = "心动1", Singer = "歌手", Hash = "HB1" };
+            var s2 = new SongItem { Name = "心动2", Singer = "歌手", Hash = "HB2" };
+            var s3 = new SongItem { Name = "心动3", Singer = "歌手", Hash = "HB3" };
+            desktopDaily.PersonalFmSongs.AddRange([s1, s2, s3]);
+            desktopDaily.CurrentFmPreviewSong = s1;
+
+            await desktopDaily.DislikePersonalFmCommand.ExecuteAsync(null);
+            Assert.Same(s2, desktopDaily.CurrentFmPreviewSong);
+
+            await desktopDaily.RefreshPersonalFmCommand.ExecuteAsync(null);
+            Assert.Same(s3, desktopDaily.CurrentFmPreviewSong);
+
+            // 4-mode cycle: NeteaseHeartbeat -> Normal -> Small -> Peak -> NeteaseHeartbeat
+            await desktopDaily.CyclePersonalFmModeCommand.ExecuteAsync(null);
+            Assert.Equal(PersonalFmMode.Normal, desktopDaily.SelectedFmMode);
+            Assert.Equal("风格", desktopDaily.FmSongPoolButtonText);
+            Assert.Equal("不喜欢", desktopDaily.FmDislikeTooltip);
+            Assert.Equal("刷新", desktopDaily.FmRefreshTooltip);
+
+            await desktopDaily.CyclePersonalFmModeCommand.ExecuteAsync(null);
+            Assert.Equal(PersonalFmMode.Small, desktopDaily.SelectedFmMode);
+
+            await desktopDaily.CyclePersonalFmModeCommand.ExecuteAsync(null);
+            Assert.Equal(PersonalFmMode.Peak, desktopDaily.SelectedFmMode);
+
+            await desktopDaily.CyclePersonalFmModeCommand.ExecuteAsync(null);
+            Assert.Equal(PersonalFmMode.NeteaseHeartbeat, desktopDaily.SelectedFmMode);
+
+            // Unbinding NetEase automatically falls back to KuGou Normal FM
+            localRec.UnbindPlatform(LocalRecPlatforms.Netease);
+            messenger.Send(new CustomDailyRecommendSettingsChangedEvent());
+            host.Layout();
+            Assert.Equal(PersonalFmMode.Normal, desktopDaily.SelectedFmMode);
+        }
+        finally
+        {
+            localRec.UnbindPlatform(LocalRecPlatforms.Netease);
+            session.Session.Token = string.Empty;
+            session.Session.UserId = "0";
+        }
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_localRecService")]
+    private static extern ref LocalDailyRecommendService DailyLocalRec(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_messenger")]
+    private static extern ref IMessenger DailyMessenger(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_sessionManager")]
+    private static extern ref KgSessionManager DailySession(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_discoveryClient")]
+    private static extern ref KuGou.Net.Clients.RecommendClient DailyDiscovery(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_customDailyRecommendClient")]
+    private static extern ref CustomDailyRecommendClient DailyCustomClient(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_dailyCache")]
+    private static extern ref DailyRecommendCacheService DailyCacheSvc(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_songInteractions")]
+    private static extern ref ISongInteractionService DailySongInteractions(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_toastManager")]
+    private static extern ref IKugouToastManager DailyToast(DailyRecommendViewModel daily);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_personalFmService")]
+    private static extern ref PersonalFmService PlayerFmService(PlayerViewModel player);
 
     private static SongItem Track(int index) => new()
     {

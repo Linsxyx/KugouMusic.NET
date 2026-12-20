@@ -463,7 +463,7 @@
                                 <Button Classes="fm-inline-icon"
                                         Width="30"
                                         Height="30"
-                                        ToolTip.Tip="不喜欢"
+                                        ToolTip.Tip="{Binding FmDislikeTooltip}"
                                         IsVisible="{Binding ShowFmControls}"
                                         Command="{Binding DislikePersonalFmCommand}">
                                     <kc:KugouIcon Path="/Assets/unlike-svgrepo-com.svg"
@@ -475,7 +475,7 @@
                                 <Button Classes="fm-inline-icon"
                                         Width="30"
                                         Height="30"
-                                        ToolTip.Tip="刷新"
+                                        ToolTip.Tip="{Binding FmRefreshTooltip}"
                                         IsVisible="{Binding CanUsePersonalFm}"
                                         IsEnabled="{Binding CanEditFmConfiguration}"
                                         Command="{Binding RefreshPersonalFmCommand}">

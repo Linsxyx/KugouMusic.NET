@@ -7,8 +7,10 @@ using System.Threading.Tasks;
 using KaMusic.LocalRec;
 using KaMusic.LocalRec.Matching;
 using KaMusic.LocalRec.Models;
+using KaMusic.LocalRec.Pipeline;
 using KaMusic.LocalRec.Sources;
 using KaMusic.LocalRec.Storage;
+using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KugouAvaloniaPlayer.Models;
 using Microsoft.Extensions.Logging;
@@ -34,6 +36,7 @@ public sealed class LocalDailyRecommendService
     private readonly NeteaseLocalSource _netease;
     private readonly QqMusicLocalSource _qqMusic;
     private readonly YtMusicLocalSource _ytMusic;
+    private readonly NeteaseHeartbeatSessionBuffer _heartbeatBuffer;
     private readonly LocalDailyRecommendEngine _engine;
     private readonly DailyRecommendCacheService _dailyCache;
     private readonly ILogger<LocalDailyRecommendService> _logger;
@@ -59,7 +62,8 @@ public sealed class LocalDailyRecommendService
         KugouRawSearchDelegate searchRawAsync,
         Func<HttpClient> httpClientFactory,
         DailyRecommendCacheService dailyCache,
-        ILogger<LocalDailyRecommendService> logger)
+        ILogger<LocalDailyRecommendService> logger,
+        INeteaseHeartbeatClient? heartbeatClient = null)
     {
         _store = new LocalRecStore(kvStore);
         _dailyCache = dailyCache;
@@ -70,11 +74,14 @@ public sealed class LocalDailyRecommendService
         _ytMusic = new YtMusicLocalSource(httpClientFactory);
 
         var matcher = new KugouLocalTrackMatcher(searchRawAsync, _store);
+        _heartbeatBuffer = new NeteaseHeartbeatSessionBuffer(heartbeatClient ?? _netease, matcher);
         _engine = new LocalDailyRecommendEngine(
             _store,
             [_netease, _qqMusic, _ytMusic],
             matcher);
     }
+
+    internal LocalRecStore Store => _store;
 
     public static string BuildLocalCacheKey(string sourceKey) =>
         $"local:{CustomDailyRecommendClient.NormalizeSource(sourceKey)}";
@@ -94,6 +101,39 @@ public sealed class LocalDailyRecommendService
 
     public bool HasAnyBoundPlatform() => GetBoundPlatforms().Count > 0;
 
+    public bool IsNeteaseBound()
+    {
+        var cred = _store.GetCredential(LocalRecPlatforms.Netease);
+        return cred != null && !string.IsNullOrWhiteSpace(cred.RawSecret);
+    }
+
+    public long GetNeteaseCredentialVersion()
+    {
+        var cred = _store.GetCredential(LocalRecPlatforms.Netease);
+        if (cred == null || string.IsNullOrWhiteSpace(cred.RawSecret))
+            return 0;
+
+        return cred.UpdatedAtUnix > 0 ? cred.UpdatedAtUnix : 1;
+    }
+
+    public Task<List<DailyRecommendSong>> FetchNeteaseHeartbeatBatchAsync(
+        bool freshOnly,
+        int count = 5,
+        bool forceNewSeed = false,
+        CancellationToken ct = default)
+    {
+        var cred = _store.GetCredential(LocalRecPlatforms.Netease);
+        if (cred == null || string.IsNullOrWhiteSpace(cred.RawSecret))
+            throw new InvalidOperationException("尚未绑定网易云账号，请先在设置中绑定网易云音乐");
+
+        return _heartbeatBuffer.NextMatchedBatchAsync(cred, freshOnly, count, forceNewSeed, ct);
+    }
+
+    public void MarkNeteaseHeartbeatDisliked(string? sourceId, string? kugouHash) =>
+        _heartbeatBuffer.MarkDisliked(sourceId, kugouHash);
+
+    public void ResetNeteaseHeartbeatBuffer() => _heartbeatBuffer.Reset();
+
     public string BuildBoundSignature()
     {
         var statuses = _store.GetAllStatuses();
@@ -109,6 +149,7 @@ public sealed class LocalDailyRecommendService
         if (result.State == QrPollState.Confirmed && result.Credential != null)
         {
             _store.SaveCredential(result.Credential);
+            ResetNeteaseHeartbeatBuffer();
             EvictLocalDailyCaches();
         }
         return result;
@@ -126,6 +167,7 @@ public sealed class LocalDailyRecommendService
         if (result.State == QrPollState.Confirmed && result.Credential != null)
         {
             _store.SaveCredential(result.Credential);
+            ResetNeteaseHeartbeatBuffer();
             EvictLocalDailyCaches();
         }
         return result;
@@ -152,6 +194,8 @@ public sealed class LocalDailyRecommendService
         if (verify.Ok && verify.NormalizedCredential != null)
         {
             _store.SaveCredential(verify.NormalizedCredential);
+            if (norm == LocalRecPlatforms.Netease)
+                ResetNeteaseHeartbeatBuffer();
             EvictLocalDailyCaches();
         }
         return verify;
@@ -164,6 +208,8 @@ public sealed class LocalDailyRecommendService
             return;
 
         _store.DeleteCredential(norm);
+        if (norm == LocalRecPlatforms.Netease)
+            ResetNeteaseHeartbeatBuffer();
         _dailyCache.Remove(BuildLocalCacheKey(norm));
         _dailyCache.Remove(BuildLocalCacheKey("all"));
     }

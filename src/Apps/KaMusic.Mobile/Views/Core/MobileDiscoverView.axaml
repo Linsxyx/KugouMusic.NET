@@ -264,10 +264,10 @@
                 </Button>
               </Grid>
 
-              <!-- Right Narrow Vertical Hero: Personal Roam + Peeking Glossy Vinyl -->
+              <!-- Right Narrow Vertical Hero: Personal Roam / NetEase Heartbeat + Peeking Glossy Vinyl -->
               <Grid Grid.Column="1">
                 <Button x:Name="FmHero" Classes="ghost tile" Padding="0" BorderThickness="0" CornerRadius="24"
-                        Click="OpenFm" AutomationProperties.Name="私人漫游">
+                        Click="OpenFm" AutomationProperties.Name="{Binding HomeFmCardTitle}">
                   <Border CornerRadius="24" Height="192" ClipToBounds="True"
                           Background="{DynamicResource FmHeroBgBrush}"
                           BorderBrush="{DynamicResource FmHeroBorderBrush}" BorderThickness="1">
@@ -276,7 +276,7 @@
                       <!-- Top live badge -->
                       <StackPanel Orientation="Horizontal" Spacing="6" Margin="12,13,12,0" VerticalAlignment="Top">
                         <Border Width="7" Height="7" CornerRadius="4" Background="#4CE6B0" VerticalAlignment="Center" />
-                        <TextBlock Text="私人漫游" Foreground="White" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock x:Name="FmHeroTitle" Text="{Binding HomeFmCardTitle}" Foreground="White" FontSize="13" FontWeight="Bold" VerticalAlignment="Center" />
                       </StackPanel>
 
                       <!-- Square sleeve + half-peeking studio vinyl disc -->
@@ -294,14 +294,14 @@
                           <Grid>
                             <PathIcon Width="24" Height="24" Data="{x:Static icons:MobileIcons.Radio}" Foreground="#98FFFFFF" />
                             <Image x:Name="FmArtwork" Stretch="UniformToFill"
-                                   asyncImageLoader:ImageLoader.Source="{Binding CurrentFmPreviewSong?.Cover, Converter={x:Static local:MobileDiscoverView.HeroArtwork}}" />
+                                   asyncImageLoader:ImageLoader.Source="{Binding HomeFmPreviewCover, Converter={x:Static local:MobileDiscoverView.HeroArtwork}}" />
                           </Grid>
                         </Border>
                       </Grid>
 
                       <!-- Full-width tagline above bottom waveform + play button -->
-                      <TextBlock Classes="byline" Margin="12,0,12,44" VerticalAlignment="Bottom"
-                                 Foreground="#E6F4FF" FontSize="11.5" Text="{Binding FmCardTagline}" />
+                      <TextBlock x:Name="FmHeroTagline" Classes="byline" Margin="12,0,12,44" VerticalAlignment="Bottom"
+                                 Foreground="#E6F4FF" FontSize="11.5" Text="{Binding HomeFmCardTagline}" />
                       <StackPanel Margin="12,0,48,18" Orientation="Horizontal" Spacing="2.5" Height="14" VerticalAlignment="Bottom" IsHitTestVisible="False">
                         <Border Width="2.5" Height="5" CornerRadius="1.5" Background="#564CE6B0" VerticalAlignment="Center" />
                         <Border Width="2.5" Height="11" CornerRadius="1.5" Background="#BB4CE6B0" VerticalAlignment="Center" />
@@ -314,11 +314,11 @@
                     </Grid>
                   </Border>
                 </Button>
-                <Button x:Name="FmPlay" Classes="ghost tile round hero-play" Command="{Binding PlayPersonalFmCommand}"
-                        IsHitTestVisible="{Binding CanUsePersonalFm}" IsEnabled="{Binding !IsFmLoading}"
-                        AutomationProperties.Name="播放或暂停私人漫游">
+                <Button x:Name="FmPlay" Classes="ghost tile round hero-play" Command="{Binding PlayHomeFmCommand}"
+                        IsHitTestVisible="{Binding CanUsePersonalFm}" IsEnabled="{Binding !IsHomeFmCardLoading}"
+                        AutomationProperties.Name="播放或暂停电台">
                   <Border Classes="disc" Width="32" Height="32" CornerRadius="16">
-                    <PathIcon Data="{Binding IsFmPlaying, Converter={x:Static player:PlayerIcons.PlayPause}}" Width="11" Height="13"
+                    <PathIcon Data="{Binding IsHomeFmCardPlaying, Converter={x:Static player:PlayerIcons.PlayPause}}" Width="11" Height="13"
                               Margin="1,0,0,0" Foreground="#143A4E" />
                   </Border>
                 </Button>

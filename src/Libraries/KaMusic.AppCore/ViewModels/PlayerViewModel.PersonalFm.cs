@@ -36,6 +36,11 @@ public partial class PlayerViewModel
         return _personalFmService.FetchPreviewAsync(mode, songPoolId, cancellationToken);
     }
 
+    public void MarkNeteaseHeartbeatDisliked(SongItem? song)
+    {
+        _personalFmService.MarkNeteaseHeartbeatDisliked(song);
+    }
+
     public async Task StartPersonalFmAsync(
         IReadOnlyList<SongItem> songs,
         PersonalFmMode mode,

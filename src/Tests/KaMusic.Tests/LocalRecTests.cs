@@ -5,9 +5,19 @@ using System.Text.Json;
 using KaMusic.LocalRec;
 using KaMusic.LocalRec.Matching;
 using KaMusic.LocalRec.Models;
+using KaMusic.LocalRec.Pipeline;
 using KaMusic.LocalRec.Qr;
 using KaMusic.LocalRec.Sources;
 using KaMusic.LocalRec.Storage;
+using KuGou.Net.Abstractions.Models;
+using KuGou.Net.Clients;
+using KuGou.Net.Infrastructure.Http;
+using KuGou.Net.Protocol.Raw;
+using KuGou.Net.Protocol.Session;
+using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.ViewModels;
+using Microsoft.Extensions.Logging.Abstractions;
 using SkiaSharp;
 
 namespace KaMusic.Tests;
@@ -453,5 +463,320 @@ public sealed class LocalRecTests
         var result2 = await engine.SyncAsync(onProgress: null, useMatchCache: true, nowOverride: day2);
         var day2Netease = result2.Responses[LocalRecPlatforms.Netease].Songs;
         Assert.Equal("HASH_DAY2FRESHSONG", day2Netease[0].Hash);
+    }
+
+    private sealed class StubNeteaseHeartbeatClient(
+        NeteaseHeartbeatProfile profile,
+        Func<long, string, List<NeteaseHeartbeatTrack>> intelligenceFactory,
+        Func<List<NeteaseHeartbeatTrack>>? radioFallbackFactory = null) : INeteaseHeartbeatClient
+    {
+        public int ProfileCalls { get; private set; }
+        public List<string> RequestedSeeds { get; } = [];
+        public int RadioFallbackCalls { get; private set; }
+
+        public Task<NeteaseHeartbeatProfile> FetchHeartbeatProfileAsync(PlatformCredential credential, CancellationToken ct = default)
+        {
+            ProfileCalls++;
+            return Task.FromResult(profile);
+        }
+
+        public Task<List<NeteaseHeartbeatTrack>> FetchIntelligenceListAsync(
+            PlatformCredential credential,
+            long playlistId,
+            string seedSongId,
+            CancellationToken ct = default)
+        {
+            RequestedSeeds.Add(seedSongId);
+            return Task.FromResult(intelligenceFactory(playlistId, seedSongId));
+        }
+
+        public Task<List<NeteaseHeartbeatTrack>> FetchPersonalRadioFallbackAsync(PlatformCredential credential, CancellationToken ct = default)
+        {
+            RadioFallbackCalls++;
+            return Task.FromResult(radioFallbackFactory?.Invoke() ?? []);
+        }
+    }
+
+    private sealed class ThrowingTransport : IKgTransport
+    {
+        public Task<JsonElement> SendAsync(KuGou.Net.Protocol.Transport.KgRequest request) =>
+            throw new InvalidOperationException($"Unexpected KuGou API call: {request}");
+    }
+
+    private static KugouLocalTrackMatcher CreateTitleEchoMatcher(LocalRecStore store, Action<string>? onSearch = null)
+    {
+        return new KugouLocalTrackMatcher(
+            (kw, _, _) =>
+            {
+                onSearch?.Invoke(kw);
+                var parts = kw.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                var title = parts.Length > 0 ? parts[0] : kw;
+                var artist = parts.Length > 1 ? parts[1] : "Artist";
+                var hash = $"HASH_{title.ToUpperInvariant()}";
+                var json = $$"""
+                {
+                  "status": 1,
+                  "data": {
+                    "lists": [{
+                      "FileHash": "{{hash}}",
+                      "OriSongName": "{{title}}",
+                      "FileName": "{{artist}} - {{title}}",
+                      "SingerName": "{{artist}}",
+                      "Duration": 210,
+                      "IsOriginal": 1
+                    }]
+                  }
+                }
+                """;
+                using var doc = JsonDocument.Parse(json);
+                return Task.FromResult(doc.RootElement.Clone());
+            },
+            store);
+    }
+
+    [Fact]
+    public async Task NeteaseHeartbeatBuffer_MixedAndFreshOnlyFilterAndRotateSeeds()
+    {
+        var likedIds = new List<string> { "liked-1", "liked-2", "liked-3" };
+        var profile = new NeteaseHeartbeatProfile(
+            UserId: 1001,
+            LikePlaylistId: 8888,
+            LikedSongIds: likedIds,
+            LikedSongIdSet: new HashSet<string>(likedIds, StringComparer.Ordinal));
+
+        var stubClient = new StubNeteaseHeartbeatClient(
+            profile,
+            (pid, seed) =>
+            {
+                Assert.Equal(8888, pid);
+                var list = new List<NeteaseHeartbeatTrack>();
+                // 3 liked songs (not recommended) + 9 recommended songs (fresh discoveries) per seed
+                for (var i = 1; i <= 3; i++)
+                {
+                    list.Add(new NeteaseHeartbeatTrack(
+                        new SourceTrack
+                        {
+                            Platform = LocalRecPlatforms.Netease,
+                            ExternalId = $"liked-{i}",
+                            Title = $"LikedSong{i}",
+                            Artists = ["LikedArtist"],
+                            DurationSec = 210
+                        },
+                        IsRecommended: false));
+                }
+
+                for (var i = 1; i <= 9; i++)
+                {
+                    list.Add(new NeteaseHeartbeatTrack(
+                        new SourceTrack
+                        {
+                            Platform = LocalRecPlatforms.Netease,
+                            ExternalId = $"{seed}-rec-{i}",
+                            Title = $"Rec_{seed}_{i}",
+                            Artists = ["RecArtist"],
+                            DurationSec = 210
+                        },
+                        IsRecommended: true));
+                }
+
+                return list;
+            });
+
+        var store = new LocalRecStore(new InMemoryKvStore());
+        var searchCount = 0;
+        var matcher = CreateTitleEchoMatcher(store, _ => Interlocked.Increment(ref searchCount));
+        var buffer = new NeteaseHeartbeatSessionBuffer(stubClient, matcher, randomIndexProvider: _ => 0);
+        var cred = new PlatformCredential { Platform = LocalRecPlatforms.Netease, RawSecret = "MUSIC_U=ok", UpdatedAtUnix = 100 };
+
+        // 1. Mixed batch 1: fetches profile + 1 intelligence list (12 raw tracks), matches on demand (~8 candidates) and returns 5
+        var mixed1 = await buffer.NextMatchedBatchAsync(cred, freshOnly: false, desiredCount: 5);
+        Assert.Equal(5, mixed1.Count);
+        Assert.Equal(1, stubClient.ProfileCalls);
+        Assert.Single(stubClient.RequestedSeeds);
+        Assert.Equal("liked-1", stubClient.RequestedSeeds[0]);
+        Assert.Contains(mixed1, s => s.SourceId == "liked-1");
+        Assert.Contains(mixed1, s => s.SourceId.StartsWith("liked-1-rec-"));
+        Assert.InRange(searchCount, 5, 8);
+
+        // 2. Mixed batch 2: drains buffer without refetching profile; zero overlap with batch 1
+        var mixed2 = await buffer.NextMatchedBatchAsync(cred, freshOnly: false, desiredCount: 5);
+        Assert.Equal(5, mixed2.Count);
+        Assert.Equal(1, stubClient.ProfileCalls);
+        var batch1Hashes = mixed1.Select(s => s.Hash).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        Assert.All(mixed2, s => Assert.DoesNotContain(s.Hash, batch1Hashes));
+
+        // 3. Dislike a specific future track and switch to FreshOnly -> rotates to next unused seed ("liked-2")
+        buffer.MarkDisliked("liked-2-rec-1", "HASH_REC_LIKED-2_1");
+        var fresh1 = await buffer.NextMatchedBatchAsync(cred, freshOnly: true, desiredCount: 5);
+        Assert.Equal(5, fresh1.Count);
+        Assert.Equal(2, stubClient.RequestedSeeds.Count);
+        Assert.Equal("liked-2", stubClient.RequestedSeeds[1]);
+        // Must strictly exclude liked songs and the disliked track
+        Assert.All(fresh1, s =>
+        {
+            Assert.DoesNotContain(s.SourceId, profile.LikedSongIdSet);
+            Assert.NotEqual("liked-2-rec-1", s.SourceId);
+            Assert.StartsWith("liked-2-rec-", s.SourceId);
+        });
+    }
+
+    [Fact]
+    public async Task NeteaseHeartbeatBuffer_EmptyLikeListFallsBackToPersonalRadio()
+    {
+        var emptyProfile = new NeteaseHeartbeatProfile(
+            UserId: 2002,
+            LikePlaylistId: 0,
+            LikedSongIds: [],
+            LikedSongIdSet: new HashSet<string>(StringComparer.Ordinal));
+
+        var radioIndex = 0;
+        var stubClient = new StubNeteaseHeartbeatClient(
+            emptyProfile,
+            (_, _) => throw new InvalidOperationException("Intelligence list must not be called when liked list is empty"),
+            radioFallbackFactory: () =>
+            {
+                var list = new List<NeteaseHeartbeatTrack>(3);
+                for (var i = 0; i < 3; i++)
+                {
+                    var id = ++radioIndex;
+                    list.Add(new NeteaseHeartbeatTrack(
+                        new SourceTrack
+                        {
+                            Platform = LocalRecPlatforms.Netease,
+                            ExternalId = $"radio-{id}",
+                            Title = $"RadioSong{id}",
+                            Artists = ["RadioArtist"],
+                            DurationSec = 200
+                        },
+                        IsRecommended: true));
+                }
+                return list;
+            });
+
+        var store = new LocalRecStore(new InMemoryKvStore());
+        var matcher = CreateTitleEchoMatcher(store);
+        var buffer = new NeteaseHeartbeatSessionBuffer(stubClient, matcher);
+        var cred = new PlatformCredential { Platform = LocalRecPlatforms.Netease, RawSecret = "MUSIC_U=empty", UpdatedAtUnix = 200 };
+
+        var batch = await buffer.NextMatchedBatchAsync(cred, freshOnly: true, desiredCount: 5);
+        Assert.Equal(5, batch.Count);
+        Assert.Empty(stubClient.RequestedSeeds);
+        Assert.True(stubClient.RadioFallbackCalls >= 2);
+        Assert.All(batch, s => Assert.StartsWith("radio-", s.SourceId));
+    }
+
+    [Fact]
+    public async Task PersonalFmService_NeteaseHeartbeatReplenishesWhenLowAndDislikeSkips()
+    {
+        var kv = new InMemoryKvStore();
+        var likedIds = new List<string> { "seed-a", "seed-b" };
+        var profile = new NeteaseHeartbeatProfile(
+            UserId: 3003,
+            LikePlaylistId: 7777,
+            LikedSongIds: likedIds,
+            LikedSongIdSet: new HashSet<string>(likedIds, StringComparer.Ordinal));
+
+        var seq = 0;
+        var stubClient = new StubNeteaseHeartbeatClient(
+            profile,
+            (_, seed) =>
+            {
+                var list = new List<NeteaseHeartbeatTrack>(12);
+                for (var i = 1; i <= 12; i++)
+                {
+                    var n = ++seq;
+                    list.Add(new NeteaseHeartbeatTrack(
+                        new SourceTrack
+                        {
+                            Platform = LocalRecPlatforms.Netease,
+                            ExternalId = $"hb-{seed}-{n}",
+                            Title = $"HbSong{n}",
+                            Artists = ["HbArtist"],
+                            DurationSec = 205
+                        },
+                        IsRecommended: true));
+                }
+                return list;
+            });
+
+        var localRec = new LocalDailyRecommendService(
+            kv,
+            (kw, _, _) =>
+            {
+                var title = kw.Split(' ')[0];
+                var json = $$"""
+                {
+                  "status": 1,
+                  "data": {
+                    "lists": [{
+                      "FileHash": "HASH_{{title.ToUpperInvariant()}}",
+                      "OriSongName": "{{title}}",
+                      "FileName": "HbArtist - {{title}}",
+                      "SingerName": "HbArtist",
+                      "Duration": 205,
+                      "IsOriginal": 1
+                    }]
+                  }
+                }
+                """;
+                using var doc = JsonDocument.Parse(json);
+                return Task.FromResult(doc.RootElement.Clone());
+            },
+            () => new HttpClient(),
+            new DailyRecommendCacheService(),
+            NullLogger<LocalDailyRecommendService>.Instance,
+            heartbeatClient: stubClient);
+
+        localRec.Store.SaveCredential(new PlatformCredential
+        {
+            Platform = LocalRecPlatforms.Netease,
+            RawSecret = "MUSIC_U=hb_test",
+            AccountName = "测试网易云",
+            UpdatedAtUnix = 300
+        });
+
+        Assert.True(localRec.IsNeteaseBound());
+
+        // RecommendClient uses ThrowingTransport: ANY accidental KuGou FM API call fails the test!
+        var recommendClient = new RecommendClient(
+            new RawDiscoveryApi(new ThrowingTransport()),
+            new KgSessionManager(new System.Net.CookieContainer()));
+        using var fmService = new PersonalFmService(recommendClient, localRec, NullLogger<PersonalFmService>.Instance);
+
+        var replenishedSignal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        fmService.StateChanged += () =>
+        {
+            if (fmService.GetQueueSongs().Count >= 6)
+                replenishedSignal.TrySetResult();
+        };
+
+        var preview = await fmService.FetchPreviewAsync(PersonalFmMode.NeteaseHeartbeat, PersonalFmSongPoolId.Taste);
+        Assert.Equal(5, preview.Count);
+        Assert.All(preview, s => Assert.Equal(SongPlaybackSource.PersonalFm, s.PlaybackSource));
+
+        var startReq = await fmService.StartAsync(preview, PersonalFmMode.NeteaseHeartbeat, PersonalFmSongPoolId.Taste);
+        Assert.NotNull(startReq);
+        Assert.Equal(PersonalFmMode.NeteaseHeartbeat, fmService.CurrentMode);
+        Assert.Equal(preview[0].Hash, startReq!.Song.Hash);
+
+        // Dislike skips immediately to preview[1], drops upcoming to 3 (<= low watermark) and triggers background replenish
+        var dislikeResult = await fmService.DislikeCurrentAsync();
+        Assert.True(dislikeResult.Success);
+        Assert.Equal(preview[1].Hash, dislikeResult.PlaybackRequest!.Song.Hash);
+
+        var completed = await Task.WhenAny(replenishedSignal.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        Assert.Same(replenishedSignal.Task, completed);
+        Assert.True(fmService.GetQueueSongs().Count >= 6);
+
+        // PlayNext advances cleanly without touching KuGou API
+        var nextResult = await fmService.PlayNextAsync(playtimeSeconds: 30, isOverplay: false, trackFinished: false);
+        Assert.True(nextResult.Success);
+        Assert.Equal(preview[2].Hash, nextResult.PlaybackRequest!.Song.Hash);
+
+        // Auto-transition advances cleanly too
+        var upcoming = fmService.UpcomingSong;
+        Assert.NotNull(upcoming);
+        Assert.True(fmService.AdvanceForAutoTransition(upcoming));
+        Assert.Equal(upcoming!.Hash, fmService.GetDisplaySongs(1)[0].Hash);
     }
 }

@@ -7,6 +7,7 @@ using KuGou.Net.ExternalPlaylists;
 using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Infrastructure.Http.Handlers;
 using KuGou.Net.Protocol.Session;
+using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services.DesktopLyric;
 using KugouAvaloniaPlayer.Services.GlobalShortcutService;
 using KugouAvaloniaPlayer.Services.Jellyfin;
@@ -104,6 +105,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<FavoritePlaylistService>().As(Singleton).To<FavoritePlaylistService>()
         .Bind<CloudListeningSyncService>().As(Singleton).To<CloudListeningSyncService>()
         .Bind<PlaybackHistoryService>().As(Singleton).To<PlaybackHistoryService>()
+        .Bind<PersonalFmUiOptions>().As(Singleton).To(_ => new PersonalFmUiOptions(EnableHeartbeatInMainFm: true))
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
         .Bind<PlaybackAudioEffectsService>().As(Singleton).To<PlaybackAudioEffectsService>()
         .Bind<PlaybackVisualizerService>().As(Singleton).To<PlaybackVisualizerService>()

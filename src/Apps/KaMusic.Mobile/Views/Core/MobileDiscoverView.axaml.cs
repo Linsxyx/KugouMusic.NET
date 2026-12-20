@@ -178,10 +178,19 @@ public partial class MobileDiscoverView : UserControl
         Albums.ItemsSource = albums;
     }
 
-    private void OpenFm(object? sender, RoutedEventArgs e)
+    private async void OpenFm(object? sender, RoutedEventArgs e)
     {
-        if (this.FindAncestorOfType<MobileMainView>() is { } view)
-            view.Shell.SelectedTabIndex = 1;
+        if (this.FindAncestorOfType<MobileMainView>() is not { } view)
+            return;
+
+        if (ForYou.DataContext is DailyRecommendViewModel { IsHomeHeartbeatMode: true } daily)
+        {
+            if (await daily.StartOrResumeHomeHeartbeatAsync() && view.Shell.HasActiveTrack)
+                view.Shell.OpenNowPlayingCommand.Execute(null);
+            return;
+        }
+
+        view.Shell.SelectedTabIndex = 1;
     }
 
     private void OpenProfile(object? sender, RoutedEventArgs e)

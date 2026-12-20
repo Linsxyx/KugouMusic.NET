@@ -10,11 +10,26 @@ using KaMusic.LocalRec.Qr;
 
 namespace KaMusic.LocalRec.Sources;
 
+public sealed record NeteaseHeartbeatTrack(SourceTrack Track, bool IsRecommended);
+
+public sealed record NeteaseHeartbeatProfile(
+    long UserId,
+    long LikePlaylistId,
+    List<string> LikedSongIds,
+    HashSet<string> LikedSongIdSet);
+
+public interface INeteaseHeartbeatClient
+{
+    Task<NeteaseHeartbeatProfile> FetchHeartbeatProfileAsync(PlatformCredential credential, CancellationToken ct = default);
+    Task<List<NeteaseHeartbeatTrack>> FetchIntelligenceListAsync(PlatformCredential credential, long playlistId, string seedSongId, CancellationToken ct = default);
+    Task<List<NeteaseHeartbeatTrack>> FetchPersonalRadioFallbackAsync(PlatformCredential credential, CancellationToken ct = default);
+}
+
 /// <summary>
-///     NetEase Cloud Music WEAPI direct client (QR login, Cookie verification, daily recommendations).
+///     NetEase Cloud Music WEAPI/EAPI direct client (QR login, Cookie verification, daily recommendations, Heartbeat Mode).
 ///     Ported faithfully from kamusic-rec/src/sources/netease.rs with zero external dependencies and full AOT safety.
 /// </summary>
-public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactory) : ILocalRecommendSource
+public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactory) : ILocalRecommendSource, INeteaseHeartbeatClient
 {
     private const string PresetKey = "0CoJUm6Qyw8W8jud";
     private const string IvText = "0102030405060708";
@@ -331,55 +346,13 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
 
             foreach (var item in songArray.EnumerateArray())
             {
-                var id = GetIdString(item, "id");
-                var title = GetString(item, "name");
-                if (string.IsNullOrWhiteSpace(title))
+                var track = ParseNeteaseSongNode(item, "网易云每日推荐", "网易云每日推荐");
+                if (track == null)
                     continue;
-                if (!string.IsNullOrEmpty(id) && !seen.Add(id))
+                if (!string.IsNullOrEmpty(track.ExternalId) && !seen.Add(track.ExternalId))
                     continue;
 
-                var artists = new List<string>();
-                if (item.TryGetProperty("ar", out var ar) && ar.ValueKind == JsonValueKind.Array)
-                    CollectArtistNames(ar, artists);
-                else if (item.TryGetProperty("artists", out var ar2) && ar2.ValueKind == JsonValueKind.Array)
-                    CollectArtistNames(ar2, artists);
-
-                var album = string.Empty;
-                var cover = string.Empty;
-                if (item.TryGetProperty("al", out var al) && al.ValueKind == JsonValueKind.Object)
-                {
-                    album = GetString(al, "name");
-                    cover = GetString(al, "picUrl");
-                }
-                else if (item.TryGetProperty("album", out var al2) && al2.ValueKind == JsonValueKind.Object)
-                {
-                    album = GetString(al2, "name");
-                    cover = GetString(al2, "picUrl");
-                }
-
-                var dtMs = GetLong(item, "dt");
-                if (dtMs <= 0)
-                    dtMs = GetLong(item, "duration");
-                var durSec = (int)Math.Clamp(dtMs / 1000, 0, int.MaxValue);
-
-                var reason = GetString(item, "reason");
-                if (string.IsNullOrWhiteSpace(reason))
-                    reason = "网易云每日推荐";
-
-                var track = new SourceTrack
-                {
-                    Platform = LocalRecPlatforms.Netease,
-                    ExternalId = id,
-                    Title = title,
-                    Artists = artists,
-                    Album = album,
-                    DurationSec = durSec,
-                    CoverUrl = cover,
-                    Reason = reason,
-                    FeedName = "网易云每日推荐"
-                };
-
-                if (!string.IsNullOrEmpty(id) && ctx.RecentSourceIds.Contains(id))
+                if (!string.IsNullOrEmpty(track.ExternalId) && ctx.RecentSourceIds.Contains(track.ExternalId))
                     stale.Add(track);
                 else
                     fresh.Add(track);
@@ -398,6 +371,245 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
 
             return new SourceFetchResult(Name, DisplayName, merged, "daily_recommend", ["网易云每日推荐"], filteredRecent);
         }
+    }
+
+    public async Task<NeteaseHeartbeatProfile> FetchHeartbeatProfileAsync(
+        PlatformCredential credential,
+        CancellationToken ct = default)
+    {
+        var cookie = NormalizeCookieInput(credential.RawSecret);
+        if (string.IsNullOrWhiteSpace(cookie))
+            throw new InvalidOperationException("网易云凭证无效，请重新绑定。");
+
+        // 1. Account UID
+        long uid = 0;
+        var (accountDoc, _) = await WeapiPostAsync(
+            "https://music.163.com/weapi/w/nuser/account/get",
+            "{}",
+            cookie,
+            ct);
+        using (accountDoc)
+        {
+            var root = accountDoc.RootElement;
+            var code = root.TryGetProperty("code", out var c) && c.TryGetInt32(out var ci) ? ci : -1;
+            if (code == 301)
+                throw new InvalidOperationException("网易云登录状态已过期，请重新扫码或粘贴 Cookie。");
+
+            if (root.TryGetProperty("profile", out var prof) && prof.ValueKind == JsonValueKind.Object)
+                uid = GetLong(prof, "userId");
+            if (uid <= 0 && root.TryGetProperty("account", out var acc) && acc.ValueKind == JsonValueKind.Object)
+                uid = GetLong(acc, "id");
+        }
+
+        if (uid <= 0)
+            throw new InvalidOperationException("网易云登录状态已失效，请重新绑定账号。");
+
+        // 2. "My Favorite Music" playlist ID (specialType == 5)
+        long likePlaylistId = 0;
+        var (plDoc, _) = await WeapiPostAsync(
+            "https://music.163.com/weapi/user/playlist",
+            $"{{\"uid\":{uid},\"limit\":30,\"offset\":0,\"includeVideo\":false}}",
+            cookie,
+            ct);
+        using (plDoc)
+        {
+            var root = plDoc.RootElement;
+            if (root.TryGetProperty("playlist", out var playlists) && playlists.ValueKind == JsonValueKind.Array)
+            {
+                long firstOwnedId = 0;
+                foreach (var pl in playlists.EnumerateArray())
+                {
+                    var pid = GetLong(pl, "id");
+                    if (pid <= 0)
+                        continue;
+
+                    if (firstOwnedId <= 0)
+                        firstOwnedId = pid;
+
+                    var specialType = GetLong(pl, "specialType");
+                    if (specialType == 5)
+                    {
+                        likePlaylistId = pid;
+                        break;
+                    }
+                }
+
+                if (likePlaylistId <= 0)
+                    likePlaylistId = firstOwnedId;
+            }
+        }
+
+        // 3. Red-heart song IDs
+        var likedIds = new List<string>();
+        var likedSet = new HashSet<string>(StringComparer.Ordinal);
+        var (likeDoc, _) = await WeapiPostAsync(
+            "https://music.163.com/weapi/song/like/get",
+            $"{{\"uid\":{uid}}}",
+            cookie,
+            ct);
+        using (likeDoc)
+        {
+            var root = likeDoc.RootElement;
+            if (root.TryGetProperty("ids", out var idsEl) && idsEl.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var idEl in idsEl.EnumerateArray())
+                {
+                    var sid = idEl.ValueKind switch
+                    {
+                        JsonValueKind.Number => idEl.GetRawText(),
+                        JsonValueKind.String => (idEl.GetString() ?? string.Empty).Trim(),
+                        _ => string.Empty
+                    };
+                    if (!string.IsNullOrEmpty(sid) && likedSet.Add(sid))
+                        likedIds.Add(sid);
+                }
+            }
+        }
+
+        return new NeteaseHeartbeatProfile(uid, likePlaylistId, likedIds, likedSet);
+    }
+
+    public async Task<List<NeteaseHeartbeatTrack>> FetchIntelligenceListAsync(
+        PlatformCredential credential,
+        long playlistId,
+        string seedSongId,
+        CancellationToken ct = default)
+    {
+        var cookie = NormalizeCookieInput(credential.RawSecret);
+        if (string.IsNullOrWhiteSpace(cookie))
+            throw new InvalidOperationException("网易云凭证无效，请重新绑定。");
+
+        var sidEsc = EscapeJson(seedSongId);
+        var payload =
+            $"{{\"songId\":\"{sidEsc}\",\"type\":\"fromPlayOne\",\"playlistId\":\"{playlistId}\",\"startMusicId\":\"{sidEsc}\",\"count\":1}}";
+
+        var (doc, _) = await WeapiPostAsync(
+            "https://music.163.com/weapi/playmode/intelligence/list",
+            payload,
+            cookie,
+            ct);
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            var code = root.TryGetProperty("code", out var c) && c.TryGetInt32(out var ci) ? ci : -1;
+            if (code == 301)
+                throw new InvalidOperationException("网易云登录状态已过期，请重新绑定。");
+            if (code != 200)
+                throw new InvalidOperationException($"网易云心动接口返回异常 (code={code})。");
+
+            if (!root.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.Array)
+                return [];
+
+            var result = new List<NeteaseHeartbeatTrack>(dataEl.GetArrayLength());
+            foreach (var entry in dataEl.EnumerateArray())
+            {
+                var isRecommended = entry.TryGetProperty("recommended", out var recEl)
+                                    && recEl.ValueKind == JsonValueKind.True;
+                var songNode = entry.TryGetProperty("songInfo", out var infoEl) && infoEl.ValueKind == JsonValueKind.Object
+                    ? infoEl
+                    : entry;
+
+                var track = ParseNeteaseSongNode(
+                    songNode,
+                    feedName: "网易云心动模式",
+                    defaultReason: isRecommended ? "网易云心动推荐" : "网易云红心歌单");
+                if (track != null)
+                    result.Add(new NeteaseHeartbeatTrack(track, isRecommended));
+            }
+
+            return result;
+        }
+    }
+
+    public async Task<List<NeteaseHeartbeatTrack>> FetchPersonalRadioFallbackAsync(
+        PlatformCredential credential,
+        CancellationToken ct = default)
+    {
+        var cookie = NormalizeCookieInput(credential.RawSecret);
+        if (string.IsNullOrWhiteSpace(cookie))
+            throw new InvalidOperationException("网易云凭证无效，请重新绑定。");
+
+        var (doc, _) = await WeapiPostAsync(
+            "https://music.163.com/weapi/v1/radio/get",
+            "{}",
+            cookie,
+            ct);
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            var code = root.TryGetProperty("code", out var c) && c.TryGetInt32(out var ci) ? ci : -1;
+            if (code == 301)
+                throw new InvalidOperationException("网易云登录状态已过期，请重新绑定。");
+            if (code != 200)
+                throw new InvalidOperationException($"网易云私人 FM 接口返回异常 (code={code})。");
+
+            if (!root.TryGetProperty("data", out var dataEl) || dataEl.ValueKind != JsonValueKind.Array)
+                return [];
+
+            var result = new List<NeteaseHeartbeatTrack>(dataEl.GetArrayLength());
+            foreach (var item in dataEl.EnumerateArray())
+            {
+                var track = ParseNeteaseSongNode(item, "网易云心动兜底", "网易云私人 FM 推荐");
+                if (track != null)
+                    result.Add(new NeteaseHeartbeatTrack(track, IsRecommended: true));
+            }
+
+            return result;
+        }
+    }
+
+    private static SourceTrack? ParseNeteaseSongNode(JsonElement item, string feedName, string defaultReason)
+    {
+        if (item.ValueKind != JsonValueKind.Object)
+            return null;
+
+        var id = GetIdString(item, "id");
+        var title = GetString(item, "name");
+        if (string.IsNullOrWhiteSpace(title))
+            return null;
+
+        var artists = new List<string>();
+        if (item.TryGetProperty("ar", out var ar) && ar.ValueKind == JsonValueKind.Array)
+            CollectArtistNames(ar, artists);
+        else if (item.TryGetProperty("artists", out var ar2) && ar2.ValueKind == JsonValueKind.Array)
+            CollectArtistNames(ar2, artists);
+
+        var album = string.Empty;
+        var cover = string.Empty;
+        if (item.TryGetProperty("al", out var al) && al.ValueKind == JsonValueKind.Object)
+        {
+            album = GetString(al, "name");
+            cover = GetString(al, "picUrl");
+        }
+        else if (item.TryGetProperty("album", out var al2) && al2.ValueKind == JsonValueKind.Object)
+        {
+            album = GetString(al2, "name");
+            cover = GetString(al2, "picUrl");
+        }
+
+        var dtMs = GetLong(item, "dt");
+        if (dtMs <= 0)
+            dtMs = GetLong(item, "duration");
+        var durSec = (int)Math.Clamp(dtMs / 1000, 0, int.MaxValue);
+
+        var reason = GetString(item, "reason");
+        if (string.IsNullOrWhiteSpace(reason))
+            reason = defaultReason;
+
+        return new SourceTrack
+        {
+            Platform = LocalRecPlatforms.Netease,
+            ExternalId = id,
+            Title = title,
+            Artists = artists,
+            Album = album,
+            DurationSec = durSec,
+            CoverUrl = cover,
+            Reason = reason,
+            FeedName = feedName
+        };
     }
 
     private async Task<(JsonDocument Doc, List<string> SetCookies)> EapiPostAsync(
