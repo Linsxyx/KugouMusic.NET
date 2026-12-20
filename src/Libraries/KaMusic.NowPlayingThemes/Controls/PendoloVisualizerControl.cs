@@ -4,6 +4,7 @@ using System.Collections.Specialized;
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -101,6 +102,8 @@ public sealed class PendoloVisualizerControl : Control
     private bool _needsFrame = true;
     private bool _attached;
     private bool _renderingActive;
+    private IActivatableLifetime? _activatableLifetime;
+    private bool _isLifetimeBackgrounded;
     private PlayerViewModel? _subscribedPlayer;
     private readonly List<Visual> _visibilityAncestors = [];
     private bool _hasFrameTimestamp;
@@ -251,6 +254,8 @@ public sealed class PendoloVisualizerControl : Control
             _visibilityAncestors.Add(ancestor);
             ancestor.PropertyChanged += OnAncestorPropertyChanged;
         }
+        AttachActivatableLifetime();
+        SilkEffectControl.ApplicationBackgroundedChanged += OnApplicationBackgroundedChanged;
         AttachPlayer(Player);
         UpdateRenderingActivity();
         _parallax ??= new MouseParallax3D(this);
@@ -263,6 +268,8 @@ public sealed class PendoloVisualizerControl : Control
     {
         _attached = false;
         _renderingActive = false;
+        SilkEffectControl.ApplicationBackgroundedChanged -= OnApplicationBackgroundedChanged;
+        DetachActivatableLifetime();
         AttachPlayer(null);
         foreach (var ancestor in _visibilityAncestors) ancestor.PropertyChanged -= OnAncestorPropertyChanged;
         _visibilityAncestors.Clear();
@@ -338,6 +345,44 @@ public sealed class PendoloVisualizerControl : Control
             RequestUpdate();
     }
 
+    private void AttachActivatableLifetime()
+    {
+        DetachActivatableLifetime();
+        _activatableLifetime = Application.Current?.TryGetFeature<IActivatableLifetime>();
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated += OnLifetimeActivated;
+            _activatableLifetime.Deactivated += OnLifetimeDeactivated;
+        }
+    }
+
+    private void DetachActivatableLifetime()
+    {
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated -= OnLifetimeActivated;
+            _activatableLifetime.Deactivated -= OnLifetimeDeactivated;
+            _activatableLifetime = null;
+        }
+        _isLifetimeBackgrounded = false;
+    }
+
+    private void OnLifetimeActivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind != ActivationKind.Background) return;
+        _isLifetimeBackgrounded = false;
+        UpdateRenderingActivity();
+    }
+
+    private void OnLifetimeDeactivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind != ActivationKind.Background) return;
+        _isLifetimeBackgrounded = true;
+        UpdateRenderingActivity();
+    }
+
+    private void OnApplicationBackgroundedChanged() => UpdateRenderingActivity();
+
     private void OnAncestorPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
         if (e.Property == IsVisibleProperty || e.Property == Window.WindowStateProperty)
@@ -346,7 +391,7 @@ public sealed class PendoloVisualizerControl : Control
 
     private void UpdateRenderingActivity()
     {
-        var active = _attached && IsVisible;
+        var active = _attached && IsVisible && !_isLifetimeBackgrounded && !SilkEffectControl.IsApplicationBackgrounded;
         foreach (var ancestor in _visibilityAncestors)
             active &= ancestor.IsVisible && ancestor is not Window { WindowState: WindowState.Minimized };
         if (active == _renderingActive) return;

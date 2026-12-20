@@ -36,6 +36,7 @@ public sealed class SilkThemePlaybackCoordinator
     private NowPlayingViewModel? _viewModel;
     private PlayerViewModel? _player;
     private bool _sceneBuildQueued;
+    private bool _pendingSceneBuild;
     private NowPlayingLyricSnapshot? _lyricsSnapshot;
     private double _lastSyncedPositionSeconds = double.NegativeInfinity;
     private long _lastSyncTimestamp;
@@ -76,17 +77,47 @@ public sealed class SilkThemePlaybackCoordinator
     public void OnAttachedToVisualTree()
     {
         _view.DataContextChanged += OnDataContextChanged;
+        _surface.RenderingActivityChanged += OnSurfaceRenderingActivityChanged;
         HookViewModel();
         QueueSceneBuild();
-        _diagnosticTimer.Start();
+        SyncDiagnosticTimer();
     }
 
     public void OnDetachedFromVisualTree()
     {
         _view.DataContextChanged -= OnDataContextChanged;
+        _surface.RenderingActivityChanged -= OnSurfaceRenderingActivityChanged;
         _diagnosticTimer.Stop();
+        _pendingSceneBuild = false;
         UnhookViewModel();
         _surface.Scene = null;
+    }
+
+    private void OnSurfaceRenderingActivityChanged(object? sender, EventArgs e)
+    {
+        SyncDiagnosticTimer();
+        if (!_surface.IsEffectivelyRendering)
+            return;
+
+        if (_pendingSceneBuild)
+        {
+            _pendingSceneBuild = false;
+            QueueSceneBuild();
+        }
+        SynchronizePlaybackClock();
+    }
+
+    private void SyncDiagnosticTimer()
+    {
+        if (_surface.IsEffectivelyRendering && _view.IsAttachedToVisualTree())
+        {
+            if (!_diagnosticTimer.IsEnabled)
+                _diagnosticTimer.Start();
+        }
+        else if (_diagnosticTimer.IsEnabled)
+        {
+            _diagnosticTimer.Stop();
+        }
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e)
@@ -171,18 +202,33 @@ public sealed class SilkThemePlaybackCoordinator
 
     public void QueueSceneBuild()
     {
-        if (_sceneBuildQueued || !_view.IsAttachedToVisualTree())
+        if (!_view.IsAttachedToVisualTree())
+            return;
+
+        if (!_surface.IsEffectivelyRendering)
+        {
+            _pendingSceneBuild = true;
+            return;
+        }
+
+        if (_sceneBuildQueued)
             return;
 
         _sceneBuildQueued = true;
         Dispatcher.UIThread.Post(() =>
         {
             _sceneBuildQueued = false;
-            if (_view.IsAttachedToVisualTree() && _player is not null && _viewModel is not null)
+            if (!_view.IsAttachedToVisualTree() || _player is null || _viewModel is null)
+                return;
+
+            if (!_surface.IsEffectivelyRendering)
             {
-                using var timing = _surface.SceneBuildPerformance.Measure();
-                _rebuildScene(_player, _viewModel);
+                _pendingSceneBuild = true;
+                return;
             }
+
+            using var timing = _surface.SceneBuildPerformance.Measure();
+            _rebuildScene(_player, _viewModel);
         }, DispatcherPriority.Background);
     }
 
@@ -192,11 +238,11 @@ public sealed class SilkThemePlaybackCoordinator
     public void SynchronizePlaybackClock()
     {
         var player = _player;
-        if (player is null)
+        if (player is null || !_surface.IsEffectivelyRendering)
             return;
 
         var paused = !player.IsPlayingAudio;
-        var position = Math.Max(0, player.CurrentPositionSeconds);
+        var position = Math.Max(0, player.CurrentPlaybackPositionSeconds);
 
         var drifted = true;
         if (_lastSyncPaused == paused && !double.IsNegativeInfinity(_lastSyncedPositionSeconds))

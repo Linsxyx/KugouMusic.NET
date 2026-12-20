@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -186,6 +187,10 @@ public class LyricView : ItemsControl
     private TimeSpan _renderPosition;
     private TimeSpan _seekIndicatorPosition;
     private bool _lifecycleEventsHooked;
+    private IActivatableLifetime? _activatableLifetime;
+    private bool _isLifetimeBackgrounded;
+
+    private bool IsBackgroundSuspended => _isLifetimeBackgrounded || LyricRenderingState.IsBackgroundSuspended;
 
     public LyricView()
     {
@@ -400,22 +405,85 @@ public class LyricView : ItemsControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        AttachBackgroundMonitoring();
         HookLifecycleEvents();
         HookCollectionChanged(Lines);
         RefreshLinesSnapshot();
         SyncActiveLine();
-        QueueLayoutUpdate();
+        if (!IsBackgroundSuspended)
+            QueueLayoutUpdate();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        DetachBackgroundMonitoring();
         StopPositionClock(syncToPosition: false);
         _animationFrameQueued = false;
         _hasLastFrameTimestamp = false;
         EndUserScroll(resetManualOffset: true);
         UnhookCollectionChanged();
         UnhookLifecycleEvents();
+    }
+
+    private void AttachBackgroundMonitoring()
+    {
+        DetachBackgroundMonitoring();
+        _activatableLifetime = Application.Current?.TryGetFeature<IActivatableLifetime>();
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated += OnLifetimeActivated;
+            _activatableLifetime.Deactivated += OnLifetimeDeactivated;
+        }
+        LyricRenderingState.BackgroundSuspendedChanged += OnBackgroundSuspendedChanged;
+    }
+
+    private void DetachBackgroundMonitoring()
+    {
+        LyricRenderingState.BackgroundSuspendedChanged -= OnBackgroundSuspendedChanged;
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated -= OnLifetimeActivated;
+            _activatableLifetime.Deactivated -= OnLifetimeDeactivated;
+            _activatableLifetime = null;
+        }
+        _isLifetimeBackgrounded = false;
+    }
+
+    private void OnLifetimeActivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind != ActivationKind.Background) return;
+        _isLifetimeBackgrounded = false;
+        HandleBackgroundStateChanged();
+    }
+
+    private void OnLifetimeDeactivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind != ActivationKind.Background) return;
+        _isLifetimeBackgrounded = true;
+        HandleBackgroundStateChanged();
+    }
+
+    private void OnBackgroundSuspendedChanged(bool _) => HandleBackgroundStateChanged();
+
+    private void HandleBackgroundStateChanged()
+    {
+        if (IsBackgroundSuspended)
+        {
+            StopAnimationFrames();
+            StopPositionClock(syncToPosition: false);
+            return;
+        }
+
+        if (IsActive && IsVisible)
+        {
+            SyncPositionAnchor();
+            SetRenderPosition(Position);
+            SyncActiveLine();
+            QueueLayoutUpdate();
+            EnsureAnimationFrameRunning();
+            EnsurePositionClockRunning();
+        }
     }
 
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
@@ -815,7 +883,7 @@ public class LyricView : ItemsControl
 
     private void OnLayoutUpdated(object? sender, EventArgs e)
     {
-        if (_isUserScrolling || !IsActive || !IsEffectivelyVisible || ItemCount == 0)
+        if (_isUserScrolling || !IsActive || !IsEffectivelyVisible || IsBackgroundSuspended || ItemCount == 0)
             return;
 
         if (RefreshMeasuredHeights())
@@ -1284,6 +1352,7 @@ public class LyricView : ItemsControl
         return IsPositionClockRunning &&
                IsActive &&
                IsVisible &&
+               !IsBackgroundSuspended &&
                ItemCount > 0 &&
                Bounds.Height > 0d &&
                Bounds.Width > 0d &&
@@ -1361,6 +1430,7 @@ public class LyricView : ItemsControl
 
         return IsActive &&
                IsVisible &&
+               !IsBackgroundSuspended &&
                ItemCount > 0 &&
                Bounds.Height > 0d &&
                Bounds.Width > 0d &&

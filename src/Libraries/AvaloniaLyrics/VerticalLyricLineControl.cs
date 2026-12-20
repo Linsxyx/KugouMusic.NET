@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -65,6 +66,8 @@ public sealed class VerticalLyricLineControl : UserControl
     private long _positionAnchorTimestamp;
     private bool _positionFrameQueued;
     private TimeSpan _renderPosition;
+    private IActivatableLifetime? _activatableLifetime;
+    private bool _isLifetimeBackgrounded;
 
     public VerticalLyricLineControl()
     {
@@ -236,6 +239,7 @@ public sealed class VerticalLyricLineControl : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        DetachBackgroundMonitoring();
         StopPositionClock(syncToPosition: false);
         base.OnDetachedFromVisualTree(e);
     }
@@ -243,8 +247,63 @@ public sealed class VerticalLyricLineControl : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        AttachBackgroundMonitoring();
         SyncPositionAnchor();
         EnsurePositionClockRunning();
+    }
+
+    private void AttachBackgroundMonitoring()
+    {
+        DetachBackgroundMonitoring();
+        _activatableLifetime = Application.Current?.TryGetFeature<IActivatableLifetime>();
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated += OnLifetimeActivated;
+            _activatableLifetime.Deactivated += OnLifetimeDeactivated;
+        }
+        LyricRenderingState.BackgroundSuspendedChanged += OnBackgroundSuspendedChanged;
+    }
+
+    private void DetachBackgroundMonitoring()
+    {
+        LyricRenderingState.BackgroundSuspendedChanged -= OnBackgroundSuspendedChanged;
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated -= OnLifetimeActivated;
+            _activatableLifetime.Deactivated -= OnLifetimeDeactivated;
+            _activatableLifetime = null;
+        }
+        _isLifetimeBackgrounded = false;
+    }
+
+    private void OnLifetimeActivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind != ActivationKind.Background) return;
+        _isLifetimeBackgrounded = false;
+        HandleBackgroundStateChanged();
+    }
+
+    private void OnLifetimeDeactivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind != ActivationKind.Background) return;
+        _isLifetimeBackgrounded = true;
+        HandleBackgroundStateChanged();
+    }
+
+    private void OnBackgroundSuspendedChanged(bool _) => HandleBackgroundStateChanged();
+
+    private void HandleBackgroundStateChanged()
+    {
+        if (ShouldRunPositionClock())
+        {
+            SyncPositionAnchor();
+            RefreshWordProgress();
+            EnsurePositionClockRunning();
+        }
+        else
+        {
+            StopPositionClock(syncToPosition: !_isLifetimeBackgrounded && !LyricRenderingState.IsBackgroundSuspended);
+        }
     }
 
     private void UpdateLayoutState(bool rebuildWords)
@@ -345,7 +404,9 @@ public sealed class VerticalLyricLineControl : UserControl
 
     private bool ShouldRunPositionClock()
     {
-        return IsPositionClockRunning && IsVisible && ReferenceEquals(Line, ActiveLine) &&
+        return IsPositionClockRunning && IsVisible &&
+               !_isLifetimeBackgrounded && !LyricRenderingState.IsBackgroundSuspended &&
+               ReferenceEquals(Line, ActiveLine) &&
                _primaryWordVisuals.Count > 0 && TopLevel.GetTopLevel(this) != null;
     }
 

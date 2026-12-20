@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media;
 using Avalonia.OpenGL;
 using Avalonia.OpenGL.Controls;
@@ -67,8 +68,24 @@ public class SilkEffectControl : OpenGlControlBase
     private ulong _submittedFrames;
     private string? _lastError;
     private readonly List<Visual> _visibilityAncestors = [];
+    private IActivatableLifetime? _activatableLifetime;
+    private bool _isLifetimeBackgrounded;
     private bool _isAttached;
     private bool _renderFailed;
+
+    private static bool _isApplicationBackgrounded;
+    public static event Action? ApplicationBackgroundedChanged;
+
+    public static bool IsApplicationBackgrounded => _isApplicationBackgrounded;
+
+    public static void SetApplicationBackgrounded(bool backgrounded)
+    {
+        if (_isApplicationBackgrounded == backgrounded)
+            return;
+
+        _isApplicationBackgrounded = backgrounded;
+        ApplicationBackgroundedChanged?.Invoke();
+    }
 
     /// <summary>Include on-demand requests and seeks in the frame budget. By default,
     /// explicit redraws remain immediate and only the continuous loop is paced.</summary>
@@ -78,9 +95,11 @@ public class SilkEffectControl : OpenGlControlBase
     public bool CheckGlErrors { get; set; }
     public int GlErrorCount { get; private set; }
 
-    // Includes ancestor visibility and the native window state. IsVisible alone
-    // stays true on children when a window is hidden to the tray.
+    // Includes ancestor visibility, native window state, and mobile background lifecycle.
+    // IsVisible alone stays true on children when hidden to tray or backgrounded on mobile.
     protected bool IsRenderingActive { get; private set; }
+    public bool IsEffectivelyRendering => IsRenderingActive;
+    public event EventHandler? RenderingActivityChanged;
 
     public IEffectScene? Scene
     {
@@ -336,9 +355,51 @@ public class SilkEffectControl : OpenGlControlBase
             _visibilityAncestors.Add(ancestor);
             ancestor.PropertyChanged += OnAncestorPropertyChanged;
         }
+        AttachActivatableLifetime();
+        ApplicationBackgroundedChanged += OnApplicationBackgroundedChanged;
         UpdateRenderingActivity();
         base.OnAttachedToVisualTree(e);
     }
+
+    private void AttachActivatableLifetime()
+    {
+        DetachActivatableLifetime();
+        _activatableLifetime = Application.Current?.TryGetFeature<IActivatableLifetime>();
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated += OnLifetimeActivated;
+            _activatableLifetime.Deactivated += OnLifetimeDeactivated;
+        }
+    }
+
+    private void DetachActivatableLifetime()
+    {
+        if (_activatableLifetime is not null)
+        {
+            _activatableLifetime.Activated -= OnLifetimeActivated;
+            _activatableLifetime.Deactivated -= OnLifetimeDeactivated;
+            _activatableLifetime = null;
+        }
+        _isLifetimeBackgrounded = false;
+    }
+
+    private void OnLifetimeActivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind != ActivationKind.Background)
+            return;
+        _isLifetimeBackgrounded = false;
+        UpdateRenderingActivity();
+    }
+
+    private void OnLifetimeDeactivated(object? sender, ActivatedEventArgs e)
+    {
+        if (e.Kind != ActivationKind.Background)
+            return;
+        _isLifetimeBackgrounded = true;
+        UpdateRenderingActivity();
+    }
+
+    private void OnApplicationBackgroundedChanged() => UpdateRenderingActivity();
 
     private void OnAncestorPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
@@ -348,7 +409,7 @@ public class SilkEffectControl : OpenGlControlBase
 
     private void UpdateRenderingActivity()
     {
-        var active = _isAttached && IsVisible;
+        var active = _isAttached && IsVisible && !_isLifetimeBackgrounded && !_isApplicationBackgrounded;
         foreach (var ancestor in _visibilityAncestors)
             active &= ancestor.IsVisible && ancestor is not Window { WindowState: WindowState.Minimized };
         if (active == IsRenderingActive)
@@ -361,7 +422,8 @@ public class SilkEffectControl : OpenGlControlBase
         // Keep the playback clock advancing while hidden. IsPaused remains
         // caller-owned, so showing a paused scene does not resume playback.
         OnRenderingActivityChanged();
-        if (active || _device is not null)
+        RenderingActivityChanged?.Invoke(this, EventArgs.Empty);
+        if (active || (_device is not null && !OperatingSystem.IsIOS()))
             RequestNextFrameRendering();
     }
 
@@ -370,6 +432,8 @@ public class SilkEffectControl : OpenGlControlBase
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         _isAttached = false;
+        ApplicationBackgroundedChanged -= OnApplicationBackgroundedChanged;
+        DetachActivatableLifetime();
         foreach (var ancestor in _visibilityAncestors)
             ancestor.PropertyChanged -= OnAncestorPropertyChanged;
         _visibilityAncestors.Clear();
