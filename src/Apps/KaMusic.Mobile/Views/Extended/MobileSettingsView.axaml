@@ -53,6 +53,30 @@
         </Border>
       </v:VelaSettingsGroup>
       <ext:AudioOutputSettings />
+      <v:VelaSettingsGroup x:Name="FloatingLyricsGroup" Header="悬浮窗歌词" IsVisible="{Binding SupportsFloatingLyrics}">
+        <v:VelaSettingsRow Title="显示悬浮窗歌词" Description="在其他应用上层显示逐字歌词，也可在通知栏或灵动岛点击「词」切换">
+          <ToggleSwitch x:Name="FloatingLyricsSwitch" MinHeight="44" IsChecked="{Binding FloatingLyricsEnabled, Mode=TwoWay}"
+                        AutomationProperties.Name="显示悬浮窗歌词" />
+        </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="锁定位置（防误触）" Description="锁定后悬浮歌词不拦截触控；关闭后可拖动或轻点呼出快捷工具条">
+          <ToggleSwitch x:Name="FloatingLyricsLockSwitch" MinHeight="44" IsChecked="{Binding FloatingLyricsLocked, Mode=TwoWay}"
+                        AutomationProperties.Name="锁定悬浮窗歌词位置" />
+        </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="显示翻译歌词" Description="存在翻译时在主歌词下方显示第二行译文">
+          <ToggleSwitch x:Name="FloatingLyricsTranslationSwitch" MinHeight="44" IsChecked="{Binding FloatingLyricsShowTranslation, Mode=TwoWay}"
+                        AutomationProperties.Name="显示悬浮窗翻译歌词" />
+        </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="字体大小" Description="{Binding FloatingLyricsFontSizeText}">
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button Classes="secondary" Content="A-" MinWidth="48" AutomationProperties.Name="减小悬浮歌词字号"
+                    IsEnabled="{Binding CanDecreaseFloatingLyricsFontSize}"
+                    Command="{Binding DecreaseFloatingLyricsFontSizeCommand}" />
+            <Button Classes="secondary" Content="A+" MinWidth="48" AutomationProperties.Name="增大悬浮歌词字号"
+                    IsEnabled="{Binding CanIncreaseFloatingLyricsFontSize}"
+                    Command="{Binding IncreaseFloatingLyricsFontSizeCommand}" />
+          </StackPanel>
+        </v:VelaSettingsRow>
+      </v:VelaSettingsGroup>
       <v:VelaSettingsGroup Header="每日推荐">
         <v:VelaSettingsRow x:Name="MultiPlatformDailyRow" Title="多平台每日推荐" Description="{Binding MultiPlatformDailySummary}"
                            IsClickable="True" ShowChevron="True" Command="{Binding OpenMultiPlatformDailySettingsCommand}" />

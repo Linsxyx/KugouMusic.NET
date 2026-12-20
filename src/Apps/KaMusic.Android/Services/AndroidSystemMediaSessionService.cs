@@ -14,6 +14,7 @@ namespace KaMusic.Android.Services;
 internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionService
 {
     private const string CustomActionToggleFavorite = "com.kamusic.action.TOGGLE_FAVORITE";
+    private const string CustomActionToggleFloatingLyric = "com.kamusic.action.TOGGLE_FLOATING_LYRIC";
     private const long Actions = PlaybackState.ActionPlay | PlaybackState.ActionPause | PlaybackState.ActionPlayPause |
                                  PlaybackState.ActionSkipToNext | PlaybackState.ActionSkipToPrevious |
                                  PlaybackState.ActionSeekTo | PlaybackState.ActionStop;
@@ -44,6 +45,11 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     internal int FavoriteIcon => IsLiked
         ? Resource.Drawable.ic_notification_favorite
         : Resource.Drawable.ic_notification_favorite_border;
+    internal bool IsFloatingLyricEnabled => AndroidFloatingLyricService.Instance.IsEnabled;
+    internal string FloatingLyricTitle => IsFloatingLyricEnabled ? "关闭悬浮歌词" : "开启悬浮歌词";
+    internal int FloatingLyricIcon => IsFloatingLyricEnabled
+        ? Resource.Drawable.ic_notification_lyric
+        : Resource.Drawable.ic_notification_lyric_off;
     internal Bitmap? Artwork => _artwork is { Handle: not 0, IsRecycled: false } ? _artwork : null;
     internal bool Playing { get; private set; }
     internal bool IsPreparingPlayback => _preparation != null;
@@ -64,6 +70,8 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         AndroidMediaPlaybackService.CreateNotificationChannel();
         _session.SetSessionActivity(AndroidMediaPlaybackService.OpenPlayer());
         Current = this;
+        AndroidFloatingLyricService.Instance.StateChanged += OnFloatingLyricStateChanged;
+        AndroidFloatingLyricService.Instance.AttachSession(_player);
         _ = UpdateSongAsync(_player.DisplayedPlayingSong);
         UpdateTimeline(_player.CurrentPositionSeconds, _player.TotalDurationSeconds);
         UpdatePlaybackState(_player.IsPlayingAudio);
@@ -219,6 +227,20 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         return ReloadArtworkAsync();
     }
 
+    private void OnFloatingLyricStateChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnFloatingLyricStateChanged);
+            return;
+        }
+        if (_session == null)
+            return;
+
+        PublishState();
+        AndroidMediaPlaybackService.Refresh(this);
+    }
+
     public void UpdateFavoriteState(bool isLiked)
     {
         if (!Dispatcher.UIThread.CheckAccess())
@@ -332,6 +354,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         {
             _lastPauseReason = PlaybackPauseReason.None;
             _session.Active = true;
+            AndroidFloatingLyricService.Instance.OnSessionActive();
             PublishState();
             AndroidMediaPlaybackService.Start(this);
         }
@@ -374,6 +397,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     public void UpdateTimeline(double positionSeconds, double durationSeconds)
     {
+        AndroidFloatingLyricService.Instance.UpdatePosition(positionSeconds);
         _position = Milliseconds(positionSeconds);
         var duration = Milliseconds(durationSeconds);
         if (_duration != duration)
@@ -405,13 +429,14 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         builder.SetState(state, _position, _speed);
         if (CanFavorite)
             builder.AddCustomAction(CustomActionToggleFavorite, FavoriteTitle, FavoriteIcon);
+        builder.AddCustomAction(CustomActionToggleFloatingLyric, FloatingLyricTitle, FloatingLyricIcon);
         using var result = builder.Build();
         _session.SetPlaybackState(result);
     }
 
     internal void Pause() => Execute(Command.Pause);
 
-    internal enum Command { Play, Pause, Previous, Next, Stop, Seek, ToggleFavorite }
+    internal enum Command { Play, Pause, Previous, Next, Stop, Seek, ToggleFavorite, ToggleFloatingLyric }
 
     internal async void Execute(Command command, long position = 0)
     {
@@ -442,6 +467,9 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
                 case Command.ToggleFavorite when CanFavorite && _player.ToggleLikeCommand.CanExecute(null):
                     await _player.ToggleLikeCommand.ExecuteAsync(null);
                     break;
+                case Command.ToggleFloatingLyric:
+                    AndroidFloatingLyricService.Instance.ToggleFromSystemMedia();
+                    break;
                 case Command.Seek:
                     _player.SeekToLyricLineCommand.Execute(TimeSpan.FromMilliseconds(Math.Clamp(position, 0, _duration)));
                     break;
@@ -470,6 +498,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
             _session.Active = false;
         PublishState();
         AndroidMediaPlaybackService.Stop();
+        AndroidFloatingLyricService.Instance.OnSessionStopped();
     }
 
     public void Shutdown()
@@ -477,6 +506,8 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         _audioEventHandler = null;
         if (_session == null)
             return;
+        AndroidFloatingLyricService.Instance.StateChanged -= OnFloatingLyricStateChanged;
+        AndroidFloatingLyricService.Instance.DetachSession();
         StopSession();
         Current = null;
         if (Song != null)
@@ -508,6 +539,8 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         {
             if (action == CustomActionToggleFavorite)
                 owner.Execute(Command.ToggleFavorite);
+            else if (action == CustomActionToggleFloatingLyric)
+                owner.Execute(Command.ToggleFloatingLyric);
         }
     }
 }

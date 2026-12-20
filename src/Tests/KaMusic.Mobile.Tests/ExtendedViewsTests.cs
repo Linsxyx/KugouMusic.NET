@@ -10,6 +10,7 @@ using Avalonia.VisualTree;
 using KaMusic.Mobile.Controls;
 using KaMusic.Mobile.Controls.Core;
 using KaMusic.Mobile.Controls.Player;
+using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views;
 using KaMusic.Mobile.Views.Extended;
@@ -636,6 +637,125 @@ public sealed class ExtendedViewsTests
         host.Restart();
         Assert.False(host.Profile.Settings.AutoCheckUpdate);
         Assert.False(SettingsManager.Settings.AutoCheckUpdate);
+    }
+
+    [AvaloniaFact]
+    public void FloatingLyricsSettingsHideWhenUnsupportedAndSyncWithPlatformState()
+    {
+        using var host = new Host();
+        var defaultPage = host.Open<MobileSettingsView>(host.Profile.Settings);
+        var defaultGroup = defaultPage.FindControl<VelaSettingsGroup>("FloatingLyricsGroup")!;
+        Assert.False(defaultGroup.IsVisible);
+
+        var originalPlatform = host.Shell.Platform;
+        var fakePlatform = new FakeFloatingLyricsPlatform(originalPlatform.DataDirectory);
+        try
+        {
+            MobileApp.ConfigurePlatform(fakePlatform);
+            host.Restart();
+
+            var settings = host.Profile.Settings;
+            var page = host.Open<MobileSettingsView>(settings);
+            var group = page.FindControl<VelaSettingsGroup>("FloatingLyricsGroup")!;
+            var enableSwitch = page.FindControl<ToggleSwitch>("FloatingLyricsSwitch")!;
+            var lockSwitch = page.FindControl<ToggleSwitch>("FloatingLyricsLockSwitch")!;
+            var translationSwitch = page.FindControl<ToggleSwitch>("FloatingLyricsTranslationSwitch")!;
+
+            Assert.True(group.IsVisible);
+            Assert.False(settings.FloatingLyricsEnabled);
+            Assert.Equal("20 sp", settings.FloatingLyricsFontSizeText);
+
+            // Turning on without overlay permission snaps back to false.
+            fakePlatform.GrantOverlayPermission = false;
+            enableSwitch.IsChecked = true;
+            host.Layout();
+            Assert.False(settings.FloatingLyricsEnabled);
+            Assert.False(enableSwitch.IsChecked);
+
+            // Granting permission allows enable, lock, translation, and font size updates.
+            fakePlatform.GrantOverlayPermission = true;
+            enableSwitch.IsChecked = true;
+            host.Layout();
+            Assert.True(settings.FloatingLyricsEnabled);
+            Assert.True(fakePlatform.IsFloatingLyricsEnabled);
+
+            lockSwitch.IsChecked = true;
+            translationSwitch.IsChecked = false;
+            settings.IncreaseFloatingLyricsFontSizeCommand.Execute(null);
+            host.Layout();
+            Assert.True(fakePlatform.IsFloatingLyricsLocked);
+            Assert.False(fakePlatform.IsFloatingLyricsTranslationVisible);
+            Assert.Equal("22 sp", settings.FloatingLyricsFontSizeText);
+
+            settings.DecreaseFloatingLyricsFontSizeCommand.Execute(null);
+            settings.DecreaseFloatingLyricsFontSizeCommand.Execute(null);
+            host.Layout();
+            Assert.Equal("18 sp", settings.FloatingLyricsFontSizeText);
+
+            // External state changes (e.g., notification/island toggle or overlay toolbar) update UI.
+            fakePlatform.SimulateExternalChange(enabled: false, locked: false, translation: true, fontSizeSp: 24f);
+            host.Layout();
+            Assert.False(settings.FloatingLyricsEnabled);
+            Assert.False(enableSwitch.IsChecked);
+            Assert.False(settings.FloatingLyricsLocked);
+            Assert.True(settings.FloatingLyricsShowTranslation);
+            Assert.Equal("24 sp", settings.FloatingLyricsFontSizeText);
+        }
+        finally
+        {
+            MobileApp.ConfigurePlatform(originalPlatform);
+            host.Restart();
+        }
+    }
+
+    private sealed class FakeFloatingLyricsPlatform(string dataDirectory) : DefaultMobilePlatformServices, IMobilePlatformServices
+    {
+        public override string DataDirectory { get; } = dataDirectory;
+        public override bool IsHeadlessTest => true;
+        public override bool IsAudioEnabled => true;
+        public override void InitializeAudioEngine() => throw new InvalidOperationException("BASS initialized in Headless");
+
+        public bool GrantOverlayPermission { get; set; }
+        public bool SupportsFloatingLyrics => true;
+        public bool IsFloatingLyricsEnabled { get; private set; }
+        public bool IsFloatingLyricsLocked { get; private set; }
+        public bool IsFloatingLyricsTranslationVisible { get; private set; } = true;
+        public float FloatingLyricsFontSizeSp { get; private set; } = 20f;
+        public event Action? FloatingLyricsStateChanged;
+
+        public bool SetFloatingLyricsEnabled(bool enabled)
+        {
+            IsFloatingLyricsEnabled = enabled && GrantOverlayPermission;
+            FloatingLyricsStateChanged?.Invoke();
+            return IsFloatingLyricsEnabled;
+        }
+
+        public void SetFloatingLyricsLocked(bool locked)
+        {
+            IsFloatingLyricsLocked = locked;
+            FloatingLyricsStateChanged?.Invoke();
+        }
+
+        public void SetFloatingLyricsTranslationVisible(bool visible)
+        {
+            IsFloatingLyricsTranslationVisible = visible;
+            FloatingLyricsStateChanged?.Invoke();
+        }
+
+        public void SetFloatingLyricsFontSizeSp(float fontSizeSp)
+        {
+            FloatingLyricsFontSizeSp = Math.Clamp(fontSizeSp, 14f, 30f);
+            FloatingLyricsStateChanged?.Invoke();
+        }
+
+        public void SimulateExternalChange(bool enabled, bool locked, bool translation, float fontSizeSp)
+        {
+            IsFloatingLyricsEnabled = enabled;
+            IsFloatingLyricsLocked = locked;
+            IsFloatingLyricsTranslationVisible = translation;
+            FloatingLyricsFontSizeSp = fontSizeSp;
+            FloatingLyricsStateChanged?.Invoke();
+        }
     }
 
     private sealed class Host : IDisposable

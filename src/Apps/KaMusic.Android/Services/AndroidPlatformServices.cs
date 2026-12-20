@@ -36,6 +36,23 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     public string AppVersion { get; } = ReadVersion();
     public IReadOnlyList<string> SupportedAbis => Build.SupportedAbis?.ToArray() ?? [];
     public bool CanInstallUpdates => true;
+    public bool SupportsFloatingLyrics => true;
+    public bool IsFloatingLyricsEnabled => AndroidFloatingLyricService.Instance.IsEnabled;
+    public bool IsFloatingLyricsLocked => AndroidFloatingLyricService.Instance.IsLocked;
+    public bool IsFloatingLyricsTranslationVisible => AndroidFloatingLyricService.Instance.ShowTranslation;
+    public float FloatingLyricsFontSizeSp => AndroidFloatingLyricService.Instance.FontSizeSp;
+    public event Action? FloatingLyricsStateChanged
+    {
+        add => AndroidFloatingLyricService.Instance.StateChanged += value;
+        remove => AndroidFloatingLyricService.Instance.StateChanged -= value;
+    }
+
+    internal MainActivity? CurrentActivity => _activity;
+
+    public bool SetFloatingLyricsEnabled(bool enabled) => AndroidFloatingLyricService.Instance.SetEnabled(enabled);
+    public void SetFloatingLyricsLocked(bool locked) => AndroidFloatingLyricService.Instance.SetLocked(locked);
+    public void SetFloatingLyricsTranslationVisible(bool visible) => AndroidFloatingLyricService.Instance.SetShowTranslation(visible);
+    public void SetFloatingLyricsFontSizeSp(float fontSizeSp) => AndroidFloatingLyricService.Instance.SetFontSizeSp(fontSizeSp);
 
     private static string ReadVersion()
     {

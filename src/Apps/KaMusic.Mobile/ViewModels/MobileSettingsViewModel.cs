@@ -57,6 +57,7 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
         _multiPlatformDaily.SettingsSaved += RefreshCustomDailyEntry;
         Player = player;
         _updates.PropertyChanged += (_, change) => OnPropertyChanged(change);
+        _platform.FloatingLyricsStateChanged += OnPlatformFloatingLyricsStateChanged;
         _effectsSave.Tick += (_, _) => FlushEffects();
         _equalizer.PresetChanged += () => OnPropertyChanged(nameof(EqualizerEnabled));
         var stored = ThemeSettingsStore.GetString(AppearanceScope, "Accent", nameof(VelaAccent.Violet));
@@ -214,6 +215,100 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     public partial bool Surround { get; set; } = SettingsManager.Settings.EnableSurround;
 
     partial void OnNormalizeVolumeChanged(bool value) => _playback.SetVolumeNormalization(value);
+
+    private bool? _pendingFloatingLyricsToggle;
+
+    public bool SupportsFloatingLyrics => _platform.SupportsFloatingLyrics;
+
+    public bool FloatingLyricsEnabled
+    {
+        get => _pendingFloatingLyricsToggle ?? _platform.IsFloatingLyricsEnabled;
+        set
+        {
+            if (value == FloatingLyricsEnabled)
+                return;
+            var actual = _platform.SetFloatingLyricsEnabled(value);
+            if (actual != value)
+            {
+                // Expose the rejected toggle state briefly so Avalonia's TwoWay binding
+                // observes the subsequent snap-back to the actual platform state.
+                _pendingFloatingLyricsToggle = value;
+                OnPropertyChanged();
+                Dispatcher.UIThread.Post(() =>
+                {
+                    _pendingFloatingLyricsToggle = null;
+                    RefreshFloatingLyricsProperties();
+                });
+            }
+            else
+            {
+                _pendingFloatingLyricsToggle = null;
+                RefreshFloatingLyricsProperties();
+            }
+        }
+    }
+
+    public bool FloatingLyricsLocked
+    {
+        get => _platform.IsFloatingLyricsLocked;
+        set
+        {
+            if (value == _platform.IsFloatingLyricsLocked)
+                return;
+            _platform.SetFloatingLyricsLocked(value);
+            RefreshFloatingLyricsProperties();
+        }
+    }
+
+    public bool FloatingLyricsShowTranslation
+    {
+        get => _platform.IsFloatingLyricsTranslationVisible;
+        set
+        {
+            if (value == _platform.IsFloatingLyricsTranslationVisible)
+                return;
+            _platform.SetFloatingLyricsTranslationVisible(value);
+            RefreshFloatingLyricsProperties();
+        }
+    }
+
+    public double FloatingLyricsFontSize => _platform.FloatingLyricsFontSizeSp;
+    public string FloatingLyricsFontSizeText => $"{(int)Math.Round(FloatingLyricsFontSize)} sp";
+    public bool CanDecreaseFloatingLyricsFontSize => FloatingLyricsFontSize > 14.5;
+    public bool CanIncreaseFloatingLyricsFontSize => FloatingLyricsFontSize < 29.5;
+
+    [RelayCommand]
+    private void DecreaseFloatingLyricsFontSize()
+    {
+        _platform.SetFloatingLyricsFontSizeSp((float)Math.Max(14, FloatingLyricsFontSize - 2));
+        RefreshFloatingLyricsProperties();
+    }
+
+    [RelayCommand]
+    private void IncreaseFloatingLyricsFontSize()
+    {
+        _platform.SetFloatingLyricsFontSizeSp((float)Math.Min(30, FloatingLyricsFontSize + 2));
+        RefreshFloatingLyricsProperties();
+    }
+
+    private void OnPlatformFloatingLyricsStateChanged()
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            RefreshFloatingLyricsProperties();
+        else
+            Dispatcher.UIThread.Post(RefreshFloatingLyricsProperties);
+    }
+
+    private void RefreshFloatingLyricsProperties()
+    {
+        OnPropertyChanged(nameof(FloatingLyricsEnabled));
+        OnPropertyChanged(nameof(FloatingLyricsLocked));
+        OnPropertyChanged(nameof(FloatingLyricsShowTranslation));
+        OnPropertyChanged(nameof(FloatingLyricsFontSize));
+        OnPropertyChanged(nameof(FloatingLyricsFontSizeText));
+        OnPropertyChanged(nameof(CanDecreaseFloatingLyricsFontSize));
+        OnPropertyChanged(nameof(CanIncreaseFloatingLyricsFontSize));
+    }
 
     // The player restores the saved mode at startup. Read it back from the active deck
     // so the selector, profile and player never have a separate copy of the mode.

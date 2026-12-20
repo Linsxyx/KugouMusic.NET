@@ -188,16 +188,21 @@ public sealed class AndroidMediaPlaybackService : Service
             if (OperatingSystem.IsAndroidVersionAtLeast(26))
                 builder.SetColorized(true);
         }
+        var compactBase = 0;
+        if (session.CanFavorite)
+        {
+            builder.AddAction(ActionFor(Command.ToggleFavorite, session.FavoriteIcon, session.FavoriteTitle));
+            compactBase = 1;
+        }
         builder.AddAction(ActionFor(Command.Previous, Drawable.IcMediaPrevious, "上一首"));
         builder.AddAction(session.Playing
             ? ActionFor(Command.Pause, Drawable.IcMediaPause, "暂停")
             : ActionFor(Command.Play, Drawable.IcMediaPlay, "播放"));
         builder.AddAction(ActionFor(Command.Next, Drawable.IcMediaNext, "下一首"));
-        if (session.CanFavorite)
-            builder.AddAction(ActionFor(Command.ToggleFavorite, session.FavoriteIcon, session.FavoriteTitle));
+        builder.AddAction(ActionFor(Command.ToggleFloatingLyric, session.FloatingLyricIcon, session.FloatingLyricTitle));
         using var style = new Notification.MediaStyle();
         style.SetMediaSession(session.Token);
-        style.SetShowActionsInCompactView(0, 1, 2);
+        style.SetShowActionsInCompactView(compactBase, compactBase + 1, compactBase + 2);
         builder.SetStyle(style);
         return builder.Build()!;
     }
@@ -207,7 +212,7 @@ public sealed class AndroidMediaPlaybackService : Service
         using var intent = new Intent(App, typeof(PlaybackActionReceiver));
         intent.SetAction(command.ToString());
         using var action = PendingIntent.GetBroadcast(App, (int)command, intent, IntentFlags);
-        using var icon = command == Command.ToggleFavorite
+        using var icon = command is Command.ToggleFavorite or Command.ToggleFloatingLyric
             ? Icon.CreateWithResource(App, drawable)
             : Icon.CreateWithResource("android", drawable);
         using var builder = new Notification.Action.Builder(icon, title, action);

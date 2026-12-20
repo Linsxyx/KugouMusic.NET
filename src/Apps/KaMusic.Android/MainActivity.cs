@@ -30,6 +30,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         base.OnResume();
         RequestHighestRefreshRate();
         Platform.Attach(this);
+        AndroidFloatingLyricService.Instance.OnHostResumed();
         (Avalonia.Application.Current as MobileApp)?.SyncSystemBars();
     }
 

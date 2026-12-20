@@ -26,6 +26,16 @@ public interface IMobilePlatformServices
     ISessionProtector CreateSessionProtector();
     void SyncSystemBars(bool isDarkTheme);
     void TriggerHaptic();
+    bool SupportsFloatingLyrics => false;
+    bool IsFloatingLyricsEnabled => false;
+    bool IsFloatingLyricsLocked => false;
+    bool IsFloatingLyricsTranslationVisible => true;
+    float FloatingLyricsFontSizeSp => 20f;
+    event Action? FloatingLyricsStateChanged { add { } remove { } }
+    bool SetFloatingLyricsEnabled(bool enabled) => false;
+    void SetFloatingLyricsLocked(bool locked) { }
+    void SetFloatingLyricsTranslationVisible(bool visible) { }
+    void SetFloatingLyricsFontSizeSp(float fontSizeSp) { }
 }
 
 public class DefaultMobilePlatformServices : IMobilePlatformServices
