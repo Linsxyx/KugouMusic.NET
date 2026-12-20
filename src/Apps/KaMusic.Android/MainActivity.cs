@@ -1,12 +1,15 @@
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.Media.Session;
 using Android.OS;
 using Android.Views;
 using Avalonia.Android;
 using KaMusic.Android.Services;
 using KaMusic.Mobile;
 using Serilog;
+using AudioStream = Android.Media.Stream;
+using SessionMediaController = Android.Media.Session.MediaController;
 
 namespace KaMusic.Android;
 
@@ -18,10 +21,12 @@ namespace KaMusic.Android;
 public sealed class MainActivity : AvaloniaMainActivity
 {
     private static AndroidPlatformServices Platform => AndroidPlatformServices.Instance;
+    private SessionMediaController? _mediaController;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        VolumeControlStream = AudioStream.Music;
         RequestHighestRefreshRate();
     }
 
@@ -80,10 +85,42 @@ public sealed class MainActivity : AvaloniaMainActivity
 
     protected override void OnDestroy()
     {
+        AttachMediaSession(null);
         Platform.Detach(this);
         if (!IsChangingConfigurations && IsFinishing)
             Platform.CancelRequests(this);
         base.OnDestroy();
+    }
+
+    internal void AttachMediaSession(MediaSession.Token? token)
+    {
+        if (IsFinishing || IsDestroyed)
+            token = null;
+        var previous = _mediaController;
+        if (token == null)
+        {
+            MediaController = null;
+            _mediaController = null;
+            previous?.Dispose();
+            return;
+        }
+        if (previous != null && Equals(previous.SessionToken, token))
+        {
+            MediaController = previous;
+            return;
+        }
+        var controller = new SessionMediaController(this, token);
+        _mediaController = controller;
+        MediaController = controller;
+        previous?.Dispose();
+    }
+
+    public override bool DispatchKeyEvent(KeyEvent? e)
+    {
+        if (e != null && AndroidMediaButtonLogic.IsMediaKeyCode((int)e.KeyCode) &&
+            AndroidSystemMediaSessionService.Current?.HandleMediaKeyEvent(e, isExplicitTarget: true) == true)
+            return true;
+        return base.DispatchKeyEvent(e);
     }
 
     internal void SetSystemBars(bool dark)

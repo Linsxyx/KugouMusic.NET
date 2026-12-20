@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../KaMusic.Tests/SingerTestTransport.cs" Link="SingerTestTransport.cs" />
+    <Compile Include="../../Apps/KaMusic.Android/Services/AndroidMediaButtonLogic.cs" Link="AndroidMediaButtonLogic.cs" />
     <Compile Include="../../Apps/KugouAvaloniaPlayer/Behaviors/NowPlayingRemoteImageBehavior.cs" Link="NowPlayingRemoteImageBehavior.cs" />
     <ProjectReference Include="../../Apps/KaMusic.Mobile/KaMusic.Mobile.csproj" />
     <ProjectReference Include="../../Apps/KaMusic.Mobile.DesktopPreview/KaMusic.Mobile.DesktopPreview.csproj" />

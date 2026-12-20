@@ -2,28 +2,55 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.Graphics.Drawables;
+using Android.Media.Browse;
 using Android.OS;
-using Avalonia.Threading;
+using Android.Runtime;
+using Android.Service.Media;
 using Serilog;
 using Command = KaMusic.Android.Services.AndroidSystemMediaSessionService.Command;
 using Drawable = Android.Resource.Drawable;
 
 namespace KaMusic.Android.Services;
 
-[Service(Exported = false, ForegroundServiceType = ForegroundService.TypeMediaPlayback)]
-public sealed class AndroidMediaPlaybackService : Service
+[Service(Name = "com.kamusic.android.AndroidMediaPlaybackService", Exported = true,
+    ForegroundServiceType = ForegroundService.TypeMediaPlayback)]
+[IntentFilter([MediaBrowserService.ServiceInterface])]
+public sealed class AndroidMediaPlaybackService : MediaBrowserService
 {
+    private const string BrowseRootId = "__kamusic_root__";
     private const string ChannelId = "kamusic_playback";
     private const int NotificationId = 1001;
     private const PendingIntentFlags IntentFlags = PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent;
     private static Context App => global::Android.App.Application.Context;
     private static NotificationManager Notifications => (NotificationManager)App.GetSystemService(NotificationService)!;
+    private static AndroidMediaPlaybackService? _instance;
     private static AndroidMediaPlaybackService? _foreground;
     internal static bool IsForegroundActive => _foreground != null;
     private PowerManager.WakeLock? _wakeLock;
-    private IDisposable? _transition;
 
-    public override IBinder? OnBind(Intent? intent) => null;
+    public override void OnCreate()
+    {
+        base.OnCreate();
+        _instance = this;
+        AttachSessionToken(AndroidSystemMediaSessionService.Current);
+    }
+
+    internal static void AttachSessionToken(AndroidSystemMediaSessionService? session)
+    {
+        if (_instance is { SessionToken: null } service && session?.Token is { } token)
+            service.SessionToken = token;
+    }
+
+    public override BrowserRoot? OnGetRoot(string clientPackageName, int clientUid, Bundle? rootHints)
+    {
+        AttachSessionToken(AndroidSystemMediaSessionService.Current);
+        return SessionToken != null ? new BrowserRoot(BrowseRootId, null) : null;
+    }
+
+    public override void OnLoadChildren(string parentId, Result result)
+    {
+        result.SendResult(new JavaList<MediaBrowser.MediaItem>());
+    }
 
     // Artwork can finish before the first OnStartCommand or after StopForeground(Detach).
     internal static void CreateNotificationChannel()
@@ -41,7 +68,7 @@ public sealed class AndroidMediaPlaybackService : Service
     {
         if (_foreground != null)
         {
-            _foreground.CancelTransition();
+            AttachSessionToken(session);
             Refresh(session);
             session.OnForeground();
             return;
@@ -70,6 +97,10 @@ public sealed class AndroidMediaPlaybackService : Service
             return StartCommandResult.NotSticky;
         }
 
+        AttachSessionToken(session);
+        if (intent?.Action == Intent.ActionMediaButton)
+            session.HandleMediaButtonIntent(intent, isExplicitTarget: true);
+
         try
         {
             using var notification = BuildNotification(session);
@@ -83,9 +114,8 @@ public sealed class AndroidMediaPlaybackService : Service
             return StartCommandResult.NotSticky;
         }
         _foreground = this;
-        if (session.Playing || session.IsPreparingPlayback)
+        if (session.Playing || session.IsPreparingPlayback || session.IsInTrackTransition)
         {
-            CancelTransition();
             var power = (PowerManager)GetSystemService(PowerService)!;
             _wakeLock ??= power.NewWakeLock(WakeLockFlags.Partial, "KaMusic:Playback");
             if (_wakeLock?.IsHeld == false)
@@ -93,7 +123,7 @@ public sealed class AndroidMediaPlaybackService : Service
             session.OnForeground();
         }
         else if (session.Active)
-            Pause(session, false);
+            Pause(session, keepForeground: false);
         else
             Stop();
         return StartCommandResult.NotSticky;
@@ -101,30 +131,20 @@ public sealed class AndroidMediaPlaybackService : Service
 
     internal static void Refresh(AndroidSystemMediaSessionService session)
     {
-        if (session.Active && session.Song != null)
+        if (session.HasNotification && session.Active && session.Song != null)
         {
             using var notification = BuildNotification(session);
             Notifications.Notify(NotificationId, notification);
         }
     }
 
-    internal static void Pause(AndroidSystemMediaSessionService session, bool changingTrack)
+    internal static void Pause(AndroidSystemMediaSessionService session, bool keepForeground)
     {
         if (_foreground is not { } service)
             return;
-        service.CancelTransition();
         Refresh(session);
-        if (changingTrack)
-            service._transition = DispatcherTimer.RunOnce(
-                () => service.Finish(StopForegroundFlags.Detach), TimeSpan.FromSeconds(15));
-        else
+        if (!keepForeground)
             service.Finish(StopForegroundFlags.Detach);
-    }
-
-    private void CancelTransition()
-    {
-        _transition?.Dispose();
-        _transition = null;
     }
 
     internal static void Stop()
@@ -136,7 +156,6 @@ public sealed class AndroidMediaPlaybackService : Service
     private void Finish(StopForegroundFlags flags)
     {
         _foreground = null;
-        CancelTransition();
         StopForeground(flags);
         ReleaseWakeLock();
         StopSelf();
@@ -152,8 +171,9 @@ public sealed class AndroidMediaPlaybackService : Service
 
     public override void OnDestroy()
     {
-        CancelTransition();
         ReleaseWakeLock();
+        if (ReferenceEquals(_instance, this))
+            _instance = null;
         if (ReferenceEquals(_foreground, this))
         {
             _foreground = null;
@@ -180,7 +200,7 @@ public sealed class AndroidMediaPlaybackService : Service
         builder.SetContentIntent(OpenPlayer());
         builder.SetShowWhen(false);
         builder.SetOnlyAlertOnce(true);
-        builder.SetOngoing(session.Playing);
+        builder.SetOngoing(session.Playing || session.IsPreparingPlayback || session.IsInTrackTransition);
         builder.SetVisibility(NotificationVisibility.Public);
         if (session.Artwork is { } artwork)
         {

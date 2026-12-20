@@ -2,6 +2,7 @@ using Android;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
+using Android.Media.Session;
 using Android.OS;
 using Android.Provider;
 using Android.Views;
@@ -25,6 +26,7 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     // result in the process scope and resolve the resumed activity only on the UI thread.
     private const int PermissionCode = 4601, PickerCode = 4602;
     private MainActivity? _activity;
+    private MediaSession.Token? _mediaSessionToken;
     private WeakReference<MainActivity>? _requestOwner;
     private TaskCompletionSource<bool>? _permission;
     private TaskCompletionSource<Intent?>? _picker;
@@ -136,8 +138,15 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     internal void Attach(MainActivity activity)
     {
         _activity = activity;
+        activity.AttachMediaSession(_mediaSessionToken ?? AndroidSystemMediaSessionService.Current?.Token);
         if (_picker != null || _permission != null)
             _requestOwner = new(activity);
+    }
+
+    internal void AttachMediaSession(MediaSession.Token? token)
+    {
+        _mediaSessionToken = token;
+        Dispatcher.UIThread.Post(() => _activity?.AttachMediaSession(token));
     }
 
     internal void Detach(MainActivity activity)
