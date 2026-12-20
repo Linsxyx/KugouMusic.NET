@@ -25,6 +25,7 @@ public partial class SimpleAudioPlayer
     private static int _actualSystemDefaultDeviceId = Bass.DefaultDevice;
     private static int _preferredOutputDeviceId = Bass.DefaultDevice;
 
+    private readonly SyncProcedure _loopSyncProc;
     private readonly DSPProcedure _outputLimiterProc;
     private readonly DSPProcedure _stereoDspProc;
     private readonly PlayerRuntimeState _state = new();
@@ -215,6 +216,7 @@ public partial class SimpleAudioPlayer
 
     public SimpleAudioPlayer()
     {
+        _loopSyncProc = OnLoopBoundary;
         _outputLimiterProc = OutputLimiterDSP;
         _stereoDspProc = StereoEnhancerDSP;
     }

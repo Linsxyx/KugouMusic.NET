@@ -11,6 +11,8 @@ public partial class SimpleAudioPlayer
         public readonly int Channel = channel;
         public readonly int Generation = generation;
         public int Ended;
+        public int LoopSync;
+        public long LoopStartBytes = -1;
         public int IsRecoveringDevice;
         public volatile bool PlaybackRequested;
 

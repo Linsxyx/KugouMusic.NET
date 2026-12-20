@@ -11,6 +11,9 @@
              Name="PlaybackControlPanel">
 
     <UserControl.Styles>
+        <Style Selector="TextBlock.marked">
+            <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
+        </Style>
         <Style Selector="Panel#MiniPlayer">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="Transitions">
@@ -215,6 +218,13 @@
                         </Button>
                     </StackPanel>
 
+                    <Button Classes="Basic" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,4,18,-4"
+                            Padding="4,0" MinWidth="36" Height="20" Cursor="Hand"
+                            Command="{Binding Player.ToggleSegmentLoopCommand}" ToolTip.Tip="{Binding Player.SegmentLoopHint}"
+                            AutomationProperties.Name="{Binding Player.SegmentLoopHint}">
+                        <TextBlock Text="{Binding Player.SegmentLoopLabel}" FontSize="11" FontWeight="SemiBold"
+                                   Classes.marked="{Binding Player.HasSegmentStart}" />
+                    </Button>
                     <!-- 进度条 -->
                     <Grid Grid.Row="1"
                           ColumnDefinitions="Auto, *, Auto"
