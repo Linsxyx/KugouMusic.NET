@@ -109,7 +109,7 @@ public partial class PlayerViewModel
             !_autoTransitionStarted &&
             !_isAnalyzingTransition &&
             !_player.IsPreparedLiveStream &&
-            (_isPreparingNextTrack || _preparedNextSong != null) &&
+            (_preparingNextSong != null || _preparedNextSong != null) &&
             (_pendingTransitionProfile == null || _pendingTransitionSong != _preparedNextSong);
         if (IsNowPlayingVisualizerEnabled || needsTransitionSamples)
         {

@@ -17,7 +17,7 @@ public partial class PlayerViewModel
         CancelAndDisposeTransitionCancellation();
         _autoTransitionStarted = false;
         _isAnalyzingTransition = false;
-        _isPreparingNextTrack = false;
+        _preparingNextSong = null;
         _pendingTransitionProfile = null;
         _pendingTransitionSong = null;
         _preparedNormalizationReady = false;
@@ -34,6 +34,17 @@ public partial class PlayerViewModel
             _player.AbortCrossfade();
             _player.CancelPrepared();
         }
+    }
+
+    private void InvalidateStalePreload()
+    {
+        // The standby deck belongs to the outgoing song during a crossfade.
+        var target = _preparingNextSong ?? _preparedNextSong;
+        if (target == null || IsPersonalFmSessionActive || _autoTransitionStarted || _player.IsCrossfading)
+            return;
+
+        if (!ReferenceEquals(target, GetUpcomingSong()))
+            ResetTransitionPipeline(true);
     }
 
     private void ResetTailTelemetry()
@@ -107,7 +118,7 @@ public partial class PlayerViewModel
     private async Task EnsurePreparedNextTrackAsync(int requestVersion, CancellationToken cancellationToken)
     {
         // Queue reordering and FM can request a preload outside the playback timer.
-        if (!IsSeamlessTransitionEnabled || _autoTransitionStarted || _isPreparingNextTrack || _player.IsCrossfading)
+        if (!IsSeamlessTransitionEnabled || _autoTransitionStarted || _preparingNextSong != null || _player.IsCrossfading)
             return;
 
         var nextSong = GetUpcomingSong();
@@ -122,10 +133,10 @@ public partial class PlayerViewModel
         if (string.Equals(_prepareFailureSongKey, nextSongKey, StringComparison.Ordinal))
             return;
 
-        _isPreparingNextTrack = true;
+        var transitionCts = EnsureTransitionCancellation();
+        _preparingNextSong = nextSong;
         try
         {
-            var transitionCts = EnsureTransitionCancellation();
             using var linkedCts =
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, transitionCts.Token);
             var sourceInfo = await ResolvePlaybackSourceAsync(nextSong, linkedCts.Token);
@@ -140,7 +151,8 @@ public partial class PlayerViewModel
                     GetAudioLoadTimeout(sourceInfo.IsLocal),
                     linkedCts.Token))
             {
-                _prepareFailureSongKey = nextSongKey;
+                if (!linkedCts.IsCancellationRequested && requestVersion == _playRequestVersion)
+                    _prepareFailureSongKey = nextSongKey;
                 return;
             }
 
@@ -170,12 +182,17 @@ public partial class PlayerViewModel
         }
         catch (Exception ex)
         {
+            if (transitionCts.IsCancellationRequested || requestVersion != _playRequestVersion)
+                return;
+
             _logger.LogDebug(ex, "预加载下一首失败");
             _prepareFailureSongKey = nextSongKey;
         }
         finally
         {
-            _isPreparingNextTrack = false;
+            // A cancelled request may finish after its replacement has started.
+            if (ReferenceEquals(transitionCts, _transitionWorkCancellation))
+                _preparingNextSong = null;
         }
     }
 
@@ -241,10 +258,10 @@ public partial class PlayerViewModel
         if (currentSong == null || string.IsNullOrWhiteSpace(currentSource))
             return;
 
+        var transitionCts = EnsureTransitionCancellation();
         _isAnalyzingTransition = true;
         try
         {
-            var transitionCts = EnsureTransitionCancellation();
             using var linkedCts =
                 CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, transitionCts.Token);
             var currentIsLocal = (!string.IsNullOrWhiteSpace(currentSong.LocalFilePath) &&
@@ -274,7 +291,8 @@ public partial class PlayerViewModel
         }
         catch (Exception ex)
         {
-            if (_autoTransitionStarted || preparedNextSong != _preparedNextSong || preparedNextTrack != _preparedNextTrack)
+            if (transitionCts.IsCancellationRequested || _autoTransitionStarted ||
+                preparedNextSong != _preparedNextSong || preparedNextTrack != _preparedNextTrack)
                 return;
 
             _logger.LogDebug(ex, "过渡分析失败，回退默认参数");
@@ -284,7 +302,8 @@ public partial class PlayerViewModel
         }
         finally
         {
-            _isAnalyzingTransition = false;
+            if (ReferenceEquals(transitionCts, _transitionWorkCancellation))
+                _isAnalyzingTransition = false;
         }
     }
 
@@ -299,8 +318,7 @@ public partial class PlayerViewModel
             // A late analysis or a fallback profile never authorizes an early mix.
             if (_pendingTransitionSong != _preparedNextSong ||
                 _pendingTransitionProfile?.ProtectedEntryPositionSec is not double entry ||
-                positionSec < entry || _player.IsStopped || _player.IsPaused || _player.IsStalled ||
-                _preparedNextSong != GetUpcomingSong())
+                positionSec < entry || _player.IsStopped || _player.IsPaused || _player.IsStalled)
                 return;
 
             // Catalog durations may be rounded. Use the active decoder's clock.
@@ -336,7 +354,8 @@ public partial class PlayerViewModel
                 return;
         }
 
-        if (!IsPlayingAudio || !_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance) ||
+        if (!ReferenceEquals(_preparedNextSong, GetUpcomingSong()) ||
+            !IsPlayingAudio || !_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance) ||
             !_player.StartCrossfade(profile, remainingSec))
             return;
 

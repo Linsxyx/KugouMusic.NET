@@ -23,6 +23,11 @@ public partial class PlayerViewModel
         if (IsPersonalFmSessionActive)
             return;
 
+        if (Dispatcher.UIThread.CheckAccess())
+            InvalidateStalePreload();
+        else
+            Dispatcher.UIThread.Post(InvalidateStalePreload);
+
         if (e.Action == NotifyCollectionChangedAction.Move &&
             e.OldStartingIndex >= 0 &&
             e.NewStartingIndex >= 0 &&
@@ -91,12 +96,9 @@ public partial class PlayerViewModel
             return false;
 
         var currentUpcoming = GetUpcomingSong();
-        if (!ReferenceEquals(previousUpcoming, currentUpcoming))
-        {
-            ResetTransitionPipeline(true);
-            if (_loadCancellation is { IsCancellationRequested: false } cts)
-                _ = EnsurePreparedNextTrackAsync(_playRequestVersion, cts.Token);
-        }
+        if (!ReferenceEquals(previousUpcoming, currentUpcoming) &&
+            _loadCancellation is { IsCancellationRequested: false } cts)
+            _ = EnsurePreparedNextTrackAsync(_playRequestVersion, cts.Token);
 
         return true;
     }
