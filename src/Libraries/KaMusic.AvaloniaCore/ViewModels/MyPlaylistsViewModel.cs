@@ -15,6 +15,7 @@ using KuGou.Net.Clients;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
+using KaMusic.Core.Favorites;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

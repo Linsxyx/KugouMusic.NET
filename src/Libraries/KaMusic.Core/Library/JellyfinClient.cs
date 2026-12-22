@@ -1,26 +1,20 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using ZLinq;
-using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
-using KugouAvaloniaPlayer.Models;
+using KaMusic.Core.Contracts;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using ZLinq;
 
-namespace KugouAvaloniaPlayer.Services.Jellyfin;
+namespace KaMusic.Core.Library;
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(JellyfinItemsResponse))]
 [JsonSerializable(typeof(JellyfinBaseItemDto))]
-internal partial class JellyfinJsonContext : JsonSerializerContext
-{
-}
+internal partial class JellyfinJsonContext : JsonSerializerContext;
 
 public interface IJellyfinClient
 {
@@ -39,11 +33,16 @@ public interface IJellyfinClient
     string? BuildStreamUrlFromPseudoPath(string pseudoPath);
 }
 
-public sealed class JellyfinClient(IHttpClientFactory httpClientFactory, ILogger<JellyfinClient> logger)
+public sealed class JellyfinClient(
+    IHttpClientFactory httpClientFactory,
+    ICorePreferences? preferences = null,
+    ILogger<JellyfinClient>? logger = null)
     : IJellyfinClient
 {
     private const int PageSize = 200;
     private const string SourceScheme = "jellyfin://";
+    private readonly ICorePreferences _preferences = preferences ?? NullCorePreferences.Instance;
+    private readonly ILogger<JellyfinClient> _logger = logger ?? NullLogger<JellyfinClient>.Instance;
 
     public async Task<IReadOnlyList<JellyfinLibrary>> GetMusicLibrariesAsync(
         JellyfinConnectionOptions options,
@@ -137,10 +136,10 @@ public sealed class JellyfinClient(IHttpClientFactory httpClientFactory, ILogger
         if (!TryParsePseudoPath(pseudoPath, out var fingerprint, out var itemId))
             return null;
 
-        if (!SettingsManager.Settings.JellyfinServers.TryGetValue(fingerprint, out var settings))
+        var options = _preferences.TryGetJellyfinServer(fingerprint);
+        if (options is null)
             return null;
 
-        var options = new JellyfinConnectionOptions(settings.ServerUrl, settings.UserId, settings.ApiKey);
         try
         {
             var normalized = NormalizeOptions(options);
@@ -148,7 +147,7 @@ public sealed class JellyfinClient(IHttpClientFactory httpClientFactory, ILogger
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "构建 Jellyfin 播放地址失败。 fingerprint={Fingerprint}", fingerprint);
+            _logger.LogWarning(ex, "构建 Jellyfin 播放地址失败。 fingerprint={Fingerprint}", fingerprint);
             return null;
         }
     }
@@ -163,7 +162,7 @@ public sealed class JellyfinClient(IHttpClientFactory httpClientFactory, ILogger
         return $"{options.ServerUrl}/Audio/{Uri.EscapeDataString(itemId)}/stream?static=true&api_key={Uri.EscapeDataString(options.ApiKey)}";
     }
 
-    private HttpRequestMessage CreateRequest(JellyfinConnectionOptions options, HttpMethod method, string pathAndQuery)
+    private static HttpRequestMessage CreateRequest(JellyfinConnectionOptions options, HttpMethod method, string pathAndQuery)
     {
         var request = new HttpRequestMessage(method, options.ServerUrl + pathAndQuery);
         request.Headers.TryAddWithoutValidation("X-Emby-Token", options.ApiKey);

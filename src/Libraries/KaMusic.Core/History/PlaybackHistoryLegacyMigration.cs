@@ -1,32 +1,31 @@
-using System;
-using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Storage;
 using KuGou.Net.Abstractions.Models;
-using KugouAvaloniaPlayer.Models;
-using KugouAvaloniaPlayer.ViewModels;
 using KugouPlayer.ListeningHistory;
 using Microsoft.Extensions.Logging;
 
+namespace KaMusic.Core.History;
+
 // 旧版播放历史（kv_store 里的 100 条 JSON / 更早的 playback_history_{uid}.json）一次性迁移成听歌事件。
-
-namespace KugouAvaloniaPlayer.Services;
-
 internal static class PlaybackHistoryLegacyMigration
 {
     private const string StoreScope = "playback_history";
 
-    /// <summary>读取指定用户的旧历史并转成待导入条目；没有旧数据时返回空列表。</summary>
-    public static IReadOnlyList<(ListeningTrack Track, DateTimeOffset PlayedAt)> Load(string userId, ILogger logger)
+    public static IReadOnlyList<(ListeningTrack Track, DateTimeOffset PlayedAt)> Load(
+        CoreStorageContext storage,
+        SqliteKvStore kvStore,
+        string userId,
+        ILogger logger)
     {
         try
         {
-            var json = AppSqliteStore.LoadValue(StoreScope, userId);
+            var json = kvStore.LoadValue(StoreScope, userId);
             if (string.IsNullOrWhiteSpace(json))
             {
-                var filePath = GetLegacyFilePath(userId);
+                var filePath = GetLegacyFilePath(storage, userId);
                 if (!File.Exists(filePath))
                     return [];
                 json = File.ReadAllText(filePath);
@@ -38,11 +37,10 @@ internal static class PlaybackHistoryLegacyMigration
 
             var fallback = DateTimeOffset.Now;
             var result = new List<(ListeningTrack, DateTimeOffset)>(model.Items.Count);
-            // 旧数据按最近在前排列；没有时间戳的条目按顺序往前错开 1 秒，保持原有先后。
             for (var i = 0; i < model.Items.Count; i++)
             {
                 var item = model.Items[i];
-                var track = ListeningTrackMapper.ToTrack(ToSongItem(item));
+                var track = TrackListeningMapper.ToListeningTrack(ToTrack(item));
                 if (track is null)
                     continue;
 
@@ -62,13 +60,16 @@ internal static class PlaybackHistoryLegacyMigration
         }
     }
 
-    /// <summary>导入成功后删除旧数据。</summary>
-    public static void Delete(string userId, ILogger logger)
+    public static void Delete(
+        CoreStorageContext storage,
+        SqliteKvStore kvStore,
+        string userId,
+        ILogger logger)
     {
         try
         {
-            AppSqliteStore.DeleteValue(StoreScope, userId);
-            AppSqliteStore.DeleteFileIfExists(GetLegacyFilePath(userId));
+            kvStore.DeleteValue(StoreScope, userId);
+            SqliteKvStore.DeleteFileIfExists(GetLegacyFilePath(storage, userId));
         }
         catch (Exception ex)
         {
@@ -76,14 +77,14 @@ internal static class PlaybackHistoryLegacyMigration
         }
     }
 
-    private static string GetLegacyFilePath(string userId)
+    private static string GetLegacyFilePath(CoreStorageContext storage, string userId)
     {
-        return Path.Combine(AppStoragePaths.DataDirectory, $"playback_history_{userId}.json");
+        return Path.Combine(storage.DataDirectory, $"playback_history_{userId}.json");
     }
 
-    private static SongItem ToSongItem(PlaybackHistoryItem item)
+    private static Track ToTrack(PlaybackHistoryItem item)
     {
-        return new SongItem
+        return new Track
         {
             Name = item.Name,
             Singer = item.Singer,
@@ -93,8 +94,8 @@ internal static class PlaybackHistoryLegacyMigration
             AlbumName = item.AlbumName,
             AudioId = item.AudioId,
             FileId = item.FileId,
-            Singers = item.Singers ?? new List<SingerLite>(),
-            Cover = item.Cover,
+            Singers = item.Singers ?? [],
+            CoverUrl = item.Cover,
             DurationSeconds = item.DurationSeconds,
             LocalFilePath = item.LocalFilePath,
             LocalSourceType = item.LocalSourceType,
@@ -128,7 +129,7 @@ public sealed class PlaybackHistoryItem
     public string? LocalFilePath { get; set; }
     public string? LocalSourceType { get; set; }
     public string? RemoteUrl { get; set; }
-    public SongPlaybackSource PlaybackSource { get; set; } = SongPlaybackSource.Default;
+    public TrackPlaybackSource PlaybackSource { get; set; } = TrackPlaybackSource.Default;
     public string PlayedAt { get; set; } = "";
 }
 
@@ -137,6 +138,4 @@ public sealed class PlaybackHistoryItem
     PropertyNameCaseInsensitive = true
 )]
 [JsonSerializable(typeof(PlaybackHistoryFileModel))]
-internal partial class PlaybackHistoryJsonContext : JsonSerializerContext
-{
-}
+internal partial class PlaybackHistoryJsonContext : JsonSerializerContext;

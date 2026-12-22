@@ -18,6 +18,8 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging.Abstractions;
 using SkiaSharp;
+using KaMusic.Core.Recommendations;
+using KaMusic.Core.Radio;
 
 namespace KaMusic.Tests;
 

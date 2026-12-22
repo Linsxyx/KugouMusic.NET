@@ -19,6 +19,7 @@ using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
 using KaMusic.Core.Recommendations;
+using KaMusic.Core.Radio;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

@@ -1,12 +1,10 @@
-using System;
-using System.Threading;
-using System.Threading.Tasks;
-using KuGou.Net.Clients;
 using KuGou.Net.Abstractions.Models;
+using KuGou.Net.Clients;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using ZLinq;
 
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Auth;
 
 public interface IVipEntitlementService
 {
@@ -15,9 +13,11 @@ public interface IVipEntitlementService
 
 public sealed class VipEntitlementService(
     UserClient userClient,
-    ILogger<VipEntitlementService> logger)
+    ILogger<VipEntitlementService>? logger = null)
     : IVipEntitlementService
 {
+    private readonly ILogger<VipEntitlementService> _logger = logger ?? NullLogger<VipEntitlementService>.Instance;
+
     public async Task<VipEntitlementResult> TryEnsureDailyVipAsync(
         CancellationToken cancellationToken = default)
     {
@@ -34,13 +34,14 @@ public sealed class VipEntitlementService(
         catch (Exception ex)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            logger.LogWarning(ex, "查询 VIP 领取记录异常");
+            _logger.LogWarning(ex, "查询 VIP 领取记录异常");
             return VipEntitlementResult.Failed(VipEntitlementFailureReason.HistoryUnavailable, null);
         }
+
         cancellationToken.ThrowIfCancellationRequested();
         if (history is not { Status: 1 })
         {
-            logger.LogWarning("查询 VIP 领取记录失败: {ErrorCode}", history?.ErrorCode);
+            _logger.LogWarning("查询 VIP 领取记录失败: {ErrorCode}", history?.ErrorCode);
             return VipEntitlementResult.Failed(
                 VipEntitlementFailureReason.HistoryUnavailable,
                 history?.ErrorCode);
@@ -55,7 +56,7 @@ public sealed class VipEntitlementService(
             case { VipType: "tvip" }:
                 return await UpgradeAsync(cancellationToken);
             default:
-                logger.LogInformation("今日 VIP 已领取");
+                _logger.LogInformation("今日 VIP 已领取");
                 return VipEntitlementResult.SuccessResult;
         }
     }
@@ -67,15 +68,15 @@ public sealed class VipEntitlementService(
         cancellationToken.ThrowIfCancellationRequested();
         var receiveSucceeded = receiveResult is { Status: 1 };
         if (receiveSucceeded)
-            logger.LogInformation("VIP 领取成功");
+            _logger.LogInformation("VIP 领取成功");
         else
-            logger.LogWarning("VIP 领取失败: {ErrorCode}", receiveResult?.ErrorCode);
+            _logger.LogWarning("VIP 领取失败: {ErrorCode}", receiveResult?.ErrorCode);
 
         await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
         var upgradeResult = await userClient.UpgradeVipRewardAsync();
         cancellationToken.ThrowIfCancellationRequested();
         if (upgradeResult is not { Status: 1 })
-            logger.LogWarning("VIP 升级失败: {ErrorCode}", upgradeResult?.ErrorCode);
+            _logger.LogWarning("VIP 升级失败: {ErrorCode}", upgradeResult?.ErrorCode);
 
         if (!receiveSucceeded)
             return VipEntitlementResult.Failed(
@@ -97,7 +98,7 @@ public sealed class VipEntitlementService(
         if (result is { Status: 1 })
             return VipEntitlementResult.SuccessResult;
 
-        logger.LogWarning("VIP 升级失败: {ErrorCode}", result?.ErrorCode);
+        _logger.LogWarning("VIP 升级失败: {ErrorCode}", result?.ErrorCode);
         return VipEntitlementResult.Failed(
             VipEntitlementFailureReason.UpgradeFailed,
             result?.ErrorCode);

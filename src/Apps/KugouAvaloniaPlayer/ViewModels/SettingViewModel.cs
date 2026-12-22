@@ -21,6 +21,7 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.GlobalShortcutService;
 using SimpleAudio;
 using KaMusic.Core.Recommendations;
+using KaMusic.Core.History;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using KugouAvaloniaPlayer.Models;
+using KaMusic.Core.Radio;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging;
@@ -67,7 +68,7 @@ public sealed class PlaybackWatchdogTests : IDisposable
         var player = CreatePlayer();
         var fm = PersonalFm(player);
         await fm.StartAsync([_current, _next], default, default);
-        var gate = FmLock(fm);
+        var gate = FmLock(fm.Engine);
         await gate.WaitAsync();
         var stopped = WaitForStop(player);
         try
@@ -199,7 +200,7 @@ public sealed class PlaybackWatchdogTests : IDisposable
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_personalFmService")]
     private static extern ref PersonalFmService PersonalFm(PlayerViewModel player);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_lock")]
-    private static extern ref SemaphoreSlim FmLock(PersonalFmService service);
+    private static extern ref SemaphoreSlim FmLock(PersonalFmEngine engine);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_watchdogStoppedSinceTick")]
     private static extern ref long StoppedSince(PlayerViewModel player);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_watchdogStalledSinceTick")]

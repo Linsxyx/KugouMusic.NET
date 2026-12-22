@@ -12,7 +12,7 @@ using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
-using KugouAvaloniaPlayer.Services.Jellyfin;
+using KaMusic.Core.Library;
 using Microsoft.Extensions.Logging;
 using KaMusic.Core.Contracts;
 

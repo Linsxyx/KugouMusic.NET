@@ -1,8 +1,7 @@
-using System.Collections.Generic;
-using ZLinq;
 using KuGou.Net.Abstractions.Models;
+using ZLinq;
 
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Favorites;
 
 public static class UserPlaylistDisplayHelper
 {

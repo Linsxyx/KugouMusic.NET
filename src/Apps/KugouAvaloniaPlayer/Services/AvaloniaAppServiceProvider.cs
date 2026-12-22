@@ -1,19 +1,25 @@
-using System.Net;
 using System.Net.Http;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Messaging;
-using KuGou.Net;
+using KaMusic.Core;
+using KaMusic.Core.Auth;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Favorites;
+using KaMusic.Core.History;
+using KaMusic.Core.Library;
+using KaMusic.Core.Radio;
+using KaMusic.Core.Recommendations;
+using KaMusic.Core.Storage;
 using KuGou.Net.Clients;
 using KuGou.Net.ExternalPlaylists;
-using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services.DesktopLyric;
 using KugouAvaloniaPlayer.Services.GlobalShortcutService;
-using KugouAvaloniaPlayer.Services.Jellyfin;
 using KugouAvaloniaPlayer.Services.Startup;
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using KugouAvaloniaPlayer.ViewModels;
+using KugouPlayer.ListeningHistory;
 using Microsoft.Extensions.Logging;
 using Pure.DI;
 using SimpleAudio;
@@ -21,7 +27,6 @@ using SimpleAudio.Capture;
 using static Pure.DI.Lifetime;
 using GlobalShortcutServiceImpl = KugouAvaloniaPlayer.Services.GlobalShortcutService.GlobalShortcutService;
 using SystemMediaSessionServiceImpl = KugouAvaloniaPlayer.Services.SystemMediaSession.SystemMediaSessionService;
-using KaMusic.Core.Recommendations;
 
 namespace KugouAvaloniaPlayer.Services;
 
@@ -37,49 +42,57 @@ public sealed partial class AvaloniaAppServiceProvider
 
         .RootArg<ILoggerFactory>("loggerFactory")
         .RootArg<Dispatcher>("uiDispatcher")
-#if KUGOU_WINDOWS
-        .Bind<ISessionProtector>().As(Singleton).To<WindowsDpapiSessionProtector>()
-#else
-        .Bind<ISessionProtector>().As(Singleton).To<PassThroughSessionProtector>()
-#endif
-        .Bind<ISessionPersistence>().As(Singleton).To<KugouSessionPersistence>()
-        .Bind<CookieContainer>().As(Singleton).To<CookieContainer>()
         .Bind<IUiDispatcherService>().As(Singleton).To<UiDispatcherService>()
         .Bind<IUiPreferencesState>().As(Singleton).To<UiPreferencesState>()
         .Bind<IMessenger>().As(Singleton).To(_ => new WeakReferenceMessenger())
         .Bind<ILogger<TT>>().As(Singleton).To((ILoggerFactory loggerFactory) => loggerFactory.CreateLogger<TT>())
 
-        .Bind<KgSessionManager>().As(Singleton).To<KgSessionManager>()
-        .Bind<HttpClient>().As(Singleton).To((CookieContainer cookieContainer, KgSessionManager sessionManager) =>
-            KgHttpClientFactory.CreateHttpClient(cookieContainer, sessionManager))
-        .Bind<IKgTransport>().As(Singleton).To<KgHttpTransport>()
-        .Bind<KuGouClient>().As(Singleton).To<KuGouClient>()
-        .Bind<LoginClient>().To((KuGouClient kg) => kg.Login)
-        .Bind<RegisterClient>().To((KuGouClient kg) => kg.Device)
-        .Bind<UserClient>().To((KuGouClient kg) => kg.User)
-        .Bind<SongClient>().To((KuGouClient kg) => kg.Song)
-        .Bind<PlaylistClient>().To((KuGouClient kg) => kg.Playlist)
-        .Bind<SearchClient>().To((KuGouClient kg) => kg.Search)
-        .Bind<RecommendClient>().To((KuGouClient kg) => kg.Recommend)
-        .Bind<RankClient>().To((KuGouClient kg) => kg.Rank)
-        .Bind<ArtistClient>().To((KuGouClient kg) => kg.Artist)
-        .Bind<AlbumClient>().To((KuGouClient kg) => kg.Album)
-        .Bind<LyricClient>().To((KuGouClient kg) => kg.Lyric)
-        .Bind<ReportClient>().To((KuGouClient kg) => kg.Report)
+        // 统一零 UI 纯核心运行时（收口存储、酷狗 SDK、歌词、日推、本地库、收藏、历史与私人 FM）
+        .Bind<ICorePreferences>().As(Singleton).To<SettingsCorePreferences>()
+#if KUGOU_WINDOWS
+        .Bind<ISessionProtector>().As(Singleton).To<WindowsDpapiSessionProtector>()
+#else
+        .Bind<ISessionProtector>().As(Singleton).To<PassThroughSessionProtector>()
+#endif
+        .Bind<KaMusicRuntime>().As(Singleton).To((
+            ILoggerFactory loggerFactory,
+            ICorePreferences preferences,
+            ISessionProtector sessionProtector) => CreateRuntime(loggerFactory, preferences, sessionProtector))
+        .Bind<KgSessionManager>().To((KaMusicRuntime rt) => rt.SessionManager)
+        .Bind<IHttpClientFactory>().To((KaMusicRuntime rt) => rt.HttpClientFactory)
+        .Bind<LoginClient>().To((KaMusicRuntime rt) => rt.KuGou.Login)
+        .Bind<RegisterClient>().To((KaMusicRuntime rt) => rt.KuGou.Device)
+        .Bind<UserClient>().To((KaMusicRuntime rt) => rt.KuGou.User)
+        .Bind<SongClient>().To((KaMusicRuntime rt) => rt.KuGou.Song)
+        .Bind<PlaylistClient>().To((KaMusicRuntime rt) => rt.KuGou.Playlist)
+        .Bind<SearchClient>().To((KaMusicRuntime rt) => rt.KuGou.Search)
+        .Bind<RecommendClient>().To((KaMusicRuntime rt) => rt.KuGou.Recommend)
+        .Bind<RankClient>().To((KaMusicRuntime rt) => rt.KuGou.Rank)
+        .Bind<ArtistClient>().To((KaMusicRuntime rt) => rt.KuGou.Artist)
+        .Bind<AlbumClient>().To((KaMusicRuntime rt) => rt.KuGou.Album)
+        .Bind<CustomDailyRecommendClient>().To((KaMusicRuntime rt) => rt.CustomDailyRecommend)
+        .Bind<LocalDailyRecommendService>().To((KaMusicRuntime rt) => rt.LocalDailyRecommend)
+        .Bind<DailyRecommendCacheService>().To((KaMusicRuntime rt) => rt.DailyRecommendCache)
+        .Bind<IVipEntitlementService>().To((KaMusicRuntime rt) => rt.VipEntitlement)
+        .Bind<IJellyfinClient>().To((KaMusicRuntime rt) => rt.Jellyfin)
+        .Bind<ILocalMusicLibraryService>().To((KaMusicRuntime rt) => rt.LocalLibrary)
+        .Bind<UserCreatedPlaylistCacheService>().To((KaMusicRuntime rt) => rt.CreatedPlaylistCache)
+        .Bind<FavoriteLibraryService>().To((KaMusicRuntime rt) => rt.Favorites)
+        .Bind<PersonalFmEngine>().To((KaMusicRuntime rt) => rt.PersonalFm)
+        .Bind<CloudListeningSyncService>().As(Singleton).To((KaMusicRuntime rt, IMessenger messenger) =>
+            rt.CloudListeningSync.AttachAuthStateMessenger(messenger))
+        .Bind<PlaybackHistoryService>().To((KaMusicRuntime rt) => rt.PlaybackHistory)
+        .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
+            LyricsService.CreateWithRepository(rt.Lyrics, logger))
 
         .Bind<IKugouToastManager, KugouToastManager>().As(Singleton).To<KugouToastManager>()
         .Bind<IKugouDialogManager, KugouDialogManager>().As(Singleton).To<KugouDialogManager>()
-        .Bind<IHttpClientFactory>().As(Singleton).To<SimpleHttpClientFactory>()
-        .Bind<CustomDailyRecommendClient>().As(Singleton).To((IHttpClientFactory httpClientFactory) =>
-            new CustomDailyRecommendClient(httpClientFactory))
-        .Bind<LocalDailyRecommendService>().As(Singleton).To<LocalDailyRecommendService>()
         .Bind<ICreatePlaylistDialogService>().As(Singleton).To<CreatePlaylistDialogService>()
         .Bind<IExternalPlaylistParser>().As(Singleton).To<ExternalPlaylistParser>()
         .Bind<IExternalPlaylistParseStrategy>().As(Singleton).To<NeteasePlaylistParseStrategy>()
         .Bind<IExternalPlaylistParseStrategy>("QQ").As(Singleton).To<QqMusicPlaylistParseStrategy>()
         .Bind<IExternalPlaylistImportService>().As(Singleton).To<ExternalPlaylistImportService>()
         .Bind<ILoginInitializationService>().As(Singleton).To<LoginInitializationService>()
-        .Bind<IVipEntitlementService>().As(Singleton).To<VipEntitlementService>()
         .Bind<INetworkConnectivityService>().As(Singleton).To<NetworkConnectivityService>()
         .Bind<ILoginDialogService>().As(Singleton).To<LoginDialogService>()
         .Bind<INavigationService>().As(Singleton).To<NavigationService>()
@@ -94,9 +107,6 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<ITaskbarLyricsService>().As(Singleton).To<TaskbarLyricsService>()
         .Bind<IFolderPickerService>().As(Singleton).To<FolderPickerService>()
         .Bind<ISongInteractionService>().As(Singleton).To<SongInteractionService>()
-        .Bind<IJellyfinClient>().As(Singleton).To<JellyfinClient>()
-        .Bind<ILocalMusicScanner>().As(Singleton).To<FileSystemMusicScanner>()
-        .Bind<ILocalMusicLibraryService>().As(Singleton).To<LocalMusicLibraryService>()
         .Bind<ILocalMusicSearchDialogService>().As(Singleton).To<LocalMusicSearchDialogService>()
         .Bind<ITrackPlaylistSearchDialogService>().As(Singleton).To<TrackPlaylistSearchDialogService>()
         .Bind<ILocalSingerMatchService>().As(Singleton).To<LocalSingerMatchService>()
@@ -109,15 +119,10 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<IDiscoverTagViewModelFactory>().To<DiscoverTagViewModelFactory>()
         .Bind<IOnlineCollectionDetailViewModelFactory>().To<OnlineCollectionDetailViewModelFactory>()
         .Bind<IDesktopLyricViewModelFactory>().As(Singleton).To<DesktopLyricViewModelFactory>()
-        .Bind<UserCreatedPlaylistCacheService>().As(Singleton).To<UserCreatedPlaylistCacheService>()
-        .Bind<DailyRecommendCacheService>().As(Singleton).To<DailyRecommendCacheService>()
 
         .Bind<PlaybackQueueManager>().As(Singleton).To<PlaybackQueueManager>()
         .Bind<PlaybackQueueCacheService>().As(Singleton).To<PlaybackQueueCacheService>()
-        .Bind<LyricsService>().As(Singleton).To<LyricsService>()
         .Bind<FavoritePlaylistService>().As(Singleton).To<FavoritePlaylistService>()
-        .Bind<CloudListeningSyncService>().As(Singleton).To<CloudListeningSyncService>()
-        .Bind<PlaybackHistoryService>().As(Singleton).To<PlaybackHistoryService>()
         .Bind<PersonalFmUiOptions>().As(Singleton).To(_ => new PersonalFmUiOptions(EnableHeartbeatInMainFm: true))
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
         .Bind<PlaybackAudioEffectsService>().As(Singleton).To<PlaybackAudioEffectsService>()
@@ -146,6 +151,20 @@ public sealed partial class AvaloniaAppServiceProvider
     internal partial Owned<DesktopAppRoot> CreateRoot(
         ILoggerFactory loggerFactory,
         Dispatcher uiDispatcher);
+
+    private static KaMusicRuntime CreateRuntime(
+        ILoggerFactory loggerFactory,
+        ICorePreferences preferences,
+        ISessionProtector sessionProtector) =>
+        new(new KaMusicRuntimeOptions
+        {
+            Storage = CoreStorageContext.Default,
+            Preferences = preferences,
+            SessionProtector = sessionProtector,
+            LocalMusicScanner = new FileSystemMusicScanner(),
+            LoggerFactory = loggerFactory,
+            ClientName = ListeningClients.Desktop
+        });
 }
 
 internal readonly record struct DesktopAppRoot(

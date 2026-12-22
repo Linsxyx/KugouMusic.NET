@@ -9,6 +9,7 @@ using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging.Abstractions;
+using KaMusic.Core.Favorites;
 
 namespace KaMusic.Tests;
 

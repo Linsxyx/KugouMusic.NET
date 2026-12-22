@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using KaMusic.Core.Contracts;
 using KaMusic.Core.Lyrics;
 using Track = ATL.Track;
+using KaMusic.Core.Library;
 
 namespace KaMusic.Tests;
 

@@ -6,6 +6,7 @@ using KugouAvaloniaPlayer.Services;
 using Serilog;
 using UIKit;
 using UniformTypeIdentifiers;
+using KaMusic.Core.Library;
 
 namespace KaMusic.iOS.Services;
 

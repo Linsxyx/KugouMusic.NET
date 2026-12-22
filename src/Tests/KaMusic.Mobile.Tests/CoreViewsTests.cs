@@ -31,6 +31,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Vela.Avalonia.Controls;
 using Xunit;
 using KaMusic.Core.Recommendations;
+using KaMusic.Core.Radio;
 
 namespace KaMusic.Mobile.Tests;
 

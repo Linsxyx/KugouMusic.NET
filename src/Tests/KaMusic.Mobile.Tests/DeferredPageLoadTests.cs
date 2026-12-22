@@ -14,6 +14,8 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
+using KaMusic.Core.Favorites;
+using KaMusic.Core.Radio;
 
 namespace KaMusic.Mobile.Tests;
 

@@ -1,22 +1,18 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-using CommunityToolkit.Mvvm.Messaging;
+using KaMusic.Core.Contracts;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KuGou.Net.Protocol.Session;
-using KugouAvaloniaPlayer.Models;
-using KugouAvaloniaPlayer.ViewModels;
 using KugouPlayer.ListeningHistory;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
-// 云端播放历史上传、云端历史分页拉取与听歌等级时长周期同步服务。
-
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.History;
 
 public readonly record struct CloudBatchUploadResult(int UploadedCount, int FailedCount, int SkippedCount);
 
+/// <summary>
+///     云端播放历史上传、云端历史分页拉取与听歌等级时长周期同步服务（零 UI / 零 IMessenger 依赖）。
+/// </summary>
 public sealed class CloudListeningSyncService : IDisposable
 {
     private const int BatchUploadChunkSize = 30;
@@ -27,7 +23,6 @@ public sealed class CloudListeningSyncService : IDisposable
     private readonly UserClient _userClient;
     private readonly SongClient _songClient;
     private readonly KgSessionManager _sessionManager;
-    private readonly IMessenger _messenger;
     private readonly ILogger<CloudListeningSyncService> _logger;
     private readonly CloudPlayHistoryUploadGate _uploadGate = new();
     private readonly CloudGradeSyncCoordinator _gradeCoordinator;
@@ -46,15 +41,13 @@ public sealed class CloudListeningSyncService : IDisposable
         UserClient userClient,
         SongClient songClient,
         KgSessionManager sessionManager,
-        IMessenger messenger,
-        ILogger<CloudListeningSyncService> logger)
+        ILogger<CloudListeningSyncService>? logger = null)
     {
         _reportClient = reportClient;
         _userClient = userClient;
         _songClient = songClient;
         _sessionManager = sessionManager;
-        _messenger = messenger;
-        _logger = logger;
+        _logger = logger ?? NullLogger<CloudListeningSyncService>.Instance;
 
         _gradeCoordinator = new CloudGradeSyncCoordinator(
             accountKeyProvider: ResolveAccountKey,
@@ -68,11 +61,6 @@ public sealed class CloudListeningSyncService : IDisposable
                 else
                     _logger.LogWarning("{Message}", msg);
             });
-
-        _messenger.Register<AuthStateChangedEvent>(this, static (recipient, message) =>
-        {
-            ((CloudListeningSyncService)recipient).OnAuthStateChanged(message.IsLoggedIn);
-        });
     }
 
     public event EventHandler? GradeInfoChanged;
@@ -90,15 +78,16 @@ public sealed class CloudListeningSyncService : IDisposable
     }
 
     /// <summary>切歌时登记当前在线歌曲并重置本次云端历史上传门控。</summary>
-    public void OnTrackStarted(SongItem song)
+    public void OnTrackStarted(Track track)
     {
-        var isOnline = ListeningTrackMapper.ResolveSource(song) == ListeningSource.Online && song.AlbumAudioId > 0;
-        var mixSongId = isOnline ? song.AlbumAudioId : 0;
+        ArgumentNullException.ThrowIfNull(track);
+        var isOnline = TrackListeningMapper.ResolveSource(track) == ListeningSource.Online && track.AlbumAudioId > 0;
+        var mixSongId = isOnline ? track.AlbumAudioId : 0;
 
         lock (_stateGate)
         {
             _activeOnlineMixSongId = mixSongId;
-            _activeTrackDurationSeconds = song.DurationSeconds;
+            _activeTrackDurationSeconds = track.DurationSeconds;
         }
 
         _uploadGate.Reset(mixSongId);
@@ -144,6 +133,17 @@ public sealed class CloudListeningSyncService : IDisposable
         }
 
         _uploadGate.Reset(0);
+    }
+
+    /// <summary>宿主在登录/登出状态变化时通知同步器重置缓存并刷新等级。</summary>
+    public void NotifyAuthStateChanged(bool isLoggedIn)
+    {
+        _gradeCoordinator.Reset();
+        _uploadGate.Reset(0);
+        ClearCachedGrade();
+
+        if (isLoggedIn)
+            _ = RefreshGradeInfoAsync(force: true);
     }
 
     /// <summary>主动查询当前账号的酷狗云端听歌等级与累计听歌时长。</summary>
@@ -228,7 +228,6 @@ public sealed class CloudListeningSyncService : IDisposable
             return new CloudBatchUploadResult(0, 0, snapshot.SkippedSongCount);
         }
 
-        // 先合并已有 mix_song_id 的曲目（按 mix_song_id 去重，保留最近时间戳与累加播放次数）
         var merged = new Dictionary<long, (long LastPlayedSec, int PlayCount)>();
         foreach (var item in snapshot.Uploadable)
             MergeCandidate(merged, item.MixSongId, item.LastPlayedAtUnixSeconds, item.PlayCount);
@@ -236,7 +235,6 @@ public sealed class CloudListeningSyncService : IDisposable
         var unresolvedCount = 0;
         var resolvedPairs = new List<(string SongKey, long MixSongId)>();
 
-        // 1. 针对早期缺失 mix_song_id 的在线歌曲，按每批 30 首调用权限接口反查 album_audio_id
         if (snapshot.ResolvableByHash.Count > 0)
         {
             var resolveTotal = snapshot.ResolvableByHash.Count;
@@ -317,7 +315,6 @@ public sealed class CloudListeningSyncService : IDisposable
         if (merged.Count == 0)
             return new CloudBatchUploadResult(0, 0, skippedTotal);
 
-        // 2. 按最近播放时间倒序分批上传（每批 30 首）
         var uploadList = new List<PlayHistoryUploadEntry>(merged.Count);
         foreach (var (mixSongId, (lastPlayedSec, playCount)) in merged)
             uploadList.Add(new PlayHistoryUploadEntry(mixSongId, lastPlayedSec, playCount));
@@ -517,16 +514,6 @@ public sealed class CloudListeningSyncService : IDisposable
         GradeInfoChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnAuthStateChanged(bool isLoggedIn)
-    {
-        _gradeCoordinator.Reset();
-        _uploadGate.Reset(0);
-        ClearCachedGrade();
-
-        if (isLoggedIn)
-            _ = RefreshGradeInfoAsync(force: true);
-    }
-
     private void ClearCachedGrade()
     {
         bool hadGrade;
@@ -544,9 +531,6 @@ public sealed class CloudListeningSyncService : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
-
-        _messenger.UnregisterAll(this);
+        Interlocked.Exchange(ref _disposed, 1);
     }
 }

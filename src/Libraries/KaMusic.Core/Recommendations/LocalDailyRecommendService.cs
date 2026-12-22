@@ -1,9 +1,5 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Storage;
 using KaMusic.LocalRec;
 using KaMusic.LocalRec.Matching;
 using KaMusic.LocalRec.Models;
@@ -12,22 +8,20 @@ using KaMusic.LocalRec.Sources;
 using KaMusic.LocalRec.Storage;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
-using KugouAvaloniaPlayer.Models;
 using Microsoft.Extensions.Logging;
-using KaMusic.Core.Recommendations;
+using Microsoft.Extensions.Logging.Abstractions;
 
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Recommendations;
 
-internal sealed class SqliteLocalRecKeyValueStore : ILocalRecKeyValueStore
+internal sealed class SqliteLocalRecKeyValueStore(SqliteKvStore kvStore) : ILocalRecKeyValueStore
 {
-    public string? Load(string scope, string key) => AppSqliteStore.LoadValue(scope, key);
-    public void Save(string scope, string key, string value) => AppSqliteStore.SaveValue(scope, key, value);
-    public void Delete(string scope, string key) => AppSqliteStore.DeleteValue(scope, key);
+    public string? Load(string scope, string key) => kvStore.LoadValue(scope, key);
+    public void Save(string scope, string key, string value) => kvStore.SaveValue(scope, key, value);
+    public void Delete(string scope, string key) => kvStore.DeleteValue(scope, key);
 }
 
 /// <summary>
-///     AppCore singleton facade bridging KaMusic.LocalRec (NetEase / QQ Music / YTMusic direct sources + KuGou matcher)
-///     with AppSqliteStore, DailyRecommendCacheService, and KuGou.Net SearchClient.
+///     本地多平台每日推荐服务（聚合 KaMusic.LocalRec、实例化 SQLite KV、日推缓存与酷狗搜索匹配器）。
 /// </summary>
 public sealed class LocalDailyRecommendService
 {
@@ -40,6 +34,7 @@ public sealed class LocalDailyRecommendService
     private readonly NeteaseHeartbeatSessionBuffer _heartbeatBuffer;
     private readonly LocalDailyRecommendEngine _engine;
     private readonly DailyRecommendCacheService _dailyCache;
+    private readonly ICorePreferences _preferences;
     private readonly ILogger<LocalDailyRecommendService> _logger;
     private readonly SemaphoreSlim _syncGate = new(1, 1);
     private int _warmupStarted;
@@ -48,13 +43,17 @@ public sealed class LocalDailyRecommendService
         SearchClient searchClient,
         IHttpClientFactory httpClientFactory,
         DailyRecommendCacheService dailyCache,
-        ILogger<LocalDailyRecommendService> logger)
+        ILogger<LocalDailyRecommendService>? logger = null,
+        SqliteKvStore? kvStore = null,
+        ICorePreferences? preferences = null)
         : this(
-            new SqliteLocalRecKeyValueStore(),
+            new SqliteLocalRecKeyValueStore(kvStore ?? SqliteKvStore.Default),
             (keyword, pageSize, _) => searchClient.SearchRawAsync(keyword, page: 1, pageSize: pageSize, type: "song"),
             () => httpClientFactory.CreateClient(nameof(LocalDailyRecommendService)),
             dailyCache,
-            logger)
+            logger ?? NullLogger<LocalDailyRecommendService>.Instance,
+            heartbeatClient: null,
+            preferences: preferences)
     {
     }
 
@@ -64,10 +63,12 @@ public sealed class LocalDailyRecommendService
         Func<HttpClient> httpClientFactory,
         DailyRecommendCacheService dailyCache,
         ILogger<LocalDailyRecommendService> logger,
-        INeteaseHeartbeatClient? heartbeatClient = null)
+        INeteaseHeartbeatClient? heartbeatClient = null,
+        ICorePreferences? preferences = null)
     {
         _store = new LocalRecStore(kvStore);
         _dailyCache = dailyCache;
+        _preferences = preferences ?? NullCorePreferences.Instance;
         _logger = logger;
 
         _netease = new NeteaseLocalSource(httpClientFactory);
@@ -97,6 +98,7 @@ public sealed class LocalDailyRecommendService
             if (status.IsBound)
                 bound.Add(status.Platform);
         }
+
         return bound;
     }
 
@@ -153,6 +155,7 @@ public sealed class LocalDailyRecommendService
             ResetNeteaseHeartbeatBuffer();
             EvictLocalDailyCaches();
         }
+
         return result;
     }
 
@@ -171,6 +174,7 @@ public sealed class LocalDailyRecommendService
             ResetNeteaseHeartbeatBuffer();
             EvictLocalDailyCaches();
         }
+
         return result;
     }
 
@@ -199,6 +203,7 @@ public sealed class LocalDailyRecommendService
                 ResetNeteaseHeartbeatBuffer();
             EvictLocalDailyCaches();
         }
+
         return verify;
     }
 
@@ -271,8 +276,7 @@ public sealed class LocalDailyRecommendService
     /// </summary>
     public void TriggerBackgroundWarmupIfNeeded()
     {
-        var cfg = SettingsManager.Settings.CustomDailyRecommend;
-        if (cfg is not { Enabled: true, IsLocalMode: true })
+        if (!_preferences.IsLocalDailyRecommendEnabled)
             return;
 
         var bound = GetBoundPlatforms();

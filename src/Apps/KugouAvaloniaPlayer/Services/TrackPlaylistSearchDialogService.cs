@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using KugouAvaloniaPlayer.Controls;
 using KugouAvaloniaPlayer.ViewModels;
+using KaMusic.Core.Library;
 
 namespace KugouAvaloniaPlayer.Services;
 

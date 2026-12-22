@@ -1,8 +1,4 @@
-using System.Collections.Generic;
-using System.IO;
-using System.Threading;
-
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Library;
 
 /// <summary>Enumerate readable local file paths from a platform-specific music source.</summary>
 public interface ILocalMusicScanner

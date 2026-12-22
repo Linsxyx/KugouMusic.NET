@@ -9,6 +9,7 @@ using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouPlayer.ListeningHistory;
 using Microsoft.Extensions.Logging;
+using KaMusic.Core.History;
 
 // 播放历史页：分「播放记录」「听歌统计」「云端记录」三视图，本地记录与酷狗云端同步互补展示。
 

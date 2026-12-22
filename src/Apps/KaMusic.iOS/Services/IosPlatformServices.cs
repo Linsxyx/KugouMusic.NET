@@ -8,6 +8,8 @@ using ManagedBass;
 using Serilog;
 using SimpleAudio;
 using UIKit;
+using KaMusic.Core.Auth;
+using KaMusic.Core.Library;
 
 namespace KaMusic.iOS.Services;
 

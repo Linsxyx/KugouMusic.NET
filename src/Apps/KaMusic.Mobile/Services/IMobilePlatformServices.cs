@@ -1,6 +1,8 @@
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using KugouAvaloniaPlayer.ViewModels;
+using KaMusic.Core.Auth;
+using KaMusic.Core.Library;
 
 namespace KaMusic.Mobile.Services;
 

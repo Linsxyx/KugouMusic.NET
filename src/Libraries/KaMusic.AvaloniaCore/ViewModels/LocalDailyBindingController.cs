@@ -14,6 +14,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KaMusic.LocalRec.Models;
 using KugouAvaloniaPlayer.Services;
+using KaMusic.Core.Recommendations;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

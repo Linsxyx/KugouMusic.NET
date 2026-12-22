@@ -7,7 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using KugouAvaloniaPlayer.Models;
-using KugouAvaloniaPlayer.Services.Jellyfin;
+using KaMusic.Core.Library;
 using Vela.Avalonia.Primitives;
 
 namespace KugouAvaloniaPlayer.Services;

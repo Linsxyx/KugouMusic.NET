@@ -1,4 +1,4 @@
-namespace KugouAvaloniaPlayer.Services.Jellyfin;
+namespace KaMusic.Core.Library;
 
 public sealed record JellyfinConnectionOptions(
     string ServerUrl,
@@ -23,6 +23,6 @@ public sealed class JellyfinImportProgress
 {
     public int Processed { get; init; }
     public int Total { get; init; }
-    public double Percentage => Total <= 0 ? 0 : System.Math.Clamp(Processed * 100.0 / Total, 0, 100);
+    public double Percentage => Total <= 0 ? 0 : Math.Clamp(Processed * 100.0 / Total, 0, 100);
     public string Message { get; init; } = string.Empty;
 }

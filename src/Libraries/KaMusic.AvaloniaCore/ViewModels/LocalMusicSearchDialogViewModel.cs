@@ -8,6 +8,7 @@ using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KaMusic.Core.Contracts;
+using KaMusic.Core.Library;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

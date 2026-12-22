@@ -19,6 +19,7 @@ using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
 using Vela.Avalonia.Controls;
 using Vela.Avalonia.Tokens;
+using KaMusic.Core.Auth;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

@@ -8,7 +8,7 @@ using KuGou.Net.Abstractions;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KuGou.Net.Protocol.Session;
-using KugouAvaloniaPlayer.Services.Jellyfin;
+using KaMusic.Core.Library;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging;

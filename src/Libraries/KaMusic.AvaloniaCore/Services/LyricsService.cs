@@ -35,7 +35,7 @@ public class LyricsService
         _logger = logger;
     }
 
-    internal static LyricsService CreateWithRepository(LyricRepository repository, ILogger<LyricsService> logger) =>
+    public static LyricsService CreateWithRepository(LyricRepository repository, ILogger<LyricsService> logger) =>
         new(repository, logger);
 
     public AvaloniaList<LyricLineViewModel> LyricLines { get; } = new();

@@ -3,7 +3,7 @@ using Avalonia.Controls.Templates;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
-using KugouAvaloniaPlayer.Services.Jellyfin;
+using KaMusic.Core.Library;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KaMusic.Mobile.Services;

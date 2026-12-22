@@ -1,4 +1,4 @@
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Auth;
 
 public interface ISessionProtector
 {

@@ -1,23 +1,16 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using ZLinq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
 using System.Threading.Channels;
-using System.Threading.Tasks;
 using ATL;
-using KugouAvaloniaPlayer.Converters;
-using KugouAvaloniaPlayer.Models;
-using KugouAvaloniaPlayer.Services.Jellyfin;
-using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Logging;
 using KaMusic.Core.Contracts;
 using KaMusic.Core.Storage;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using ZLinq;
 using Track = ATL.Track;
 
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Library;
 
 public interface ILocalMusicLibraryService {
     Task InitializeAsync(CancellationToken cancellationToken = default);
@@ -96,8 +89,13 @@ public sealed record LocalTrackSearchResult(
 public sealed class LocalMusicLibraryService(
     IJellyfinClient jellyfinClient,
     ILocalMusicScanner scanner,
-    ILogger<LocalMusicLibraryService> logger)
+    ILogger<LocalMusicLibraryService>? logger = null,
+    CoreStorageContext? storage = null,
+    ICorePreferences? preferences = null)
     : ILocalMusicLibraryService {
+    private readonly CoreStorageContext _storage = storage ?? CoreStorageContext.Default;
+    private readonly ICorePreferences _preferences = preferences ?? NullCorePreferences.Instance;
+    private readonly ILogger<LocalMusicLibraryService> _logger = logger ?? NullLogger<LocalMusicLibraryService>.Instance;
     public const string PlaylistKindManual = "Manual";
     public const string PlaylistKindImportedFolder = "ImportedFolder";
     public const string PlaylistKindJellyfinLibrary = "JellyfinLibrary";
@@ -128,7 +126,7 @@ public sealed class LocalMusicLibraryService(
             if (_initialized)
                 return;
 
-            AppDatabase.EnsureDatabaseCreated();
+            _storage.EnsureDatabaseCreated();
             _initialized = true;
         } finally {
             _gate.Release();
@@ -140,7 +138,7 @@ public sealed class LocalMusicLibraryService(
     public async Task<IReadOnlyList<LocalPlaylistSummary>> GetPlaylistsAsync(
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         return await GetPlaylistSummariesAsync(connection, cancellationToken);
     }
 
@@ -148,7 +146,7 @@ public sealed class LocalMusicLibraryService(
         long playlistId,
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
                               SELECT t.id, t.title, t.artist, t.album, t.duration_seconds, t.source_type, t.local_path, t.cover_path, t.remote_url
@@ -175,7 +173,7 @@ public sealed class LocalMusicLibraryService(
             return [];
 
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
                               SELECT t.id, t.title, t.artist, t.album, t.duration_seconds, t.source_type, t.local_path,
@@ -227,7 +225,7 @@ public sealed class LocalMusicLibraryService(
             return [];
 
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
                               SELECT DISTINCT t.id, t.title, t.artist, t.album, t.duration_seconds, t.source_type, t.local_path,
@@ -273,7 +271,7 @@ public sealed class LocalMusicLibraryService(
         long trackId,
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
                               SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind,
@@ -297,7 +295,7 @@ public sealed class LocalMusicLibraryService(
         string name,
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         var now = DateTime.UtcNow;
         var playlist = new LocalPlaylistEntity {
             Name = string.IsNullOrWhiteSpace(name) ? "新建本地歌单" : name.Trim(),
@@ -328,7 +326,7 @@ public sealed class LocalMusicLibraryService(
                                     .OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase)
                                     .ToList();
 
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction();
 
         var legacyLibrarySourceRef = serverFingerprint + ":" + library.Id;
@@ -430,7 +428,7 @@ public sealed class LocalMusicLibraryService(
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
 
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         var folderPaths = await GetImportedFolderPathsAsync(connection, cancellationToken);
         var jellyfinLibraries = await GetImportedJellyfinLibrariesAsync(connection, cancellationToken);
 
@@ -438,7 +436,7 @@ public sealed class LocalMusicLibraryService(
         foreach (var folderPath in folderPaths) {
             cancellationToken.ThrowIfCancellationRequested();
             if (!scanner.FolderExists(folderPath)) {
-                logger.LogWarning("刷新本地音乐库时跳过不存在的文件夹。 folder={Folder}", folderPath);
+                _logger.LogWarning("刷新本地音乐库时跳过不存在的文件夹。 folder={Folder}", folderPath);
                 continue;
             }
 
@@ -447,15 +445,14 @@ public sealed class LocalMusicLibraryService(
 
         foreach (var library in jellyfinLibraries) {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!SettingsManager.Settings.JellyfinServers.TryGetValue(library.ServerFingerprint, out var settings)) {
-                logger.LogWarning(
+            var options = _preferences.TryGetJellyfinServer(library.ServerFingerprint);
+            if (options is null) {
+                _logger.LogWarning(
                     "刷新 Jellyfin 音乐库时找不到服务器配置。 fingerprint={Fingerprint} libraryId={LibraryId}",
                     library.ServerFingerprint,
                     library.LibraryId);
                 continue;
             }
-
-            var options = new JellyfinConnectionOptions(settings.ServerUrl, settings.UserId, settings.ApiKey);
             refreshed.AddRange(
                 await ImportJellyfinLibraryAsync(
                     options,
@@ -476,7 +473,7 @@ public sealed class LocalMusicLibraryService(
 
         folderPath = scanner.NormalizeFolderPath(folderPath);
 
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction();
 
         var playlist = await FindPlaylistAsync(
@@ -537,7 +534,7 @@ public sealed class LocalMusicLibraryService(
         if (files.Count == 0)
             return;
 
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         var playlist = await GetPlaylistAsync(connection, null, playlistId, cancellationToken);
         if (playlist == null)
             return;
@@ -574,7 +571,7 @@ public sealed class LocalMusicLibraryService(
         long trackId,
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         var playlist = await GetPlaylistAsync(connection, null, playlistId, cancellationToken);
         if (playlist == null)
             return;
@@ -598,7 +595,7 @@ public sealed class LocalMusicLibraryService(
         string? coverPath,
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         var playlist = await GetPlaylistAsync(connection, null, playlistId, cancellationToken);
         if (playlist == null)
             return;
@@ -611,7 +608,7 @@ public sealed class LocalMusicLibraryService(
 
     public async Task DeletePlaylistAsync(long playlistId, CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         var playlist = await GetPlaylistAsync(connection, null, playlistId, cancellationToken);
         if (playlist == null)
             return;
@@ -627,7 +624,7 @@ public sealed class LocalMusicLibraryService(
         string coverPath,
         CancellationToken cancellationToken = default) {
         await EnsureInitializedAsync(cancellationToken);
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         var track = await GetTrackAsync(connection, null, trackId, cancellationToken);
         if (track == null)
             return;
@@ -643,45 +640,43 @@ public sealed class LocalMusicLibraryService(
 
         await WriteEmbeddedCoverAsync(track.LocalPath, coverPath, cancellationToken);
 
-        track.CoverPath = LocalImageSourceHelper.BuildEmbeddedCoverSource(track.LocalPath);
+        track.CoverPath = EmbeddedCoverUri.Build(track.LocalPath);
         track.LastWriteTimeUtc = File.GetLastWriteTimeUtc(track.LocalPath);
         track.UpdatedAtUtc = DateTime.UtcNow;
         await UpdateTrackAsync(connection, null, track, cancellationToken);
     }
 
     private async Task ImportLegacyJsonAsync(CancellationToken cancellationToken) {
-        var folders = SettingsManager.Settings.LocalMusicFolders.AsValueEnumerable().ToList();
+        var folders = _preferences.GetLegacyLocalFolders();
         if (folders.Count == 0)
             return;
 
         var migrated = false;
-        foreach (var folder in folders) {
+        foreach (var entry in folders) {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!scanner.FolderExists(folder))
+            if (!scanner.FolderExists(entry.FolderPath))
                 continue;
 
             try {
-                var meta = SettingsManager.Settings.LocalPlaylistMetas.GetValueOrDefault(folder);
-                await ImportLegacyFolderAsync(folder, meta, cancellationToken);
-                SettingsManager.Settings.LocalMusicFolders.Remove(folder);
-                SettingsManager.Settings.LocalPlaylistMetas.Remove(folder);
+                await ImportLegacyFolderAsync(entry, cancellationToken);
+                _preferences.RemoveLegacyLocalFolder(entry.FolderPath);
                 migrated = true;
             } catch (Exception ex) when (ex is UnauthorizedAccessException or IOException) {
-                logger.LogWarning(ex, "迁移旧本地歌单失败，保留旧 JSON 条目。 folder={Folder}", folder);
+                _logger.LogWarning(ex, "迁移旧本地歌单失败，保留旧 JSON 条目。 folder={Folder}", entry.FolderPath);
             } catch (Exception ex) {
-                logger.LogError(ex, "迁移旧本地歌单发生异常，保留旧 JSON 条目。 folder={Folder}", folder);
+                _logger.LogError(ex, "迁移旧本地歌单发生异常，保留旧 JSON 条目。 folder={Folder}", entry.FolderPath);
             }
         }
 
         if (migrated)
-            SettingsManager.Save();
+            _preferences.Save();
     }
 
     private async Task ImportLegacyFolderAsync(
-        string folderPath,
-        LocalPlaylistMeta? meta,
+        LegacyLocalFolderEntry entry,
         CancellationToken cancellationToken) {
-        await using var connection = await AppDatabase.CreateConnectionAsync(cancellationToken);
+        var folderPath = entry.FolderPath;
+        await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction();
 
         var playlist = await FindPlaylistAsync(
@@ -694,8 +689,8 @@ public sealed class LocalMusicLibraryService(
         if (playlist == null) {
             var now = DateTime.UtcNow;
             playlist = new LocalPlaylistEntity {
-                Name = string.IsNullOrWhiteSpace(meta?.Name) ? GetFolderName(folderPath) : meta.Name!,
-                CoverPath = string.IsNullOrWhiteSpace(meta?.CoverPath) ? null : meta.CoverPath,
+                Name = string.IsNullOrWhiteSpace(entry.DisplayName) ? GetFolderName(folderPath) : entry.DisplayName!,
+                CoverPath = string.IsNullOrWhiteSpace(entry.CoverPath) ? null : entry.CoverPath,
                 Kind = PlaylistKindImportedFolder,
                 SourceRef = folderPath,
                 CreatedAtUtc = now,
@@ -703,10 +698,10 @@ public sealed class LocalMusicLibraryService(
             };
             playlist.Id = await InsertPlaylistAsync(connection, transaction, playlist, cancellationToken);
         } else {
-            if (!string.IsNullOrWhiteSpace(meta?.Name))
-                playlist.Name = meta.Name!;
-            if (!string.IsNullOrWhiteSpace(meta?.CoverPath))
-                playlist.CoverPath = meta.CoverPath;
+            if (!string.IsNullOrWhiteSpace(entry.DisplayName))
+                playlist.Name = entry.DisplayName!;
+            if (!string.IsNullOrWhiteSpace(entry.CoverPath))
+                playlist.CoverPath = entry.CoverPath;
         }
 
         await ReplacePlaylistTracksFromFolderAsync(
@@ -714,7 +709,7 @@ public sealed class LocalMusicLibraryService(
             transaction,
             playlist.Id,
             folderPath,
-            meta?.SongCoverPaths,
+            entry.SongCoverPaths,
             cancellationToken);
         playlist.UpdatedAtUtc = DateTime.UtcNow;
         await UpdatePlaylistAsync(connection, transaction, playlist, cancellationToken);
@@ -1175,7 +1170,7 @@ public sealed class LocalMusicLibraryService(
         command.Parameters.AddWithValue("$playlistId", playlistId);
         command.Parameters.AddWithValue("$trackId", trackId);
         command.Parameters.AddWithValue("$position", position);
-        command.Parameters.AddWithValue("$addedAt", AppDatabase.FormatDateTime(addedAt));
+        command.Parameters.AddWithValue("$addedAt", CoreStorageContext.FormatDateTime(addedAt));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
@@ -1284,7 +1279,7 @@ public sealed class LocalMusicLibraryService(
             reader.GetString(reader.GetOrdinal("name")),
             GetNullableString(reader, "cover_path"),
             Convert.ToInt32(reader.GetInt64(reader.GetOrdinal("track_count"))),
-            AppDatabase.ReadDateTime(reader, "updated_at"),
+            CoreStorageContext.ReadDateTime(reader, "updated_at"),
             GetNullableString(reader, "kind") ?? PlaylistKindManual);
     }
 
@@ -1308,8 +1303,8 @@ public sealed class LocalMusicLibraryService(
             CoverPath = GetNullableString(reader, "cover_path"),
             Kind = reader.GetString(reader.GetOrdinal("kind")),
             SourceRef = GetNullableString(reader, "source_ref"),
-            CreatedAtUtc = AppDatabase.ReadDateTime(reader, "created_at"),
-            UpdatedAtUtc = AppDatabase.ReadDateTime(reader, "updated_at")
+            CreatedAtUtc = CoreStorageContext.ReadDateTime(reader, "created_at"),
+            UpdatedAtUtc = CoreStorageContext.ReadDateTime(reader, "updated_at")
         };
     }
 
@@ -1325,9 +1320,9 @@ public sealed class LocalMusicLibraryService(
             CoverPath = GetNullableString(reader, "cover_path"),
             RemoteUrl = GetNullableString(reader, "remote_url"),
             FileSize = reader.GetInt64(reader.GetOrdinal("file_size")),
-            LastWriteTimeUtc = AppDatabase.ReadDateTime(reader, "last_write_time_utc"),
-            CreatedAtUtc = AppDatabase.ReadDateTime(reader, "created_at"),
-            UpdatedAtUtc = AppDatabase.ReadDateTime(reader, "updated_at")
+            LastWriteTimeUtc = CoreStorageContext.ReadDateTime(reader, "last_write_time_utc"),
+            CreatedAtUtc = CoreStorageContext.ReadDateTime(reader, "created_at"),
+            UpdatedAtUtc = CoreStorageContext.ReadDateTime(reader, "updated_at")
         };
     }
 
@@ -1336,8 +1331,8 @@ public sealed class LocalMusicLibraryService(
         command.Parameters.AddWithValue("$coverPath", DbValue(playlist.CoverPath));
         command.Parameters.AddWithValue("$kind", playlist.Kind);
         command.Parameters.AddWithValue("$sourceRef", DbValue(playlist.SourceRef));
-        command.Parameters.AddWithValue("$createdAt", AppDatabase.FormatDateTime(playlist.CreatedAtUtc));
-        command.Parameters.AddWithValue("$updatedAt", AppDatabase.FormatDateTime(playlist.UpdatedAtUtc));
+        command.Parameters.AddWithValue("$createdAt", CoreStorageContext.FormatDateTime(playlist.CreatedAtUtc));
+        command.Parameters.AddWithValue("$updatedAt", CoreStorageContext.FormatDateTime(playlist.UpdatedAtUtc));
     }
 
     private static void AddTrackParameters(SqliteCommand command, LocalTrackEntity track) {
@@ -1350,9 +1345,9 @@ public sealed class LocalMusicLibraryService(
         command.Parameters.AddWithValue("$coverPath", DbValue(track.CoverPath));
         command.Parameters.AddWithValue("$remoteUrl", DbValue(track.RemoteUrl));
         command.Parameters.AddWithValue("$fileSize", track.FileSize);
-        command.Parameters.AddWithValue("$lastWriteTimeUtc", AppDatabase.FormatDateTime(track.LastWriteTimeUtc));
-        command.Parameters.AddWithValue("$createdAt", AppDatabase.FormatDateTime(track.CreatedAtUtc));
-        command.Parameters.AddWithValue("$updatedAt", AppDatabase.FormatDateTime(track.UpdatedAtUtc));
+        command.Parameters.AddWithValue("$lastWriteTimeUtc", CoreStorageContext.FormatDateTime(track.LastWriteTimeUtc));
+        command.Parameters.AddWithValue("$createdAt", CoreStorageContext.FormatDateTime(track.CreatedAtUtc));
+        command.Parameters.AddWithValue("$updatedAt", CoreStorageContext.FormatDateTime(track.UpdatedAtUtc));
     }
 
     private static string? GetNullableString(SqliteDataReader reader, string name) {
@@ -1443,7 +1438,7 @@ public sealed class LocalMusicLibraryService(
                 track.DurationMs > 0 ? track.DurationMs / 1000d : track.Duration,
                 coverPath ?? GetEmbeddedSongCoverSource(filePath, track, info.LastWriteTimeUtc.Ticks)), info);
         } catch (Exception ex) {
-            logger.LogWarning(ex, "读取标签失败，已降级为文件名加载。 file={File}", filePath);
+            _logger.LogWarning(ex, "读取标签失败，已降级为文件名加载。 file={File}", filePath);
         }
 
         return new LocalTrackMetadata(title, artist, album, duration, coverPath);
@@ -1483,7 +1478,7 @@ public sealed class LocalMusicLibraryService(
                  .FirstOrDefault(x => x.PicType == PictureInfo.PIC_TYPE.Front && x.PictureData.Length > 0) ??
             track.EmbeddedPictures?.AsValueEnumerable().FirstOrDefault(x => x.PictureData.Length > 0);
 
-        return picture == null ? null : LocalImageSourceHelper.BuildEmbeddedCoverSource(songPath, ticks);
+        return picture == null ? null : EmbeddedCoverUri.Build(songPath, ticks);
     }
 
     private static async Task WriteEmbeddedCoverAsync(

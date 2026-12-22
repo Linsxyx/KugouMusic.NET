@@ -6,6 +6,8 @@ using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging;
+using KaMusic.Core.Auth;
+using KaMusic.Core.Library;
 
 namespace KugouAvaloniaPlayer.Services;
 

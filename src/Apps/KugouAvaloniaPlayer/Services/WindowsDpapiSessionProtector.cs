@@ -1,5 +1,6 @@
 using System;
 using System.Security.Cryptography;
+using KaMusic.Core.Auth;
 
 namespace KugouAvaloniaPlayer.Services;
 

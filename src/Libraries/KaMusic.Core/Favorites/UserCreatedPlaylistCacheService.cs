@@ -1,7 +1,6 @@
-using System.Collections.Generic;
 using KuGou.Net.Abstractions.Models;
 
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Favorites;
 
 public sealed class UserCreatedPlaylistCacheService
 {
