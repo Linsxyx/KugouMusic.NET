@@ -5,10 +5,17 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KaMusic.Core.Recommendations;
 
+public interface IDailyRecommendCacheStore
+{
+    bool TryGetFresh(string cacheKey, out DailyRecommendCacheEntry? entry);
+    void Save(string cacheKey, string subtitle, DailyRecommendResponse response);
+    void Remove(string cacheKey);
+}
+
 /// <summary>
 ///     每日推荐本地双层缓存（内存热缓存 + 实例化 SQLite 持久化），按本地日期与来源键隔离。
 /// </summary>
-public sealed class DailyRecommendCacheService
+public sealed class DailyRecommendCacheService : IDailyRecommendCacheStore
 {
     private const string StoreScope = "daily_recommend_cache";
 

@@ -106,6 +106,13 @@ public sealed class KaMusicRuntime : IDisposable
             loggerFactory.CreateLogger<LocalDailyRecommendService>(),
             KvStore,
             Preferences);
+        DailyRecommend = new DailyRecommendOrchestrator(
+            KuGou.Recommend,
+            CustomDailyRecommend,
+            LocalDailyRecommend,
+            DailyRecommendCache,
+            SessionManager,
+            loggerFactory.CreateLogger<DailyRecommendOrchestrator>());
 
         Jellyfin = new JellyfinClient(
             HttpClientFactory,
@@ -203,6 +210,7 @@ public sealed class KaMusicRuntime : IDisposable
     public DailyRecommendCacheService DailyRecommendCache { get; }
     public CustomDailyRecommendClient CustomDailyRecommend { get; }
     public LocalDailyRecommendService LocalDailyRecommend { get; }
+    public DailyRecommendOrchestrator DailyRecommend { get; }
     public IJellyfinClient Jellyfin { get; }
     public ILocalMusicScanner LocalMusicScanner { get; }
     public ILocalMusicLibraryService LocalLibrary { get; }

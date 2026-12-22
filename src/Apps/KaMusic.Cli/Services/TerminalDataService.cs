@@ -13,15 +13,15 @@ internal sealed class TerminalDataService(
     CustomDailyRecommendClient? customDailyClient = null,
     TerminalDailyRecommendCache? dailyCache = null)
 {
-    private readonly CustomDailyRecommendClient _customDailyClient =
-        customDailyClient ?? clients.Runtime.CustomDailyRecommend;
-    private readonly TerminalDailyRecommendCache _dailyCache = dailyCache ?? new TerminalDailyRecommendCache();
-    private readonly HashSet<string> _likedHashes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, long> _likeHashToFileId = new(StringComparer.OrdinalIgnoreCase);
-    private string _likeListId = "2";
-    private string _likeListCreateId = "";
-    private bool _likeListLoaded;
-    private readonly SemaphoreSlim _likeLock = new(1, 1);
+    private readonly DailyRecommendOrchestrator _dailyRecommend =
+        customDailyClient is null && dailyCache is null
+            ? clients.Runtime.DailyRecommend
+            : new DailyRecommendOrchestrator(
+                clients.Recommend,
+                customDailyClient ?? clients.Runtime.CustomDailyRecommend,
+                clients.Runtime.LocalDailyRecommend,
+                (IDailyRecommendCacheStore?)dailyCache ?? clients.Runtime.DailyRecommendCache,
+                clients.SessionManager);
 
     private static readonly (int CardId, string Title, string Badge)[] TopCardDefinitions =
     [
@@ -37,15 +37,8 @@ internal sealed class TerminalDataService(
         localMusic ?? new TerminalLocalMusicService(clients.Runtime.LocalLibrary);
 
     // 检查指定 Hash 是否已在“我喜欢”歌单中。
-    public bool IsLiked(string? hash)
-    {
-        if (string.IsNullOrWhiteSpace(hash))
-            return false;
-        lock (_likedHashes)
-        {
-            return _likedHashes.Contains(hash.Trim());
-        }
-    }
+    public bool IsLiked(string? hash) =>
+        !string.IsNullOrWhiteSpace(hash) && clients.Runtime.Favorites.IsLiked(hash);
 
     // 异步加载用户的“我喜欢”歌单曲目，构建本地 Hash 与 FileId 映射表。
     public async Task EnsureLikeListLoadedAsync(bool force = false)
@@ -53,93 +46,13 @@ internal sealed class TerminalDataService(
         if (!clients.User.IsLoggedIn())
             return;
 
-        if (_likeListLoaded && !force)
-            return;
-
-        await _likeLock.WaitAsync();
         try
         {
-            if (_likeListLoaded && !force)
-                return;
-
-            var playlists = await clients.User.GetPlaylistsAsync(pageSize: 60);
-            if (playlists?.Playlists == null || playlists.Playlists.Count == 0)
-                return;
-
-            var likePlaylist = playlists.Playlists.FirstOrDefault(p => p.IsDefault == 2)
-                ?? playlists.Playlists.FirstOrDefault(p => p.IsDefault == 1)
-                ?? playlists.Playlists.FirstOrDefault(p => p.Name == "我喜欢")
-                ?? playlists.Playlists.FirstOrDefault();
-
-            if (likePlaylist == null)
-                return;
-
-            _likeListId = likePlaylist.ListId.ToString();
-            _likeListCreateId = likePlaylist.ListCreateId;
-
-            var likedHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var likeHashToFileId = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-            var total = 0;
-            for (var page = 1; page <= 200; page++)
-            {
-                var songsResponse = await clients.Playlist.GetSongsAsync(_likeListCreateId, page, LikeSongPageSize);
-                var pageSongs = songsResponse?.Songs;
-                if (pageSongs == null || pageSongs.Count == 0)
-                {
-                    break;
-                }
-
-                foreach (var s in pageSongs)
-                {
-                    if (string.IsNullOrWhiteSpace(s.Hash))
-                    {
-                        continue;
-                    }
-
-                    var h = s.Hash.Trim();
-                    likedHashes.Add(h);
-                    if (s.FileId > 0)
-                    {
-                        likeHashToFileId[h] = s.FileId;
-                    }
-                }
-
-                if (songsResponse!.Count > 0)
-                {
-                    total = songsResponse.Count;
-                }
-
-                // “我喜欢”可能有上千首，必须翻到底，否则后续歌曲的喜欢状态会全部显示为未收藏。
-                if (!TerminalPlaylistPaging.HasMoreSongs(page, LikeSongPageSize, pageSongs.Count, total))
-                {
-                    break;
-                }
-            }
-
-            lock (_likedHashes)
-            {
-                _likedHashes.Clear();
-                _likeHashToFileId.Clear();
-                foreach (var hash in likedHashes)
-                {
-                    _likedHashes.Add(hash);
-                }
-
-                foreach (var pair in likeHashToFileId)
-                {
-                    _likeHashToFileId[pair.Key] = pair.Value;
-                }
-            }
-
-            _likeListLoaded = true;
+            await clients.Runtime.Favorites.EnsureLikeListLoadedAsync(force);
         }
         catch
         {
             // Ignore background like list loading error
-        }
-        finally
-        {
-            _likeLock.Release();
         }
     }
 
@@ -152,11 +65,11 @@ internal sealed class TerminalDataService(
         try
         {
             await EnsureLikeListLoadedAsync();
-            var response = await clients.User.GetPlaylistsAsync(pageSize: 100);
-            if (response?.Playlists == null)
+            var result = await clients.Runtime.Favorites.EnsureCreatedPlaylistsLoadedAsync();
+            if (!result.Succeeded || result.Value is null)
                 return [];
 
-            return response.Playlists
+            return result.Value
                 .Where(p => !p.IsCollectedAlbum && p.Type == 0)
                 .OrderBy(p => p.IsDefault == 2 ? 0 : 1)
                 .Select(p => new TerminalPlaylistItem
@@ -194,49 +107,19 @@ internal sealed class TerminalDataService(
             return (false, "该歌曲没有在线音频标识，无法添加到歌单");
         }
 
-        var normalizedHash = song.Hash.Trim();
-        var isLikePlaylist = playlist.ListId == _likeListId || playlist.Name == "我喜欢" || playlist.Subtitle == "我喜欢";
+        var result = await clients.Runtime.Favorites.AddTrackToPlaylistAsync(
+            TerminalSongTrackMapper.ToTrack(song),
+            playlist.ListId,
+            playlist.Name,
+            mixSongId: song.MixSongId);
 
-        try
+        if (result.Succeeded)
         {
-            var mixSongId = string.IsNullOrWhiteSpace(song.MixSongId) ? "0" : song.MixSongId;
-            var addResp = await clients.Playlist.AddSongsAsync(playlist.ListId, [(song.Name, song.Hash, song.AlbumId ?? "", mixSongId)]);
-            if (addResp?.Status == 1)
-            {
-                if (isLikePlaylist)
-                {
-                    lock (_likedHashes)
-                    {
-                        _likedHashes.Add(normalizedHash);
-                    }
-                    song.IsFavorite = true;
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await Task.Delay(2000);
-                            await EnsureLikeListLoadedAsync(force: true);
-                        }
-                        catch
-                        {
-                            // 忽略后台刷新异常
-                        }
-                    });
-                }
-
-                return (true, $"已将《{song.Name}》添加到歌单「{playlist.Name}」");
-            }
-
-            var errorText = addResp?.GetExtraString("error") ?? addResp?.GetExtraString("msg");
-            var errMsg = !string.IsNullOrWhiteSpace(errorText)
-                ? errorText
-                : (addResp?.ErrorCode > 0 ? $"添加到歌单失败 (错误码 {addResp.ErrorCode})" : "添加到歌单失败");
-            return (false, errMsg);
+            song.IsFavorite = IsLiked(song.Hash);
+            return (true, $"已将《{song.Name}》添加到歌单「{playlist.Name}」");
         }
-        catch (Exception ex)
-        {
-            return (false, $"添加到歌单失败：{ex.Message}");
-        }
+
+        return (false, string.IsNullOrWhiteSpace(result.Message) ? "添加到歌单失败" : result.Message);
     }
 
     public async Task<(bool Success, bool IsLiked, string Message)> ToggleFavoriteAsync(TerminalSongItem song)
@@ -251,93 +134,21 @@ internal sealed class TerminalDataService(
             return (false, false, "该歌曲没有在线音频标识，无法添加到收藏");
         }
 
-        var normalizedHash = song.Hash.Trim();
         await EnsureLikeListLoadedAsync();
+        var wasLiked = IsLiked(song.Hash);
+        var nowLiked = await clients.Runtime.Favorites.ToggleLikeAsync(
+            TerminalSongTrackMapper.ToTrack(song),
+            wasLiked);
 
-        bool isCurrentlyLiked;
-        long fileId = 0;
-        lock (_likedHashes)
+        song.IsFavorite = nowLiked;
+        if (nowLiked == wasLiked)
         {
-            isCurrentlyLiked = _likedHashes.Contains(normalizedHash);
-            _likeHashToFileId.TryGetValue(normalizedHash, out fileId);
+            return (false, nowLiked, wasLiked ? "移除收藏失败，请稍后重试" : "添加到收藏失败");
         }
 
-        try
-        {
-            if (isCurrentlyLiked)
-            {
-                if (fileId > 0)
-                {
-                    var removeResp = await clients.Playlist.RemoveSongsAsync(_likeListId, [fileId]);
-                    if (removeResp?.Status == 1)
-                    {
-                        lock (_likedHashes)
-                        {
-                            _likedHashes.Remove(normalizedHash);
-                            _likeHashToFileId.Remove(normalizedHash);
-                        }
-                        song.IsFavorite = false;
-                        return (true, false, $"已从「我喜欢」移除：《{song.Name}》");
-                    }
-                }
-                else
-                {
-                    await EnsureLikeListLoadedAsync(force: true);
-                    lock (_likedHashes)
-                    {
-                        _likeHashToFileId.TryGetValue(normalizedHash, out fileId);
-                    }
-                    if (fileId > 0)
-                    {
-                        var removeResp = await clients.Playlist.RemoveSongsAsync(_likeListId, [fileId]);
-                        if (removeResp?.Status == 1)
-                        {
-                            lock (_likedHashes)
-                            {
-                                _likedHashes.Remove(normalizedHash);
-                                _likeHashToFileId.Remove(normalizedHash);
-                            }
-                            song.IsFavorite = false;
-                            return (true, false, $"已从「我喜欢」移除：《{song.Name}》");
-                        }
-                    }
-                }
-
-                return (false, true, "移除收藏失败，请稍后重试");
-            }
-            else
-            {
-                var mixSongId = string.IsNullOrWhiteSpace(song.MixSongId) ? "0" : song.MixSongId;
-                var addResp = await clients.Playlist.AddSongsAsync(_likeListId, [(song.Name, song.Hash, song.AlbumId ?? "", mixSongId)]);
-                if (addResp?.Status == 1)
-                {
-                    lock (_likedHashes)
-                    {
-                        _likedHashes.Add(normalizedHash);
-                    }
-                    song.IsFavorite = true;
-                    _ = Task.Run(async () =>
-                    {
-                        try
-                        {
-                            await Task.Delay(2000);
-                            await EnsureLikeListLoadedAsync(force: true);
-                        }
-                        catch
-                        {
-                            // Ignore refresh error
-                        }
-                    });
-                    return (true, true, $"已添加到「我喜欢」：《{song.Name}》");
-                }
-
-                return (false, false, "添加到收藏失败");
-            }
-        }
-        catch (Exception ex)
-        {
-            return (false, isCurrentlyLiked, $"收藏操作失败：{ex.Message}");
-        }
+        return nowLiked
+            ? (true, true, $"已添加到「我喜欢」：《{song.Name}》")
+            : (true, false, $"已从「我喜欢」移除：《{song.Name}》");
     }
 
     public async Task<TerminalSingerDetail?> GetSingerDetailAsync(long authorId, string? fallbackName = null)
@@ -459,74 +270,26 @@ internal sealed class TerminalDataService(
     public async Task<IReadOnlyList<TerminalSongItem>> GetDailySongsAsync(bool forceRefresh = false)
     {
         var settings = settingsProvider?.Invoke();
-        var wantCustom = settings is { CustomDailyRecommendEnabled: true }
-            && !string.IsNullOrWhiteSpace(settings.CustomDailyRecommendUrl);
         var source = CustomDailyRecommendClient.NormalizeSource(settings?.CustomDailyRecommendSource);
-        if (source == "kugou")
-            wantCustom = false;
+        var config = settings is null
+            ? null
+            : new DailyRecommendSourceConfig(
+                Enabled: settings.CustomDailyRecommendEnabled,
+                IsLocalMode: false,
+                Url: settings.CustomDailyRecommendUrl ?? string.Empty,
+                BearerToken: settings.CustomDailyRecommendToken ?? string.Empty,
+                DefaultSource: source);
 
-        var nativeCacheKey = DailyRecommendCachePolicy.BuildNativeKey(clients.SessionManager.Session.UserId);
-        string? customCacheKey = null;
-        if (wantCustom)
-        {
-            try
-            {
-                customCacheKey = DailyRecommendCachePolicy.BuildCustomKey(settings!.CustomDailyRecommendUrl, source);
-            }
-            catch (ArgumentException)
-            {
-                wantCustom = false;
-            }
-        }
+        var result = await _dailyRecommend.LoadAsync(
+            config,
+            requestedSource: source,
+            forceRefresh: forceRefresh,
+            probeAllCustomSources: false);
 
-        var primaryCacheKey = wantCustom ? customCacheKey! : nativeCacheKey;
-        if (!forceRefresh && _dailyCache.TryGetFresh(primaryCacheKey, out var cached) && cached != null)
-        {
-            return cached.Response.Songs.Select(MapDailySong).ToList();
-        }
+        if (result.FallbackNotice is { } notice)
+            CliLog.Warn("DailyRecommend", notice.Message);
 
-        if (wantCustom && settings != null)
-        {
-            try
-            {
-                var customResponse = await _customDailyClient.FetchAsync(
-                    new CustomDailyRecommendOptions(
-                        settings.CustomDailyRecommendUrl,
-                        settings.CustomDailyRecommendToken,
-                        source));
-                if (customResponse?.Songs is { Count: > 0 })
-                {
-                    if (customCacheKey != null)
-                    {
-                        _dailyCache.Save(
-                            customCacheKey,
-                            string.IsNullOrWhiteSpace(customResponse.SubTitle) ? "来自自定义每日推荐源" : customResponse.SubTitle,
-                            customResponse);
-                    }
-
-                    return customResponse.Songs.Select(MapDailySong).ToList();
-                }
-
-                CliLog.Warn("DailyRecommend", "自定义日推源返回空列表，已回退到酷狗原生推荐。");
-            }
-            catch (Exception ex)
-            {
-                CliLog.Warn("DailyRecommend", $"获取自定义日推失败，已回退到酷狗原生推荐：{ex.Message}");
-            }
-        }
-
-        if (!forceRefresh && _dailyCache.TryGetFresh(nativeCacheKey, out var nativeCached) && nativeCached != null)
-        {
-            return nativeCached.Response.Songs.Select(MapDailySong).ToList();
-        }
-
-        var response = await clients.Recommend.GetRecommendedSongsAsync();
-        if (response?.Songs is { Count: > 0 })
-        {
-            _dailyCache.Save(nativeCacheKey, "今天为你精选的好音乐", response);
-        }
-
-        return response?.Songs.Select(MapDailySong).ToList() ?? [];
+        return result.Response?.Songs.Select(MapDailySong).ToList() ?? [];
     }
 
     public async Task<IReadOnlyList<TerminalSongItem>> GetPersonalFmSongsAsync()
@@ -843,10 +606,7 @@ internal sealed class TerminalDataService(
         return new TerminalPlaylistSongsPage(pageSongs, response?.Count ?? 0);
     }
 
-    // 对齐 PC：MyPlaylistsViewModel 歌单 200 / 专辑 50，RankViewModel 榜单 100；
-    // FavoritePlaylistService 的“我喜欢”补页使用 300，不能将其上限套用到其他接口。
-    private const int LikeSongPageSize = 300;
-
+    // 对齐 PC：MyPlaylistsViewModel 歌单 200 / 专辑 50，RankViewModel 榜单 100。
     private static int GetPlaylistSongPageSize(TerminalPlaylistKind kind) => kind switch
     {
         TerminalPlaylistKind.Album => 50,

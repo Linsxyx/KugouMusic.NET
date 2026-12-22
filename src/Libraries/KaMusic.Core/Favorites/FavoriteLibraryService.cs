@@ -48,6 +48,8 @@ public sealed class FavoriteLibraryService(
     private const string LikeListIdForAction = "2";
     private const int CacheSchemaVersion = 2;
     private const string StoreScope = "favorite_like_cache";
+    private const int LikePlaylistPageSize = 300;
+    private const int MaxLikePlaylistPages = 200;
     private const int AddToPlaylistDialogPageSize = 100;
     private const int MaxUserPlaylistPages = 200;
 
@@ -70,6 +72,7 @@ public sealed class FavoriteLibraryService(
     private int _likeCacheLoadAttemptCount;
     private long _likeCacheMutationVersion;
     private bool _loadedFromLocalCache;
+    private bool _hasRemoteSyncForAccount;
 
     private string? _activeUserId;
     private long _accountGeneration;
@@ -94,10 +97,12 @@ public sealed class FavoriteLibraryService(
             _hashToFileId.Clear();
             _latestCache = null;
             _loadedFromLocalCache = false;
+            _hasRemoteSyncForAccount = false;
             _likeListIdForAction = LikeListIdForAction;
             _accountGeneration++;
             _likeCacheMutationVersion++;
             _activeUserId = userId;
+            userCreatedPlaylistCacheService?.Clear();
         }
 
         return new AccountContext(userId, _accountGeneration);
@@ -110,6 +115,21 @@ public sealed class FavoriteLibraryService(
     }
 
     public Task LoadLikeListAsync() => LoadLikeListAsync(CaptureAccount());
+
+    public Task<bool> EnsureLikeListLoadedAsync(bool force = false)
+    {
+        var account = CaptureAccount();
+        if (!force)
+        {
+            lock (_likeCacheStateLock)
+            {
+                if (EnsureAccountContextLocked() == account && _hasRemoteSyncForAccount)
+                    return Task.FromResult(true);
+            }
+        }
+
+        return LoadLikeListAsync(account);
+    }
 
     private async Task<bool> LoadLikeListAsync(AccountContext account, string? addedHash = null)
     {
@@ -178,7 +198,7 @@ public sealed class FavoriteLibraryService(
                 return false;
             }
 
-            var data = await playlistClient.GetSongsAsync(likePlaylist.ListCreateId, pageSize: 1000);
+            var data = await playlistClient.GetSongsAsync(likePlaylist.ListCreateId, page: 1, pageSize: LikePlaylistPageSize);
             if (data is null)
             {
                 _logger.LogWarning("我喜欢远端刷新失败: source=remote cache_hit={CacheHit} fallback_reason=response_null",
@@ -197,14 +217,17 @@ public sealed class FavoriteLibraryService(
             }
 
             var songs = data.Songs ?? new List<PlaylistSong>();
-            for (var page = 2; songs.Count < data.Count; page++)
+            var expectedTotal = data.Count;
+            for (var page = 2; page <= MaxLikePlaylistPages && songs.Count < expectedTotal; page++)
             {
                 if (CaptureAccount() != account)
                     return false;
-                var next = await playlistClient.GetSongsAsync(likePlaylist.ListCreateId, page, 300);
+                var next = await playlistClient.GetSongsAsync(likePlaylist.ListCreateId, page, LikePlaylistPageSize);
                 if (next?.Status != 1 || next.Songs is not { Count: > 0 } pageSongs)
                     return false;
                 songs.AddRange(pageSongs);
+                if (next.Count > expectedTotal)
+                    expectedTotal = next.Count;
             }
 
             var remoteCache = BuildCacheModelFromRemote(account.UserId, likePlaylist, songs);
@@ -224,6 +247,7 @@ public sealed class FavoriteLibraryService(
 
                 ApplyCacheToMemory(remoteCache, "remote");
                 SaveLikeCacheToDisk(account, remoteCache);
+                _hasRemoteSyncForAccount = true;
                 remoteCounts = GetLikeCacheStateCounts();
             }
 
@@ -451,13 +475,15 @@ public sealed class FavoriteLibraryService(
         Track track,
         string playlistId,
         string playlistName,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        string? mixSongId = null)
     {
         ArgumentNullException.ThrowIfNull(track);
         try
         {
+            var resolvedMixSongId = string.IsNullOrWhiteSpace(mixSongId) ? "0" : mixSongId.Trim();
             var songList = new List<(string Name, string Hash, string AlbumId, string MixSongId)>
-                { (track.Name, track.Hash, track.AlbumId, "0") };
+                { (track.Name, track.Hash, track.AlbumId, resolvedMixSongId) };
 
             var account = CaptureAccount();
             var result = await WaitWithTimeoutAsync(

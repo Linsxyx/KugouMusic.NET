@@ -7,7 +7,7 @@ namespace KaMusic.Cli.Services;
 /// <summary>
 ///     终端版每日推荐本地双层缓存（内存 + JSON 文件），按本地日期与来源键隔离。
 /// </summary>
-internal sealed class TerminalDailyRecommendCache
+internal sealed class TerminalDailyRecommendCache : IDailyRecommendCacheStore
 {
     private static readonly string DefaultCachePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
@@ -21,6 +21,25 @@ internal sealed class TerminalDailyRecommendCache
     public TerminalDailyRecommendCache(string? cachePath = null)
     {
         _cachePath = cachePath ?? DefaultCachePath;
+    }
+
+    bool IDailyRecommendCacheStore.TryGetFresh(string cacheKey, out DailyRecommendCacheEntry? entry) =>
+        TryGetFresh(cacheKey, out entry, now: null);
+
+    void IDailyRecommendCacheStore.Save(string cacheKey, string subtitle, DailyRecommendResponse response) =>
+        Save(cacheKey, subtitle, response, now: null);
+
+    public void Remove(string cacheKey)
+    {
+        if (string.IsNullOrWhiteSpace(cacheKey))
+            return;
+
+        lock (_gate)
+        {
+            var map = EnsureLoadedLocked();
+            if (map.Remove(cacheKey))
+                PersistLocked(map);
+        }
     }
 
     public bool TryGetFresh(string cacheKey, out DailyRecommendCacheEntry? entry, DateTimeOffset? now = null)

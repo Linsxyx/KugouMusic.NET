@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using KaMusic.Core;
@@ -250,6 +251,149 @@ public sealed class KaMusicCoreDomainTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task DailyRecommendOrchestratorProbesCachesHidesMissingAndFallsBackToNative()
+    {
+        Assert.Equal(["all", "netease", "qqmusic", "kugou"],
+            DailyRecommendOrchestrator.BuildAvailableSourceKeys(new HashSet<string> { "all", "qqmusic", "netease" }));
+        Assert.Equal(["netease", "kugou"],
+            DailyRecommendOrchestrator.BuildAvailableSourceKeys(new HashSet<string> { "all", "netease" }));
+        Assert.Equal(["kugou"],
+            DailyRecommendOrchestrator.BuildAvailableSourceKeys(new HashSet<string>()));
+
+        var storage = new CoreStorageContext(Path.Combine(_root, "daily", "data"), Path.Combine(_root, "daily", "cache"));
+        try
+        {
+            var kv = new SqliteKvStore(storage);
+            var cache = new DailyRecommendCacheService(kv);
+            var session = new KgSessionManager(new CookieContainer());
+            session.Session.UserId = "99";
+            var transport = new StubDomainTransport();
+
+            var feeds = new Dictionary<string, string?>
+            {
+                ["all"] = BuildDailyJson("聚合", "ALL1", "聚合曲"),
+                ["netease"] = BuildDailyJson("网易云", "NE1", "网易云曲"),
+                ["qqmusic"] = BuildDailyJson("QQ 音乐", "QQ1", "QQ 曲"),
+                ["ytmusic"] = null // HTTP 404
+            };
+            var handler = new DailyFeedStubHandler(feeds);
+            using var http = new HttpClient(handler);
+            var orchestrator = new DailyRecommendOrchestrator(
+                new RecommendClient(transport, session),
+                new CustomDailyRecommendClient(http, disposeClient: false),
+                localRecService: null,
+                cache,
+                session);
+
+            const string url = "https://example.invalid/sub/core-test/all.json";
+            var cfg = new DailyRecommendSourceConfig(true, false, url, "tok", "qqmusic");
+
+            // 1. 首次并发探测：隐藏 404 的 ytmusic，选中 qqmusic
+            var first = await orchestrator.LoadAsync(cfg, "qqmusic", forceRefresh: false, probeAllCustomSources: true);
+            Assert.Equal(["all", "netease", "qqmusic", "kugou"], first.AvailableSourceKeys);
+            Assert.Equal("qqmusic", first.ResolvedSource);
+            Assert.Equal("QQ 曲", Assert.Single(first.Response!.Songs).Name);
+            var countAfterProbe = handler.RequestCount;
+
+            // 2. 切换到 netease 命中缓存，零新增 HTTP 请求
+            var switched = await orchestrator.LoadAsync(cfg, "netease", forceRefresh: false, probeAllCustomSources: true);
+            Assert.Equal("netease", switched.ResolvedSource);
+            Assert.Equal("网易云曲", Assert.Single(switched.Response!.Songs).Name);
+            Assert.Equal(countAfterProbe, handler.RequestCount);
+
+            // 3. 强刷且 qqmusic 变 404 -> 隐藏 qqmusic 与冗余 all，自动切到 netease 并驱逐旧缓存
+            feeds["qqmusic"] = null;
+            var refreshed = await orchestrator.LoadAsync(cfg, "qqmusic", forceRefresh: true, probeAllCustomSources: true);
+            Assert.Equal(["netease", "kugou"], refreshed.AvailableSourceKeys);
+            Assert.Equal("netease", refreshed.ResolvedSource);
+            Assert.False(cache.TryGetFresh(DailyRecommendCachePolicy.BuildCustomKey(url, "qqmusic"), out _));
+
+            // 4. 单源直拉模式（CLI）失败时直接回退酷狗原生且不额外并发探测
+            feeds["ytmusic"] = null;
+            var beforeSingle = handler.RequestCount;
+            var singleFallback = await orchestrator.LoadAsync(cfg, "ytmusic", forceRefresh: true, probeAllCustomSources: false);
+            Assert.Equal(beforeSingle + 1, handler.RequestCount);
+            Assert.True(singleFallback.FellBackToNative);
+            Assert.NotNull(singleFallback.FallbackNotice);
+            Assert.Equal("酷狗原生曲", Assert.Single(singleFallback.Response!.Songs).Name);
+        }
+        finally
+        {
+            storage.CloseAllPools();
+        }
+    }
+
+    [Fact]
+    public async Task FavoriteLibraryServicePaginatesLargeLikePlaylistContiguouslyAt300PerPage()
+    {
+        var storage = new CoreStorageContext(Path.Combine(_root, "fav-page", "data"), Path.Combine(_root, "fav-page", "cache"));
+        try
+        {
+            var kv = new SqliteKvStore(storage);
+            var transport = new StubDomainTransport { LargeLikeTotalCount = 650 };
+            var session = new KgSessionManager(new CookieContainer());
+            session.Session.UserId = "505";
+            session.Session.Token = "tok-505";
+
+            var favorites = new FavoriteLibraryService(
+                new UserClient(transport, session),
+                new PlaylistClient(transport, session),
+                session,
+                storage: storage,
+                kvStore: kv);
+
+            Assert.True(await favorites.EnsureLikeListLoadedAsync());
+            Assert.Equal([(0, 300), (300, 300), (600, 300)], transport.LikeSongWindows);
+            Assert.True(favorites.IsLiked("like-hash-0"));
+            Assert.True(favorites.IsLiked("like-hash-649"));
+
+            // 非强制重复调用命中同账号已同步状态，不发新请求
+            Assert.True(await favorites.EnsureLikeListLoadedAsync(force: false));
+            Assert.Equal(3, transport.LikeSongWindows.Count);
+        }
+        finally
+        {
+            storage.CloseAllPools();
+        }
+    }
+
+    private static string BuildDailyJson(string subtitle, string hash, string name) =>
+        JsonSerializer.Serialize(new
+        {
+            status = 1,
+            error_code = 0,
+            data = new
+            {
+                creation_date = "20261222",
+                sub_title = subtitle,
+                song_list = new[]
+                {
+                    new { songname = name, author_name = "测试歌手", hash, time_length = 200 }
+                }
+            }
+        });
+
+    private sealed class DailyFeedStubHandler(Dictionary<string, string?> feeds) : HttpMessageHandler
+    {
+        public int RequestCount { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestCount++;
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            var file = path.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? "all.json";
+            var source = file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? file[..^5] : "all";
+            if (!feeds.TryGetValue(source, out var json) || json is null)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+        }
+    }
+
     public void Dispose()
     {
         try
@@ -283,6 +427,8 @@ public sealed class KaMusicCoreDomainTests : IDisposable
     {
         public int PlaylistErrorCode { get; set; }
         public string? FailPlaylistId { get; set; }
+        public int LargeLikeTotalCount { get; set; }
+        public List<(int BeginIdx, int PageSize)> LikeSongWindows { get; } = [];
 
         public Task<JsonElement> SendAsync(KgRequest request)
         {
@@ -308,6 +454,37 @@ public sealed class KaMusicCoreDomainTests : IDisposable
                             {
                                 new { listid = 2, name = "我喜欢", list_create_gid = "gid-like", type = 0, is_def = 2 },
                                 new { listid = 10, name = "My List", list_create_gid = "gid-10", type = 0, is_def = 0 }
+                            }
+                        }
+                    }));
+
+                case "/pubsongs/v2/get_other_list_file_nofilt":
+                    var beginIdx = int.Parse(request.Params["begin_idx"]);
+                    var pageSize = int.Parse(request.Params["pagesize"]);
+                    LikeSongWindows.Add((beginIdx, pageSize));
+                    var total = LargeLikeTotalCount;
+                    var count = Math.Max(0, Math.Min(pageSize, total - beginIdx));
+                    var songs = Enumerable.Range(beginIdx, count)
+                        .Select(i => new { name = $"Like {i}", hash = $"like-hash-{i}", fileid = i + 1 })
+                        .ToArray();
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        data = new { count = total, songs }
+                    }));
+
+                case "/everyday_song_recommend":
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        error_code = 0,
+                        data = new
+                        {
+                            creation_date = "20261222",
+                            sub_title = "酷狗原生",
+                            song_list = new[]
+                            {
+                                new { songname = "酷狗原生曲", author_name = "原生歌手", hash = "KG_NATIVE_1", time_length = 210 }
                             }
                         }
                     }));
