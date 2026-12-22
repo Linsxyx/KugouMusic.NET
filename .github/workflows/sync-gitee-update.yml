@@ -1,0 +1,78 @@
+name: Sync Gitee Update Source
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'GitHub Release tag to sync (e.g. v5.1.6; leave blank for latest stable release)'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Validate and preview sync plan without modifying Gitee'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-gitee-update-source
+  cancel-in-progress: false
+
+jobs:
+  sync-gitee:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.release.draft == false &&
+        github.event.release.prerelease == false &&
+        startsWith(github.event.release.tag_name, 'v')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout sync script from default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Verify GITEE_TOKEN secret
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        shell: bash
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          if [[ -z "$GITEE_TOKEN" ]]; then
+            echo "::error::Missing repository secret GITEE_TOKEN. Create a Gitee Personal Access Token with 'projects' scope and add it to GitHub Secrets as GITEE_TOKEN."
+            exit 1
+          fi
+
+      - name: Sync Velopack update files to Gitee v1.0.0
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          args=(
+            --github-repo "${GITHUB_REPOSITORY}"
+            --gitee-owner "Linsxyx"
+            --gitee-repo "KAMusic"
+            --gitee-tag "v1.0.0"
+            --gitee-branch "master"
+          )
+          if [[ -n "$RELEASE_TAG" ]]; then
+            args+=(--tag "$RELEASE_TAG")
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 ./.github/scripts/sync-gitee-release.py "${args[@]}"
