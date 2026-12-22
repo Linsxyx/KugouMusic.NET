@@ -391,10 +391,24 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         });
     }
 
-    private static SongItem[] MapSongs(DailyRecommendResponse response) =>
-        response.Songs
-            .AsValueEnumerable()
-            .Select(static item => new SongItem
+    internal static SongItem[] MapSongs(DailyRecommendResponse response)
+    {
+        if (response.Songs.Count == 0)
+            return [];
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var mapped = new List<SongItem>(response.Songs.Count);
+        foreach (var item in response.Songs)
+        {
+            var dedupKey = !string.IsNullOrWhiteSpace(item.Hash)
+                ? $"hash:{item.Hash.Trim().ToUpperInvariant()}"
+                : item.MixSongId > 0
+                    ? $"mix:{item.MixSongId}"
+                    : null;
+            if (dedupKey is not null && !seen.Add(dedupKey))
+                continue;
+
+            mapped.Add(new SongItem
             {
                 Name = item.Name,
                 Singer = item.SingerName,
@@ -406,8 +420,11 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
                 Singers = item.Singers,
                 Cover = string.IsNullOrWhiteSpace(item.SizableCover) ? DefaultCover : item.SizableCover,
                 DurationSeconds = item.Duration
-            })
-            .ToArray();
+            });
+        }
+
+        return mapped.ToArray();
+    }
 
     private static DailyRecommendSourceOption[] ToSourceOptions(IReadOnlyList<string> keys)
     {

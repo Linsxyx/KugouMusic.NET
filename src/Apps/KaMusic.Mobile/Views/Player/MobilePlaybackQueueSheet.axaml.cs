@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using KugouAvaloniaPlayer.ViewModels;
@@ -7,14 +8,26 @@ namespace KaMusic.Mobile.Views.Player;
 
 public partial class MobilePlaybackQueueSheet : UserControl
 {
+    public static readonly IMultiValueConverter IsSameSongInstance =
+        new FuncMultiValueConverter<object?, bool>(values =>
+        {
+            using var e = values.GetEnumerator();
+            if (!e.MoveNext() || e.Current is not SongItem item)
+                return false;
+            return e.MoveNext() && ReferenceEquals(item, e.Current);
+        });
+
     public MobilePlaybackQueueSheet()
     {
         InitializeComponent();
         Loaded += (_, _) =>
         {
-            if (DataContext is PlayerViewModel { CurrentPlayingSong: { } song } player &&
-                player.DisplayPlaybackQueue.Contains(song))
-                Queue.ScrollIntoView(song);
+            if (DataContext is PlayerViewModel { CurrentPlayingSong: { } song } player)
+            {
+                var index = FindSongIndex(player.DisplayPlaybackQueue, song);
+                if (index >= 0)
+                    Queue.ScrollIntoView(index);
+            }
         };
     }
 
@@ -32,12 +45,29 @@ public partial class MobilePlaybackQueueSheet : UserControl
             .WithActionButton("取消", _ => { }, true, "ghost")
             .WithActionButton("移除", _ =>
             {
-                if (!player.IsPersonalFmSessionActive || !player.PlaybackQueue.Contains(song))
+                if (!player.IsPersonalFmSessionActive || FindSongIndex(player.PlaybackQueue, song) < 0)
                     return;
 
                 player.ClearPersonalFmSession();
                 player.RemoveFromQueueCommand.Execute(song);
             }, true, "primary")
             .TryShow();
+    }
+
+    private static int FindSongIndex(IReadOnlyList<SongItem> songs, SongItem target)
+    {
+        for (var i = 0; i < songs.Count; i++)
+        {
+            if (ReferenceEquals(songs[i], target))
+                return i;
+        }
+
+        for (var i = 0; i < songs.Count; i++)
+        {
+            if (songs[i] == target)
+                return i;
+        }
+
+        return -1;
     }
 }

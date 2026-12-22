@@ -637,20 +637,21 @@ public partial class SongCollectionDetailView : UserControl
     private void ScrollToPlayingSong()
     {
         var currentSong = ResolveCurrentPlayingSong();
-        var playingSong = Songs?
-            .AsValueEnumerable()
-            .OfType<SongItem>()
-            .FirstOrDefault(song => song==currentSong);
-
-        if (playingSong is null)
-        {
-            playingSong = Songs?.AsValueEnumerable().OfType<SongItem>().FirstOrDefault(song => song.IsPlaying);
-        }
-
-        if (playingSong is null)
+        var songs = Songs?.AsValueEnumerable().OfType<SongItem>().ToList();
+        if (songs is null || songs.Count == 0)
             return;
 
-        SongList.ScrollIntoView(playingSong);
+        var playingIndex = songs.FindIndex(song => ReferenceEquals(song, currentSong));
+        if (playingIndex < 0)
+            playingIndex = songs.FindIndex(song => song == currentSong);
+        if (playingIndex < 0)
+            playingIndex = songs.FindIndex(song => song.IsPlaying);
+
+        if (playingIndex < 0)
+            return;
+
+        var playingSong = songs[playingIndex];
+        SongList.ScrollIntoView(playingIndex);
         Dispatcher.UIThread.Post(() => AdjustScrollPosition(playingSong), DispatcherPriority.Background);
     }
 
@@ -725,8 +726,12 @@ public partial class SongCollectionDetailView : UserControl
             if (songs == null || songs.Count == 0)
                 return;
 
+            var hasExactReference = currentSong is not null &&
+                                    songs.AsValueEnumerable().Any(song => ReferenceEquals(song, currentSong));
             foreach (var song in songs)
-                song.IsPlaying = song == currentSong;
+                song.IsPlaying = hasExactReference
+                    ? ReferenceEquals(song, currentSong)
+                    : song == currentSong;
         }
 
         if (Dispatcher.UIThread.CheckAccess())

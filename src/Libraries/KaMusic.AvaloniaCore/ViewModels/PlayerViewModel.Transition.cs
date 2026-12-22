@@ -45,7 +45,7 @@ public partial class PlayerViewModel
             return null;
 
         var nextSong = _queueManager.GetNext(CurrentPlayingSong);
-        return nextSong == CurrentPlayingSong ? null : nextSong;
+        return ReferenceEquals(nextSong, CurrentPlayingSong) ? null : nextSong;
     }
 
     private Task EnsurePreparedNextTrackAsync(int requestVersion, CancellationToken cancellationToken) =>
@@ -92,6 +92,8 @@ public partial class PlayerViewModel
             oldSong.IsPlaying = false;
 
         CurrentPlayingSong = commit.Track;
+        if (!IsPersonalFmSessionActive)
+            _queueManager.SelectSong(CurrentPlayingSong);
         CurrentPlayingSong.IsPlaying = true;
         IsLiked = _favoriteService.IsLiked(CurrentPlayingSong.Hash);
         ClearLyricsForPendingSongSwitch();

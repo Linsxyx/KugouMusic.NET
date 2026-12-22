@@ -1118,6 +1118,27 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
+    public void QueueSheetHighlightsOnlyActiveDuplicateSongInstance()
+    {
+        using var host = new Host();
+        var player = host.Player;
+        var dup1 = new SongItem { Name = "重复歌-前", Hash = "dup-hash", Cover = null };
+        var mid = new SongItem { Name = "中间歌", Hash = "mid-hash", Cover = null };
+        var dup2 = new SongItem { Name = "重复歌-后", Hash = "dup-hash", Cover = null };
+        player.PlaybackQueue.AddRange([dup1, mid, dup2]);
+        player.CurrentPlayingSong = dup2;
+
+        host.View.Shell.OpenQueueCommand.Execute(null);
+        host.Layout();
+        var view = Assert.Single(host.View.GetVisualDescendants().OfType<MobilePlaybackQueueSheet>());
+        var list = view.Get<ListBox>("Queue");
+
+        var highlight = Assert.Single(list.GetVisualDescendants().OfType<Border>(), b => b.Name == "Highlight" && b.IsVisible);
+        Assert.Same(dup2, highlight.DataContext);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
     public void PlaybackArtworkUsesHighQualityInterpolationAcrossLayouts()
     {
         using var host = new Host();

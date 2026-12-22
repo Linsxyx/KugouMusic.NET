@@ -25,14 +25,15 @@ public sealed class PlaybackQueueCacheService(PlaybackQueueCacheStore store)
         return new PlaybackQueueCacheSnapshot
         {
             CurrentSongKey = coreSnapshot.CurrentTrackKey,
+            CurrentIndex = coreSnapshot.CurrentIndex,
             Songs = coreSnapshot.Tracks.AsValueEnumerable().Select(SongItem.FromTrack).ToList()
         };
     }
 
-    public void Save(IReadOnlyList<SongItem> songs, SongItem? currentSong)
+    public void Save(IReadOnlyList<SongItem> songs, SongItem? currentSong, int currentIndex = -1)
     {
         var tracks = songs.AsValueEnumerable().Select(static song => song.ToTrack()).ToArray();
-        store.Save(tracks, currentSong?.ToTrack());
+        store.Save(tracks, currentSong?.ToTrack(), currentIndex);
     }
 
     public static string BuildSongKey(SongItem? song) =>
@@ -42,5 +43,6 @@ public sealed class PlaybackQueueCacheService(PlaybackQueueCacheStore store)
 public sealed class PlaybackQueueCacheSnapshot
 {
     public string CurrentSongKey { get; set; } = "";
+    public int CurrentIndex { get; set; } = -1;
     public List<SongItem> Songs { get; set; } = new();
 }

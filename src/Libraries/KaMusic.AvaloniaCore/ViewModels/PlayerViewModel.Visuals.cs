@@ -66,7 +66,8 @@ public partial class PlayerViewModel
             else
                 await _lyricsService.LoadOnlineLyricsAsync(song.Hash, song.Name, token);
 
-            if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion || CurrentPlayingSong != song)
+            if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion ||
+                !ReferenceEquals(CurrentPlayingSong, song))
                 return;
 
             var tickPolicy = ResolveCurrentPlaybackTickPolicy();
@@ -82,7 +83,8 @@ public partial class PlayerViewModel
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "歌词加载失败");
-            if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion || CurrentPlayingSong != song)
+            if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion ||
+                !ReferenceEquals(CurrentPlayingSong, song))
                 return;
 
             CurrentLyricLine = null;
@@ -91,7 +93,8 @@ public partial class PlayerViewModel
         }
         finally
         {
-            if (!token.IsCancellationRequested && loadVersion == _lyricsLoadVersion && CurrentPlayingSong == song)
+            if (!token.IsCancellationRequested && loadVersion == _lyricsLoadVersion &&
+                ReferenceEquals(CurrentPlayingSong, song))
                 CompleteNowPlayingLyricsTransition();
         }
     }
@@ -123,11 +126,11 @@ public partial class PlayerViewModel
         {
             var cancellationToken = cts.Token;
             await Task.Delay(SeamlessVisualSwitchDelay, cancellationToken);
-            if (cancellationToken.IsCancellationRequested || CurrentPlayingSong != song)
+            if (cancellationToken.IsCancellationRequested || !ReferenceEquals(CurrentPlayingSong, song))
                 return;
 
             await Dispatcher.UIThread.Resume();
-            if (cancellationToken.IsCancellationRequested || CurrentPlayingSong != song)
+            if (cancellationToken.IsCancellationRequested || !ReferenceEquals(CurrentPlayingSong, song))
                 return;
 
             DisplayedPlayingSong = song;

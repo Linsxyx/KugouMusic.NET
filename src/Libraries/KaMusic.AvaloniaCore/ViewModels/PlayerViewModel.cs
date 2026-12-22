@@ -584,15 +584,25 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
             if (!IsCurrentPlayRequest(requestVersion))
                 return;
 
-            var currentIndex = PlaybackQueue.IndexOf(song);
-            if (currentIndex >= 0)
-            {
-                PlaybackQueue.RemoveAt(currentIndex);
+            var removedIndex = _queueManager.Remove(song);
+            if (removedIndex >= 0)
                 _logger.LogInformation("已从队列中移除失败歌曲: {SongName}", song.Name);
-            }
-            if (PlaybackQueue.Count > 0)
+
+            if (IsPersonalFmSessionActive)
             {
                 _ = PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
+            }
+            else if (PlaybackQueue.Count > 0)
+            {
+                if (removedIndex >= 0)
+                {
+                    var nextSong = PlaybackQueue[removedIndex % PlaybackQueue.Count];
+                    _ = PlaySongAsync(nextSong, triggerSource: PlaybackTriggerSource.AutoAdvance);
+                }
+                else
+                {
+                    _ = PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
+                }
             }
             else
             {
@@ -671,7 +681,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
     void IPlaybackCommands.AddToNext(SongItem song)
     {
-        if (!AddSongToPersonalFmNext(song) && song == CurrentPlayingSong)
+        if (!AddSongToPersonalFmNext(song) && ReferenceEquals(song, CurrentPlayingSong))
         {
             _toastManager.CreateToast()
                 .OfType(NotificationType.Error)

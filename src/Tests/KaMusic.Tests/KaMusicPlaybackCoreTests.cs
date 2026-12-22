@@ -12,6 +12,8 @@ using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.Protocol.Transport;
+using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.ViewModels;
 using SimpleAudio;
 
 namespace KaMusic.Tests;
@@ -88,6 +90,119 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         Assert.Equal(["Middle", "Second", "First", "Tail"], queue.Entries.Select(e => e.Track.Name));
         Assert.Equal(e2.Id, queue.CurrentEntry?.Id);
         Assert.Equal(e0.Id, queue.GetNextEntry()?.Id);
+    }
+
+    [Fact]
+    public void PlaybackQueue_LegacyTrackOverloadsRespectCurrentIndexOnDuplicates()
+    {
+        var queue = new PlaybackQueue(new Random(7), maxQueueSize: int.MaxValue);
+        var e0 = PlaybackQueueEntry.Create(new Track { Hash = "SAME", Name = "First" });
+        var e1 = PlaybackQueueEntry.Create(new Track { Hash = "MID", Name = "Middle" });
+        var e2 = PlaybackQueueEntry.Create(new Track { Hash = "SAME", Name = "Second" });
+
+        queue.SetupEntries(e2, [e0, e1, e2]);
+
+        Assert.Equal("First", queue.GetNext(e2.Track)?.Name);
+        Assert.Equal("Middle", queue.GetPrevious(e2.Track)?.Name);
+
+        // AddToNext 命中同 Hash 曲目时不能误删当前正在播放的条目
+        queue.AddToNext(e0.Track, e2.Track);
+        Assert.Equal(e2.Id, queue.CurrentEntry?.Id);
+        Assert.Equal(3, queue.Count);
+        Assert.Equal(["Middle", "Second", "First"], queue.Entries.Select(e => e.Track.Name));
+    }
+
+    [Fact]
+    public void PlaybackQueueManager_DuplicateHashAtTail_AdvancesPastLastSongAndPreservesOperations()
+    {
+        var manager = new PlaybackQueueManager(new Random(7));
+        var s0 = new SongItem { Hash = "H0", Name = "Zero" };
+        var a1 = new SongItem { Hash = "SAME", Name = "DupFirst" };
+        var b = new SongItem { Hash = "HB", Name = "BeforeLast" };
+        var a2 = new SongItem { Hash = "SAME", Name = "DupLast" };
+
+        manager.SetupQueue(s0, [s0, a1, b, a2]);
+        Assert.Equal(0, manager.CurrentIndex);
+
+        // 模拟依次播放到队尾（[..., A, B, A']），放完最后一首必须回到第 0 首，不能在最后两首死循环
+        var step1 = manager.GetNext(s0);
+        Assert.Same(a1, step1);
+        manager.SetupQueue(step1!, null);
+
+        var step2 = manager.GetNext(a1);
+        Assert.Same(b, step2);
+        manager.SetupQueue(step2!, null);
+
+        var step3 = manager.GetNext(b);
+        Assert.Same(a2, step3);
+        manager.SetupQueue(step3!, null);
+        Assert.Equal(3, manager.CurrentIndex);
+
+        var wrapped = manager.GetNext(a2);
+        Assert.Same(s0, wrapped);
+        Assert.Same(b, manager.GetPrevious(a2));
+
+        // 开关随机不能把同 Hash 的另一份副本丢掉，也不能破坏 OriginalQueue 顺序
+        Assert.True(manager.ToggleShuffle(a2));
+        Assert.Equal(4, manager.PlaybackQueue.Count);
+        Assert.Same(a2, manager.PlaybackQueue[0]);
+        Assert.Contains(manager.PlaybackQueue, x => ReferenceEquals(x, a1));
+
+        // 把另一条同 Hash 副本插到下一首，不能影响当前播放的 a2
+        manager.AddToNext(a1, a2);
+        Assert.Equal(4, manager.PlaybackQueue.Count);
+        Assert.Same(a2, manager.CurrentSong);
+        Assert.Same(a1, manager.GetNext(a2));
+
+        Assert.False(manager.ToggleShuffle(a2));
+        Assert.Equal(["Zero", "BeforeLast", "DupLast", "DupFirst"], manager.PlaybackQueue.Select(s => s.Name));
+        Assert.Same(a2, manager.CurrentSong);
+
+        // 删除第一条副本不能误删当前播放的 a2
+        var removedIdx = manager.Remove(a1);
+        Assert.Equal(3, removedIdx);
+        Assert.Equal(3, manager.PlaybackQueue.Count);
+        Assert.Equal(3, manager.OriginalQueue.Count);
+        Assert.Same(a2, manager.CurrentSong);
+
+        // 追加相同引用时自动克隆独立槽位，避免引用重复导致状态串扰
+        manager.AddToEnd([s0, a2]);
+        Assert.Equal(5, manager.PlaybackQueue.Count);
+        Assert.False(ReferenceEquals(manager.PlaybackQueue[0], manager.PlaybackQueue[3]));
+        Assert.False(ReferenceEquals(manager.PlaybackQueue[2], manager.PlaybackQueue[4]));
+    }
+
+    [Fact]
+    public void PlaybackQueueCacheStore_PreservesAndRestoresDuplicateCurrentIndex()
+    {
+        var storage = new CoreStorageContext(Path.Combine(_root, "q-dup", "data"), Path.Combine(_root, "q-dup", "cache"));
+        try
+        {
+            var store = new PlaybackQueueCacheStore(new SqliteKvStore(storage));
+            var t0 = new Track { Hash = "SAME", Name = "First" };
+            var t1 = new Track { Hash = "MID", Name = "Middle" };
+            var t2 = new Track { Hash = "SAME", Name = "Second" };
+
+            store.Save([t0, t1, t2], t2, currentIndex: 2);
+            var restored = store.Load();
+
+            Assert.NotNull(restored);
+            Assert.Equal(2, restored!.CurrentIndex);
+            Assert.Equal(2, PlaybackQueueCacheStore.ResolveCurrentIndex(
+                restored.Tracks,
+                restored.CurrentTrackKey,
+                restored.CurrentIndex));
+
+            // 兼容旧版缓存（无 CurrentIndex 字段）仍可按 CurrentTrackKey 回退
+            Assert.Equal(0, PlaybackQueueCacheStore.ResolveCurrentIndex(
+                restored.Tracks,
+                restored.CurrentTrackKey,
+                cachedCurrentIndex: -1));
+        }
+        finally
+        {
+            storage.CloseAllPools();
+        }
     }
 
     [Fact]
@@ -425,6 +540,68 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task PlaybackEngine_RemoveOnFailureAfterSelect_DoesNotSkipNextTrack()
+    {
+        SimpleAudioPlayer.Initialize(0);
+        var storage = new CoreStorageContext(
+            Path.Combine(_root, "engine-fail", "data"),
+            Path.Combine(_root, "engine-fail", "cache"));
+        var transport = new StubPlaybackTransport();
+        using var audioCoordinator = new InMemoryWavePlaybackCoordinator
+        {
+            ShouldFailLoad = static (_, name) => name == "Broken"
+        };
+        using var runtime = new KaMusicRuntime(new KaMusicRuntimeOptions
+        {
+            Storage = storage,
+            Transport = transport,
+            PlaybackCoordinator = audioCoordinator,
+            ClientName = "PlaybackEngineFailTest"
+        });
+
+        try
+        {
+            runtime.SessionManager.Session.UserId = "42";
+            runtime.SessionManager.Session.Token = "valid-token";
+
+            using var engine = new PlaybackEngine(
+                audioCoordinator,
+                runtime.TrackSourceRecovery,
+                runtime.QueueCacheStore,
+                runtime.PlaybackHistory,
+                runtime.PersonalFm,
+                options: new PlaybackEngineOptions
+                {
+                    RemoveOnFailure = true,
+                    AutoAdvanceOnFailure = true
+                });
+            engine.SetQualityPreference(AudioQuality.High);
+            engine.SetSeamlessTransitionEnabled(false);
+
+            var t0 = new Track { Hash = "H0", Name = "First", Singer = "Artist", DurationSeconds = 12 };
+            var t1 = new Track { Hash = "H1", Name = "Broken", Singer = "Artist", DurationSeconds = 12 };
+            var t2 = new Track { Hash = "H2", Name = "Third", Singer = "Artist", DurationSeconds = 12 };
+
+            var advancedToThird = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.TrackChanged += track =>
+            {
+                if (track?.Hash == "H2")
+                    advancedToThird.TrySetResult();
+            };
+
+            Assert.False(await engine.PlayAsync(t1, [t0, t1, t2]));
+            await advancedToThird.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal("H2", engine.CurrentTrack?.Hash);
+            Assert.Equal(["H0", "H2"], engine.Queue.Items.Select(t => t.Hash));
+        }
+        finally
+        {
+            storage.CloseAllPools();
+        }
+    }
+
     public void Dispose()
     {
         try
@@ -445,6 +622,7 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         public DualTrackAudioPlayer Player { get; } = new();
         public List<string> Loads { get; } = [];
         public List<string> Prepared { get; } = [];
+        public Func<string, string, bool>? ShouldFailLoad { get; set; }
 
         public Task<bool> LoadAsync(
             string source,
@@ -454,6 +632,8 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
             CancellationToken cancellationToken)
         {
             Loads.Add(source);
+            if (ShouldFailLoad?.Invoke(source, songName) == true)
+                return Task.FromResult(false);
             var stream = new MemoryStream(SilentWave, writable: false);
             return Task.FromResult(Player.Load(stream, stream.Length, source, useUnbuffered: true));
         }

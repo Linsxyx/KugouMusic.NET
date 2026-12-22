@@ -12,6 +12,7 @@ namespace KaMusic.Core.Playback;
 public sealed class PlaybackQueueTrackSnapshot
 {
     public string CurrentTrackKey { get; init; } = "";
+    public int CurrentIndex { get; init; } = -1;
     public IReadOnlyList<Track> Tracks { get; init; } = [];
 }
 
@@ -45,10 +46,22 @@ public sealed class PlaybackQueueCacheStore(
             model.UpdatedAt = string.IsNullOrWhiteSpace(model.UpdatedAt)
                 ? DateTimeOffset.Now.ToString("O")
                 : model.UpdatedAt;
-            model.Items = model.Items
-                .AsValueEnumerable()
-                .Where(IsValidCacheItem)
-                .ToList();
+            var rawCurrentIndex = model.CurrentIndex ?? -1;
+            var validItems = new List<PlaybackQueueCacheItem>(model.Items.Count);
+            var mappedCurrentIndex = -1;
+            for (var i = 0; i < model.Items.Count; i++)
+            {
+                var item = model.Items[i];
+                if (!IsValidCacheItem(item))
+                    continue;
+
+                if (i == rawCurrentIndex)
+                    mappedCurrentIndex = validItems.Count;
+
+                validItems.Add(item);
+            }
+
+            model.Items = validItems;
 
             if (model.Items.Count == 0)
                 return null;
@@ -56,6 +69,7 @@ public sealed class PlaybackQueueCacheStore(
             return new PlaybackQueueTrackSnapshot
             {
                 CurrentTrackKey = model.CurrentSongKey ?? "",
+                CurrentIndex = mappedCurrentIndex,
                 Tracks = model.Items.AsValueEnumerable().Select(ToTrack).ToList()
             };
         }
@@ -66,7 +80,7 @@ public sealed class PlaybackQueueCacheStore(
         }
     }
 
-    public void Save(IReadOnlyList<Track> tracks, Track? currentTrack)
+    public void Save(IReadOnlyList<Track> tracks, Track? currentTrack, int currentIndex = -1)
     {
         try
         {
@@ -81,6 +95,7 @@ public sealed class PlaybackQueueCacheStore(
                 SchemaVersion = CacheSchemaVersion,
                 UpdatedAt = DateTimeOffset.Now.ToString("O"),
                 CurrentSongKey = BuildTrackKey(currentTrack),
+                CurrentIndex = currentIndex >= 0 && currentIndex < tracks.Count ? currentIndex : null,
                 Items = tracks.AsValueEnumerable().Select(ToCacheItem).ToList()
             };
 
@@ -113,6 +128,33 @@ public sealed class PlaybackQueueCacheStore(
             return $"file:{track.FileId}";
 
         return $"song:{track.Name.Trim().ToLowerInvariant()}:{track.Singer.Trim().ToLowerInvariant()}";
+    }
+
+    public static int ResolveCurrentIndex(
+        IReadOnlyList<Track> tracks,
+        string? currentTrackKey,
+        int cachedCurrentIndex)
+    {
+        if (tracks.Count == 0)
+            return -1;
+
+        if (cachedCurrentIndex >= 0 && cachedCurrentIndex < tracks.Count &&
+            (string.IsNullOrWhiteSpace(currentTrackKey) ||
+             string.Equals(BuildTrackKey(tracks[cachedCurrentIndex]), currentTrackKey, StringComparison.Ordinal)))
+        {
+            return cachedCurrentIndex;
+        }
+
+        if (!string.IsNullOrWhiteSpace(currentTrackKey))
+        {
+            for (var i = 0; i < tracks.Count; i++)
+            {
+                if (string.Equals(BuildTrackKey(tracks[i]), currentTrackKey, StringComparison.Ordinal))
+                    return i;
+            }
+        }
+
+        return 0;
     }
 
     private static bool IsValidCacheItem(PlaybackQueueCacheItem item) =>
@@ -167,6 +209,7 @@ public sealed class PlaybackQueueCacheFileModel
     public int SchemaVersion { get; set; } = 1;
     public string UpdatedAt { get; set; } = "";
     public string? CurrentSongKey { get; set; }
+    public int? CurrentIndex { get; set; }
     public List<PlaybackQueueCacheItem> Items { get; set; } = new();
 }
 

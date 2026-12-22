@@ -305,7 +305,8 @@ public sealed class LocalDailyRecommendEngine
             if (!matchedSlots.TryGetValue(platform, out var slots))
                 continue;
 
-            var matchedRaw = slots.Where(static s => s != null).Select(static s => s!).ToList();
+            var matchedRaw = CooldownAndMixer.DeduplicateByHash(
+                slots.Where(static s => s != null).Select(static s => s!).ToList());
             if (matchedRaw.Count == 0)
                 continue;
 

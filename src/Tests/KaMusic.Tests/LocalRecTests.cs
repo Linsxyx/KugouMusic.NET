@@ -466,6 +466,99 @@ public sealed class LocalRecTests
         Assert.Equal("HASH_DAY2FRESHSONG", day2Netease[0].Hash);
     }
 
+    [Fact]
+    public void CooldownAndMixer_ApplyHashCooldown_DeduplicatesDuplicateHashesEvenInStaleFallback()
+    {
+        var songs = new List<DailyRecommendSong>
+        {
+            new() { Hash = "hash_dup", Name = "Song A (Single)", SingerName = "Artist" },
+            new() { Hash = "HASH_MID", Name = "Song B", SingerName = "Artist" },
+            new() { Hash = "HASH_DUP", Name = "Song A (Album)", SingerName = "Artist" },
+            new() { Hash = "HASH_FRESH", Name = "Song C", SingerName = "Artist" }
+        };
+        var recent = new HashSet<string>(StringComparer.Ordinal) { "HASH_DUP", "HASH_MID" };
+
+        var (output, _) = CooldownAndMixer.ApplyHashCooldown(songs, recent, targetCount: 10);
+
+        Assert.Equal(["HASH_FRESH", "hash_dup", "HASH_MID"], output.Select(s => s.Hash));
+        Assert.Equal(output.Count, output.Select(s => s.Hash.ToUpperInvariant()).Distinct().Count());
+    }
+
+    [Fact]
+    public async Task LocalDailyRecommendEngine_SinglePlatformDeduplicatesMatchedKugouHashes()
+    {
+        var store = new LocalRecStore(new InMemoryKvStore());
+        store.SaveCredential(new PlatformCredential { Platform = LocalRecPlatforms.Netease, RawSecret = "MUSIC_U=ok" });
+
+        // 两个不同的原平台 ExternalId，匹配到同一个酷狗 FileHash
+        var tracks = new List<SourceTrack>
+        {
+            new() { Platform = LocalRecPlatforms.Netease, ExternalId = "ne-1", Title = "DupSong", Artists = ["Singer"], DurationSec = 200 },
+            new() { Platform = LocalRecPlatforms.Netease, ExternalId = "ne-2", Title = "OtherSong", Artists = ["Singer"], DurationSec = 210 },
+            new() { Platform = LocalRecPlatforms.Netease, ExternalId = "ne-3", Title = "DupSong", Artists = ["Singer"], DurationSec = 200 }
+        };
+
+        var neteaseSrc = new StubRecommendSource(LocalRecPlatforms.Netease, _ =>
+            Task.FromResult(new SourceFetchResult(LocalRecPlatforms.Netease, "网易云音乐", tracks, "daily", ["每日推荐"], 0)));
+
+        var matcher = new KugouLocalTrackMatcher((kw, _, _) =>
+        {
+            var isDup = kw.StartsWith("DupSong", StringComparison.Ordinal);
+            var hash = isDup ? "HASH_SAME_KUGOU" : "HASH_OTHER_KUGOU";
+            var title = isDup ? "DupSong" : "OtherSong";
+            var json = $$"""
+            {
+              "status": 1,
+              "data": {
+                "lists": [{
+                  "FileHash": "{{hash}}",
+                  "OriSongName": "{{title}}",
+                  "FileName": "Singer - {{title}}",
+                  "SingerName": "Singer",
+                  "Duration": 200,
+                  "IsOriginal": 1
+                }]
+              }
+            }
+            """;
+            using var doc = JsonDocument.Parse(json);
+            return Task.FromResult(doc.RootElement.Clone());
+        }, store);
+
+        var engine = new LocalDailyRecommendEngine(store, [neteaseSrc], matcher, maxTracksPerSource: 10);
+        var progressSnapshots = new List<LocalRecProgress>();
+        var result = await engine.SyncAsync(p => progressSnapshots.Add(p), useMatchCache: false);
+
+        var neteaseSongs = result.Responses[LocalRecPlatforms.Netease].Songs;
+        Assert.Equal(["HASH_SAME_KUGOU", "HASH_OTHER_KUGOU"], neteaseSongs.Select(s => s.Hash));
+
+        // 确认所有流式中间快照也都不含重复 Hash
+        foreach (var snapshot in progressSnapshots)
+        {
+            if (snapshot.PartialResponses.TryGetValue(LocalRecPlatforms.Netease, out var partial))
+                Assert.Equal(partial.Songs.Count, partial.Songs.Select(s => s.Hash.ToUpperInvariant()).Distinct().Count());
+        }
+    }
+
+    [Fact]
+    public void DailyRecommendViewModel_MapSongs_DeduplicatesByHashAndMixSongId()
+    {
+        var response = new DailyRecommendResponse
+        {
+            Songs =
+            [
+                new DailyRecommendSong { Hash = "abc", MixSongId = 1, Name = "First" },
+                new DailyRecommendSong { Hash = "DEF", MixSongId = 2, Name = "Middle" },
+                new DailyRecommendSong { Hash = "ABC", MixSongId = 3, Name = "DupHash" },
+                new DailyRecommendSong { Hash = "", MixSongId = 99, Name = "MixOnly1" },
+                new DailyRecommendSong { Hash = "", MixSongId = 99, Name = "MixOnlyDup" }
+            ]
+        };
+
+        var mapped = DailyRecommendViewModel.MapSongs(response);
+        Assert.Equal(["First", "Middle", "MixOnly1"], mapped.Select(s => s.Name));
+    }
+
     private sealed class StubNeteaseHeartbeatClient(
         NeteaseHeartbeatProfile profile,
         Func<long, string, List<NeteaseHeartbeatTrack>> intelligenceFactory,

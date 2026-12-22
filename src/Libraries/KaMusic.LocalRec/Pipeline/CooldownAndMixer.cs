@@ -5,6 +5,31 @@ namespace KaMusic.LocalRec.Pipeline;
 public static class CooldownAndMixer
 {
     /// <summary>
+    ///     Deduplicates matched songs by normalized KuGou hash (or mixsongid fallback), preserving first occurrence order.
+    /// </summary>
+    public static List<DailyRecommendSong> DeduplicateByHash(IReadOnlyList<DailyRecommendSong> songs)
+    {
+        if (songs.Count == 0)
+            return [];
+
+        if (songs.Count == 1)
+            return [songs[0]];
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<DailyRecommendSong>(songs.Count);
+        foreach (var song in songs)
+        {
+            var key = BuildDedupKey(song);
+            if (key is not null && !seen.Add(key))
+                continue;
+
+            result.Add(song);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     ///     Filters out tracks whose target KuGou hash appeared within the cooldown window,
     ///     falling back to stale tracks only if fewer than targetCount fresh tracks remain.
     /// </summary>
@@ -13,12 +38,13 @@ public static class CooldownAndMixer
         IReadOnlySet<string> recentHashes,
         int targetCount)
     {
-        var fresh = new List<DailyRecommendSong>(songs.Count);
+        var uniqueSongs = DeduplicateByHash(songs);
+        var fresh = new List<DailyRecommendSong>(uniqueSongs.Count);
         var stale = new List<DailyRecommendSong>();
 
-        foreach (var s in songs)
+        foreach (var s in uniqueSongs)
         {
-            if (!string.IsNullOrWhiteSpace(s.Hash) && recentHashes.Contains(s.Hash.ToUpperInvariant()))
+            if (!string.IsNullOrWhiteSpace(s.Hash) && recentHashes.Contains(s.Hash.Trim().ToUpperInvariant()))
                 stale.Add(s);
             else
                 fresh.Add(s);
@@ -68,7 +94,7 @@ public static class CooldownAndMixer
 
                 var song = list[idx];
                 var key = !string.IsNullOrWhiteSpace(song.Hash)
-                    ? song.Hash.ToUpperInvariant()
+                    ? song.Hash.Trim().ToUpperInvariant()
                     : $"mix:{song.MixSongId}";
                 var plat = song.SourcePlatform ?? string.Empty;
 
@@ -109,5 +135,16 @@ public static class CooldownAndMixer
 
         consensus.AddRange(regular);
         return consensus;
+    }
+
+    private static string? BuildDedupKey(DailyRecommendSong song)
+    {
+        if (!string.IsNullOrWhiteSpace(song.Hash))
+            return $"hash:{song.Hash.Trim().ToUpperInvariant()}";
+
+        if (song.MixSongId > 0)
+            return $"mix:{song.MixSongId}";
+
+        return null;
     }
 }

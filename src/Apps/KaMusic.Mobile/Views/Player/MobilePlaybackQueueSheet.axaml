@@ -4,6 +4,7 @@
              xmlns:icons="using:KaMusic.Mobile.Controls"
              xmlns:player="using:KaMusic.Mobile.Controls.Player"
              xmlns:views="using:KaMusic.Mobile.Views"
+             xmlns:local="using:KaMusic.Mobile.Views.Player"
              xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              x:Class="KaMusic.Mobile.Views.Player.MobilePlaybackQueueSheet" x:DataType="vm:PlayerViewModel">
@@ -41,7 +42,7 @@
           <Grid ColumnDefinitions="*,44">
             <Border x:Name="Highlight" Grid.ColumnSpan="2" CornerRadius="14" Background="{DynamicResource VelaAccentSubtleBrush}" IsHitTestVisible="False">
               <Border.IsVisible>
-                <MultiBinding Converter="{x:Static ObjectConverters.AreAllEqual}">
+                <MultiBinding Converter="{x:Static local:MobilePlaybackQueueSheet.IsSameSongInstance}">
                   <Binding />
                   <Binding Path="$parent[ListBox].((vm:PlayerViewModel)DataContext).CurrentPlayingSong" />
                 </MultiBinding>

@@ -155,7 +155,9 @@ public partial class PlayerViewModel
         }
 
         var contextList = songs as IList<SongItem> ?? songs.AsValueEnumerable().ToList();
-        var normalizedStartSong = startSong is not null && contextList.Contains(startSong)
+        var normalizedStartSong = startSong is not null &&
+                                  (contextList.AsValueEnumerable().Any(s => ReferenceEquals(s, startSong)) ||
+                                   contextList.Contains(startSong))
             ? startSong
             : contextList[0];
         var queueSnapshot = contextList as IReadOnlyList<SongItem> ?? contextList.AsValueEnumerable().ToList();
@@ -461,15 +463,22 @@ public partial class PlayerViewModel
     }
 
     [RelayCommand]
-    private async Task RemoveFromQueue(SongItem song) {
-        if (song == CurrentPlayingSong) {
-            if (_queueManager.PlaybackQueue.Count <= 1)
-                StopAndReset();
-            else
-                await PlaySongAsync(_queueManager.GetNext(CurrentPlayingSong));
-        }
+    private async Task RemoveFromQueue(SongItem song)
+    {
+        var isCurrent = ReferenceEquals(song, CurrentPlayingSong);
+        SongItem? nextSong = null;
+        if (isCurrent && _queueManager.PlaybackQueue.Count > 1)
+            nextSong = _queueManager.GetNext(CurrentPlayingSong);
 
         _queueManager.Remove(song);
+
+        if (isCurrent)
+        {
+            if (_queueManager.PlaybackQueue.Count == 0)
+                StopAndReset();
+            else if (nextSong != null)
+                await PlaySongAsync(nextSong);
+        }
 
         SchedulePlaybackQueueCacheSave();
     }
@@ -547,10 +556,13 @@ public partial class PlayerViewModel
             _isRestoringCachedQueue = true;
             try
             {
-                _queueManager.RestoreQueue(snapshot.Songs);
+                var currentIndex = ResolveCachedCurrentSongIndex(snapshot);
+                _queueManager.RestoreQueue(snapshot.Songs, currentIndex);
                 StopAndReset();
 
-                var currentSong = ResolveCachedCurrentSong(snapshot);
+                var currentSong = currentIndex >= 0 && currentIndex < _queueManager.PlaybackQueue.Count
+                    ? _queueManager.PlaybackQueue[currentIndex]
+                    : null;
                 if (currentSong == null)
                     return;
 
@@ -578,20 +590,36 @@ public partial class PlayerViewModel
         SchedulePlaybackQueueCacheSave();
     }
 
-    private SongItem? ResolveCachedCurrentSong(PlaybackQueueCacheSnapshot snapshot)
+    private static int ResolveCachedCurrentSongIndex(PlaybackQueueCacheSnapshot snapshot)
     {
         if (snapshot.Songs.Count == 0)
-            return null;
+            return -1;
 
-        if (string.IsNullOrWhiteSpace(snapshot.CurrentSongKey))
-            return snapshot.Songs[0];
+        if (snapshot.CurrentIndex >= 0 && snapshot.CurrentIndex < snapshot.Songs.Count &&
+            (string.IsNullOrWhiteSpace(snapshot.CurrentSongKey) ||
+             string.Equals(
+                 PlaybackQueueCacheService.BuildSongKey(snapshot.Songs[snapshot.CurrentIndex]),
+                 snapshot.CurrentSongKey,
+                 StringComparison.Ordinal)))
+        {
+            return snapshot.CurrentIndex;
+        }
 
-        return snapshot.Songs.AsValueEnumerable().FirstOrDefault(
-                   song => string.Equals(
-                       PlaybackQueueCacheService.BuildSongKey(song),
-                       snapshot.CurrentSongKey,
-                       StringComparison.Ordinal))
-               ?? snapshot.Songs[0];
+        if (!string.IsNullOrWhiteSpace(snapshot.CurrentSongKey))
+        {
+            for (var i = 0; i < snapshot.Songs.Count; i++)
+            {
+                if (string.Equals(
+                        PlaybackQueueCacheService.BuildSongKey(snapshot.Songs[i]),
+                        snapshot.CurrentSongKey,
+                        StringComparison.Ordinal))
+                {
+                    return i;
+                }
+            }
+        }
+
+        return 0;
     }
 
     private void SchedulePlaybackQueueCacheSave()
@@ -618,7 +646,10 @@ public partial class PlayerViewModel
             await Task.Delay(TimeSpan.FromMilliseconds(250), cancellation.Token);
             var songs = _queueManager.PlaybackQueue.AsValueEnumerable().ToList();
             var currentSong = CurrentPlayingSong;
-            await Task.Run(() => _queueCacheService.Save(songs, currentSong), cancellation.Token);
+            var currentIndex = _queueManager.CurrentIndex;
+            if (currentIndex < 0 || currentIndex >= songs.Count || !ReferenceEquals(songs[currentIndex], currentSong))
+                currentIndex = PlaybackQueueManager.FindReferenceIndex(songs, currentSong);
+            await Task.Run(() => _queueCacheService.Save(songs, currentSong, currentIndex), cancellation.Token);
         }
         catch (OperationCanceledException)
         {

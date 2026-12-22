@@ -129,6 +129,32 @@ public partial class SongItem : ObservableObject
         };
     }
 
+    /// <summary>
+    ///     构造用于队列独立槽位的浅拷贝，避免同一对象引用重复出现在队列中导致状态串扰。
+    /// </summary>
+    public SongItem Clone() => new()
+    {
+        Hash = Hash,
+        Name = Name,
+        Singer = Singer,
+        Singers = Singers.Count == 0 ? new List<SingerLite>() : new List<SingerLite>(Singers),
+        AlbumId = AlbumId,
+        AlbumAudioId = AlbumAudioId,
+        AlbumName = AlbumName,
+        AudioId = AudioId,
+        FileId = FileId,
+        DurationSeconds = DurationSeconds,
+        Cover = Cover,
+        IsPlaying = false,
+        LocalFilePath = LocalFilePath,
+        LocalSourceType = LocalSourceType,
+        LocalTrackId = LocalTrackId,
+        RemoteUrl = RemoteUrl,
+        PlaybackSource = PlaybackSource,
+        TemporaryLyricHash = TemporaryLyricHash,
+        TemporaryLyricName = TemporaryLyricName
+    };
+
     public static bool operator ==(SongItem? a, SongItem? b) =>
         ReferenceEquals(a, b) ||
         (!string.IsNullOrWhiteSpace(a?.LocalFilePath) && a.LocalFilePath == b?.LocalFilePath) ||

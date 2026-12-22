@@ -140,6 +140,86 @@ public sealed class PlayerReliabilityTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task DuplicateHashAtTail_AutoAdvanceWrapsToFirstSongInsteadOfLoopingLastTwo()
+    {
+        var s0 = new SongItem { Name = "Zero", Hash = "h0", DurationSeconds = 20 };
+        var a1 = new SongItem { Name = "DupA-1", Hash = "dup", DurationSeconds = 20 };
+        var b = new SongItem { Name = "BeforeLast", Hash = "hb", DurationSeconds = 20 };
+        var a2 = new SongItem { Name = "DupA-2", Hash = "dup", DurationSeconds = 20 };
+
+        await _vm.PlaySongAsync(s0, [s0, a1, b, a2]);
+        Assert.Same(s0, _vm.CurrentPlayingSong);
+
+        async Task AdvanceByPlaybackEndAsync(SongItem expected)
+        {
+            OnPlaybackEnded(_vm);
+            await WaitUntilAsync(() => ReferenceEquals(_vm.CurrentPlayingSong, expected) && _vm.IsPlayingAudio);
+        }
+
+        await AdvanceByPlaybackEndAsync(a1);
+        await AdvanceByPlaybackEndAsync(b);
+        await AdvanceByPlaybackEndAsync(a2);
+        // 放完最后一首重复 Hash 曲目后应回到第 0 首，而不是回到 BeforeLast 陷入最后两首循环
+        await AdvanceByPlaybackEndAsync(s0);
+
+        Assert.Same(s0, _vm.CurrentPlayingSong);
+    }
+
+    [AvaloniaFact]
+    public async Task RemovingInactiveDuplicate_LeavesActiveDuplicatePlaying()
+    {
+        var a1 = new SongItem { Name = "DupA-1", Hash = "dup", DurationSeconds = 20 };
+        var b = new SongItem { Name = "Middle", Hash = "hb", DurationSeconds = 20 };
+        var a2 = new SongItem { Name = "DupA-2", Hash = "dup", DurationSeconds = 20 };
+
+        await _vm.PlaySongAsync(a2, [a1, b, a2]);
+        Assert.Same(a2, _vm.CurrentPlayingSong);
+
+        await _vm.RemoveFromQueueCommand.ExecuteAsync(a1);
+
+        Assert.Same(a2, _vm.CurrentPlayingSong);
+        Assert.Equal(2, _vm.PlaybackQueue.Count);
+        Assert.DoesNotContain(_vm.PlaybackQueue, s => ReferenceEquals(s, a1));
+        Assert.Contains(_vm.PlaybackQueue, s => ReferenceEquals(s, a2));
+        Assert.True(_audio.Player.IsPlaying);
+    }
+
+    [AvaloniaFact]
+    public async Task HandlePlayError_AfterCurrentSongAssigned_SyncsOriginalQueueAndAdvancesToNextSong()
+    {
+        var s0 = new SongItem { Name = "First", Hash = "h0", DurationSeconds = 20 };
+        var s1 = new SongItem { Name = "Broken", Hash = "h1", DurationSeconds = 20 };
+        var s2 = new SongItem { Name = "Third", Hash = "h2", DurationSeconds = 20 };
+        _resolver.ResolveForSong = song => song.Hash == "h1" ? Remote(Coordinator.BadUrl) : Remote(OriginalUrl);
+
+        await _vm.PlaySongAsync(s0, [s0, s1, s2]);
+        Assert.Same(s0, _vm.CurrentPlayingSong);
+
+        // 切到 s1：解析成功进入 LoadAsync 失败，触发 HandlePlayError 后应移除 s1 并接着播 s2，不能跳回 s0
+        await _vm.PlayNextCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => ReferenceEquals(_vm.CurrentPlayingSong, s2) && _vm.IsPlayingAudio);
+
+        Assert.Same(s2, _vm.CurrentPlayingSong);
+        Assert.Equal(["First", "Third"], _vm.PlaybackQueue.Select(s => s.Name));
+        Assert.Equal(["First", "Third"], QueueManager(_vm).OriginalQueue.Select(s => s.Name));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate)
+    {
+        var deadline = DateTime.UtcNow + Timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (predicate())
+                return;
+            await Task.Delay(10);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(predicate());
+    }
+
+    [AvaloniaFact]
     public async Task FavoriteChangesAndToggleCommandNotifyMediaSession()
     {
         UseFavorites(_song);
@@ -625,6 +705,7 @@ public sealed class PlayerReliabilityTests : IDisposable
     {
         private TaskCompletionSource<PlaybackSourceResult>? _slow;
         public Func<string, PlaybackSourceResult> Resolve { get; set; } = _ => Remote(OriginalUrl);
+        public Func<SongItem, PlaybackSourceResult>? ResolveForSong { get; set; }
         public List<(SongItem Song, string Quality, CancellationToken Token)> Requests { get; } = [];
         public TaskCompletionSource<PlaybackSourceResult> DelayNext() =>
             _slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -632,7 +713,8 @@ public sealed class PlayerReliabilityTests : IDisposable
         public Task<PlaybackSourceResult> ResolveWithRecoveryAsync(SongItem song, string quality, CancellationToken token)
         {
             Requests.Add((song, quality, token));
-            return Interlocked.Exchange(ref _slow, null)?.Task ?? Task.FromResult(Resolve(quality));
+            return Interlocked.Exchange(ref _slow, null)?.Task
+                   ?? Task.FromResult(ResolveForSong?.Invoke(song) ?? Resolve(quality));
         }
     }
 
@@ -706,6 +788,8 @@ public sealed class PlayerReliabilityTests : IDisposable
         return stream.ToArray();
     }
 
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_queueManager")]
+    private static extern ref PlaybackQueueManager QueueManager(PlayerViewModel vm);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackCoordinator")]
     private static extern ref IPlaybackCoordinator Playback(PlayerViewModel vm);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_favoriteService")]

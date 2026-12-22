@@ -127,15 +127,18 @@ public sealed class PlaybackQueue
         {
             var entries = new List<PlaybackQueueEntry>(contextList.Count);
             PlaybackQueueEntry? selectedEntry = null;
+            PlaybackQueueEntry? fallbackSelected = null;
             foreach (var track in contextList)
             {
                 var entry = PlaybackQueueEntry.Create(track);
-                if (selectedEntry == null && track.HasSameIdentity(current))
+                if (selectedEntry == null && ReferenceEquals(track, current))
                     selectedEntry = entry;
+                else if (fallbackSelected == null && track.HasSameIdentity(current))
+                    fallbackSelected = entry;
                 entries.Add(entry);
             }
 
-            SetupEntries(selectedEntry ?? PlaybackQueueEntry.Create(current), entries);
+            SetupEntries(selectedEntry ?? fallbackSelected ?? PlaybackQueueEntry.Create(current), entries);
         }
         else
         {
@@ -169,7 +172,7 @@ public sealed class PlaybackQueue
         if (_entries.Count == 0)
             return null;
 
-        var idx = FindTrackIndex(_entries, current);
+        var idx = ResolveTrackIndex(current);
         var nextIdx = (idx + 1) % _entries.Count;
         return _entries[nextIdx].Track;
     }
@@ -179,12 +182,14 @@ public sealed class PlaybackQueue
         if (_entries.Count == 0)
             return null;
 
-        var idx = FindTrackIndex(_entries, current);
+        var idx = ResolveTrackIndex(current);
         var prevIdx = idx - 1;
         if (prevIdx < 0)
             prevIdx = _entries.Count - 1;
         return _entries[prevIdx].Track;
     }
+
+    public int IndexOfEntry(Guid entryId) => FindExactIdIndex(_entries, entryId);
 
     public bool SelectIndex(int index)
     {
@@ -277,11 +282,10 @@ public sealed class PlaybackQueue
     {
         ArgumentNullException.ThrowIfNull(track);
 
-        var currentEntry = current != null
-            ? FindTrackEntry(_entries, current)
-            : CurrentEntry;
+        var currentIdx = ResolveTrackIndex(current);
+        var currentEntry = currentIdx >= 0 ? _entries[currentIdx] : CurrentEntry;
 
-        var existingIdx = FindTrackIndex(_entries, track);
+        var existingIdx = FindTrackIndexExcluding(_entries, track, currentEntry?.Id ?? Guid.Empty);
         var entry = existingIdx >= 0 ? _entries[existingIdx] : PlaybackQueueEntry.Create(track);
         if (existingIdx >= 0)
         {
@@ -606,6 +610,34 @@ public sealed class PlaybackQueue
         for (var i = 0; i < list.Count; i++)
         {
             if (list[i].Id == id)
+                return i;
+        }
+
+        return -1;
+    }
+
+    private int ResolveTrackIndex(Track? current)
+    {
+        if (_currentIndex >= 0 && _currentIndex < _entries.Count &&
+            (current is null || _entries[_currentIndex].Track.HasSameIdentity(current)))
+        {
+            return _currentIndex;
+        }
+
+        return FindTrackIndex(_entries, current);
+    }
+
+    private static int FindTrackIndexExcluding(IReadOnlyList<PlaybackQueueEntry> list, Track? target, Guid excludedId)
+    {
+        if (target is null)
+            return -1;
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i].Id == excludedId)
+                continue;
+
+            if (list[i].Track.HasSameIdentity(target))
                 return i;
         }
 

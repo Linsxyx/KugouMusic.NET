@@ -179,16 +179,19 @@ public sealed class PlaybackEngine : IDisposable
         {
             var entries = new List<PlaybackQueueEntry>(context.Count);
             PlaybackQueueEntry? selected = null;
+            PlaybackQueueEntry? fallbackSelected = null;
             foreach (var item in context)
             {
                 var entry = PlaybackQueueEntry.Create(item);
-                if (selected == null && item.HasSameIdentity(track))
+                if (selected == null && ReferenceEquals(item, track))
                     selected = entry;
+                else if (fallbackSelected == null && item.HasSameIdentity(track))
+                    fallbackSelected = entry;
                 entries.Add(entry);
             }
 
             return PlayEntryAsync(
-                selected ?? PlaybackQueueEntry.Create(track),
+                selected ?? fallbackSelected ?? PlaybackQueueEntry.Create(track),
                 entries,
                 preservePersonalFm,
                 triggerSource);
@@ -853,7 +856,7 @@ public sealed class PlaybackEngine : IDisposable
     public void SaveQueueCache()
     {
         if (!IsPersonalFmActive)
-            _queueCacheStore?.Save(_queue.Items, CurrentTrack);
+            _queueCacheStore?.Save(_queue.Items, CurrentTrack, _queue.CurrentIndex);
     }
 
     public bool RestoreCachedQueue()
@@ -863,18 +866,10 @@ public sealed class PlaybackEngine : IDisposable
             return false;
 
         _queue.Restore(snapshot.Tracks);
-        var currentIndex = 0;
-        for (var i = 0; i < _queue.Entries.Count; i++)
-        {
-            if (string.Equals(
-                    PlaybackQueueCacheStore.BuildTrackKey(_queue.Entries[i].Track),
-                    snapshot.CurrentTrackKey,
-                    StringComparison.Ordinal))
-            {
-                currentIndex = i;
-                break;
-            }
-        }
+        var currentIndex = PlaybackQueueCacheStore.ResolveCurrentIndex(
+            _queue.Items,
+            snapshot.CurrentTrackKey,
+            snapshot.CurrentIndex);
 
         _queue.SelectIndex(currentIndex);
         var current = _queue.CurrentEntry;
@@ -1368,13 +1363,36 @@ public sealed class PlaybackEngine : IDisposable
         if (!_options.AutoAdvanceOnFailure)
             return;
 
-        if (_options.RemoveOnFailure && !IsPersonalFmActive && _queue.RemoveEntry(entry.Id))
-            QueueChanged?.Invoke();
+        var removedIndex = -1;
+        if (_options.RemoveOnFailure && !IsPersonalFmActive)
+        {
+            removedIndex = _queue.IndexOfEntry(entry.Id);
+            if (_queue.RemoveEntry(entry.Id))
+                QueueChanged?.Invoke();
+            else
+                removedIndex = -1;
+        }
 
-        if (IsPersonalFmActive || _queue.Count > 0)
+        if (IsPersonalFmActive)
+        {
             _ = PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
+        }
+        else if (_queue.Count > 0)
+        {
+            if (removedIndex >= 0)
+            {
+                var next = _queue.Entries[removedIndex % _queue.Count];
+                _ = PlayEntryAsync(next, preservePersonalFm: false, triggerSource: PlaybackTriggerSource.AutoAdvance);
+            }
+            else
+            {
+                _ = PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
+            }
+        }
         else
+        {
             Stop();
+        }
     }
 
     private void TriggerBackgroundRecovery(string reason)
