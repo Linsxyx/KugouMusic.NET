@@ -649,7 +649,7 @@ public partial class PlayerViewModel
 
     private void OnPlaybackEnded()
     {
-        if (Volatile.Read(ref _isRecoveringRemoteSource) != 0)
+        if (_remoteRecovery.IsRecovering)
             return;
 
         // BASS 回调先阻止后台恢复。保留播放状态，直到新曲元数据通知媒体会话后再 StopAndReset。
@@ -666,7 +666,7 @@ public partial class PlayerViewModel
             }
 
             // 失效的渐进流也会产生 EOF，不能记为播完或跳过当前歌曲。
-            if (!_activeTrackIsLocal && CurrentPlayingSong != null && _player.IsActiveRemoteSourceFailed &&
+            if (!_remoteRecovery.IsActiveLocal && CurrentPlayingSong != null && _player.IsActiveRemoteSourceFailed &&
                 Volatile.Read(ref _pendingTrackChanges) == 0)
             {
                 if (IsSwitchingQuality)

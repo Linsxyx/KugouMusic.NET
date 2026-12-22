@@ -28,7 +28,7 @@ public sealed class LikePlaylistTrackSnapshot
 }
 
 /// <summary>
-///     纯无 UI 收藏与歌单写入核心服务：管理“我喜欢”双层缓存、账号代次防串号、单曲串行 ToggleGate 与歌单加歌，
+///     收藏与歌单写入服务：管理“我喜欢”双层缓存、账号代次防串号、单曲串行 ToggleGate 与歌单加歌，
 ///     所有外部交互错误与提示以结构化 <see cref="OperationResult" /> 返回，不直接依赖任何弹窗或 Toast。
 /// </summary>
 public sealed class FavoriteLibraryService(

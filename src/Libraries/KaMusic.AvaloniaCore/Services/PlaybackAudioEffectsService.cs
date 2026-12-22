@@ -16,6 +16,8 @@ public sealed class PlaybackAudioEffectsService(
 {
     private readonly PlaybackAudioEffectsController _controller = new(playbackCoordinator);
 
+    internal PlaybackAudioEffectsController Controller => _controller;
+
     public bool IsVolumeNormalizationEnabled => _controller.IsVolumeNormalizationEnabled;
 
     public void Initialize(bool volumeNormalizationEnabled)

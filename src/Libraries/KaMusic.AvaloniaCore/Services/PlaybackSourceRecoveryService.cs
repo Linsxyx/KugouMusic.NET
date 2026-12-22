@@ -14,7 +14,7 @@ public interface IPlaybackSourceRecoveryService
 }
 
 /// <summary>
-///     Avalonia 音源恢复适配壳：委托至零 UI 核心 <see cref="ITrackSourceRecoveryService" />，并按需回写 <see cref="SongItem.AlbumAudioId" />。
+///     Avalonia 音源恢复适配壳：委托至 <see cref="ITrackSourceRecoveryService" />，并按需回写 <see cref="SongItem.AlbumAudioId" />。
 /// </summary>
 public sealed class PlaybackSourceRecoveryService(ITrackSourceRecoveryService coreRecovery)
     : IPlaybackSourceRecoveryService

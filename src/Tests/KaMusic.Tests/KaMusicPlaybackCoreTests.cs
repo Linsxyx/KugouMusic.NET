@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
+using KaMusic.Core;
 using KaMusic.Core.Auth;
 using KaMusic.Core.Contracts;
 using KaMusic.Core.Library;
@@ -16,7 +17,7 @@ using SimpleAudio;
 namespace KaMusic.Tests;
 
 /// <summary>
-///     Phase 4A-1 纯无 UI 播放核心原语确定性并发单测（不触碰 BASS，不依赖 UI 线程与静态路径）。
+///     播放引擎与队列/看门狗/Seek/过渡策略单测。
 /// </summary>
 public sealed class KaMusicPlaybackCoreTests : IDisposable
 {
@@ -112,7 +113,7 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         Assert.Equal("https://cdn.example.com/320.mp3", resolved.Source);
         Assert.Equal(PlaybackSourceOrigin.KugouCatalog, resolved.Origin);
         Assert.Equal(778899L, resolved.ResolvedAlbumAudioId);
-        // 确认纯核心不会原地修改入参
+        // 确认解析器不会原地修改入参
         Assert.Equal(0L, track.AlbumAudioId);
         Assert.Equal(AudioQuality.High, transport.LastRequestedQuality);
 
@@ -283,6 +284,115 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         Assert.Equal(0.35, handoff.OverlapSec);
     }
 
+    [Fact]
+    public void RemoteSourceRecoveryStateTracksCandidatesLimitAndProgressReset()
+    {
+        var state = new RemoteSourceRecoveryState(maxAttempts: 2);
+        state.SetActiveTrack(isLocal: false, "https://cdn.example.com/a.flac", AudioQuality.Lossless);
+
+        Assert.Equal([AudioQuality.Lossless, AudioQuality.High], state.BuildQualityCandidates(AudioQuality.Standard));
+
+        state.SetActiveTrack(isLocal: false, "https://cdn.example.com/a.mp3", AudioQuality.Standard);
+        Assert.Equal([AudioQuality.Standard], state.BuildQualityCandidates(AudioQuality.High));
+
+        Assert.True(state.TryBeginRecovery());
+        Assert.False(state.TryBeginRecovery());
+        Assert.True(state.IsRecovering);
+        state.EndRecovery();
+        Assert.False(state.IsRecovering);
+
+        state.RecordAttempt();
+        state.MarkRecoveryPosition(10.0);
+        Assert.False(state.HasReachedAttemptLimit);
+        state.ResetAttemptsIfProgressed(11.5);
+        Assert.Equal(1, state.Attempts);
+        state.ResetAttemptsIfProgressed(12.5);
+        Assert.Equal(0, state.Attempts);
+
+        state.RecordAttempt();
+        state.RecordAttempt();
+        Assert.True(state.HasReachedAttemptLimit);
+
+        var sameExpired = PlaybackSourceResult.Remote("https://cdn.example.com/old", PlaybackSourceOrigin.KugouCatalog);
+        Assert.True(RemoteSourceRecoveryState.ShouldRejectCandidate(sameExpired, expired: true, "https://cdn.example.com/old"));
+        Assert.False(RemoteSourceRecoveryState.ShouldRejectCandidate(sameExpired, expired: false, "https://cdn.example.com/old"));
+        Assert.False(RemoteSourceRecoveryState.ShouldRejectCandidate(sameExpired, expired: true, "https://cdn.example.com/other"));
+    }
+
+    [Fact]
+    public async Task PlaybackEngineOrchestratesQueueQualityAndLifecycle()
+    {
+        SimpleAudioPlayer.Initialize(0);
+        var storage = new CoreStorageContext(
+            Path.Combine(_root, "engine", "data"),
+            Path.Combine(_root, "engine", "cache"));
+        var transport = new StubPlaybackTransport();
+        using var audioCoordinator = new InMemoryWavePlaybackCoordinator();
+        using var runtime = new KaMusicRuntime(new KaMusicRuntimeOptions
+        {
+            Storage = storage,
+            Transport = transport,
+            PlaybackCoordinator = audioCoordinator,
+            ClientName = "PlaybackEngineTest"
+        });
+        try
+        {
+            runtime.SessionManager.Session.UserId = "42";
+            runtime.SessionManager.Session.Token = "valid-token";
+
+            var engine = runtime.PlaybackEngine;
+            engine.SetQualityPreference(AudioQuality.High);
+            engine.SetSeamlessTransitionEnabled(false);
+
+            var t1 = new Track { Hash = "HASH_Q", Name = "Track One", Singer = "Artist", AlbumId = "ALB1", DurationSeconds = 12 };
+            var t2 = new Track { Hash = "HASH_2", Name = "Track Two", Singer = "Artist", AlbumId = "ALB2", DurationSeconds = 12 };
+
+            var trackEvents = new List<string?>();
+            engine.TrackChanged += t => trackEvents.Add(t?.Hash);
+
+            Assert.True(await engine.PlayAsync(t1, [t1, t2]));
+            Assert.True(engine.IsPlaying);
+            Assert.Equal("HASH_Q", engine.CurrentTrack?.Hash);
+            Assert.Equal(778899L, engine.CurrentTrack?.AlbumAudioId);
+            Assert.Equal(0L, t1.AlbumAudioId);
+            Assert.Equal(2, engine.DisplayQueue.Count);
+            Assert.Single(audioCoordinator.Loads);
+
+            // 音质切换应重载流并更新当前偏好
+            Assert.True(await engine.SwitchQualityAsync(AudioQuality.Standard));
+            Assert.Equal(AudioQuality.Standard, engine.MusicQuality);
+            Assert.Equal(2, audioCoordinator.Loads.Count);
+
+            // 队列持久化与恢复
+            engine.SaveQueueCache();
+            Assert.True(await engine.PlayNextAsync());
+            Assert.Equal("HASH_2", engine.CurrentTrack?.Hash);
+
+            engine.Pause();
+            Assert.False(engine.IsPlaying);
+
+            engine.Stop();
+            Assert.False(engine.IsPlaying);
+            Assert.Equal(["HASH_Q", "HASH_2"], trackEvents);
+
+            // 确认新 PlaybackEngine 可从 SQLite 恢复缓存队列
+            using var restoreCoordinator = new InMemoryWavePlaybackCoordinator();
+            using var engine2 = new PlaybackEngine(
+                restoreCoordinator,
+                runtime.TrackSourceRecovery,
+                runtime.QueueCacheStore,
+                runtime.PlaybackHistory,
+                runtime.PersonalFm);
+            Assert.True(engine2.RestoreCachedQueue());
+            Assert.Equal("HASH_Q", engine2.CurrentTrack?.Hash);
+            Assert.Equal(2, engine2.Queue.Count);
+        }
+        finally
+        {
+            storage.CloseAllPools();
+        }
+    }
+
     public void Dispose()
     {
         try
@@ -293,6 +403,66 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         catch
         {
             // Best-effort cleanup.
+        }
+    }
+
+    private sealed class InMemoryWavePlaybackCoordinator : IPlaybackCoordinator
+    {
+        private static readonly byte[] SilentWave = CreateSilentWave();
+
+        public DualTrackAudioPlayer Player { get; } = new();
+        public List<string> Loads { get; } = [];
+        public List<string> Prepared { get; } = [];
+
+        public Task<bool> LoadAsync(
+            string source,
+            string songName,
+            float normalizationGain,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            Loads.Add(source);
+            var stream = new MemoryStream(SilentWave, writable: false);
+            return Task.FromResult(Player.Load(stream, stream.Length, source, useUnbuffered: true));
+        }
+
+        public Task<bool> PrepareNextAsync(
+            string source,
+            string songName,
+            float normalizationGain,
+            TimeSpan timeout,
+            CancellationToken cancellationToken)
+        {
+            Prepared.Add(songName);
+            var stream = new MemoryStream(SilentWave, writable: false);
+            return Task.FromResult(Player.PrepareNext(stream, stream.Length, source, useUnbuffered: true));
+        }
+
+        public void InvalidatePendingLoads()
+        {
+        }
+
+        public void Dispose() => Player.Dispose();
+
+        private static byte[] CreateSilentWave()
+        {
+            const int bytes = 8000 * 2 * 12;
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            writer.Write("RIFF"u8);
+            writer.Write(36 + bytes);
+            writer.Write("WAVEfmt "u8);
+            writer.Write(16);
+            writer.Write((short)1);
+            writer.Write((short)1);
+            writer.Write(8000);
+            writer.Write(16000);
+            writer.Write((short)2);
+            writer.Write((short)16);
+            writer.Write("data"u8);
+            writer.Write(bytes);
+            stream.SetLength(44 + bytes);
+            return stream.ToArray();
         }
     }
 

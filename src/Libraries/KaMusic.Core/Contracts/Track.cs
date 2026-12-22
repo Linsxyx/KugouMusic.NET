@@ -10,7 +10,7 @@ public enum TrackPlaybackSource
 }
 
 /// <summary>
-///     纯领域歌曲值模型（零 UI 框架 / 零 MVVM 绑定依赖）。
+///     领域歌曲值模型。
 /// </summary>
 public sealed record Track
 {

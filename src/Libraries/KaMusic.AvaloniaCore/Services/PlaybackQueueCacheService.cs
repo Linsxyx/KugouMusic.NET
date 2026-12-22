@@ -7,7 +7,7 @@ using ZLinq;
 namespace KugouAvaloniaPlayer.Services;
 
 /// <summary>
-///     Avalonia 播放队列缓存适配壳：委托至零 UI 实例化 <see cref="PlaybackQueueCacheStore" />。
+///     Avalonia 播放队列缓存适配壳：委托至 <see cref="PlaybackQueueCacheStore" />。
 /// </summary>
 public sealed class PlaybackQueueCacheService(PlaybackQueueCacheStore store)
 {

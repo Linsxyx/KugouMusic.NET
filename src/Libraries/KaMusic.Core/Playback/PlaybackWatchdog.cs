@@ -8,7 +8,7 @@ public enum WatchdogDecision
 }
 
 /// <summary>
-///     纯无 UI 播放停滞与意外停止看门狗状态机（可注入单调时钟，支持毫秒级确定性单测）。
+///     播放停滞与意外停止看门狗状态机（可注入单调时钟）。
 /// </summary>
 public sealed class PlaybackWatchdog(
     Func<long>? tickCount64 = null,

@@ -10,7 +10,7 @@ using ZLinq;
 namespace KaMusic.Core.Radio;
 
 /// <summary>
-///     纯无 UI 私人 FM 核心状态机（酷狗 FM + 网易云心动模式低水位后台补货），供桌面/移动端/CLI 统一使用。
+///     私人 FM 状态机（酷狗 FM 与网易云心动模式低水位后台补货）。
 /// </summary>
 public sealed class PersonalFmEngine(
     RecommendClient discoveryClient,

@@ -6,7 +6,7 @@ using KugouAvaloniaPlayer.ViewModels;
 namespace KugouAvaloniaPlayer.Services;
 
 /// <summary>
-///     Avalonia 层向纯核心听歌历史与云同步服务的薄桥接扩展方法。
+///     Avalonia 层向听歌历史与云同步服务的薄桥接扩展方法。
 /// </summary>
 public static class CoreHistoryExtensions
 {

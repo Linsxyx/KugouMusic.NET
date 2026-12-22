@@ -130,7 +130,7 @@ public sealed class PlaybackWatchdogTests : IDisposable
 
         // 原曲未自然结束，手动切歌失败后仍应处理真实的意外停止。
         TickAfterTimeout(player);
-        Assert.Equal(1, Attempts(player));
+        Assert.Equal(1, player.Watchdog.RecoveryAttempts);
         await _log.Recovered.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(player.IsPlayingAudio);
     }
@@ -141,9 +141,9 @@ public sealed class PlaybackWatchdogTests : IDisposable
         for (var i = 0; i < 3; i++)
             TickAfterTimeout(player);
         CheckPlaybackStallWatchdog(player, 30);
-        StalledSince(player) = Environment.TickCount64 - 7000;
+        player.Watchdog.StalledSinceTick = Environment.TickCount64 - 7000;
         CheckPlaybackStallWatchdog(player, 30);
-        Assert.Equal(0, Attempts(player));
+        Assert.Equal(0, player.Watchdog.RecoveryAttempts);
         Assert.False(_log.Recovered.Task.IsCompleted);
         Assert.True(player.IsPlayingAudio);
         Assert.Same(_current, player.DisplayedPlayingSong);
@@ -151,7 +151,7 @@ public sealed class PlaybackWatchdogTests : IDisposable
 
     private static void TickAfterTimeout(PlayerViewModel player)
     {
-        StoppedSince(player) = Environment.TickCount64 - 2000;
+        player.Watchdog.StoppedSinceTick = Environment.TickCount64 - 2000;
         OnPlaybackTimerTick(player, null, EventArgs.Empty);
     }
 
@@ -202,10 +202,4 @@ public sealed class PlaybackWatchdogTests : IDisposable
     private static extern ref PersonalFmService PersonalFm(PlayerViewModel player);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_lock")]
     private static extern ref SemaphoreSlim FmLock(PersonalFmEngine engine);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_watchdogStoppedSinceTick")]
-    private static extern ref long StoppedSince(PlayerViewModel player);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_watchdogStalledSinceTick")]
-    private static extern ref long StalledSince(PlayerViewModel player);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_watchdogRecoveryAttempts")]
-    private static extern ref int Attempts(PlayerViewModel player);
 }

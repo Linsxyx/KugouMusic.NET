@@ -17,7 +17,7 @@ public interface ITrackSourceRecoveryService
 }
 
 /// <summary>
-///     纯无 UI 播放音源解析与自动账号/VIP 恢复服务（带可注入时钟与 1 分钟冷却期，支持并发单测）。
+///     播放音源解析与账号/VIP 自动恢复服务（带可注入时钟与 1 分钟冷却期）。
 /// </summary>
 public sealed class TrackSourceRecoveryService(
     ITrackSourceResolver sourceResolver,

@@ -6,7 +6,7 @@ using SimpleAudio;
 namespace KaMusic.Core.Playback;
 
 /// <summary>
-///     纯无 UI 音频处理与音量平衡控制器（零 SettingsManager / 零 SongItem 依赖）。
+///     音频效果（EQ / 空间音频）与音量平衡控制器。
 /// </summary>
 public sealed class PlaybackAudioEffectsController(
     IPlaybackCoordinator playbackCoordinator,

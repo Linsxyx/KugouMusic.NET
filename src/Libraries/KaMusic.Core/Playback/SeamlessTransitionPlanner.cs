@@ -11,7 +11,7 @@ public readonly record struct PlaybackTelemetryPoint(
     double Brightness);
 
 /// <summary>
-///     歌曲尾部声学采样环形窗口与无缝过渡策略计算器（纯无 UI 逻辑，供桌面/移动端/CLI 共享）。
+///     歌曲尾部声学采样环形窗口与无缝过渡策略计算器。
 /// </summary>
 public sealed class TailTelemetryBuffer(int capacity = TailTelemetryBuffer.DefaultCapacity)
 {

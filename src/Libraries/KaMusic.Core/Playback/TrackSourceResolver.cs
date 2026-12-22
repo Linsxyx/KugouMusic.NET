@@ -16,7 +16,7 @@ public interface ITrackSourceResolver
 }
 
 /// <summary>
-///     纯无 UI 播放音源解析器：统一处理 Jellyfin、本地文件、酷狗云盘与在线曲库（含音质降级与 AlbumAudioId 解析）。
+///     播放音源解析器：统一处理 Jellyfin、本地文件、酷狗云盘与在线曲库（含音质降级与 AlbumAudioId 解析）。
 /// </summary>
 public sealed class TrackSourceResolver(
     SongClient songClient,

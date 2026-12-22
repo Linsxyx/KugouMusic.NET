@@ -13,7 +13,7 @@ using ZLinq;
 namespace KugouAvaloniaPlayer.Services;
 
 /// <summary>
-///     Avalonia 歌词展示适配层：委托 <see cref="LyricRepository" /> 与 <see cref="LyricClock" /> 执行无 UI 核心加载、缓存与时间查找，
+///     Avalonia 歌词展示适配层：委托 <see cref="LyricRepository" /> 与 <see cref="LyricClock" /> 执行加载、缓存与时间查找，
 ///     自身仅维护 UI 绑定集合（<see cref="LyricLines" /> / <see cref="RenderLyricLines" />）与切歌代次防抖。
 /// </summary>
 public class LyricsService

@@ -19,7 +19,7 @@ using KugouPlayer.ListeningHistory;
 namespace KaMusic.Tests;
 
 /// <summary>
-///     Step 3B 纯无 UI 核心领域服务与 KaMusicRuntime 并发隔离单测（不加 App storage 串行锁）。
+///     核心领域服务与 <see cref="KaMusicRuntime" /> 隔离单测。
 /// </summary>
 public sealed class KaMusicCoreDomainTests : IDisposable
 {

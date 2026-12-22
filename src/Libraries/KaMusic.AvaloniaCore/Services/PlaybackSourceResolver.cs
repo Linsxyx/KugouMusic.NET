@@ -15,7 +15,7 @@ public interface IPlaybackSourceResolver
 }
 
 /// <summary>
-///     Avalonia 音源解析适配壳：委托至零 UI 核心 <see cref="ITrackSourceResolver" />，并按需回写 <see cref="SongItem.AlbumAudioId" />。
+///     Avalonia 音源解析适配壳：委托至 <see cref="ITrackSourceResolver" />，并按需回写 <see cref="SongItem.AlbumAudioId" />。
 /// </summary>
 public sealed class PlaybackSourceResolver(ITrackSourceResolver coreResolver) : IPlaybackSourceResolver
 {

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace KaMusic.Core.History;
 
 /// <summary>
-///     听歌记录核心服务（实例化存储、零 UI 依赖，跨桌面/移动端/CLI 共享）。
+///     听歌记录核心服务，负责本地播放历史采集、查询与云端同步协同。
 /// </summary>
 public sealed class PlaybackHistoryService : IDisposable
 {

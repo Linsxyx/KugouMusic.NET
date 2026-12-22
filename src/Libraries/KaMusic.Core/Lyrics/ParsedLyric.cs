@@ -5,7 +5,7 @@ namespace KaMusic.Core.Lyrics;
 public sealed record DownloadedOnlineLyric(string Content, string Extension);
 
 /// <summary>
-///     纯无 UI 歌词文档，供桌面端、移动端、CLI、Wayland/任务栏歌词统一消费。
+///     解析后的歌词文档，供各端渲染器与歌词同步组件消费。
 /// </summary>
 public sealed class ParsedLyricDocument
 {

@@ -12,7 +12,7 @@ public sealed record LegacyLocalFolderEntry(
     IReadOnlyDictionary<string, string>? SongCoverPaths = null);
 
 /// <summary>
-///     纯核心层所需的最小宿主偏好契约，替代对 Avalonia 静态 SettingsManager 的直接耦合。
+///     核心服务所需的宿主偏好读取契约。
 /// </summary>
 public interface ICorePreferences
 {

@@ -11,7 +11,7 @@ namespace KaMusic.Core.History;
 public readonly record struct CloudBatchUploadResult(int UploadedCount, int FailedCount, int SkippedCount);
 
 /// <summary>
-///     云端播放历史上传、云端历史分页拉取与听歌等级时长周期同步服务（零 UI / 零 IMessenger 依赖）。
+///     云端播放历史上传、分页拉取与听歌等级时长周期同步服务。
 /// </summary>
 public sealed class CloudListeningSyncService : IDisposable
 {

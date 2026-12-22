@@ -8,7 +8,7 @@ public enum PlaylistOrigin
 }
 
 /// <summary>
-///     纯领域歌单模型（零 UI 框架 / 零展示文案依赖）。
+///     领域歌单模型。
 /// </summary>
 public sealed record Playlist
 {

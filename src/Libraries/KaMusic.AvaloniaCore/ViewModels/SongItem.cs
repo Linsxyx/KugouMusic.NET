@@ -76,7 +76,7 @@ public partial class SongItem : ObservableObject
     }
 
     /// <summary>
-    ///     转换为零 UI 依赖的纯领域歌曲模型 <see cref="Track" />。
+    ///     转换为领域歌曲模型 <see cref="Track" />。
     /// </summary>
     public Track ToTrack() => new()
     {

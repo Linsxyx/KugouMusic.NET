@@ -3,7 +3,7 @@ using KaMusic.Core.Contracts;
 namespace KaMusic.Core.Playback;
 
 /// <summary>
-///     纯无 UI 播放队列状态机（零 AvaloniaList 依赖，供纯核心引擎、CLI 与单测直接使用）。
+///     播放队列状态机，支持窗口截取、随机与单曲循环模式切换。
 /// </summary>
 public sealed class PlaybackQueue
 {

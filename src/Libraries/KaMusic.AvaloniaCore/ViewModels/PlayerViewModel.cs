@@ -23,19 +23,14 @@ namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDisposable
 {
-    private const int MaxConsecutiveFailures = 5;
+    private const int MaxConsecutiveFailures = PlaybackEngine.MaxConsecutiveFailures;
     private const float VolumeStep = 0.05f;
     private static readonly string[] PlaybackSpeedOptionLabels = ["0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x"];
-    private const double AnalysisWindowSec = 15.0;
-    private const double FallbackMixDurationSec = 6.8;
-    private const double FallbackMixEntrySec = 4.6;
-    private const double PreloadWindowSec = 18.0;
     private TimeSpan SeamlessVisualSwitchDelay => PreserveOutro
         ? TimeSpan.FromMilliseconds(175)
         : TimeSpan.FromSeconds(2);
-    private const int TailTelemetryCapacity = 320;
-    private static readonly TimeSpan LocalAudioLoadTimeout = TimeSpan.FromSeconds(12);
-    private static readonly TimeSpan RemoteAudioLoadTimeout = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan LocalAudioLoadTimeout = SeamlessTransitionController<SongItem>.DefaultLocalLoadTimeout;
+    private static readonly TimeSpan RemoteAudioLoadTimeout = SeamlessTransitionController<SongItem>.DefaultRemoteLoadTimeout;
     private readonly PlaybackAudioEffectsService _audioEffectsService;
     private readonly FavoritePlaylistService _favoriteService;
     private readonly PlaybackHistoryService _historyService;
@@ -50,6 +45,10 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private readonly PlaybackVisualizerService _visualizerService;
 
     private readonly PlaybackGuard _playbackGuard = new();
+    private readonly PlaybackWatchdog _watchdog = new();
+    private readonly RemoteSourceRecoveryState _remoteRecovery = new();
+    private readonly SeekScheduler _seekScheduler;
+    private readonly SeamlessTransitionController<SongItem> _transitionController;
     private readonly DualTrackAudioPlayer _player;
     private bool _isAppInBackground;
     private bool _isScreenInteractive = true;
@@ -60,12 +59,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private readonly SemaphoreSlim _playSongLock = new(1, 1);
 
     private readonly PlaybackQueueManager _queueManager;
-    private readonly List<PlaybackTelemetryPoint> _tailTelemetry = [];
     private readonly IKugouToastManager _toastManager;
-    private readonly ITransitionAnalysisService _transitionAnalysisService;
-    private TransitionProfile? _activeTransitionProfile;
-    private string? _analysisFailureSongKey;
-    private bool _autoTransitionStarted;
     private CancellationTokenSource? _delayedVisualSwitchCancellation;
     [ObservableProperty]
     public partial SongItem? DisplayedPlayingSong { get; set; }
@@ -75,6 +69,9 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
 
     private int _consecutiveFailures;
     private bool _isRestoringCachedQueue;
+
+    internal PlaybackWatchdog Watchdog => _watchdog;
+    internal RemoteSourceRecoveryState RemoteRecovery => _remoteRecovery;
 
     [ObservableProperty]
     public partial LyricLineViewModel? CurrentLyricLine { get; set; }
@@ -93,18 +90,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     public partial double CurrentPositionSeconds { get; set; }
 
     private int _disposeState;
-    private readonly object _seekGate = new();
-    private TimeSpan? _pendingSeekTarget;
-    private int _pendingSeekPlayVersion;
-    private long _seekSequence;
-    private bool _isSeekWorkerRunning;
     private bool _suppressSeekOnPositionChange;
-    private double _watchdogLastPositionSeconds = -1;
-    private long _watchdogStalledSinceTick;
-    private long _watchdogStoppedSinceTick;
-    private int _watchdogRecoveryAttempts;
     private int _isWatchdogRecovering;
-    private bool _isAnalyzingTransition;
     [ObservableProperty]
     public partial bool IsBuffering { get; set; }
 
@@ -120,7 +107,6 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     [ObservableProperty]
     public partial bool IsPlayingAudio { get; set; }
 
-    private SongItem? _preparingNextSong;
     [ObservableProperty]
     public partial bool IsSeamlessTransitionEnabled { get; set; }
 
@@ -167,17 +153,10 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
             MusicVolume = _memorizedVolume;
     }
 
-    private TransitionProfile? _pendingTransitionProfile;
-    private SongItem? _pendingTransitionSong;
     [ObservableProperty]
     public partial string? PreparedNextCover { get; set; }
 
     private int _playRequestVersion;
-    private bool _preparedNextIsLocal;
-    private SongItem? _preparedNextSong;
-    private string? _preparedNextSource;
-    private PreparedTrack? _preparedNextTrack;
-    private string? _prepareFailureSongKey;
     [ObservableProperty]
     public partial string PlaybackSpeedSelection { get; set; } = "1x";
     [ObservableProperty]
@@ -186,7 +165,6 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     [ObservableProperty]
     public partial double TotalDurationSeconds { get; set; }
 
-    private CancellationTokenSource? _transitionWorkCancellation;
     private bool _isSyncingPlaybackSpeedSelection;
 
     public PlayerViewModel(
@@ -210,12 +188,24 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         _queueCacheService = queueCacheService;
         _audioEffectsService = audioEffectsService;
         _visualizerService = visualizerService;
-        _transitionAnalysisService = transitionAnalysisService;
         _playbackSourceRecoveryService = playbackSourceRecoveryService;
         _playbackCoordinator = playbackCoordinator;
         _systemMediaSessionService = systemMediaSessionService;
 
         _player = playbackCoordinator.Player;
+        _seekScheduler = new SeekScheduler(
+            target => _player.SetPosition(target),
+            () => Volatile.Read(ref _playRequestVersion),
+            _logger);
+        _transitionController = new SeamlessTransitionController<SongItem>(
+            () => _playbackCoordinator,
+            _audioEffectsService.Controller,
+            transitionAnalysisService,
+            static song => song.ToTrack(),
+            (song, ct) => ResolvePlaybackSourceAsync(song, ct),
+            GetAudioLoadTimeout,
+            _logger);
+        _transitionController.PreparedNextChanged += OnPreparedNextSongChanged;
         _player.PlaybackEnded += OnPlaybackEnded;
         MusicQuality = SettingsManager.Settings.MusicQuality;
         PlaybackSpeed = Math.Clamp(SettingsManager.Settings.PlaybackSpeed, 0.5f, 2.0f);
@@ -285,9 +275,10 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         CancelAndDisposeLoadCancellation();
         CancelAndDisposeLyricsLoadCancellation();
         CancelAndDisposeDelayedVisualSwitchCancellation();
-        CancelAndDisposeTransitionCancellation();
+        _transitionController.PreparedNextChanged -= OnPreparedNextSongChanged;
+        _transitionController.Dispose();
         CancelAndDisposeQueueCacheSaveCancellation();
-        ClearPendingSeeks();
+        _seekScheduler.Dispose();
         ClearPersonalFmSession();
         _playbackTimer.Stop();
         _playbackTimer.Tick -= OnPlaybackTimerTick;
@@ -557,22 +548,6 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     {
         _isDelayingVisualSwitch = false;
         var cts = Interlocked.Exchange(ref _delayedVisualSwitchCancellation, null);
-        if (cts == null) return;
-
-        try
-        {
-            cts.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-        }
-
-        cts.Dispose();
-    }
-
-    private void CancelAndDisposeTransitionCancellation()
-    {
-        var cts = Interlocked.Exchange(ref _transitionWorkCancellation, null);
         if (cts == null) return;
 
         try

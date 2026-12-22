@@ -12,7 +12,7 @@ using ZLinq;
 namespace KaMusic.Core.Lyrics;
 
 /// <summary>
-///     纯无 UI 歌词加载、解析、缓存与本地内嵌读写仓储，供桌面端、移动端与 CLI 共享。
+///     歌词加载、解析、缓存与本地内嵌读写仓储。
 /// </summary>
 public sealed class LyricRepository(
     LyricClient lyricClient,

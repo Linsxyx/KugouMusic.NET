@@ -1,7 +1,7 @@
 namespace KaMusic.Core.Contracts;
 
 /// <summary>
-///     音频内嵌封面伪 URI 工具（零 UI 依赖，跨桌面/移动端/CLI 统一使用）。
+///     音频内嵌封面伪 URI 工具。
 /// </summary>
 public static class EmbeddedCoverUri
 {

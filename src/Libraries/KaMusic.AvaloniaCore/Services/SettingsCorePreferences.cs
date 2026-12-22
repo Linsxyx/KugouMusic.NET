@@ -6,7 +6,7 @@ using KugouAvaloniaPlayer.Models;
 namespace KugouAvaloniaPlayer.Services;
 
 /// <summary>
-///     将 Avalonia 的静态 <see cref="SettingsManager" /> 适配为纯核心偏好契约 <see cref="ICorePreferences" />。
+///     将 Avalonia 的静态 <see cref="SettingsManager" /> 适配为 <see cref="ICorePreferences" />。
 /// </summary>
 public sealed class SettingsCorePreferences : ICorePreferences
 {

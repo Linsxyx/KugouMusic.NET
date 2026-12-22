@@ -15,6 +15,7 @@ using KuGou.Net.Protocol.Session;
 using KuGou.Net.Protocol.Transport;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using SimpleAudio;
 
 namespace KaMusic.Core;
 
@@ -33,16 +34,18 @@ public sealed class KaMusicRuntimeOptions
     public ILoggerFactory? LoggerFactory { get; init; }
     public string? ClientName { get; init; }
     public IPlaybackCoordinator? PlaybackCoordinator { get; init; }
+    public ITransitionAnalysisService? TransitionAnalysisService { get; init; }
 }
 
 /// <summary>
-///     KaMusic 零 UI 纯核心统一运行时门面：一次性组合存储、酷狗 SDK、歌词、日推、本地媒体库、收藏、历史与私人 FM，
+///     KaMusic 核心运行时门面：组合存储、酷狗 SDK、歌词、日推、本地媒体库、收藏、历史、私人 FM 与播放引擎，
 ///     消除多端宿主 DI 根中重复的底层服务装配样板代码。
 /// </summary>
 public sealed class KaMusicRuntime : IDisposable
 {
     private readonly HttpClient? _ownedKugouHttpClient;
     private readonly Lazy<IPlaybackCoordinator> _playbackCoordinator;
+    private readonly Lazy<PlaybackEngine> _playbackEngine;
     private readonly bool _ownsPlaybackCoordinator;
     private int _disposed;
 
@@ -170,6 +173,15 @@ public sealed class KaMusicRuntime : IDisposable
                 new PlaybackCoordinator(loggerFactory.CreateLogger<PlaybackCoordinator>()));
             _ownsPlaybackCoordinator = true;
         }
+
+        _playbackEngine = new Lazy<PlaybackEngine>(() => new PlaybackEngine(
+            PlaybackCoordinator,
+            TrackSourceRecovery,
+            QueueCacheStore,
+            PlaybackHistory,
+            PersonalFm,
+            options.TransitionAnalysisService,
+            logger: loggerFactory.CreateLogger<PlaybackEngine>()));
     }
 
     public CoreStorageContext Storage { get; }
@@ -200,12 +212,15 @@ public sealed class KaMusicRuntime : IDisposable
     public ITrackSourceRecoveryService TrackSourceRecovery { get; }
     public PlaybackQueueCacheStore QueueCacheStore { get; }
     public IPlaybackCoordinator PlaybackCoordinator => _playbackCoordinator.Value;
+    public PlaybackEngine PlaybackEngine => _playbackEngine.Value;
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
+        if (_playbackEngine.IsValueCreated)
+            _playbackEngine.Value.Dispose();
         if (_ownsPlaybackCoordinator && _playbackCoordinator.IsValueCreated)
             _playbackCoordinator.Value.Dispose();
         PersonalFm.Dispose();
