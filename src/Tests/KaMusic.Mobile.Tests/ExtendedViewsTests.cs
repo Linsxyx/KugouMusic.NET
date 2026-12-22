@@ -28,6 +28,7 @@ using Vela.Avalonia.Controls;
 using Vela.Avalonia.Tokens;
 using Xunit;
 using KaMusic.Core.Library;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile.Tests;
 

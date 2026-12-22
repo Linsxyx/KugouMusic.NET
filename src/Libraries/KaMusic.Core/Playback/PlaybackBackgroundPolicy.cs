@@ -1,6 +1,4 @@
-using System;
-
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Playback;
 
 public enum MemoryTrimSeverity
 {
@@ -16,8 +14,7 @@ public readonly record struct PlaybackTickPolicy(
     bool SyncLyrics);
 
 /// <summary>
-/// Resolves playback timer cadence and UI/visualizer work from foreground, screen, floating-lyric,
-/// and seamless-transition state.
+///     根据前后台状态、亮屏、悬浮歌词与无缝过渡窗口计算播放心跳周期与降载策略。
 /// </summary>
 public static class PlaybackBackgroundPolicy
 {

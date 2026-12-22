@@ -9,6 +9,7 @@ using KuGou.Net.Abstractions;
 using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
 using SimpleAudio;
+using KaMusic.Core.Playback;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

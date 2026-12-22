@@ -8,6 +8,7 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging;
 using Xunit;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile.Tests;
 

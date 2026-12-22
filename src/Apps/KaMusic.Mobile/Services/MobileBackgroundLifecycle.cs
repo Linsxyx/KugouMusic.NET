@@ -3,6 +3,7 @@ using AvaloniaSilkEffects;
 using KaMusic.Mobile.Controls.Player;
 using KugouAvaloniaPlayer.Services;
 using Vela.Avalonia.Motion;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile.Services;
 

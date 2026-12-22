@@ -17,6 +17,7 @@ using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using Microsoft.Extensions.Logging;
 using SimpleAudio;
 using KaMusic.Core.History;
+using KaMusic.Core.Playback;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

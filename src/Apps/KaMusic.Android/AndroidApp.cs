@@ -9,6 +9,7 @@ using KaMusic.Android.Services;
 using KaMusic.Mobile;
 using KaMusic.Mobile.Views;
 using KugouAvaloniaPlayer.Services;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Android;
 

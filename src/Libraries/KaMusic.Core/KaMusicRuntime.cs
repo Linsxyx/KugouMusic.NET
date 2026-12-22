@@ -5,6 +5,7 @@ using KaMusic.Core.Favorites;
 using KaMusic.Core.History;
 using KaMusic.Core.Library;
 using KaMusic.Core.Lyrics;
+using KaMusic.Core.Playback;
 using KaMusic.Core.Radio;
 using KaMusic.Core.Recommendations;
 using KaMusic.Core.Storage;
@@ -31,6 +32,7 @@ public sealed class KaMusicRuntimeOptions
     public IKgTransport? Transport { get; init; }
     public ILoggerFactory? LoggerFactory { get; init; }
     public string? ClientName { get; init; }
+    public IPlaybackCoordinator? PlaybackCoordinator { get; init; }
 }
 
 /// <summary>
@@ -40,6 +42,8 @@ public sealed class KaMusicRuntimeOptions
 public sealed class KaMusicRuntime : IDisposable
 {
     private readonly HttpClient? _ownedKugouHttpClient;
+    private readonly Lazy<IPlaybackCoordinator> _playbackCoordinator;
+    private readonly bool _ownsPlaybackCoordinator;
     private int _disposed;
 
     public KaMusicRuntime(KaMusicRuntimeOptions? options = null)
@@ -138,6 +142,34 @@ public sealed class KaMusicRuntime : IDisposable
             KuGou.Recommend,
             LocalDailyRecommend,
             loggerFactory.CreateLogger<PersonalFmEngine>());
+
+        TrackSourceResolver = new TrackSourceResolver(
+            KuGou.Song,
+            KuGou.User,
+            SessionManager,
+            Jellyfin,
+            loggerFactory.CreateLogger<TrackSourceResolver>());
+        TrackSourceRecovery = new TrackSourceRecoveryService(
+            TrackSourceResolver,
+            SessionManager,
+            KuGou.Login,
+            VipEntitlement,
+            loggerFactory.CreateLogger<TrackSourceRecoveryService>());
+        QueueCacheStore = new PlaybackQueueCacheStore(
+            KvStore,
+            loggerFactory.CreateLogger<PlaybackQueueCacheStore>());
+
+        if (options.PlaybackCoordinator is not null)
+        {
+            _playbackCoordinator = new Lazy<IPlaybackCoordinator>(() => options.PlaybackCoordinator);
+            _ownsPlaybackCoordinator = false;
+        }
+        else
+        {
+            _playbackCoordinator = new Lazy<IPlaybackCoordinator>(() =>
+                new PlaybackCoordinator(loggerFactory.CreateLogger<PlaybackCoordinator>()));
+            _ownsPlaybackCoordinator = true;
+        }
     }
 
     public CoreStorageContext Storage { get; }
@@ -164,12 +196,18 @@ public sealed class KaMusicRuntime : IDisposable
     public CloudListeningSyncService CloudListeningSync { get; }
     public PlaybackHistoryService PlaybackHistory { get; }
     public PersonalFmEngine PersonalFm { get; }
+    public ITrackSourceResolver TrackSourceResolver { get; }
+    public ITrackSourceRecoveryService TrackSourceRecovery { get; }
+    public PlaybackQueueCacheStore QueueCacheStore { get; }
+    public IPlaybackCoordinator PlaybackCoordinator => _playbackCoordinator.Value;
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
 
+        if (_ownsPlaybackCoordinator && _playbackCoordinator.IsValueCreated)
+            _playbackCoordinator.Value.Dispose();
         PersonalFm.Dispose();
         PlaybackHistory.Dispose();
         CloudListeningSync.Dispose();

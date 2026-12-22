@@ -1,31 +1,37 @@
-using System;
-using System.IO;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
 using KaMusic.Core.Contracts;
+using KaMusic.Core.Storage;
 
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Playback;
 
-/// <summary>Seekable fallback for providers that only expose a pipe. The budget includes in-progress writes.</summary>
+/// <summary>
+///     为不支持 Seek 的内容 URI 管道提供带容量预算的临时文件缓存（绑定 <see cref="CoreStorageContext" />）。
+/// </summary>
 public static class ContentStreamCache
 {
     public const long MaxBytes = 128L * 1024 * 1024;
     private static readonly Lock Gate = new();
-    public static string DirectoryPath => Path.Combine(AppStoragePaths.CacheDirectory, "content-temp");
 
-    public static FileStream Open(string uri, LocalMediaInfo info, Func<Stream> openSource)
+    public static string DirectoryPath => Path.Combine(CoreStorageContext.Default.CacheDirectory, "content-temp");
+
+    public static FileStream Open(string uri, LocalMediaInfo info, Func<Stream> openSource) =>
+        Open(DirectoryPath, uri, info, openSource);
+
+    public static FileStream Open(
+        string cacheDirectory,
+        string uri,
+        LocalMediaInfo info,
+        Func<Stream> openSource)
     {
         if (info.Size > MaxBytes)
             throw new IOException("音频文档不支持定位且超过 128 MB 的临时缓存上限。");
 
         lock (Gate)
         {
-            var directory = Directory.CreateDirectory(DirectoryPath);
+            var directory = Directory.CreateDirectory(cacheDirectory);
             var key = $"{uri}|{info.Size}|{info.LastWriteTimeUtc.Ticks}";
             var path = Path.Combine(directory.FullName, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key))));
-            // Sources without a reliable version must be reopened, even if their URI was reused.
             if (info.LastWriteTimeUtc > DateTime.UnixEpoch && info.Size > 0 && File.Exists(path) &&
                 new FileInfo(path).Length == info.Size)
             {
@@ -54,12 +60,15 @@ public static class ContentStreamCache
                             used -= victim.Length;
                             victim.Delete();
                         }
+
                         output.Write(buffer, 0, read);
                         used += read;
                     }
+
                     if (info.Size > 0 && output.Length != info.Size)
                         throw new IOException("音频文档长度不匹配。");
                 }
+
                 File.Move(temp, path, overwrite: true);
                 return OpenCached(path);
             }

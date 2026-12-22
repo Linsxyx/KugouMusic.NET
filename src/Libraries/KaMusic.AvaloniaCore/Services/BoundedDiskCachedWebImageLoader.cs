@@ -14,6 +14,7 @@ using KaMusic.Core.Contracts;
 using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.Models;
 using SkiaSharp;
+using KaMusic.Core.Playback;
 
 namespace KugouAvaloniaPlayer.Services;
 

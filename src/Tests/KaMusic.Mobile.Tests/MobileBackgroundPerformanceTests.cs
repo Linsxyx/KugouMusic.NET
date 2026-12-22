@@ -20,6 +20,7 @@ using KugouAvaloniaPlayer.Views.NowPlayingThemes;
 using Vela.Avalonia.Controls;
 using Vela.Avalonia.Motion;
 using Xunit;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile.Tests;
 

@@ -8,6 +8,7 @@ using KaMusic.Core.Contracts;
 using KaMusic.Core.Lyrics;
 using Track = ATL.Track;
 using KaMusic.Core.Library;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Tests;
 

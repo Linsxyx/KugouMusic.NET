@@ -8,6 +8,7 @@ using KaMusic.Mobile;
 using KaMusic.Mobile.Views;
 using KugouAvaloniaPlayer.Services;
 using UIKit;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.iOS;
 

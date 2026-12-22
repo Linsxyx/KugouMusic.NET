@@ -10,6 +10,7 @@ using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views.Player;
 using KugouAvaloniaPlayer.Services;
 using Vela.Avalonia.Controls;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile.Views;
 

@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KaMusic.Core.Radio;
+using KaMusic.Core.Playback;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

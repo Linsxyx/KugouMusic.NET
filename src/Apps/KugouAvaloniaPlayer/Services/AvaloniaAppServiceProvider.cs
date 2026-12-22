@@ -7,6 +7,7 @@ using KaMusic.Core.Contracts;
 using KaMusic.Core.Favorites;
 using KaMusic.Core.History;
 using KaMusic.Core.Library;
+using KaMusic.Core.Playback;
 using KaMusic.Core.Radio;
 using KaMusic.Core.Recommendations;
 using KaMusic.Core.Storage;
@@ -82,6 +83,9 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<CloudListeningSyncService>().As(Singleton).To((KaMusicRuntime rt, IMessenger messenger) =>
             rt.CloudListeningSync.AttachAuthStateMessenger(messenger))
         .Bind<PlaybackHistoryService>().To((KaMusicRuntime rt) => rt.PlaybackHistory)
+        .Bind<ITrackSourceRecoveryService>().To((KaMusicRuntime rt) => rt.TrackSourceRecovery)
+        .Bind<PlaybackQueueCacheStore>().To((KaMusicRuntime rt) => rt.QueueCacheStore)
+        .Bind<IPlaybackCoordinator>().To((KaMusicRuntime rt) => rt.PlaybackCoordinator)
         .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
             LyricsService.CreateWithRepository(rt.Lyrics, logger))
 
@@ -127,9 +131,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
         .Bind<PlaybackAudioEffectsService>().As(Singleton).To<PlaybackAudioEffectsService>()
         .Bind<PlaybackVisualizerService>().As(Singleton).To<PlaybackVisualizerService>()
-        .Bind<IPlaybackSourceResolver>().As(Singleton).To<PlaybackSourceResolver>()
         .Bind<IPlaybackSourceRecoveryService>().As(Singleton).To<PlaybackSourceRecoveryService>()
-        .Bind<IPlaybackCoordinator>().As(Singleton).To<PlaybackCoordinator>()
         .Bind<ITransitionAnalysisService>().As(Singleton).To<ManagedBassTransitionAnalysisService>()
         .Bind<PlayerViewModel>().As(Singleton).To<PlayerViewModel>()
         .Bind<IPlaybackCommands>().To((PlayerViewModel playerViewModel) => playerViewModel)

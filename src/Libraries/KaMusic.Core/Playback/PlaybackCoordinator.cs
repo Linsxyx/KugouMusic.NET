@@ -1,26 +1,37 @@
-using System;
-using System.IO;
-using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
 using KuGou.Net.Infrastructure.Http;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using SimpleAudio;
 
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Playback;
 
 public interface IPlaybackCoordinator : IDisposable
 {
     DualTrackAudioPlayer Player { get; }
-    Task<bool> LoadAsync(string source, string songName, float normalizationGain, TimeSpan timeout,
+
+    Task<bool> LoadAsync(
+        string source,
+        string songName,
+        float normalizationGain,
+        TimeSpan timeout,
         CancellationToken cancellationToken);
-    Task<bool> PrepareNextAsync(string source, string songName, float normalizationGain, TimeSpan timeout,
+
+    Task<bool> PrepareNextAsync(
+        string source,
+        string songName,
+        float normalizationGain,
+        TimeSpan timeout,
         CancellationToken cancellationToken);
+
     void InvalidatePendingLoads();
 }
 
-public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator> logger) : IPlaybackCoordinator
+/// <summary>
+///     串行化音频流加载与预加载协调器：防并发切歌竞争、渐进式缓存失败自动回退 BASS 直连、超时保护。
+/// </summary>
+public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator>? logger = null) : IPlaybackCoordinator
 {
+    private readonly ILogger<PlaybackCoordinator> _logger = logger ?? NullLogger<PlaybackCoordinator>.Instance;
     private readonly SemaphoreSlim _streamLoadGate = new(1, 1);
     private readonly HttpClient _remoteAudioClient = CreateRemoteAudioClient();
     private int _streamLoadOperationVersion;
@@ -38,37 +49,21 @@ public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator> logger) : I
 
     public DualTrackAudioPlayer Player { get; } = new();
 
-    public async Task<bool> LoadAsync(
+    public Task<bool> LoadAsync(
         string source,
         string songName,
         float normalizationGain,
         TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        return await RunLoadAsync(
-            source,
-            songName,
-            normalizationGain,
-            timeout,
-            prepareOnly: false,
-            cancellationToken);
-    }
+        CancellationToken cancellationToken) =>
+        RunLoadAsync(source, songName, normalizationGain, timeout, prepareOnly: false, cancellationToken);
 
-    public async Task<bool> PrepareNextAsync(
+    public Task<bool> PrepareNextAsync(
         string source,
         string songName,
         float normalizationGain,
         TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        return await RunLoadAsync(
-            source,
-            songName,
-            normalizationGain,
-            timeout,
-            prepareOnly: true,
-            cancellationToken);
-    }
+        CancellationToken cancellationToken) =>
+        RunLoadAsync(source, songName, normalizationGain, timeout, prepareOnly: true, cancellationToken);
 
     private async Task<bool> RunLoadAsync(
         string source,
@@ -122,9 +117,11 @@ public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator> logger) : I
             if (completed != loadTask)
             {
                 operationCts.Cancel();
-                if (cancellationToken.IsCancellationRequested) return false;
+                if (cancellationToken.IsCancellationRequested)
+                    return false;
+
                 InvalidatePendingLoads();
-                logger.LogWarning(
+                _logger.LogWarning(
                     prepareOnly ? "预加载歌曲超时: {SongName}, timeout={Timeout}s" : "加载歌曲超时: {SongName}, timeout={Timeout}s",
                     songName,
                     timeout.TotalSeconds);
@@ -151,9 +148,11 @@ public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator> logger) : I
         CancellationToken cancellationToken)
     {
         if (!IsHttpUrl(source))
+        {
             return prepareOnly
                 ? Player.PrepareNext(source, normalizationGain)
                 : Player.Load(source, normalizationGain);
+        }
 
         try
         {
@@ -165,11 +164,9 @@ public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator> logger) : I
                 ? Player.PrepareNext(playbackSource, normalizationGain)
                 : Player.Load(playbackSource, normalizationGain);
             if (loaded)
-            {
                 return true;
-            }
 
-            logger.LogWarning(
+            _logger.LogWarning(
                 ".NET 渐进式音频流无法交给 BASS，回退 BASS 直连: {Source}, Detail={Detail}",
                 source,
                 Player.LastErrorDetail);
@@ -180,7 +177,7 @@ public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator> logger) : I
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException)
         {
-            logger.LogWarning(ex, ".NET 渐进式音频流建立失败，回退 BASS 直连: {Source}", source);
+            _logger.LogWarning(ex, ".NET 渐进式音频流建立失败，回退 BASS 直连: {Source}", source);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -189,16 +186,11 @@ public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator> logger) : I
             : Player.Load(source, normalizationGain);
     }
 
-    private static bool IsHttpUrl(string source)
-    {
-        return Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
-               (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-    }
+    private static bool IsHttpUrl(string source) =>
+        Uri.TryCreate(source, UriKind.Absolute, out var uri) &&
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
 
-    public void InvalidatePendingLoads()
-    {
-        Interlocked.Increment(ref _streamLoadOperationVersion);
-    }
+    public void InvalidatePendingLoads() => Interlocked.Increment(ref _streamLoadOperationVersion);
 
     public void Dispose()
     {

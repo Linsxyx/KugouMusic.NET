@@ -1,0 +1,386 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json;
+using KaMusic.Core.Auth;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Library;
+using KaMusic.Core.Playback;
+using KaMusic.Core.Storage;
+using KuGou.Net.Abstractions;
+using KuGou.Net.Clients;
+using KuGou.Net.Infrastructure.Http;
+using KuGou.Net.Protocol.Session;
+using KuGou.Net.Protocol.Transport;
+using SimpleAudio;
+
+namespace KaMusic.Tests;
+
+/// <summary>
+///     Phase 4A-1 纯无 UI 播放核心原语确定性并发单测（不触碰 BASS，不依赖 UI 线程与静态路径）。
+/// </summary>
+public sealed class KaMusicPlaybackCoreTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"kamusic-playback-{Guid.NewGuid():N}");
+
+    public KaMusicPlaybackCoreTests()
+    {
+        Directory.CreateDirectory(_root);
+    }
+
+    [Fact]
+    public void PlaybackQueueHandlesWindowShuffleRepeatAndReorder()
+    {
+        var tracks = Enumerable.Range(1, 20)
+            .Select(i => new Track { Hash = $"H{i:D2}", Name = $"Song {i}", Singer = "Artist" })
+            .ToList();
+
+        var queue = new PlaybackQueue(new Random(42), maxQueueSize: 5);
+        var current = tracks[10]; // H11
+        queue.Setup(current, tracks);
+
+        Assert.Equal(5, queue.Count);
+        Assert.Contains(queue.Items, t => t.Hash == "H11");
+        Assert.Equal("H12", queue.GetNext(current)?.Hash);
+        Assert.Equal("H10", queue.GetPrevious(current)?.Hash);
+
+        Assert.True(queue.ToggleShuffle(current));
+        Assert.Equal("H11", queue.Items[0].Hash);
+        Assert.False(queue.IsRepeatOneMode);
+
+        Assert.True(queue.ToggleRepeatOne(current));
+        Assert.False(queue.IsShuffleMode);
+        Assert.Equal("H09", queue.Items[0].Hash);
+
+        var inserted = new Track { Hash = "NEXT", Name = "Inserted" };
+        queue.AddToNext(inserted, current);
+        Assert.Equal("NEXT", queue.GetNext(current)?.Hash);
+
+        Assert.True(queue.Move(0, 2));
+        Assert.True(queue.Remove(inserted));
+        Assert.DoesNotContain(queue.Items, t => t.Hash == "NEXT");
+    }
+
+    [Fact]
+    public void PlaybackQueueCacheStoreIsolatesInstancesAndPreservesTrackKeys()
+    {
+        var storageA = new CoreStorageContext(Path.Combine(_root, "q-a", "data"), Path.Combine(_root, "q-a", "cache"));
+        var storageB = new CoreStorageContext(Path.Combine(_root, "q-b", "data"), Path.Combine(_root, "q-b", "cache"));
+        try
+        {
+            var storeA = new PlaybackQueueCacheStore(new SqliteKvStore(storageA));
+            var storeB = new PlaybackQueueCacheStore(new SqliteKvStore(storageB));
+
+            var t1 = new Track { Hash = "AAA", Name = "Track A", Singer = "Singer A", PlaybackSource = TrackPlaybackSource.UserCloud };
+            var t2 = new Track { LocalFilePath = "jellyfin://fp/item-1", Name = "JF Track", LocalSourceType = LocalMusicLibraryService.SourceTypeJellyfin };
+            storeA.Save([t1, t2], t2);
+
+            Assert.Null(storeB.Load());
+            var restored = storeA.Load();
+            Assert.NotNull(restored);
+            Assert.Equal("local:jellyfin://fp/item-1", restored!.CurrentTrackKey);
+            Assert.Equal(2, restored.Tracks.Count);
+            Assert.Equal(TrackPlaybackSource.UserCloud, restored.Tracks[0].PlaybackSource);
+
+            storeA.Save([], null);
+            Assert.Null(storeA.Load());
+        }
+        finally
+        {
+            storageA.CloseAllPools();
+            storageB.CloseAllPools();
+        }
+    }
+
+    [Fact]
+    public async Task TrackSourceResolverDowngradesQualityAndRecoveryRespectsCooldown()
+    {
+        var transport = new StubPlaybackTransport();
+        var session = new KgSessionManager(new CookieContainer());
+        session.Session.UserId = "42";
+        session.Session.Token = "valid-token";
+
+        var resolver = new TrackSourceResolver(
+            new SongClient(transport, session),
+            new UserClient(transport, session),
+            session,
+            new JellyfinClient(new StubHttpClientFactory(), NullCorePreferences.Instance));
+
+        var track = new Track { Hash = "HASH_Q", Name = "HiRes Song", AlbumId = "ALB1" };
+        var resolved = await resolver.ResolveAsync(track, AudioQuality.Lossless, CancellationToken.None);
+
+        Assert.True(resolved.Success);
+        Assert.Equal("https://cdn.example.com/320.mp3", resolved.Source);
+        Assert.Equal(PlaybackSourceOrigin.KugouCatalog, resolved.Origin);
+        Assert.Equal(778899L, resolved.ResolvedAlbumAudioId);
+        // 确认纯核心不会原地修改入参
+        Assert.Equal(0L, track.AlbumAudioId);
+        Assert.Equal(AudioQuality.High, transport.LastRequestedQuality);
+
+        // 测试带冷却期时钟的恢复服务
+        var now = new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        var fakeResolver = new FlakyTrackSourceResolver();
+        var fakeVip = new StubVipEntitlementService();
+        var recovery = new TrackSourceRecoveryService(
+            fakeResolver,
+            session,
+            new LoginClient(transport, session),
+            fakeVip,
+            utcNow: () => now);
+
+        var firstRecovered = await recovery.ResolveWithRecoveryAsync(track, AudioQuality.High, CancellationToken.None);
+        Assert.True(firstRecovered.Success);
+        Assert.Equal(1, transport.RefreshCount);
+        Assert.Equal(1, fakeVip.CallCount);
+
+        // 冷却期内（+30s）再次失败：复用上次恢复结果不再重复刷 Token
+        now = now.AddSeconds(30);
+        fakeResolver.FailNextOnce = true;
+        var secondRecovered = await recovery.ResolveWithRecoveryAsync(track, AudioQuality.High, CancellationToken.None);
+        Assert.True(secondRecovered.Success);
+        Assert.Equal(1, transport.RefreshCount);
+
+        // 超过冷却期（+61s）：重新执行一次刷新
+        now = now.AddSeconds(61);
+        fakeResolver.FailNextOnce = true;
+        var thirdRecovered = await recovery.ResolveWithRecoveryAsync(track, AudioQuality.High, CancellationToken.None);
+        Assert.True(thirdRecovered.Success);
+        Assert.Equal(2, transport.RefreshCount);
+    }
+
+    [Fact]
+    public void PlaybackWatchdogTriggersRecoveryAndPauseDeterministically()
+    {
+        long tick = 10_000;
+        var watchdog = new PlaybackWatchdog(
+            tickCount64: () => tick,
+            stallThresholdMs: 6000,
+            stoppedThresholdMs: 1500,
+            maxRecoveryAttempts: 2);
+
+        // 1. 进度停滞检测
+        Assert.Equal(WatchdogDecision.None, watchdog.EvaluateProgressStall(12.0, true, false, false));
+        Assert.Equal(WatchdogDecision.None, watchdog.EvaluateProgressStall(12.0, true, false, false));
+        tick += 5999;
+        Assert.Equal(WatchdogDecision.None, watchdog.EvaluateProgressStall(12.0, true, false, false));
+        tick += 1;
+        Assert.Equal(WatchdogDecision.TriggerRecovery, watchdog.EvaluateProgressStall(12.0, true, false, false));
+        Assert.Equal(1, watchdog.RecoveryAttempts);
+
+        // 进度前进后立即清空停滞与重试计数
+        Assert.Equal(WatchdogDecision.None, watchdog.EvaluateProgressStall(12.5, true, false, false));
+        Assert.Equal(0, watchdog.RecoveryAttempts);
+
+        // 2. 意外停止达到上限后要求暂停
+        Assert.Equal(WatchdogDecision.None, watchdog.EvaluateStoppedWhilePlaying(true, false));
+        tick += 1500;
+        Assert.Equal(WatchdogDecision.TriggerRecovery, watchdog.EvaluateStoppedWhilePlaying(true, false));
+        tick += 1500;
+        Assert.Equal(WatchdogDecision.TriggerRecovery, watchdog.EvaluateStoppedWhilePlaying(true, false));
+        tick += 1500;
+        Assert.Equal(WatchdogDecision.PauseStopped, watchdog.EvaluateStoppedWhilePlaying(true, false));
+
+        // 3. Reset 递增版本并清零所有标记
+        var versionBefore = watchdog.Version;
+        watchdog.Reset();
+        Assert.Equal(versionBefore + 1, watchdog.Version);
+        Assert.Equal(0, watchdog.RecoveryAttempts);
+        Assert.Equal(-1, watchdog.LastPositionSeconds);
+    }
+
+    [Fact]
+    public async Task SeekSchedulerCoalescesBurstRequestsAndDropsStaleVersions()
+    {
+        var applied = new ConcurrentQueue<TimeSpan>();
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var playVersion = 1;
+        var callIndex = 0;
+
+        var scheduler = new SeekScheduler(
+            target =>
+            {
+                if (Interlocked.Increment(ref callIndex) == 1)
+                {
+                    firstEntered.TrySetResult();
+                    releaseFirst.Task.GetAwaiter().GetResult();
+                }
+
+                applied.Enqueue(target);
+            },
+            () => Volatile.Read(ref playVersion));
+
+        scheduler.Schedule(TimeSpan.FromSeconds(10));
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        // 连续突发 Seek：中间值 20s / 30s 应被合并，最终只执行最新目标 45s
+        scheduler.Schedule(TimeSpan.FromSeconds(20));
+        scheduler.Schedule(TimeSpan.FromSeconds(30));
+        scheduler.Schedule(TimeSpan.FromSeconds(45));
+        releaseFirst.SetResult();
+
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (scheduler.HasPending && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+
+        Assert.Equal([TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(45)], applied.ToArray());
+
+        // 切歌版本号推进后，新旧版本不匹配的挂起 Seek 会被安全丢弃
+        var blockEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseBlock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var versionedApplied = new ConcurrentQueue<TimeSpan>();
+        var versionedCallIndex = 0;
+        var versionedScheduler = new SeekScheduler(
+            target =>
+            {
+                if (Interlocked.Increment(ref versionedCallIndex) == 1)
+                {
+                    blockEntered.TrySetResult();
+                    releaseBlock.Task.GetAwaiter().GetResult();
+                }
+
+                versionedApplied.Enqueue(target);
+            },
+            () => Volatile.Read(ref playVersion));
+
+        versionedScheduler.Schedule(TimeSpan.FromSeconds(5));
+        await blockEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        // 排队一个旧版本的后续 Seek，随即切歌推进 playVersion
+        versionedScheduler.Schedule(TimeSpan.FromSeconds(99));
+        Interlocked.Increment(ref playVersion);
+        releaseBlock.SetResult();
+
+        var versionDeadline = DateTime.UtcNow.AddSeconds(5);
+        while (versionedScheduler.HasPending && DateTime.UtcNow < versionDeadline)
+            await Task.Delay(10);
+
+        Assert.False(versionedScheduler.HasPending);
+        Assert.Equal([TimeSpan.FromSeconds(5)], versionedApplied.ToArray());
+        versionedScheduler.Dispose();
+    }
+
+    [Fact]
+    public void TailTelemetryAndTransitionPlannerComputeExpectedProfiles()
+    {
+        var buffer = new TailTelemetryBuffer();
+        buffer.Capture(new AudioAnalysisSnapshot { PositionSeconds = 170, DurationSeconds = 180, Rms = 0.25f, Brightness = 0.5f });
+        buffer.Capture(new AudioAnalysisSnapshot { PositionSeconds = 173, DurationSeconds = 180, Rms = 0.20f, Brightness = 0.4f });
+        buffer.Capture(new AudioAnalysisSnapshot { PositionSeconds = 176, DurationSeconds = 180, Rms = 0.001f, Brightness = 0.1f });
+
+        var metrics = buffer.BuildMetrics();
+        Assert.NotNull(metrics);
+        Assert.InRange(metrics.Value.TailSilenceSec, 2.9, 3.1);
+
+        // 回退（Seek 回前面）自动清掉旧尾部采样
+        buffer.Capture(new AudioAnalysisSnapshot { PositionSeconds = 100, DurationSeconds = 180, Rms = 0.3f, Brightness = 0.6f });
+        Assert.Equal(1, buffer.Count);
+
+        var fallback = SeamlessTransitionPlanner.BuildFallbackProfile(availableOverlapSec: 3.0);
+        Assert.Equal(3.0, fallback.OverlapSec, precision: 3);
+        Assert.Equal(SeamlessTransitionPlanner.FallbackMixEntrySec, fallback.MixEntrySec);
+
+        var handoff = SeamlessTransitionPlanner.BuildPreserveOutroHandoffProfile(fallback);
+        Assert.True(handoff.IsSilentHandoff);
+        Assert.Equal(0.35, handoff.OverlapSec);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_root))
+                Directory.Delete(_root, recursive: true);
+        }
+        catch
+        {
+            // Best-effort cleanup.
+        }
+    }
+
+    private sealed class StubHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new();
+    }
+
+    private sealed class StubVipEntitlementService : IVipEntitlementService
+    {
+        public int CallCount { get; private set; }
+
+        public Task<VipEntitlementResult> TryEnsureDailyVipAsync(CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromResult(VipEntitlementResult.SuccessResult);
+        }
+    }
+
+    private sealed class FlakyTrackSourceResolver : ITrackSourceResolver
+    {
+        public bool FailNextOnce { get; set; } = true;
+
+        public Task<PlaybackSourceResult> ResolveAsync(Track track, string quality, CancellationToken cancellationToken)
+        {
+            if (FailNextOnce)
+            {
+                FailNextOnce = false;
+                return Task.FromResult(PlaybackSourceResult.Failed(
+                    PlaybackSourceFailureReason.EmptyUrl,
+                    PlaybackSourceOrigin.KugouCatalog));
+            }
+
+            return Task.FromResult(PlaybackSourceResult.Remote(
+                "https://cdn.example.com/recovered.mp3",
+                PlaybackSourceOrigin.KugouCatalog));
+        }
+    }
+
+    private sealed class StubPlaybackTransport : IKgTransport
+    {
+        public string? LastRequestedQuality { get; private set; }
+        public int RefreshCount { get; private set; }
+
+        public Task<JsonElement> SendAsync(KgRequest request)
+        {
+            switch (request.Path)
+            {
+                case "/v2/get_res_privilege/lite":
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        data = new[]
+                        {
+                            new
+                            {
+                                hash = "HASH_Q",
+                                album_audio_id = 778899L,
+                                quality = "320",
+                                relate_goods = new[]
+                                {
+                                    new { hash = "HASH_Q_128", album_audio_id = 778899L, quality = "128" },
+                                    new { hash = "HASH_Q_320", album_audio_id = 778899L, quality = "320" }
+                                }
+                            }
+                        }
+                    }));
+
+                case "/v5/url":
+                    if (request.Params.TryGetValue("quality", out var quality))
+                        LastRequestedQuality = quality;
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        url = new[] { "https://cdn.example.com/320.mp3" }
+                    }));
+
+                case "/v5/login_by_token":
+                    RefreshCount++;
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        data = new { userid = 42L, token = "refreshed-token" }
+                    }));
+
+                default:
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new { status = 1 }));
+            }
+        }
+    }
+}

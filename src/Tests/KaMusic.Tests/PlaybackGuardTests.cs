@@ -1,4 +1,5 @@
 using KugouAvaloniaPlayer.Services;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Tests;
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using ZLinq;
 using Avalonia.Collections;
+using KaMusic.Core.Playback;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KugouAvaloniaPlayer.Services;
@@ -212,52 +213,10 @@ public class PlaybackQueueManager
         SongItem current,
         int maxCount)
     {
-        if (source.Count <= maxCount)
-            return source.AsValueEnumerable().ToList();
-
-        var currentIndex = source.IndexOf(current);
-        if (currentIndex < 0)
-        {
-            return source
-                .AsValueEnumerable()
-                .Take(maxCount)
-                .ToList();
-        }
-        
-        var before = maxCount / 2;
-        var after = maxCount - before - 1;
-
-        var start = currentIndex - before;
-        var end = currentIndex + after;
-        
-        if (start < 0)
-        {
-            end += -start;
-            start = 0;
-        }
-        
-        if (end >= source.Count)
-        {
-            var overflow = end - source.Count + 1;
-            start = Math.Max(0, start - overflow);
-            end = source.Count - 1;
-        }
-
-        var count = end - start + 1;
-
-        return source
-            .AsValueEnumerable()
-            .Skip(start)
-            .Take(count)
-            .ToList();
+        var list = source as IReadOnlyList<SongItem> ?? source.AsValueEnumerable().ToList();
+        return KaMusic.Core.Playback.PlaybackQueue.TakeWindowAround(list, current, maxCount, static (a, b) => a == b);
     }
-    
-    private void ShuffleInPlace(List<SongItem> list)
-    {
-        for (var i = list.Count - 1; i > 0; i--)
-        {
-            var j = _random.Next(i + 1);
-            (list[i], list[j]) = (list[j], list[i]);
-        }
-    }
+
+    private void ShuffleInPlace(List<SongItem> list) =>
+        KaMusic.Core.Playback.PlaybackQueue.ShuffleInPlace(list, _random);
 }

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using SimpleAudio;
 using Microsoft.Extensions.Logging;
 using KaMusic.Core.Contracts;
+using KaMusic.Core.Playback;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 

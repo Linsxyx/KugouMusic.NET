@@ -18,6 +18,7 @@ using ManagedBass;
 using Microsoft.Extensions.Logging.Abstractions;
 using SimpleAudio;
 using Xunit;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile.Tests;
 

@@ -8,6 +8,7 @@ using KaMusic.Core.Contracts;
 using KaMusic.Core.Favorites;
 using KaMusic.Core.History;
 using KaMusic.Core.Library;
+using KaMusic.Core.Playback;
 using KaMusic.Core.Radio;
 using KaMusic.Core.Recommendations;
 using KaMusic.Core.Storage;
@@ -57,7 +58,6 @@ public sealed partial class MobileAppServiceProvider
         .Bind<LoginClient>().To((KaMusicRuntime rt) => rt.KuGou.Login)
         .Bind<RegisterClient>().To((KaMusicRuntime rt) => rt.KuGou.Device)
         .Bind<UserClient>().To((KaMusicRuntime rt) => rt.KuGou.User)
-        .Bind<SongClient>().To((KaMusicRuntime rt) => rt.KuGou.Song)
         .Bind<PlaylistClient>().To((KaMusicRuntime rt) => rt.KuGou.Playlist)
         .Bind<SearchClient>().To((KaMusicRuntime rt) => rt.KuGou.Search)
         .Bind<RecommendClient>().To((KaMusicRuntime rt) => rt.KuGou.Recommend)
@@ -67,7 +67,6 @@ public sealed partial class MobileAppServiceProvider
         .Bind<CustomDailyRecommendClient>().To((KaMusicRuntime rt) => rt.CustomDailyRecommend)
         .Bind<LocalDailyRecommendService>().To((KaMusicRuntime rt) => rt.LocalDailyRecommend)
         .Bind<DailyRecommendCacheService>().To((KaMusicRuntime rt) => rt.DailyRecommendCache)
-        .Bind<IVipEntitlementService>().To((KaMusicRuntime rt) => rt.VipEntitlement)
         .Bind<IJellyfinClient>().To((KaMusicRuntime rt) => rt.Jellyfin)
         .Bind<ILocalMusicLibraryService>().To((KaMusicRuntime rt) => rt.LocalLibrary)
         .Bind<UserCreatedPlaylistCacheService>().To((KaMusicRuntime rt) => rt.CreatedPlaylistCache)
@@ -76,6 +75,9 @@ public sealed partial class MobileAppServiceProvider
         .Bind<CloudListeningSyncService>().As(Singleton).To((KaMusicRuntime rt, IMessenger messenger) =>
             CoreHistoryExtensions.AttachAuthStateMessenger(rt.CloudListeningSync, messenger))
         .Bind<PlaybackHistoryService>().To((KaMusicRuntime rt) => rt.PlaybackHistory)
+        .Bind<ITrackSourceRecoveryService>().To((KaMusicRuntime rt) => rt.TrackSourceRecovery)
+        .Bind<PlaybackQueueCacheStore>().To((KaMusicRuntime rt) => rt.QueueCacheStore)
+        .Bind<IPlaybackCoordinator>().To((KaMusicRuntime rt) => rt.PlaybackCoordinator)
         .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
             LyricsService.CreateWithRepository(rt.Lyrics, logger))
 
@@ -110,9 +112,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
         .Bind<PlaybackAudioEffectsService>().As(Singleton).To<PlaybackAudioEffectsService>()
         .Bind<PlaybackVisualizerService>().As(Singleton).To<PlaybackVisualizerService>()
-        .Bind<IPlaybackSourceResolver>().As(Singleton).To<PlaybackSourceResolver>()
         .Bind<IPlaybackSourceRecoveryService>().As(Singleton).To<PlaybackSourceRecoveryService>()
-        .Bind<IPlaybackCoordinator>().As(Singleton).To<PlaybackCoordinator>()
         .Bind<ITransitionAnalysisService>().As(Singleton).To<ManagedBassTransitionAnalysisService>()
         .Bind<PlayerViewModel>().As(Singleton).To<PlayerViewModel>()
         .Bind<IPlaybackCommands>().To((PlayerViewModel playerViewModel) => playerViewModel)

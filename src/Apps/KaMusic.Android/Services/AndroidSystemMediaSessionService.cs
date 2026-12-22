@@ -10,6 +10,7 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using KugouAvaloniaPlayer.ViewModels;
 using Serilog;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Android.Services;
 

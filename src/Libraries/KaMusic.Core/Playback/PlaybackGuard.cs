@@ -1,7 +1,4 @@
-using System;
-using System.Threading;
-
-namespace KugouAvaloniaPlayer.Services;
+namespace KaMusic.Core.Playback;
 
 public enum PlaybackTriggerSource
 {
@@ -22,6 +19,9 @@ public enum PlaybackPauseReason
     SystemStop
 }
 
+/// <summary>
+///     播放启动/暂停与耳机断开防误触发守卫（纯时间抽象，支持确定性并发单测）。
+/// </summary>
 public sealed class PlaybackGuard
 {
     private readonly Lock _gate = new();

@@ -14,6 +14,7 @@ using Serilog;
 using SimpleAudio;
 using Vela.Avalonia;
 using Vela.Avalonia.Tokens;
+using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile.ViewModels;
 
