@@ -62,6 +62,35 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
     }
 
     [Fact]
+    public void PlaybackQueueEntriesPreserveDuplicateTrackInstancesAcrossShuffleInsertAndRestore()
+    {
+        var queue = new PlaybackQueue(new Random(7), maxQueueSize: int.MaxValue);
+        var e0 = PlaybackQueueEntry.Create(new Track { Hash = "SAME", Name = "First" });
+        var e1 = PlaybackQueueEntry.Create(new Track { Hash = "MID", Name = "Middle" });
+        var e2 = PlaybackQueueEntry.Create(new Track { Hash = "SAME", Name = "Second" });
+        var e3 = PlaybackQueueEntry.Create(new Track { Hash = "TAIL", Name = "Tail" });
+
+        queue.SetupEntries(e2, [e0, e1, e2, e3]);
+        Assert.Equal(e2.Id, queue.CurrentEntry?.Id);
+
+        Assert.True(queue.ToggleShuffle());
+        Assert.Equal(e2.Id, queue.Entries[0].Id);
+        Assert.Equal(4, queue.Count);
+
+        // 精准把第一条重复曲目移到下一首，不能误动当前播放的 Second
+        queue.AddEntryToNext(e0);
+        Assert.Equal(4, queue.Count);
+        Assert.Equal(e0.Id, queue.Entries[1].Id);
+        Assert.Equal(e2.Id, queue.CurrentEntry?.Id);
+
+        // 关闭随机恢复原序：First 已移到 Second 之后，且当前指针依然停在 Second
+        Assert.False(queue.ToggleShuffle());
+        Assert.Equal(["Middle", "Second", "First", "Tail"], queue.Entries.Select(e => e.Track.Name));
+        Assert.Equal(e2.Id, queue.CurrentEntry?.Id);
+        Assert.Equal(e0.Id, queue.GetNextEntry()?.Id);
+    }
+
+    [Fact]
     public void PlaybackQueueCacheStoreIsolatesInstancesAndPreservesTrackKeys()
     {
         var storageA = new CoreStorageContext(Path.Combine(_root, "q-a", "data"), Path.Combine(_root, "q-a", "cache"));

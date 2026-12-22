@@ -3,7 +3,15 @@ using KaMusic.Core.Contracts;
 namespace KaMusic.Core.Playback;
 
 /// <summary>
-///     播放队列状态机，支持窗口截取、随机与单曲循环模式切换。
+///     播放队列条目：以唯一 <see cref="Id" /> 区分歌单中同 Hash 的重复曲目。
+/// </summary>
+public sealed record PlaybackQueueEntry(Guid Id, Track Track)
+{
+    public static PlaybackQueueEntry Create(Track track) => new(Guid.NewGuid(), track);
+}
+
+/// <summary>
+///     播放队列状态机，支持窗口截取、重复条目实例定位、随机与单曲循环模式切换。
 /// </summary>
 public sealed class PlaybackQueue
 {
@@ -11,8 +19,11 @@ public sealed class PlaybackQueue
 
     private readonly Random _random;
     private readonly int _maxQueueSize;
-    private readonly List<Track> _queue = [];
-    private readonly List<Track> _originalQueue = [];
+    private readonly List<PlaybackQueueEntry> _entries = [];
+    private readonly List<PlaybackQueueEntry> _originalEntries = [];
+    private readonly List<Track> _items = [];
+    private readonly List<Track> _originalItems = [];
+    private int _currentIndex = -1;
 
     public PlaybackQueue(Random? random = null, int maxQueueSize = DefaultMaxQueueSize)
     {
@@ -21,33 +32,49 @@ public sealed class PlaybackQueue
         _maxQueueSize = maxQueueSize;
     }
 
-    public IReadOnlyList<Track> Items => _queue;
-    public IReadOnlyList<Track> OriginalItems => _originalQueue;
-    public int Count => _queue.Count;
+    public IReadOnlyList<PlaybackQueueEntry> Entries => _entries;
+    public IReadOnlyList<PlaybackQueueEntry> OriginalEntries => _originalEntries;
+    public IReadOnlyList<Track> Items => _items;
+    public IReadOnlyList<Track> OriginalItems => _originalItems;
+    public int Count => _entries.Count;
+    public int CurrentIndex => _currentIndex;
+    public PlaybackQueueEntry? CurrentEntry =>
+        _currentIndex >= 0 && _currentIndex < _entries.Count ? _entries[_currentIndex] : null;
+    public Track? CurrentTrack => CurrentEntry?.Track;
     public bool IsRepeatOneMode { get; private set; }
     public bool IsShuffleMode { get; private set; }
 
-    public void Setup(Track current, IReadOnlyList<Track>? contextList)
+    public PlaybackQueueEntry SetupEntries(
+        PlaybackQueueEntry selected,
+        IReadOnlyList<PlaybackQueueEntry>? context,
+        bool isPersonalFm = false,
+        bool replaceIfMissingWithoutContext = false)
     {
-        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(selected);
 
-        if (contextList is { Count: > 0 })
+        if (ReferenceEquals(context, _entries))
+            context = null;
+
+        if (context is { Count: > 0 })
         {
-            _originalQueue.Clear();
-            _queue.Clear();
+            _originalEntries.Clear();
+            _entries.Clear();
 
-            var window = TakeWindowAround(contextList, current, _maxQueueSize, static (a, b) => a.HasSameIdentity(b));
-            _originalQueue.AddRange(window);
+            var window = TakeWindowAroundEntry(context, selected, _maxQueueSize);
+            _originalEntries.AddRange(window);
 
-            if (IsShuffleMode)
+            var selectedInWindow = FindEntryIndex(window, selected);
+            var anchor = selectedInWindow >= 0 ? window[selectedInWindow] : selected;
+
+            if (IsShuffleMode && !isPersonalFm)
             {
-                var shuffled = new List<Track>(window.Count);
-                var foundCurrent = false;
+                var shuffled = new List<PlaybackQueueEntry>(window.Count);
+                var skippedAnchor = false;
                 foreach (var item in window)
                 {
-                    if (!foundCurrent && item.HasSameIdentity(current))
+                    if (!skippedAnchor && item.Id == anchor.Id)
                     {
-                        foundCurrent = true;
+                        skippedAnchor = true;
                         continue;
                     }
 
@@ -55,72 +82,229 @@ public sealed class PlaybackQueue
                 }
 
                 ShuffleInPlace(shuffled, _random);
-                _queue.Add(current);
-                _queue.AddRange(shuffled);
+                _entries.Add(anchor);
+                _entries.AddRange(shuffled);
+                _currentIndex = 0;
             }
             else
             {
-                _queue.AddRange(window);
+                _entries.AddRange(window);
+                _currentIndex = selectedInWindow >= 0 ? selectedInWindow : 0;
             }
         }
-        else if (_queue.Count == 0)
+        else if (_entries.Count == 0)
         {
-            _originalQueue.Add(current);
-            _queue.Add(current);
+            _originalEntries.Add(selected);
+            _entries.Add(selected);
+            _currentIndex = 0;
         }
+        else
+        {
+            var existingIndex = FindEntryIndex(_entries, selected);
+            if (existingIndex >= 0)
+            {
+                _currentIndex = existingIndex;
+            }
+            else if (replaceIfMissingWithoutContext)
+            {
+                _originalEntries.Clear();
+                _entries.Clear();
+                _originalEntries.Add(selected);
+                _entries.Add(selected);
+                _currentIndex = 0;
+            }
+        }
+
+        SyncTrackMirrors();
+        return CurrentEntry ?? selected;
+    }
+
+    public void Setup(Track current, IReadOnlyList<Track>? contextList)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+
+        if (contextList is { Count: > 0 })
+        {
+            var entries = new List<PlaybackQueueEntry>(contextList.Count);
+            PlaybackQueueEntry? selectedEntry = null;
+            foreach (var track in contextList)
+            {
+                var entry = PlaybackQueueEntry.Create(track);
+                if (selectedEntry == null && track.HasSameIdentity(current))
+                    selectedEntry = entry;
+                entries.Add(entry);
+            }
+
+            SetupEntries(selectedEntry ?? PlaybackQueueEntry.Create(current), entries);
+        }
+        else
+        {
+            SetupEntries(PlaybackQueueEntry.Create(current), null);
+        }
+    }
+
+    public PlaybackQueueEntry? GetNextEntry(bool respectRepeatOne = false)
+    {
+        if (_entries.Count == 0)
+            return null;
+
+        if (respectRepeatOne && IsRepeatOneMode && _currentIndex >= 0 && _currentIndex < _entries.Count)
+            return _entries[_currentIndex];
+
+        var nextIndex = (_currentIndex + 1) % _entries.Count;
+        return _entries[nextIndex];
+    }
+
+    public PlaybackQueueEntry? GetPreviousEntry()
+    {
+        if (_entries.Count == 0)
+            return null;
+
+        var prevIndex = _currentIndex <= 0 ? _entries.Count - 1 : _currentIndex - 1;
+        return _entries[prevIndex];
     }
 
     public Track? GetNext(Track? current)
     {
-        if (_queue.Count == 0)
+        if (_entries.Count == 0)
             return null;
 
-        var idx = FindIndex(_queue, current);
-        var nextIdx = (idx + 1) % _queue.Count;
-        return _queue[nextIdx];
+        var idx = FindTrackIndex(_entries, current);
+        var nextIdx = (idx + 1) % _entries.Count;
+        return _entries[nextIdx].Track;
     }
 
     public Track? GetPrevious(Track? current)
     {
-        if (_queue.Count == 0)
+        if (_entries.Count == 0)
             return null;
 
-        var idx = FindIndex(_queue, current);
+        var idx = FindTrackIndex(_entries, current);
         var prevIdx = idx - 1;
         if (prevIdx < 0)
-            prevIdx = _queue.Count - 1;
-        return _queue[prevIdx];
+            prevIdx = _entries.Count - 1;
+        return _entries[prevIdx].Track;
+    }
+
+    public bool SelectIndex(int index)
+    {
+        if (index < 0 || index >= _entries.Count)
+            return false;
+
+        _currentIndex = index;
+        return true;
+    }
+
+    public bool SelectEntry(Guid entryId)
+    {
+        var idx = FindExactIdIndex(_entries, entryId);
+        if (idx < 0)
+            return false;
+
+        _currentIndex = idx;
+        return true;
+    }
+
+    public void UpdateEntryTrack(Guid entryId, Track updatedTrack)
+    {
+        var idx = FindExactIdIndex(_entries, entryId);
+        if (idx >= 0)
+            _entries[idx] = _entries[idx] with { Track = updatedTrack };
+
+        var origIdx = FindExactIdIndex(_originalEntries, entryId);
+        if (origIdx >= 0)
+            _originalEntries[origIdx] = _originalEntries[origIdx] with { Track = updatedTrack };
+
+        if (idx >= 0 || origIdx >= 0)
+            SyncTrackMirrors();
+    }
+
+    public void RestoreEntries(IReadOnlyList<PlaybackQueueEntry> entries, int currentIndex = -1)
+    {
+        _originalEntries.Clear();
+        _entries.Clear();
+        if (entries.Count > 0)
+        {
+            _originalEntries.AddRange(entries);
+            _entries.AddRange(entries);
+        }
+
+        _currentIndex = currentIndex >= 0 && currentIndex < _entries.Count ? currentIndex : -1;
+        SyncTrackMirrors();
     }
 
     public void Restore(IReadOnlyList<Track> tracks)
     {
-        _originalQueue.Clear();
-        _queue.Clear();
-        if (tracks.Count == 0)
-            return;
+        var entries = new List<PlaybackQueueEntry>(tracks.Count);
+        foreach (var track in tracks)
+            entries.Add(PlaybackQueueEntry.Create(track));
 
-        _originalQueue.AddRange(tracks);
-        _queue.AddRange(tracks);
+        RestoreEntries(entries, entries.Count > 0 ? 0 : -1);
+    }
+
+    public PlaybackQueueEntry AddEntryToNext(PlaybackQueueEntry incoming)
+    {
+        ArgumentNullException.ThrowIfNull(incoming);
+
+        var current = CurrentEntry;
+        var existingIndex = FindExactIdIndex(_entries, incoming.Id);
+        var entry = existingIndex >= 0 ? _entries[existingIndex] : incoming;
+        if (existingIndex >= 0)
+        {
+            _entries.RemoveAt(existingIndex);
+            RemoveById(_originalEntries, entry.Id);
+        }
+
+        var playIdx = current == null ? -1 : FindExactIdIndex(_entries, current.Id);
+        var origIdx = current == null ? -1 : FindExactIdIndex(_originalEntries, current.Id);
+
+        if (playIdx >= 0 && playIdx < _entries.Count)
+            _entries.Insert(playIdx + 1, entry);
+        else
+            _entries.Add(entry);
+
+        if (origIdx >= 0 && origIdx < _originalEntries.Count)
+            _originalEntries.Insert(origIdx + 1, entry);
+        else
+            _originalEntries.Add(entry);
+
+        _currentIndex = current == null ? -1 : FindExactIdIndex(_entries, current.Id);
+        SyncTrackMirrors();
+        return entry;
     }
 
     public void AddToNext(Track track, Track? current)
     {
         ArgumentNullException.ThrowIfNull(track);
 
-        RemoveFirst(_queue, track);
-        RemoveFirst(_originalQueue, track);
+        var currentEntry = current != null
+            ? FindTrackEntry(_entries, current)
+            : CurrentEntry;
 
-        var originalIdx = FindIndex(_originalQueue, current);
-        if (originalIdx >= 0 && originalIdx < _originalQueue.Count)
-            _originalQueue.Insert(originalIdx + 1, track);
-        else
-            _originalQueue.Add(track);
+        var existingIdx = FindTrackIndex(_entries, track);
+        var entry = existingIdx >= 0 ? _entries[existingIdx] : PlaybackQueueEntry.Create(track);
+        if (existingIdx >= 0)
+        {
+            _entries.RemoveAt(existingIdx);
+            RemoveById(_originalEntries, entry.Id);
+        }
 
-        var playIdx = FindIndex(_queue, current);
-        if (playIdx >= 0 && playIdx < _queue.Count)
-            _queue.Insert(playIdx + 1, track);
+        var origIdx = currentEntry != null ? FindExactIdIndex(_originalEntries, currentEntry.Id) : -1;
+        if (origIdx >= 0 && origIdx < _originalEntries.Count)
+            _originalEntries.Insert(origIdx + 1, entry);
         else
-            _queue.Add(track);
+            _originalEntries.Add(entry);
+
+        var playIdx = currentEntry != null ? FindExactIdIndex(_entries, currentEntry.Id) : -1;
+        if (playIdx >= 0 && playIdx < _entries.Count)
+            _entries.Insert(playIdx + 1, entry);
+        else
+            _entries.Add(entry);
+
+        if (currentEntry != null)
+            _currentIndex = FindExactIdIndex(_entries, currentEntry.Id);
+
+        SyncTrackMirrors();
     }
 
     public void AddToEnd(IReadOnlyList<Track> tracks)
@@ -128,110 +312,182 @@ public sealed class PlaybackQueue
         if (tracks.Count == 0)
             return;
 
-        _originalQueue.AddRange(tracks);
-        _queue.AddRange(tracks);
+        foreach (var track in tracks)
+        {
+            var entry = PlaybackQueueEntry.Create(track);
+            _originalEntries.Add(entry);
+            _entries.Add(entry);
+        }
+
+        SyncTrackMirrors();
+    }
+
+    public bool RemoveAt(int index)
+    {
+        if (index < 0 || index >= _entries.Count)
+            return false;
+
+        var removed = _entries[index];
+        _entries.RemoveAt(index);
+        RemoveById(_originalEntries, removed.Id);
+
+        if (index < _currentIndex)
+            _currentIndex--;
+        else if (index == _currentIndex && _currentIndex >= _entries.Count)
+            _currentIndex = _entries.Count - 1;
+
+        SyncTrackMirrors();
+        return true;
+    }
+
+    public bool RemoveEntry(Guid entryId)
+    {
+        var idx = FindExactIdIndex(_entries, entryId);
+        if (idx >= 0)
+            return RemoveAt(idx);
+
+        return RemoveById(_originalEntries, entryId);
     }
 
     public bool Remove(Track track)
     {
-        var removedQueue = RemoveFirst(_queue, track);
-        var removedOriginal = RemoveFirst(_originalQueue, track);
-        return removedQueue || removedOriginal;
+        var idx = FindTrackIndex(_entries, track);
+        if (idx >= 0)
+            return RemoveAt(idx);
+
+        var origIdx = FindTrackIndex(_originalEntries, track);
+        if (origIdx >= 0)
+        {
+            _originalEntries.RemoveAt(origIdx);
+            SyncTrackMirrors();
+            return true;
+        }
+
+        return false;
     }
 
     public bool Move(int oldIndex, int newIndex)
     {
-        if (oldIndex < 0 || oldIndex >= _queue.Count ||
-            newIndex < 0 || newIndex >= _queue.Count ||
+        if (oldIndex < 0 || oldIndex >= _entries.Count ||
+            newIndex < 0 || newIndex >= _entries.Count ||
             oldIndex == newIndex)
         {
             return false;
         }
 
-        var item = _queue[oldIndex];
-        _queue.RemoveAt(oldIndex);
-        _queue.Insert(newIndex, item);
+        var currentId = CurrentEntry?.Id;
+        var item = _entries[oldIndex];
+        _entries.RemoveAt(oldIndex);
+        _entries.Insert(newIndex, item);
 
         if (!IsShuffleMode)
         {
-            if (_originalQueue.Count == _queue.Count &&
-                oldIndex < _originalQueue.Count &&
-                newIndex < _originalQueue.Count)
+            if (_originalEntries.Count == _entries.Count &&
+                oldIndex < _originalEntries.Count &&
+                newIndex < _originalEntries.Count)
             {
-                var origItem = _originalQueue[oldIndex];
-                _originalQueue.RemoveAt(oldIndex);
-                _originalQueue.Insert(newIndex, origItem);
+                var origItem = _originalEntries[oldIndex];
+                _originalEntries.RemoveAt(oldIndex);
+                _originalEntries.Insert(newIndex, origItem);
             }
             else
             {
-                _originalQueue.Clear();
-                _originalQueue.AddRange(_queue);
+                _originalEntries.Clear();
+                _originalEntries.AddRange(_entries);
             }
         }
 
+        if (currentId.HasValue)
+            _currentIndex = FindExactIdIndex(_entries, currentId.Value);
+
+        SyncTrackMirrors();
         return true;
     }
 
     public void Clear()
     {
-        _queue.Clear();
-        _originalQueue.Clear();
+        _entries.Clear();
+        _originalEntries.Clear();
+        _items.Clear();
+        _originalItems.Clear();
+        _currentIndex = -1;
     }
 
-    public bool ToggleRepeatOne(Track? current)
+    public bool ToggleRepeatOne(Track? current = null, bool isPersonalFm = false)
     {
         IsRepeatOneMode = !IsRepeatOneMode;
         if (IsRepeatOneMode && IsShuffleMode)
-            SetShuffleMode(false, current);
+            SetShuffleMode(false, current, isPersonalFm);
 
         return IsRepeatOneMode;
     }
 
-    public bool ToggleShuffle(Track? current)
+    public bool ToggleShuffle(Track? current = null, bool isPersonalFm = false)
     {
-        SetShuffleMode(!IsShuffleMode, current);
+        SetShuffleMode(!IsShuffleMode, current, isPersonalFm);
         if (IsShuffleMode)
             IsRepeatOneMode = false;
 
         return IsShuffleMode;
     }
 
-    public void SetShuffleMode(bool value, Track? current)
+    public void SetRepeatOneMode(bool value, bool isPersonalFm = false)
+    {
+        if (IsRepeatOneMode == value)
+            return;
+
+        IsRepeatOneMode = value;
+        if (IsRepeatOneMode && IsShuffleMode)
+            SetShuffleMode(false, isPersonalFm: isPersonalFm);
+    }
+
+    public void SetShuffleMode(bool value, Track? current = null, bool isPersonalFm = false)
     {
         if (IsShuffleMode == value)
             return;
 
         IsShuffleMode = value;
-        if (_queue.Count == 0)
+        if (IsShuffleMode)
+            IsRepeatOneMode = false;
+
+        if (_entries.Count == 0 || isPersonalFm)
             return;
+
+        var anchor = CurrentEntry ?? (current != null ? FindTrackEntry(_entries, current) : null);
 
         if (IsShuffleMode)
         {
-            var toShuffle = new List<Track>(_queue.Count);
-            foreach (var item in _queue)
+            if (anchor == null)
+                return;
+
+            var toShuffle = new List<PlaybackQueueEntry>(_entries.Count);
+            foreach (var item in _entries)
             {
-                if (current is not null && item.HasSameIdentity(current))
+                if (item.Id == anchor.Id)
                     continue;
                 toShuffle.Add(item);
             }
 
             ShuffleInPlace(toShuffle, _random);
-            _queue.Clear();
-            if (current is not null)
-                _queue.Add(current);
-            _queue.AddRange(toShuffle);
+            _entries.Clear();
+            _entries.Add(anchor);
+            _entries.AddRange(toShuffle);
+            _currentIndex = 0;
         }
         else
         {
-            if (_originalQueue.Count != _queue.Count)
+            if (_originalEntries.Count != _entries.Count)
             {
-                _originalQueue.Clear();
-                _originalQueue.AddRange(_queue);
+                _originalEntries.Clear();
+                _originalEntries.AddRange(_entries);
             }
 
-            _queue.Clear();
-            _queue.AddRange(_originalQueue);
+            _entries.Clear();
+            _entries.AddRange(_originalEntries);
+            _currentIndex = anchor != null ? FindEntryIndex(_entries, anchor) : -1;
         }
+
+        SyncTrackMirrors();
     }
 
     public static List<T> TakeWindowAround<T>(
@@ -295,23 +551,90 @@ public sealed class PlaybackQueue
         }
     }
 
-    private static int FindIndex(List<Track> list, Track? target)
+    private static List<PlaybackQueueEntry> TakeWindowAroundEntry(
+        IReadOnlyList<PlaybackQueueEntry> source,
+        PlaybackQueueEntry target,
+        int maxCount)
+    {
+        if (source.Count <= maxCount)
+            return [.. source];
+
+        // 优先按精确条目 Id 定位，再退回按曲目身份定位。
+        var exactExists = false;
+        for (var i = 0; i < source.Count; i++)
+        {
+            if (source[i].Id == target.Id)
+            {
+                exactExists = true;
+                break;
+            }
+        }
+
+        return exactExists
+            ? TakeWindowAround(source, target, maxCount, static (a, b) => a.Id == b.Id)
+            : TakeWindowAround(source, target, maxCount, static (a, b) => a.Track.HasSameIdentity(b.Track));
+    }
+
+    private void SyncTrackMirrors()
+    {
+        _items.Clear();
+        for (var i = 0; i < _entries.Count; i++)
+            _items.Add(_entries[i].Track);
+
+        _originalItems.Clear();
+        for (var i = 0; i < _originalEntries.Count; i++)
+            _originalItems.Add(_originalEntries[i].Track);
+    }
+
+    private static int FindEntryIndex(IReadOnlyList<PlaybackQueueEntry> list, PlaybackQueueEntry? target)
     {
         if (target is null)
             return -1;
 
+        var exact = FindExactIdIndex(list, target.Id);
+        if (exact >= 0)
+            return exact;
+
+        return FindTrackIndex(list, target.Track);
+    }
+
+    private static int FindExactIdIndex(IReadOnlyList<PlaybackQueueEntry> list, Guid id)
+    {
+        if (id == Guid.Empty)
+            return -1;
+
         for (var i = 0; i < list.Count; i++)
         {
-            if (list[i].HasSameIdentity(target))
+            if (list[i].Id == id)
                 return i;
         }
 
         return -1;
     }
 
-    private static bool RemoveFirst(List<Track> list, Track target)
+    private static int FindTrackIndex(IReadOnlyList<PlaybackQueueEntry> list, Track? target)
     {
-        var idx = FindIndex(list, target);
+        if (target is null)
+            return -1;
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (list[i].Track.HasSameIdentity(target))
+                return i;
+        }
+
+        return -1;
+    }
+
+    private static PlaybackQueueEntry? FindTrackEntry(IReadOnlyList<PlaybackQueueEntry> list, Track target)
+    {
+        var idx = FindTrackIndex(list, target);
+        return idx >= 0 ? list[idx] : null;
+    }
+
+    private static bool RemoveById(List<PlaybackQueueEntry> list, Guid id)
+    {
+        var idx = FindExactIdIndex(list, id);
         if (idx < 0)
             return false;
 

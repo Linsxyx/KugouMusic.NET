@@ -23,6 +23,8 @@ internal sealed class TerminalPersonalFmService : IDisposable
 
     public event Action? StateChanged;
 
+    internal PersonalFmEngine CoreEngine => _engine;
+
     public bool IsActive => _engine.IsActive;
     public TerminalPersonalFmMode CurrentMode => FromCoreMode(_engine.CurrentMode);
     public TerminalPersonalFmSongPoolId CurrentSongPoolId => FromCoreSongPoolId(_engine.CurrentSongPoolId);

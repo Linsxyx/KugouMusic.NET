@@ -36,6 +36,7 @@ public sealed class KaMusicRuntimeOptions
     public string? ClientName { get; init; }
     public IPlaybackCoordinator? PlaybackCoordinator { get; init; }
     public ITransitionAnalysisService? TransitionAnalysisService { get; init; }
+    public PlaybackEngineOptions? PlaybackEngineOptions { get; init; }
 }
 
 /// <summary>
@@ -182,6 +183,7 @@ public sealed class KaMusicRuntime : IDisposable
             PlaybackHistory,
             PersonalFm,
             options.TransitionAnalysisService,
+            options: options.PlaybackEngineOptions,
             logger: loggerFactory.CreateLogger<PlaybackEngine>()));
     }
 
