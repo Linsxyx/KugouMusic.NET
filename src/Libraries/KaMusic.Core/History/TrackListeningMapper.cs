@@ -10,7 +10,9 @@ namespace KaMusic.Core.History;
 /// </summary>
 public static class TrackListeningMapper
 {
-    public static ListeningTrack? ToListeningTrack(Track track)
+    public static ListeningTrack? ToListeningTrack(Track track) => ListeningTrack.From(ToInput(track));
+
+    public static ListeningTrackInput ToInput(Track track)
     {
         ArgumentNullException.ThrowIfNull(track);
 
@@ -18,7 +20,7 @@ public static class TrackListeningMapper
         foreach (var singer in track.Singers)
             singers.Add((singer.Id, singer.Name, string.IsNullOrWhiteSpace(singer.SingerPic) ? null : singer.SingerPic));
 
-        return ListeningTrack.From(new ListeningTrackInput
+        return new ListeningTrackInput
         {
             Source = ResolveSource(track),
             Name = track.Name,
@@ -36,7 +38,7 @@ public static class TrackListeningMapper
             RemoteUrl = track.RemoteUrl,
             LocalSourceType = track.LocalSourceType,
             LocalTrackId = track.LocalTrackId
-        });
+        };
     }
 
     public static Track ToTrack(ListeningSong song)

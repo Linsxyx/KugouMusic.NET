@@ -12,6 +12,7 @@ public sealed class CoreStorageContext
     public const string DefaultDatabaseFileName = "kugou-player.db";
 
     private readonly object _schemaGate = new();
+    private readonly string _databaseFileName;
     private string _dataDirectory;
     private string _cacheDirectory;
     private string? _initializedDatabasePath;
@@ -27,13 +28,17 @@ public sealed class CoreStorageContext
     public CoreStorageContext(
         string dataDirectory,
         string cacheDirectory,
-        bool configureAudioCache = false)
+        bool configureAudioCache = false,
+        string? databaseFileName = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheDirectory);
 
         _dataDirectory = Path.GetFullPath(dataDirectory);
         _cacheDirectory = Path.GetFullPath(cacheDirectory);
+        _databaseFileName = string.IsNullOrWhiteSpace(databaseFileName)
+            ? DefaultDatabaseFileName
+            : databaseFileName.Trim();
         if (configureAudioCache)
         {
             RemoteAudioCache.ConfigureCacheRoot(Path.Combine(_cacheDirectory, "simple-audio-cache"));
@@ -58,7 +63,7 @@ public sealed class CoreStorageContext
         }
     }
 
-    public string DatabasePath => Path.Combine(DataDirectory, DefaultDatabaseFileName);
+    public string DatabasePath => Path.Combine(DataDirectory, _databaseFileName);
 
     public string LyricParseCacheDirectory => Path.Combine(CacheDirectory, "lyric-parse-cache");
 
@@ -108,7 +113,7 @@ public sealed class CoreStorageContext
     {
         lock (_schemaGate)
         {
-            var path = Path.Combine(_dataDirectory, DefaultDatabaseFileName);
+            var path = Path.Combine(_dataDirectory, _databaseFileName);
             if (_initializedDatabasePath == path && File.Exists(path))
                 return;
 

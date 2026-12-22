@@ -38,6 +38,8 @@ public sealed class PersonalFmEngine(
     public PersonalFmSongPoolId CurrentSongPoolId => _session.SongPoolId;
     public Track? CurrentTrack => _session.CurrentTrack;
     public Track? UpcomingTrack => _session.UpcomingTracks.AsValueEnumerable().FirstOrDefault();
+    public int HistoryCount => _session.HistoryTracks.Count;
+    public int UpcomingCount => _session.UpcomingTracks.Count;
 
     public IReadOnlyList<Track> GetDisplayTracks(int limit = 5) => _session.GetDisplayTracks(limit);
 

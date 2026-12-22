@@ -137,7 +137,7 @@ internal sealed class TerminalApp : IAsyncDisposable
         _clients = TerminalKugouClientFactory.Create();
         _data = new TerminalDataService(_clients, settingsProvider: () => _settings);
         _vipEntitlement = new TerminalVipEntitlementService(_clients);
-        _lyrics = new TerminalLyricsService(_clients.Lyric);
+        _lyrics = new TerminalLyricsService(_clients.Runtime.Lyrics);
         _personalFm = new TerminalPersonalFmService(_clients, _data.IsLiked);
         _personalFm.StateChanged += () => _dispatcher.Post(() =>
         {

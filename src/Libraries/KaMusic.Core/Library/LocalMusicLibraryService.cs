@@ -67,7 +67,8 @@ public sealed record LocalPlaylistSummary(
     string? CoverPath,
     int TrackCount,
     DateTime UpdatedAt,
-    string Kind = LocalMusicLibraryService.PlaylistKindManual);
+    string Kind = LocalMusicLibraryService.PlaylistKindManual,
+    string? SourceRef = null);
 
 public sealed record LocalTrackItem(
     long Id,
@@ -274,7 +275,7 @@ public sealed class LocalMusicLibraryService(
         await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind,
+                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind, p.source_ref,
                                      (SELECT COUNT(*) FROM playlist_tracks pt2 WHERE pt2.playlist_id = p.id) AS track_count
                               FROM playlist_tracks pt
                               INNER JOIN playlists p ON p.id = pt.playlist_id
@@ -846,11 +847,11 @@ public sealed class LocalMusicLibraryService(
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind, COUNT(pt.track_id) AS track_count
+                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind, p.source_ref, COUNT(pt.track_id) AS track_count
                               FROM playlists p
                               LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
                               WHERE p.id = $playlistId
-                              GROUP BY p.id, p.name, p.cover_path, p.updated_at, p.kind
+                              GROUP BY p.id, p.name, p.cover_path, p.updated_at, p.kind, p.source_ref
                               LIMIT 1;
                               """;
         command.Parameters.AddWithValue("$playlistId", playlistId);
@@ -867,10 +868,10 @@ public sealed class LocalMusicLibraryService(
         CancellationToken cancellationToken) {
         await using var command = connection.CreateCommand();
         command.CommandText = """
-                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind, COUNT(pt.track_id) AS track_count
+                              SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind, p.source_ref, COUNT(pt.track_id) AS track_count
                               FROM playlists p
                               LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
-                              GROUP BY p.id, p.name, p.cover_path, p.updated_at, p.kind
+                              GROUP BY p.id, p.name, p.cover_path, p.updated_at, p.kind, p.source_ref
                               ORDER BY p.updated_at DESC, p.id DESC;
                               """;
 
@@ -1280,7 +1281,8 @@ public sealed class LocalMusicLibraryService(
             GetNullableString(reader, "cover_path"),
             Convert.ToInt32(reader.GetInt64(reader.GetOrdinal("track_count"))),
             CoreStorageContext.ReadDateTime(reader, "updated_at"),
-            GetNullableString(reader, "kind") ?? PlaylistKindManual);
+            GetNullableString(reader, "kind") ?? PlaylistKindManual,
+            GetNullableString(reader, "source_ref"));
     }
 
     private static LocalTrackItem ReadTrackItem(SqliteDataReader reader) {

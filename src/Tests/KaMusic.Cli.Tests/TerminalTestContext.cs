@@ -1,10 +1,8 @@
-using System.Net;
 using System.Text.Json;
 using KaMusic.Cli.Models;
 using KaMusic.Cli.Services;
-using KuGou.Net;
+using KaMusic.Core.Storage;
 using KuGou.Net.Infrastructure.Http;
-using KuGou.Net.Protocol.Session;
 using KuGou.Net.Protocol.Transport;
 
 namespace KaMusic.Cli.Tests;
@@ -14,17 +12,22 @@ namespace KaMusic.Cli.Tests;
 internal sealed class TerminalTestContext : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"kamusic-tests-{Guid.NewGuid():N}");
+    private readonly CoreStorageContext _storage;
 
     public TerminalTestContext(Func<KgRequest, JsonElement>? respond = null, bool shuffle = false)
     {
         Directory.CreateDirectory(_directory);
+        _storage = new CoreStorageContext(
+            _directory,
+            Path.Combine(_directory, "cache"),
+            configureAudioCache: false,
+            databaseFileName: "music.db");
         Transport = new RecordingTransport(respond ?? (_ => Json("{\"status\":0}")));
-        var session = new KgSessionManager(new CookieContainer());
-        Clients = new TerminalKugouClients(new KuGouClient(Transport, session));
+        Clients = TerminalKugouClientFactory.CreateForTest(Transport, _storage);
         Settings = new TerminalAppSettings { Shuffle = shuffle };
-        Data = new TerminalDataService(Clients, new TerminalLocalMusicService(Path.Combine(_directory, "music.db")));
+        Data = new TerminalDataService(Clients, new TerminalLocalMusicService(Clients.Runtime.LocalLibrary));
         PersonalFm = new TerminalPersonalFmService(Clients, Data.IsLiked);
-        Playback = new TerminalPlaybackService(Clients.Song, new TerminalLyricsService(Clients.Lyric),
+        Playback = new TerminalPlaybackService(Clients.Song, new TerminalLyricsService(Clients.Runtime.Lyrics),
             new TerminalSettingsStore(Path.Combine(_directory, "settings.json")), Settings, personalFm: PersonalFm);
     }
 
@@ -45,8 +48,15 @@ internal sealed class TerminalTestContext : IDisposable
     {
         Playback.Dispose();
         PersonalFm.Dispose();
-        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-        Directory.Delete(_directory, recursive: true);
+        Clients.Dispose();
+        _storage.CloseAllPools();
+        try
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
     }
 }
 

@@ -1,8 +1,8 @@
-using KaMusic.Cli.Models;
+using KaMusic.Core.Radio;
 
 namespace KaMusic.Cli.Models;
 
-// 终端私人 FM 的频道模式、选曲池、会话状态与播放请求模型（对齐桌面端 PersonalFmModels）。
+// 终端私人 FM 的频道模式、选曲池与播放请求模型（展示文案委托至 KaMusic.Core.Radio.PersonalFmPresentation）。
 
 internal enum TerminalPersonalFmMode
 {
@@ -28,17 +28,22 @@ internal sealed record TerminalPersonalFmAdvanceResult(
 
 internal static class TerminalPersonalFmPresentation
 {
-    public static string GetModeApiValue(TerminalPersonalFmMode mode) => mode switch
+    private static PersonalFmMode ToCore(TerminalPersonalFmMode mode) => mode switch
     {
-        TerminalPersonalFmMode.Small => "small",
-        TerminalPersonalFmMode.Peak => "peak",
-        _ => "normal"
+        TerminalPersonalFmMode.Small => PersonalFmMode.Small,
+        TerminalPersonalFmMode.Peak => PersonalFmMode.Peak,
+        _ => PersonalFmMode.Normal
     };
 
-    public static TerminalPersonalFmMode ParseMode(string? mode) => mode?.ToLowerInvariant() switch
+    private static PersonalFmSongPoolId ToCore(TerminalPersonalFmSongPoolId poolId) =>
+        poolId == TerminalPersonalFmSongPoolId.Style ? PersonalFmSongPoolId.Style : PersonalFmSongPoolId.Taste;
+
+    public static string GetModeApiValue(TerminalPersonalFmMode mode) => PersonalFmPresentation.GetModeApiValue(ToCore(mode));
+
+    public static TerminalPersonalFmMode ParseMode(string? mode) => PersonalFmPresentation.ParseMode(mode) switch
     {
-        "small" => TerminalPersonalFmMode.Small,
-        "peak" => TerminalPersonalFmMode.Peak,
+        PersonalFmMode.Small => TerminalPersonalFmMode.Small,
+        PersonalFmMode.Peak => TerminalPersonalFmMode.Peak,
         _ => TerminalPersonalFmMode.Normal
     };
 
@@ -49,102 +54,15 @@ internal static class TerminalPersonalFmPresentation
         _ => TerminalPersonalFmMode.Normal
     };
 
-    public static string GetTitle(TerminalPersonalFmMode mode) => mode switch
-    {
-        TerminalPersonalFmMode.Small => "小众 Radio",
-        TerminalPersonalFmMode.Peak => "速览 Radio",
-        _ => "红心 Radio"
-    };
+    public static string GetTitle(TerminalPersonalFmMode mode) => PersonalFmPresentation.GetTitle(ToCore(mode));
 
-    public static string GetModeLabel(TerminalPersonalFmMode mode) => mode switch
-    {
-        TerminalPersonalFmMode.Small => "小众",
-        TerminalPersonalFmMode.Peak => "速览",
-        _ => "红心"
-    };
+    public static string GetModeLabel(TerminalPersonalFmMode mode) => PersonalFmPresentation.GetModeLabel(ToCore(mode));
 
-    public static string GetSubtitle(TerminalPersonalFmMode mode) => mode switch
-    {
-        TerminalPersonalFmMode.Small => "给你一点不那么主流的惊喜",
-        TerminalPersonalFmMode.Peak => "切到更带劲的高能推荐频道",
-        _ => "根据你的口味持续刷新"
-    };
+    public static string GetSubtitle(TerminalPersonalFmMode mode) => PersonalFmPresentation.GetSubtitle(ToCore(mode));
 
     public static string GetSongPoolLabel(TerminalPersonalFmSongPoolId songPoolId) =>
-        songPoolId == TerminalPersonalFmSongPoolId.Style ? "根据风格" : "根据口味";
+        PersonalFmPresentation.GetSongPoolLabel(ToCore(songPoolId));
 
     public static string GetSongPoolShortLabel(TerminalPersonalFmSongPoolId songPoolId) =>
         songPoolId == TerminalPersonalFmSongPoolId.Style ? "风格" : "口味";
-}
-
-internal sealed class TerminalPersonalFmActionContext
-{
-    public TerminalSongItem? Track { get; init; }
-    public string Action { get; init; } = "play";
-    public int RemainSongCount { get; init; }
-    public int? PlaytimeSeconds { get; init; }
-    public bool? IsOverplay { get; init; }
-}
-
-internal sealed class TerminalPersonalFmSessionState
-{
-    public TerminalPersonalFmMode Mode { get; set; } = TerminalPersonalFmMode.Normal;
-    public TerminalPersonalFmSongPoolId SongPoolId { get; set; } = TerminalPersonalFmSongPoolId.Taste;
-    public bool IsActive { get; set; }
-    public TerminalSongItem? CurrentSong { get; set; }
-    public List<TerminalSongItem> UpcomingSongs { get; } = [];
-    public List<TerminalSongItem> HistorySongs { get; } = [];
-
-    public void Reset(
-        TerminalPersonalFmMode mode,
-        TerminalPersonalFmSongPoolId songPoolId,
-        IEnumerable<TerminalSongItem> songs,
-        TerminalSongItem? currentSong)
-    {
-        Mode = mode;
-        SongPoolId = songPoolId;
-        IsActive = currentSong != null;
-        CurrentSong = currentSong;
-        UpcomingSongs.Clear();
-        HistorySongs.Clear();
-
-        foreach (var song in songs)
-        {
-            if (currentSong != null && ReferenceEquals(song, currentSong))
-            {
-                continue;
-            }
-
-            UpcomingSongs.Add(song);
-        }
-    }
-
-    public void Clear()
-    {
-        IsActive = false;
-        CurrentSong = null;
-        UpcomingSongs.Clear();
-        HistorySongs.Clear();
-    }
-
-    public IReadOnlyList<TerminalSongItem> GetDisplaySongs(int limit = 5)
-    {
-        var result = new List<TerminalSongItem>(Math.Max(limit, 1));
-        if (CurrentSong != null)
-        {
-            result.Add(CurrentSong);
-        }
-
-        foreach (var song in UpcomingSongs)
-        {
-            if (result.Count >= limit)
-            {
-                break;
-            }
-
-            result.Add(song);
-        }
-
-        return result;
-    }
 }

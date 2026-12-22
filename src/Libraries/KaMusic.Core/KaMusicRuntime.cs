@@ -27,6 +27,7 @@ public sealed class KaMusicRuntimeOptions
     public CoreStorageContext? Storage { get; init; }
     public ICorePreferences? Preferences { get; init; }
     public ISessionProtector? SessionProtector { get; init; }
+    public ISessionPersistence? SessionPersistence { get; init; }
     public ILocalMusicScanner? LocalMusicScanner { get; init; }
     public IHttpClientFactory? HttpClientFactory { get; init; }
     public HttpMessageHandler? KugouHttpMessageHandler { get; init; }
@@ -61,7 +62,7 @@ public sealed class KaMusicRuntime : IDisposable
         Preferences = options.Preferences ?? NullCorePreferences.Instance;
 
         SessionProtector = options.SessionProtector ?? new PassThroughSessionProtector();
-        SessionPersistence = new KugouSessionPersistence(Storage, KvStore, SessionProtector);
+        SessionPersistence = options.SessionPersistence ?? new KugouSessionPersistence(Storage, KvStore, SessionProtector);
         CookieContainer = new CookieContainer();
         SessionManager = new KgSessionManager(CookieContainer, SessionPersistence);
 

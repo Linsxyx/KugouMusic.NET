@@ -13,9 +13,8 @@ internal sealed class TerminalDataService(
     CustomDailyRecommendClient? customDailyClient = null,
     TerminalDailyRecommendCache? dailyCache = null)
 {
-    private static readonly HttpClient SharedCustomDailyHttpClient = new();
     private readonly CustomDailyRecommendClient _customDailyClient =
-        customDailyClient ?? new CustomDailyRecommendClient(SharedCustomDailyHttpClient, disposeClient: false);
+        customDailyClient ?? clients.Runtime.CustomDailyRecommend;
     private readonly TerminalDailyRecommendCache _dailyCache = dailyCache ?? new TerminalDailyRecommendCache();
     private readonly HashSet<string> _likedHashes = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> _likeHashToFileId = new(StringComparer.OrdinalIgnoreCase);
@@ -34,7 +33,8 @@ internal sealed class TerminalDataService(
         (6, "VIP 专属推荐", "臻享曲库")
     ];
 
-    public TerminalLocalMusicService LocalMusic { get; } = localMusic ?? new TerminalLocalMusicService();
+    public TerminalLocalMusicService LocalMusic { get; } =
+        localMusic ?? new TerminalLocalMusicService(clients.Runtime.LocalLibrary);
 
     // 检查指定 Hash 是否已在“我喜欢”歌单中。
     public bool IsLiked(string? hash)

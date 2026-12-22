@@ -1,62 +1,53 @@
-using KuGou.Net.Abstractions.Models;
 using KaMusic.Cli.Models;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Radio;
 
 namespace KaMusic.Cli.Services;
 
-// 终端私人 FM 会话服务：维护历史、当前与待播队列，上报播放/不喜欢行为并动态补货（对齐桌面端 PersonalFmService）。
-
+/// <summary>
+///     终端私人 FM 适配壳：会话队列、上报与动态补货委托至 <see cref="PersonalFmEngine" />。
+/// </summary>
 internal sealed class TerminalPersonalFmService : IDisposable
 {
-    private readonly TerminalKugouClients _clients;
+    private readonly PersonalFmEngine _engine;
     private readonly Func<string?, bool> _isLiked;
-    private readonly SemaphoreSlim _lock = new(1, 1);
-    private readonly TerminalPersonalFmSessionState _session = new();
+    private readonly Lock _cacheLock = new();
+    private readonly Dictionary<string, TerminalSongItem> _songCache = new(StringComparer.Ordinal);
 
     public TerminalPersonalFmService(TerminalKugouClients clients, Func<string?, bool> isLiked)
     {
-        _clients = clients;
+        _engine = clients.Runtime.PersonalFm;
         _isLiked = isLiked;
+        _engine.StateChanged += OnEngineStateChanged;
     }
 
     public event Action? StateChanged;
 
-    public bool IsActive => _session is { IsActive: true, CurrentSong: not null };
-    public TerminalPersonalFmMode CurrentMode => _session.Mode;
-    public TerminalPersonalFmSongPoolId CurrentSongPoolId => _session.SongPoolId;
-    public TerminalSongItem? CurrentSong => _session.CurrentSong;
-    public TerminalSongItem? UpcomingSong => _session.UpcomingSongs.FirstOrDefault();
-    public int HistoryCount => _session.HistorySongs.Count;
-    public int UpcomingCount => _session.UpcomingSongs.Count;
+    public bool IsActive => _engine.IsActive;
+    public TerminalPersonalFmMode CurrentMode => FromCoreMode(_engine.CurrentMode);
+    public TerminalPersonalFmSongPoolId CurrentSongPoolId => FromCoreSongPoolId(_engine.CurrentSongPoolId);
+    public TerminalSongItem? CurrentSong => _engine.CurrentTrack is { } track ? ResolveSongItem(track) : null;
+    public TerminalSongItem? UpcomingSong => _engine.UpcomingTrack is { } track ? ResolveSongItem(track) : null;
+    public int HistoryCount => _engine.HistoryCount;
+    public int UpcomingCount => _engine.UpcomingCount;
 
-    public IReadOnlyList<TerminalSongItem> GetDisplaySongs(int limit = 5) => _session.GetDisplaySongs(limit);
+    public IReadOnlyList<TerminalSongItem> GetDisplaySongs(int limit = 5) =>
+        _engine.GetDisplayTracks(limit).Select(ResolveSongItem).ToList();
 
     public IReadOnlyList<TerminalSongItem> GetQueueSongs() =>
-        _session.GetDisplaySongs(Math.Max(1, _session.UpcomingSongs.Count + 1));
+        _engine.GetQueueTracks().Select(ResolveSongItem).ToList();
 
     public async Task<List<TerminalSongItem>> FetchPreviewAsync(
         TerminalPersonalFmMode mode,
         TerminalPersonalFmSongPoolId songPoolId,
         CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
+        var tracks = await _engine.FetchPreviewAsync(
+            ToCoreMode(mode),
+            ToCoreSongPoolId(songPoolId),
+            cancellationToken).ConfigureAwait(false);
 
-        var response = await _clients.Recommend.GetPersonalRecommendFMAsync(
-            mode: TerminalPersonalFmPresentation.GetModeApiValue(mode),
-            songPoolId: (int)songPoolId);
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (response?.Songs == null || response.Songs.Count == 0)
-        {
-            return [];
-        }
-
-        return response.Songs
-            .Select(MapPersonalFmSong)
-            .GroupBy(BuildSongIdentityKey)
-            .Select(group => group.First())
-            .Take(5)
-            .ToList();
+        return tracks.Select(ResolveSongItem).ToList();
     }
 
     public async Task<TerminalPersonalFmPlaybackRequest?> StartAsync(
@@ -66,54 +57,38 @@ internal sealed class TerminalPersonalFmService : IDisposable
         TerminalSongItem? startSong = null)
     {
         if (songs.Count == 0)
-        {
             return null;
+
+        var tracks = new List<Track>(songs.Count);
+        foreach (var song in songs)
+        {
+            song.Source = "私人 FM";
+            var track = TerminalSongTrackMapper.ToTrack(song);
+            RememberSong(track, song);
+            tracks.Add(track);
         }
 
-        await _lock.WaitAsync();
-        try
+        Track? startTrack = null;
+        if (startSong != null)
         {
-            var preparedSongs = songs.Select(PreparePersonalFmSong).ToList();
-            var targetSong = startSong == null
-                ? preparedSongs[0]
-                : preparedSongs.FirstOrDefault(song => BuildSongIdentityKey(song) == BuildSongIdentityKey(startSong))
-                  ?? preparedSongs[0];
+            startSong.Source = "私人 FM";
+            startTrack = TerminalSongTrackMapper.ToTrack(startSong);
+            RememberSong(startTrack, startSong);
+        }
 
-            _session.Reset(mode, songPoolId, preparedSongs, targetSong);
-            RaiseStateChanged();
-            return BuildPlaybackRequest(targetSong);
-        }
-        finally
-        {
-            _lock.Release();
-        }
+        var request = await _engine.StartAsync(
+            tracks,
+            ToCoreMode(mode),
+            ToCoreSongPoolId(songPoolId),
+            startTrack).ConfigureAwait(false);
+
+        return request == null ? null : MapPlaybackRequest(request);
     }
 
     public async Task<TerminalPersonalFmAdvanceResult> DislikeCurrentAsync()
     {
-        if (!IsActive || _session.CurrentSong == null)
-        {
-            return new TerminalPersonalFmAdvanceResult(false);
-        }
-
-        await _lock.WaitAsync();
-        try
-        {
-            var current = _session.CurrentSong;
-            var context = new TerminalPersonalFmActionContext
-            {
-                Track = current,
-                Action = "garbage",
-                RemainSongCount = _session.UpcomingSongs.Count
-            };
-
-            await ReportActionAsync(context);
-            return AdvanceCore(trackFinished: false);
-        }
-        finally
-        {
-            _lock.Release();
-        }
+        var result = await _engine.DislikeCurrentAsync().ConfigureAwait(false);
+        return MapAdvanceResult(result);
     }
 
     public async Task<TerminalPersonalFmAdvanceResult> PlayNextAsync(
@@ -121,256 +96,110 @@ internal sealed class TerminalPersonalFmService : IDisposable
         bool isOverplay,
         bool trackFinished)
     {
-        if (!IsActive || _session.CurrentSong == null)
-        {
-            return new TerminalPersonalFmAdvanceResult(false);
-        }
-
-        await _lock.WaitAsync();
-        try
-        {
-            var current = _session.CurrentSong;
-            var context = new TerminalPersonalFmActionContext
-            {
-                Track = current,
-                Action = "play",
-                RemainSongCount = _session.UpcomingSongs.Count,
-                PlaytimeSeconds = playtimeSeconds,
-                IsOverplay = isOverplay
-            };
-
-            await ReportActionAsync(context);
-            return AdvanceCore(trackFinished);
-        }
-        finally
-        {
-            _lock.Release();
-        }
+        var result = await _engine.PlayNextAsync(playtimeSeconds, isOverplay, trackFinished).ConfigureAwait(false);
+        return MapAdvanceResult(result);
     }
 
     public async Task<TerminalPersonalFmPlaybackRequest?> PlayPreviousAsync()
     {
-        if (!IsActive || _session.HistorySongs.Count == 0 || _session.CurrentSong == null)
-        {
-            return null;
-        }
-
-        await _lock.WaitAsync();
-        try
-        {
-            var oldCurrent = _session.CurrentSong;
-            oldCurrent.IsPlaying = false;
-            var previous = _session.HistorySongs[^1];
-            _session.HistorySongs.RemoveAt(_session.HistorySongs.Count - 1);
-            _session.UpcomingSongs.Insert(0, oldCurrent);
-            _session.CurrentSong = previous;
-            RaiseStateChanged();
-            return BuildPlaybackRequest(previous);
-        }
-        finally
-        {
-            _lock.Release();
-        }
+        var request = await _engine.PlayPreviousAsync().ConfigureAwait(false);
+        return request == null ? null : MapPlaybackRequest(request);
     }
 
     public bool Clear()
     {
-        if (!_session.IsActive &&
-            _session.CurrentSong == null &&
-            _session.UpcomingSongs.Count == 0 &&
-            _session.HistorySongs.Count == 0)
+        var cleared = _engine.Clear();
+        if (cleared)
         {
-            return false;
+            lock (_cacheLock)
+                _songCache.Clear();
         }
 
-        _session.Clear();
-        RaiseStateChanged();
-        return true;
+        return cleared;
     }
 
     public bool AddToNext(TerminalSongItem? song)
     {
-        if (!IsActive || _session.CurrentSong == null || song == null)
-        {
+        if (song == null)
             return false;
-        }
 
-        var incomingSong = PreparePersonalFmSong(song);
-        var incomingSongKey = BuildSongIdentityKey(incomingSong);
-        if (BuildSongIdentityKey(_session.CurrentSong) == incomingSongKey)
-        {
-            return false;
-        }
-
-        _session.UpcomingSongs.RemoveAll(item => BuildSongIdentityKey(item) == incomingSongKey);
-        _session.HistorySongs.RemoveAll(item => BuildSongIdentityKey(item) == incomingSongKey);
-        _session.UpcomingSongs.Insert(0, incomingSong);
-        RaiseStateChanged();
-        return true;
+        song.Source = "私人 FM";
+        var track = TerminalSongTrackMapper.ToTrack(song);
+        RememberSong(track, song);
+        return _engine.AddToNext(track);
     }
 
-    public bool AdvanceForAutoTransition(TerminalSongItem? nextSong)
-    {
-        if (!IsActive || _session.CurrentSong == null || nextSong == null)
-        {
-            return false;
-        }
-
-        var nextSongKey = BuildSongIdentityKey(nextSong);
-        var upcomingIndex = _session.UpcomingSongs.FindIndex(song => BuildSongIdentityKey(song) == nextSongKey);
-        if (upcomingIndex < 0)
-        {
-            return false;
-        }
-
-        var oldCurrent = _session.CurrentSong;
-        oldCurrent.IsPlaying = false;
-        _session.HistorySongs.Add(oldCurrent);
-        _session.CurrentSong = _session.UpcomingSongs[upcomingIndex];
-        _session.UpcomingSongs.RemoveAt(upcomingIndex);
-        RaiseStateChanged();
-        return true;
-    }
+    public bool AdvanceForAutoTransition(TerminalSongItem? nextSong) =>
+        nextSong != null && _engine.AdvanceForAutoTransition(TerminalSongTrackMapper.ToTrack(nextSong));
 
     public void Dispose()
     {
-        _lock.Dispose();
+        _engine.StateChanged -= OnEngineStateChanged;
     }
 
-    private TerminalPersonalFmAdvanceResult AdvanceCore(bool trackFinished)
+    private void OnEngineStateChanged() => StateChanged?.Invoke();
+
+    private TerminalPersonalFmAdvanceResult MapAdvanceResult(PersonalFmTrackAdvanceResult result) =>
+        new(
+            result.Success,
+            result.PlaybackRequest == null ? null : MapPlaybackRequest(result.PlaybackRequest),
+            result.UnavailableMessage);
+
+    private TerminalPersonalFmPlaybackRequest MapPlaybackRequest(PersonalFmTrackRequest request) =>
+        new(
+            ResolveSongItem(request.Track),
+            request.ContextTracks.Select(ResolveSongItem).ToList());
+
+    private TerminalSongItem ResolveSongItem(Track track)
     {
-        if (_session.CurrentSong == null)
+        var key = BuildTrackKey(track);
+        lock (_cacheLock)
         {
-            return new TerminalPersonalFmAdvanceResult(false);
-        }
-
-        if (_session.UpcomingSongs.Count == 0)
-        {
-            var message = trackFinished ? "私人 FM 暂时没有新的推荐歌曲" : "没有可切换的私人 FM 歌曲";
-            return new TerminalPersonalFmAdvanceResult(false, UnavailableMessage: message);
-        }
-
-        var oldCurrent = _session.CurrentSong;
-        oldCurrent.IsPlaying = false;
-        _session.HistorySongs.Add(oldCurrent);
-
-        var nextSong = _session.UpcomingSongs[0];
-        _session.UpcomingSongs.RemoveAt(0);
-        _session.CurrentSong = nextSong;
-
-        RaiseStateChanged();
-        return new TerminalPersonalFmAdvanceResult(true, BuildPlaybackRequest(nextSong));
-    }
-
-    private async Task ReportActionAsync(TerminalPersonalFmActionContext context)
-    {
-        if (context.Track == null || string.IsNullOrWhiteSpace(context.Track.Hash))
-        {
-            return;
-        }
-
-        try
-        {
-            var response = await _clients.Recommend.GetPersonalRecommendFMAsync(
-                hash: context.Track.Hash,
-                songid: context.Track.AudioId > 0 ? context.Track.AudioId.ToString() : null,
-                playtime: context.PlaytimeSeconds,
-                action: context.Action,
-                mode: TerminalPersonalFmPresentation.GetModeApiValue(_session.Mode),
-                songPoolId: (int)_session.SongPoolId,
-                isOverplay: context.IsOverplay ?? false,
-                remainSongCount: Math.Max(0, context.RemainSongCount));
-
-            if (response?.Songs == null || response.Songs.Count == 0)
+            if (_songCache.TryGetValue(key, out var existing))
             {
-                return;
+                existing.IsFavorite = _isLiked(existing.Hash);
+                return existing;
             }
 
-            foreach (var song in response.Songs.Select(MapPersonalFmSong))
-            {
-                var songKey = BuildSongIdentityKey(song);
-                if (_session.CurrentSong != null && BuildSongIdentityKey(_session.CurrentSong) == songKey)
-                {
-                    continue;
-                }
-
-                if (_session.HistorySongs.Any(item => BuildSongIdentityKey(item) == songKey))
-                {
-                    continue;
-                }
-
-                if (_session.UpcomingSongs.Any(item => BuildSongIdentityKey(item) == songKey))
-                {
-                    continue;
-                }
-
-                _session.UpcomingSongs.Add(song);
-            }
-        }
-        catch
-        {
-            // FM 上报失败不应中断正常播放流程。
+            var created = TerminalSongTrackMapper.FromTrack(track, _isLiked, defaultSource: "私人 FM");
+            _songCache[key] = created;
+            return created;
         }
     }
 
-    private TerminalPersonalFmPlaybackRequest BuildPlaybackRequest(TerminalSongItem song) =>
-        new(song, BuildContextList());
-
-    private List<TerminalSongItem> BuildContextList()
+    private void RememberSong(Track track, TerminalSongItem song)
     {
-        var songs = new List<TerminalSongItem>();
-        if (_session.CurrentSong != null)
-        {
-            songs.Add(_session.CurrentSong);
-        }
-
-        songs.AddRange(_session.UpcomingSongs);
-        return songs;
+        var key = BuildTrackKey(track);
+        lock (_cacheLock)
+            _songCache[key] = song;
     }
 
-    private static TerminalSongItem PreparePersonalFmSong(TerminalSongItem song)
+    private static string BuildTrackKey(Track track)
     {
-        song.Source = "私人 FM";
-        return song;
+        if (!string.IsNullOrWhiteSpace(track.Hash))
+            return $"hash:{track.Hash}";
+        if (track.AudioId > 0)
+            return $"audio:{track.AudioId}";
+        return $"name:{track.Name}:{track.Singer}:{track.DurationSeconds:0.###}";
     }
 
-    private TerminalSongItem MapPersonalFmSong(PersonalFmSong song)
+    private static PersonalFmMode ToCoreMode(TerminalPersonalFmMode mode) => mode switch
     {
-        return new TerminalSongItem
-        {
-            Name = song.Name,
-            Singer = song.SingerName,
-            Hash = song.Hash,
-            AlbumId = song.AlbumId,
-            AudioId = song.AudioId,
-            Singers = song.Singers,
-            Cover = ResolvePersonalFmCover(song),
-            DurationSeconds = song.DurationSeconds,
-            Source = "私人 FM",
-            IsFavorite = _isLiked(song.Hash)
-        };
-    }
+        TerminalPersonalFmMode.Small => PersonalFmMode.Small,
+        TerminalPersonalFmMode.Peak => PersonalFmMode.Peak,
+        _ => PersonalFmMode.Normal
+    };
 
-    private static string? ResolvePersonalFmCover(PersonalFmSong song)
+    private static TerminalPersonalFmMode FromCoreMode(PersonalFmMode mode) => mode switch
     {
-        var cover = song.TransParam?.UnionCover;
-        return string.IsNullOrWhiteSpace(cover) ? null : cover.Replace("{size}", "400");
-    }
+        PersonalFmMode.Small => TerminalPersonalFmMode.Small,
+        PersonalFmMode.Peak => TerminalPersonalFmMode.Peak,
+        _ => TerminalPersonalFmMode.Normal
+    };
 
-    private static string BuildSongIdentityKey(TerminalSongItem song)
-    {
-        if (!string.IsNullOrWhiteSpace(song.Hash))
-        {
-            return $"hash:{song.Hash}";
-        }
+    private static PersonalFmSongPoolId ToCoreSongPoolId(TerminalPersonalFmSongPoolId poolId) =>
+        poolId == TerminalPersonalFmSongPoolId.Style ? PersonalFmSongPoolId.Style : PersonalFmSongPoolId.Taste;
 
-        if (song.AudioId > 0)
-        {
-            return $"audio:{song.AudioId}";
-        }
-
-        return $"name:{song.Name}:{song.Singer}:{song.DurationSeconds:0.###}";
-    }
-
-    private void RaiseStateChanged() => StateChanged?.Invoke();
+    private static TerminalPersonalFmSongPoolId FromCoreSongPoolId(PersonalFmSongPoolId poolId) =>
+        poolId == PersonalFmSongPoolId.Style ? TerminalPersonalFmSongPoolId.Style : TerminalPersonalFmSongPoolId.Taste;
 }
