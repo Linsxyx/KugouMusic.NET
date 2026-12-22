@@ -20,8 +20,8 @@ public sealed partial class MobileSongInteractionService(
         var singerSubtitle = !string.IsNullOrWhiteSpace(song.Singer)
             ? song.Singer
             : string.Join("、", resolvedSingers.Select(s => s.Name));
-        sheets.ShowActionSheet(
-        [
+        var actions = new List<VelaActionSheetItem>
+        {
             new() { Title = "下一首播放", OnClick = () => ((IPlaybackCommands)player).AddToNext(song) },
             new() { Title = liked ? "取消喜欢" : "加入我喜欢", OnClick = () => _ = ToggleFavoriteAsync(song, liked) },
             new() { Title = "添加到歌单", OnClick = () => _ = ShowAddToPlaylistDialogAsync(song) },
@@ -38,7 +38,20 @@ public sealed partial class MobileSongInteractionService(
                     .WithContent($"{song.Singer}\n{song.AlbumName}\n{TimeSpan.FromSeconds(song.DurationSeconds):mm\\:ss}")
                     .WithActionButton("完成", _ => { }, true, "primary").TryShow()
             }
-        ], new TextBlock { Text = song.DisplayTitle, FontSize = 18 });
+        };
+
+        if (navigation is MobileNavigationService { CurrentPage: HistoryViewModel historyVm })
+        {
+            actions.Add(new VelaActionSheetItem
+            {
+                Title = "从播放历史删除",
+                Subtitle = historyVm.IsCloudLoggedIn ? "同步移除本机与酷狗云端记录" : "仅移除本机记录",
+                IsDestructive = true,
+                OnClick = () => _ = historyVm.RemoveFromHistoryCommand.ExecuteAsync(song)
+            });
+        }
+
+        sheets.ShowActionSheet(actions, new TextBlock { Text = song.DisplayTitle, FontSize = 18 });
     }
 
     internal void OpenSinger(SongItem song, Action<SingerLite>? onSelect = null) =>

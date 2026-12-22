@@ -16,7 +16,7 @@
       </Setter>
     </Style>
     <Style Selector="v|VelaSegmentedItem">
-      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="MinHeight" Value="38" />
       <Setter Property="Padding" Value="4,0" />
     </Style>
     <Style Selector="ListBox.records">
@@ -58,11 +58,16 @@
               <Image images:ImageLoader.Source="{Binding Song.Cover}" Stretch="UniformToFill" />
             </Border>
             <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-              <TextBlock Foreground="{DynamicResource VelaForegroundBrush}" Text="{Binding Song.DisplayTitle}" TextTrimming="CharacterEllipsis" FontWeight="Medium" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Foreground="{DynamicResource VelaForegroundBrush}" Text="{Binding Song.DisplayTitle}"
+                           TextTrimming="CharacterEllipsis" FontWeight="Medium" VerticalAlignment="Center" />
+                <v:VelaBadge Grid.Column="1" Tone="Accent" Size="Small" IsPill="True" VerticalAlignment="Center"
+                             Content="{Binding SourceBadgeText}" IsVisible="{Binding HasSourceBadge}" />
+              </Grid>
               <TextBlock Classes="caption" Text="{Binding Song.Singer}" TextTrimming="CharacterEllipsis" MaxLines="1" />
             </StackPanel>
             <StackPanel Grid.Column="2" VerticalAlignment="Center">
-              <TextBlock Classes="caption" Text="{Binding TimeText}" FontSize="12" />
+              <TextBlock Classes="caption" Text="{Binding TimeText}" FontSize="12" HorizontalAlignment="Right" />
               <TextBlock Text="{Binding PlaysText}" FontSize="12" HorizontalAlignment="Right"
                          IsVisible="{Binding PlaysText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
@@ -82,49 +87,92 @@
       </Viewbox>
     </DataTemplate>
   </UserControl.DataTemplates>
-  <Grid Margin="16,8,16,12" RowDefinitions="Auto,Auto,*" RowSpacing="10">
+  <Grid Margin="16,8,16,12" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="8">
     <v:VelaSegmentedControl x:Name="Tabs" SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}">
       <x:String>播放记录</x:String>
       <x:String>听歌统计</x:String>
-      <x:String>云端记录</x:String>
     </v:VelaSegmentedControl>
-    <v:VelaSegmentedControl Grid.Row="1" x:Name="Ranges" SelectedIndex="{Binding SelectedRangeIndex, Mode=TwoWay}"
-                            IsVisible="{Binding IsLocalTab}">
+    <v:VelaSegmentedControl Grid.Row="1" x:Name="Sources" SelectedIndex="{Binding SelectedSourceIndex, Mode=TwoWay}"
+                            IsVisible="{Binding IsTimelineTab}">
+      <x:String>全部</x:String>
+      <x:String>本机</x:String>
+      <x:String>云端</x:String>
+    </v:VelaSegmentedControl>
+    <v:VelaSegmentedControl Grid.Row="2" x:Name="Ranges" SelectedIndex="{Binding SelectedRangeIndex, Mode=TwoWay}">
       <x:String>近7天</x:String>
       <x:String>近30天</x:String>
       <x:String>今年</x:String>
       <x:String>全部</x:String>
     </v:VelaSegmentedControl>
-    <Grid Grid.Row="2" IsVisible="{Binding ShowLocalInitialLoading}">
-      <StackPanel Spacing="12" IsVisible="{Binding IsLoading}">
-        <v:VelaSkeleton IsLoading="{Binding IsLoading}" Height="72" />
-        <v:VelaSkeleton IsLoading="{Binding IsLoading}" Height="72" />
-        <v:VelaSkeleton IsLoading="{Binding IsLoading}" Height="72" />
-      </StackPanel>
-      <v:VelaEmptyState VerticalAlignment="Center" IsVisible="{Binding !IsLoading}"
-                        Title="暂时无法读取播放记录" Icon="{StaticResource VelaIconAlertCircle}">
-        <Button Classes="secondary" Content="重试" MinHeight="44" Command="{Binding #TimelineRefresh.RefreshCommand}" />
-      </v:VelaEmptyState>
-    </Grid>
-    <v:VelaEmptyState Grid.Row="2" IsVisible="{Binding ShowEmpty}" VerticalAlignment="Center"
-                      Icon="{StaticResource VelaIconCalendar}" Title="这段时间还没有播放记录"
-                      Description="播放歌曲后，来这里回顾听歌足迹。">
-      <Button Classes="secondary" Content="刷新" MinHeight="44" Command="{Binding #TimelineRefresh.RefreshCommand}" />
+
+    <!-- 播放记录：首次/云端同步加载态 -->
+    <StackPanel Grid.Row="3" Spacing="12" IsVisible="{Binding ShowTimelineLoading}">
+      <v:VelaSkeleton IsLoading="{Binding ShowTimelineLoading}" Height="72" />
+      <v:VelaSkeleton IsLoading="{Binding ShowTimelineLoading}" Height="72" />
+      <v:VelaSkeleton IsLoading="{Binding ShowTimelineLoading}" Height="72" />
+    </StackPanel>
+
+    <!-- 播放记录：云端筛选未登录 -->
+    <v:VelaEmptyState Grid.Row="3" VerticalAlignment="Center" IsVisible="{Binding ShowCloudNeedLogin}"
+                      Title="登录后查看云端记录" Description="登录酷狗账号后，PC 与手机的播放历史会自动同步融合。"
+                      Icon="{StaticResource VelaIconUser}">
+      <v:VelaEmptyState.ActionContent>
+        <Button Classes="primary" Content="登录酷狗音乐" MinHeight="44"
+                Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}" />
+      </v:VelaEmptyState.ActionContent>
     </v:VelaEmptyState>
-    <Grid Grid.Row="2" RowDefinitions="Auto,*,Auto" IsVisible="{Binding ShowTimelineContent}">
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <TextBlock Classes="caption" Text="{Binding Subtitle}" VerticalAlignment="Center" />
-        <Button Grid.Column="1" Classes="primary" Content="播放全部" MinHeight="44"
+
+    <!-- 播放记录：空状态 -->
+    <v:VelaEmptyState Grid.Row="3" IsVisible="{Binding ShowTimelineEmpty}" VerticalAlignment="Center"
+                      Icon="{StaticResource VelaIconCalendar}" Title="{Binding TimelineEmptyTitle}"
+                      Description="{Binding TimelineEmptyDescription}">
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+        <Button Classes="secondary" Content="刷新" MinHeight="44" Command="{Binding #TimelineRefresh.RefreshCommand}" />
+        <Button Classes="ghost" Content="{Binding CloudUploadButtonText}" MinHeight="44"
+                IsVisible="{Binding CanSyncCloud}" IsEnabled="{Binding !IsUploadingLocalToCloud}"
+                Command="{Binding UploadLocalHistoryToCloudCommand}" />
+      </StackPanel>
+    </v:VelaEmptyState>
+
+    <!-- 播放记录：融合时间线主内容 -->
+    <Grid Grid.Row="3" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8" IsVisible="{Binding ShowTimelineContent}">
+      <StackPanel Spacing="4" IsVisible="{Binding ShowCloudSyncStrip}">
+        <v:VelaBadge Tone="Accent" HorizontalAlignment="Left" Content="{Binding CloudGradeBadgeText}"
+                     IsVisible="{Binding HasCloudGrade}" />
+        <TextBlock Classes="caption" Text="{Binding CloudStatusText}" TextTrimming="CharacterEllipsis" />
+      </StackPanel>
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+        <TextBlock Classes="caption" Text="{Binding Subtitle}" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis" />
+        <Button Grid.Column="1" Classes="secondary" MinHeight="40" Padding="10,0"
+                IsVisible="{Binding CanSyncCloud}" IsEnabled="{Binding !IsUploadingLocalToCloud}"
+                Command="{Binding UploadLocalHistoryToCloudCommand}">
+          <TextBlock Text="{Binding CloudUploadButtonText}" TextTrimming="CharacterEllipsis" />
+        </Button>
+        <Button Grid.Column="2" Classes="primary" Content="播放全部" MinHeight="40"
                 Command="{Binding PlayAllCommand}" IsEnabled="{Binding CanPlayAll}" />
       </Grid>
-      <v:VelaPullToRefresh x:Name="TimelineRefresh" Grid.Row="1" IsRefreshing="{Binding IsLoading, Mode=OneWay}">
+      <v:VelaPullToRefresh x:Name="TimelineRefresh" Grid.Row="2" IsRefreshing="{Binding IsLoading, Mode=OneWay}">
         <ListBox x:Name="Timeline" Classes="records" ItemsSource="{Binding TimelineItems}" Tag="{Binding PlaySongCommand}" />
       </v:VelaPullToRefresh>
-      <Button Grid.Row="2" Classes="ghost" Content="加载更早记录" IsVisible="{Binding HasMoreTimeline}"
+      <Button Grid.Row="3" Classes="ghost" Content="加载更早记录" IsVisible="{Binding HasMoreTimeline}"
               MinHeight="44" HorizontalAlignment="Stretch" Command="{Binding LoadMoreCommand}" />
     </Grid>
-    <ScrollViewer Grid.Row="2" IsVisible="{Binding ShowStatsContent}">
+
+    <!-- 听歌统计：加载态 / 空状态 / 统计仪表盘 -->
+    <StackPanel Grid.Row="3" Spacing="12" IsVisible="{Binding ShowStatsLoading}">
+      <v:VelaSkeleton IsLoading="{Binding ShowStatsLoading}" Height="72" />
+      <v:VelaSkeleton IsLoading="{Binding ShowStatsLoading}" Height="72" />
+    </StackPanel>
+    <v:VelaEmptyState Grid.Row="3" IsVisible="{Binding ShowStatsEmpty}" VerticalAlignment="Center"
+                      Icon="{StaticResource VelaIconCalendar}" Title="这段时间本机还没有听歌统计"
+                      Description="在本机播放歌曲后，这里会统计实听时长、活跃日历与常听排行。">
+      <Button Classes="secondary" Content="刷新" MinHeight="44" Command="{Binding #TimelineRefresh.RefreshCommand}" />
+    </v:VelaEmptyState>
+    <ScrollViewer Grid.Row="3" IsVisible="{Binding ShowStatsContent}">
       <StackPanel Spacing="12" Margin="2,4,2,20">
+        <v:VelaBadge Tone="Accent" HorizontalAlignment="Left" Content="{Binding CloudGradeBadgeText}"
+                     IsVisible="{Binding HasCloudGrade}" />
         <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="10" ColumnSpacing="10">
           <ContentControl Content="{Binding ListenedMetric}" />
           <ContentControl Grid.Column="1" Content="{Binding PlaysMetric}" />
@@ -208,35 +256,5 @@
         </ItemsControl>
       </StackPanel>
     </ScrollViewer>
-    <v:VelaEmptyState Grid.Row="2" VerticalAlignment="Center" IsVisible="{Binding ShowCloudNeedLogin}"
-                      Title="登录后查看云端记录" Description="在不同设备上回顾你的酷狗播放记录。" Icon="{StaticResource VelaIconUser}">
-      <v:VelaEmptyState.ActionContent>
-        <Button Classes="primary" Content="登录酷狗音乐" MinHeight="44"
-                Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}" />
-      </v:VelaEmptyState.ActionContent>
-    </v:VelaEmptyState>
-    <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8" IsVisible="{Binding CanRefreshCloud}">
-      <StackPanel Spacing="6">
-        <v:VelaBadge Tone="Accent" HorizontalAlignment="Left" Content="{Binding CloudGradeBadgeText}" IsVisible="{Binding HasCloudGrade}" />
-        <TextBlock Classes="caption" Text="{Binding CloudStatusText}" />
-      </StackPanel>
-      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-        <Button Classes="primary" Content="播放全部" Command="{Binding PlayAllCommand}" MinHeight="44" IsEnabled="{Binding CanPlayAll}" />
-        <Button Grid.Column="1" Classes="secondary" HorizontalAlignment="Stretch" MinHeight="44"
-                Command="{Binding UploadLocalHistoryToCloudCommand}" Padding="6,0">
-          <TextBlock Text="{Binding CloudUploadButtonText}" TextTrimming="CharacterEllipsis" />
-        </Button>
-        <Button Grid.Column="2" Classes="ghost" Content="刷新" MinHeight="44" Command="{Binding RefreshCloudHistoryCommand}" />
-      </Grid>
-      <v:VelaSkeleton Grid.Row="2" Height="112" VerticalAlignment="Top" IsLoading="{Binding ShowCloudLoading}" IsVisible="{Binding ShowCloudLoading}" />
-      <v:VelaEmptyState Grid.Row="2" VerticalAlignment="Center" IsVisible="{Binding ShowCloudEmpty}" Icon="{StaticResource VelaIconInbox}"
-                        Title="{Binding CloudEmptyTitle}" Description="{Binding CloudEmptyDescription}" />
-      <v:VelaPullToRefresh Grid.Row="2" IsVisible="{Binding ShowCloudList}" RefreshCommand="{Binding RefreshCloudHistoryCommand}"
-                           IsRefreshing="{Binding IsCloudLoading, Mode=OneWay}">
-        <ListBox Classes="records" ItemsSource="{Binding CloudHistoryItems}" Tag="{Binding PlayCloudSongCommand}" />
-      </v:VelaPullToRefresh>
-      <Button Grid.Row="3" HorizontalAlignment="Stretch" Classes="ghost" MinHeight="44" Content="加载更多"
-              Command="{Binding LoadMoreCloudHistoryCommand}" IsVisible="{Binding HasMoreCloudHistory}" />
-    </Grid>
   </Grid>
 </UserControl>

@@ -97,7 +97,7 @@ public class RawUserApi(IKgTransport transport)
     }
 
     /// <summary>
-    ///     获取听歌历史
+    ///     获取听歌历史（旧版 /playhistory/v1/get_songs，保留兼容）
     /// </summary>
     public async Task<JsonElement> GetPlayHistoryAsync(string userid, string token, string? bp = null)
     {
@@ -120,6 +120,145 @@ public class RawUserApi(IKgTransport transport)
         };
 
         return await transport.SendAsync(request);
+    }
+
+    /// <summary>
+    ///     概念版「听歌历史云同步」拉取（HistoryFetchProtocol，GET /playhistory/youth/v1/get_songs）。
+    /// </summary>
+    public async Task<JsonElement> GetYouthPlayHistoryAsync(
+        string userid,
+        string token,
+        string mid,
+        string dfid,
+        string? bp = null,
+        int deviceType = 1)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var resolvedMid = string.IsNullOrWhiteSpace(mid) ? "-" : mid;
+        var resolvedDfid = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid;
+        var query = new Dictionary<string, string>
+        {
+            ["dfid"] = resolvedDfid,
+            ["appid"] = KuGouConfig.AppId,
+            ["mid"] = resolvedMid,
+            ["clientver"] = KuGouConfig.ConceptClientVer,
+            ["type"] = deviceType.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["clienttime"] = now.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["userid"] = userid,
+            ["uuid"] = "-",
+            ["token"] = token
+        };
+        if (!string.IsNullOrWhiteSpace(bp))
+            query["bp"] = bp;
+
+        var request = new KgRequest
+        {
+            Method = HttpMethod.Get,
+            BaseUrl = "https://gateway.kugou.com",
+            Path = "/playhistory/youth/v1/get_songs",
+            Params = query,
+            ClearDefaultParams = true,
+            SignatureType = SignatureType.Default,
+            CustomHeaders = new Dictionary<string, string>
+            {
+                ["User-Agent"] = $"Android16-1070-{KuGouConfig.ConceptClientVer}-130-0-HistoryFetchProtocol",
+                ["mid"] = resolvedMid,
+                ["dfid"] = resolvedDfid
+            }
+        };
+
+        return await transport.SendAsync(request);
+    }
+
+    /// <summary>
+    ///     概念版听歌排行列表（RecentPlayRankProtocol，POST listenservice.kugou.com/v3/get_list）。
+    ///     type: 0=最近一周榜，1=累计总榜。
+    /// </summary>
+    public Task<JsonElement> GetYouthListenRankAsync(
+        string userid,
+        string token,
+        string mid,
+        string dfid,
+        int type = 0)
+    {
+        return SendYouthListenRankRequestAsync(userid, token, mid, dfid, "/v3/get_list", type);
+    }
+
+    /// <summary>
+    ///     概念版听歌排行总数与顶部封面（POST listenservice.kugou.com/v3/get_listen_total）。
+    /// </summary>
+    public Task<JsonElement> GetYouthListenRankTotalAsync(
+        string userid,
+        string token,
+        string mid,
+        string dfid)
+    {
+        return SendYouthListenRankRequestAsync(userid, token, mid, dfid, "/v3/get_listen_total", listType: 1);
+    }
+
+    private Task<JsonElement> SendYouthListenRankRequestAsync(
+        string userid,
+        string token,
+        string mid,
+        string dfid,
+        string path,
+        int listType)
+    {
+        var clientTime = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var uid = long.TryParse(userid, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+            ? parsed
+            : 0;
+        var resolvedMid = string.IsNullOrWhiteSpace(mid) ? "-" : mid;
+        var resolvedDfid = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid;
+
+        var pkPayload = new JsonObject
+        {
+            ["clienttime"] = clientTime,
+            ["token"] = token
+        };
+        var p = KgCrypto.RsaEncryptNoPadding(JsonSerializer.Serialize(pkPayload, AppJsonContext.Default.JsonObject))
+            .ToUpperInvariant();
+
+        var body = new JsonObject
+        {
+            ["userid"] = uid,
+            ["t_userid"] = uid,
+            ["p"] = p,
+            ["area_code"] = "1",
+            ["list_type"] = listType,
+            ["cover"] = 2,
+            ["concept"] = "1"
+        };
+
+        return transport.SendAsync(new KgRequest
+        {
+            Method = HttpMethod.Post,
+            BaseUrl = "https://listenservice.kugou.com",
+            Path = path,
+            Params = new Dictionary<string, string>
+            {
+                ["dfid"] = resolvedDfid,
+                ["appid"] = KuGouConfig.AppId,
+                ["mid"] = resolvedMid,
+                ["clientver"] = KuGouConfig.ConceptClientVer,
+                ["plat"] = "1070",
+                ["clienttime"] = clientTime.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["uuid"] = "-"
+            },
+            Body = body,
+            ClearDefaultParams = true,
+            SignatureType = SignatureType.Default,
+            ContentType = "application/json; charset=utf-8",
+            CustomHeaders = new Dictionary<string, string>
+            {
+                ["User-Agent"] = $"Android16-1070-{KuGouConfig.ConceptClientVer}-130-0-RecentPlayRankProtocol",
+                ["mid"] = resolvedMid,
+                ["dfid"] = resolvedDfid,
+                ["KG-RC"] = "1",
+                ["KG-Rec"] = "1",
+                ["KG-FAKE"] = uid.ToString(System.Globalization.CultureInfo.InvariantCulture)
+            }
+        });
     }
 
     /// <summary>

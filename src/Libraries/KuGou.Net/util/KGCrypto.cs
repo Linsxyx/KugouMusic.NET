@@ -122,19 +122,73 @@ public static class KgCrypto
     }
 
     /// <summary>
-    ///     RSA 加密
+    ///     RSA 加密（PKCS1，输出小写 Hex）
     /// </summary>
     public static string RsaEncryptPkcs1(string data, bool isLite = true)
     {
-        var pem = isLite ? Constants.PublicLiteRasKey : Constants.PublicRasKey;
-        var dataBytes = Encoding.UTF8.GetBytes(data);
+        return Convert.ToHexStringLower(RsaEncryptPkcs1Bytes(Encoding.UTF8.GetBytes(data), isLite));
+    }
 
+    /// <summary>
+    ///     RSA 加密（PKCS1，输出 Base64，供 CSCC /v2/gen 使用）
+    /// </summary>
+    public static string RsaEncryptPkcs1Base64(byte[] dataBytes, bool isLite = true)
+    {
+        return Convert.ToBase64String(RsaEncryptPkcs1Bytes(dataBytes, isLite));
+    }
+
+    private static byte[] RsaEncryptPkcs1Bytes(byte[] dataBytes, bool isLite)
+    {
+        var pem = isLite ? Constants.PublicLiteRasKey : Constants.PublicRasKey;
         using var rsa = RSA.Create();
         rsa.ImportFromPem(pem);
+        return rsa.Encrypt(dataBytes, RSAEncryptionPadding.Pkcs1);
+    }
 
+    /// <summary>
+    ///     原始字节 AES-256-CBC (PKCS7) 加密，供 CSCC 报文使用。
+    /// </summary>
+    public static byte[] Aes256CbcEncryptBytes(byte[] data, byte[] key, byte[] iv)
+    {
+        using var aes = Aes.Create();
+        aes.KeySize = 256;
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.PKCS7;
+        aes.Key = key;
+        aes.IV = iv;
 
-        var encryptedBytes = rsa.Encrypt(dataBytes, RSAEncryptionPadding.Pkcs1);
-        return Convert.ToHexString(encryptedBytes).ToLower();
+        using var encryptor = aes.CreateEncryptor();
+        return encryptor.TransformFinalBlock(data, 0, data.Length);
+    }
+
+    /// <summary>
+    ///     原始字节 AES-256-CBC (PKCS7) 解密，供 CSCC 会话响应解密使用。
+    /// </summary>
+    public static byte[] Aes256CbcDecryptBytes(byte[] encryptedData, byte[] key, byte[] iv)
+    {
+        using var aes = Aes.Create();
+        aes.KeySize = 256;
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.PKCS7;
+        aes.Key = key;
+        aes.IV = iv;
+
+        using var decryptor = aes.CreateDecryptor();
+        return decryptor.TransformFinalBlock(encryptedData, 0, encryptedData.Length);
+    }
+
+    /// <summary>
+    ///     RFC 1950 zlib 压缩（等价于 Node.js zlib.deflateSync）。
+    /// </summary>
+    public static byte[] ZlibCompress(byte[] data)
+    {
+        using var output = new MemoryStream();
+        using (var zlib = new ZLibStream(output, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            zlib.Write(data, 0, data.Length);
+        }
+
+        return output.ToArray();
     }
 
     public static (string str, string key) PlaylistAesEncrypt(JsonObject data)

@@ -60,6 +60,12 @@ public record SongInfo : KgBaseModel
     public string AlbumName { get; set; } = "";
 
     /// <summary>
+    ///     专辑音乐 ID（MixSongID）。
+    /// </summary>
+    [property: JsonPropertyName("MixSongID")]
+    public long MixSongId { get; set; }
+
+    /// <summary>
     ///     时长，单位为秒。
     /// </summary>
     [property: JsonPropertyName("Duration")]

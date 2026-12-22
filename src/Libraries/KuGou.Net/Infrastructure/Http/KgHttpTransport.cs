@@ -120,7 +120,9 @@ public class KgHttpTransport(HttpClient client) : IKgTransport
         {
             msg.Content = new ByteArrayContent(request.BinaryBody);
             msg.Content.Headers.ContentType =
-                new System.Net.Http.Headers.MediaTypeHeaderValue(request.ContentType);
+                System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(request.ContentType, out var parsedMediaType)
+                    ? parsedMediaType
+                    : new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
         }
         else if (!string.IsNullOrEmpty(request.RawBody))
         {

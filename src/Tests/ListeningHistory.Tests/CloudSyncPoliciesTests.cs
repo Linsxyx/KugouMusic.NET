@@ -7,29 +7,123 @@ namespace ListeningHistory.Tests;
 
 public sealed class CloudSyncPoliciesTests
 {
-    [Theory]
-    [InlineData(200, 100)]
-    [InlineData(20, 15)]
-    [InlineData(10, 10)]
-    [InlineData(0, 15)]
-    public void UploadGate_RequiredSeconds_MatchesThresholdRule(double duration, double expected)
-    {
-        Assert.Equal(expected, CloudPlayHistoryUploadGate.RequiredSeconds(duration), precision: 3);
-    }
-
     [Fact]
-    public void UploadGate_AcquiresOncePerTrackAndResetsOnTrackChange()
+    public void UploadGate_ImmediateUploadAcquiresOncePerOccurrenceAndResetsOnTrackChange()
     {
         var gate = new CloudPlayHistoryUploadGate();
         gate.Reset(1001);
 
-        Assert.False(gate.TryAcquireUpload(1001, 99.9, 200));
-        Assert.True(gate.TryAcquireUpload(1001, 100.0, 200));
-        Assert.False(gate.TryAcquireUpload(1001, 150.0, 200));
-        Assert.False(gate.TryAcquireUpload(9999, 150.0, 200));
+        Assert.False(gate.TryAcquireImmediateUpload(0));
+        Assert.False(gate.TryAcquireImmediateUpload(9999));
+        Assert.True(gate.TryAcquireImmediateUpload(1001));
+        Assert.False(gate.TryAcquireImmediateUpload(1001));
+
+        // 重新点播同一首歌或切歌后重置，开启新的上传 occurrence
+        gate.Reset(1001);
+        Assert.True(gate.TryAcquireImmediateUpload(1001));
 
         gate.Reset(1002);
-        Assert.True(gate.TryAcquireUpload(1002, 15.0, 20));
+        Assert.True(gate.TryAcquireImmediateUpload(1002));
+        Assert.False(gate.TryAcquireImmediateUpload(1002));
+    }
+
+    [Fact]
+    public async Task CsccCoordinator_SerializesStartEndWithMinGapAndAccumulatedMs()
+    {
+        var now = 100.0;
+        var delays = new List<double>();
+        var events = new List<(string Event, long MixSongId, long DurationMs, string State)>();
+
+        var coordinator = new CsccListeningSessionCoordinator(
+            accountKeyProvider: () => "u1:tok1:0",
+            sendStartAsync: mixSongId =>
+            {
+                events.Add(("start", mixSongId, 0, ""));
+                return Task.FromResult(true);
+            },
+            sendEndAsync: (mixSongId, durationMs, state) =>
+            {
+                events.Add(("end", mixSongId, durationMs, state));
+                return Task.FromResult(true);
+            },
+            clock: () => now,
+            delayAsync: (delay, _) =>
+            {
+                delays.Add(delay.TotalSeconds);
+                now += delay.TotalSeconds;
+                return Task.CompletedTask;
+            });
+
+        await coordinator.BeginTrack(5001);
+        coordinator.RecordCreditedMs(5001, 12_500);
+        coordinator.RecordCreditedMs(5001, 7_800);
+
+        // 距离 start 仅过去 1s，flush 时必须补足剩余 2s 间隔防止 1203 节流
+        now += 1.0;
+        await coordinator.Flush(CsccListeningSessionCoordinator.StateCompleted);
+
+        // 切到下一首歌：紧接着 BeginTrack 也必须补足 3s 间隔
+        await coordinator.BeginTrack(5002);
+        coordinator.RecordCreditedMs(5002, 4_200);
+        await coordinator.Flush(CsccListeningSessionCoordinator.StateInterrupted);
+
+        Assert.Equal(4, events.Count);
+        Assert.Equal(("start", 5001L, 0L, ""), events[0]);
+        Assert.Equal(("end", 5001L, 20_300L, CsccListeningSessionCoordinator.StateCompleted), events[1]);
+        Assert.Equal(("start", 5002L, 0L, ""), events[2]);
+        Assert.Equal(("end", 5002L, 4_200L, CsccListeningSessionCoordinator.StateInterrupted), events[3]);
+
+        Assert.Equal(3, delays.Count);
+        Assert.Equal(2.0, delays[0], precision: 3);
+        Assert.Equal(3.0, delays[1], precision: 3);
+        Assert.Equal(3.0, delays[2], precision: 3);
+    }
+
+    [Fact]
+    public async Task CsccCoordinator_RechecksLoginAfterThrottleDelayAndStillSendsEndWhenStartFailed()
+    {
+        var now = 10.0;
+        var account = "u1:tok1:0";
+        var events = new List<(string Event, long MixSongId, long DurationMs, string State)>();
+        var gateDelay = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waitForDelayHook = false;
+
+        var coordinator = new CsccListeningSessionCoordinator(
+            accountKeyProvider: () => account,
+            sendStartAsync: mixSongId =>
+            {
+                events.Add(("start", mixSongId, 0, ""));
+                // 模拟 start 失败：不应丢弃已累计的 end 播放时长
+                return Task.FromResult(false);
+            },
+            sendEndAsync: (mixSongId, durationMs, state) =>
+            {
+                events.Add(("end", mixSongId, durationMs, state));
+                return Task.FromResult(true);
+            },
+            clock: () => now,
+            delayAsync: async (delay, _) =>
+            {
+                if (waitForDelayHook)
+                    await gateDelay.Task;
+                now += delay.TotalSeconds;
+            });
+
+        await coordinator.BeginTrack(7001);
+        coordinator.RecordCreditedMs(7001, 5_000);
+        await coordinator.Flush(CsccListeningSessionCoordinator.StateCompleted);
+
+        Assert.Equal(2, events.Count);
+        Assert.Equal(("end", 7001L, 5_000L, CsccListeningSessionCoordinator.StateCompleted), events[1]);
+
+        // 在节流等待期间退出登录：等待结束后必须放弃发送，不泄露旧凭证事件
+        waitForDelayHook = true;
+        var delayedStart = coordinator.BeginTrack(7002);
+        account = "";
+        gateDelay.TrySetResult();
+        await delayedStart;
+
+        Assert.Equal(2, events.Count);
     }
 
     [Fact]

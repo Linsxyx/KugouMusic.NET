@@ -166,6 +166,10 @@ public sealed class ListeningRecorder : IAsyncDisposable
     public Task<int> DeleteSongAsync(string songKey) =>
         EnqueueWithResult(() => _store.DeleteSong(CurrentUserId, songKey), notify: true);
 
+    /// <summary>按曲目身份（songKey / mixSongId / 在线 hash）删除本机历史。</summary>
+    public Task<int> DeleteSongByIdentityAsync(string? songKey, long mixSongId, string? hash) =>
+        EnqueueWithResult(() => _store.DeleteSongByIdentity(CurrentUserId, songKey, mixSongId, hash), notify: true);
+
     /// <summary>删除范围内历史；null 表示全部。</summary>
     public Task<int> DeleteRangeAsync(ListeningRange? range) =>
         EnqueueWithResult(() => _store.DeleteRange(CurrentUserId, range), notify: true);

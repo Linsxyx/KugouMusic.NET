@@ -47,4 +47,32 @@ public class ReportController(ReportClient reportClient) : ControllerBase
         var result = await reportClient.AddListenTimeAsync(dSec, diffSec);
         return Ok(result);
     }
+
+    /// <summary>
+    ///     概念版云端听歌历史上传/删除（op=1 新增，op=0 删除）。
+    /// </summary>
+    [HttpPost("youth/playhistory/upload")]
+    public async Task<IActionResult> YouthPlayHistoryUpload(
+        [FromQuery(Name = "mxid")] long mixSongId,
+        [FromQuery(Name = "ot")] long? operatedAt = null,
+        [FromQuery(Name = "pc")] int playCount = 1,
+        [FromQuery(Name = "op")] int operation = 1)
+    {
+        var result = await reportClient.UploadYouthPlayHistoryAsync(mixSongId, operatedAt, playCount, operation);
+        return Ok(result);
+    }
+
+    /// <summary>
+    ///     CSCC lite 真实播放事件上报（start / end）。
+    /// </summary>
+    [HttpPost("user/listen/report")]
+    public async Task<IActionResult> ListenReport(
+        [FromQuery(Name = "event")] string eventType,
+        [FromQuery(Name = "mixsongid")] long mixSongId,
+        [FromQuery(Name = "duration")] long? durationMs = null,
+        [FromQuery(Name = "state")] string state = "完整播放")
+    {
+        var result = await reportClient.ReportListenEventAsync(eventType, mixSongId, durationMs, state);
+        return Ok(result);
+    }
 }

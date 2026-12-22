@@ -1243,6 +1243,7 @@ public sealed class PlaybackEngine : IDisposable
         if (!_options.NonBlockingStopAndReset)
         {
             _player.SetPosition(target);
+            _historyService?.ResetListeningPosition();
             return;
         }
 

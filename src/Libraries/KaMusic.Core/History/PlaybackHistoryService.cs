@@ -95,7 +95,11 @@ public sealed class PlaybackHistoryService : IDisposable
     public void ResetListeningPosition() => _recorder.ResetPosition();
 
     /// <summary>当前歌曲自然播完或自动过渡到下一首。</summary>
-    public void OnTrackCompleted() => _recorder.TrackCompleted();
+    public void OnTrackCompleted()
+    {
+        _recorder.TrackCompleted();
+        _cloudSync.OnTrackCompleted();
+    }
 
     /// <summary>暂停时把已累计的时长落库。</summary>
     public void FlushListening() => _recorder.Flush();
@@ -139,10 +143,14 @@ public sealed class PlaybackHistoryService : IDisposable
 
     public Task<int> DeleteSongAsync(string songKey) => _recorder.DeleteSongAsync(songKey);
 
+    /// <summary>按曲目身份（songKey / mixSongId / 在线 hash）删除本机播放历史。</summary>
+    public Task<int> DeleteSongByIdentityAsync(string? songKey, long mixSongId, string? hash) =>
+        _recorder.DeleteSongByIdentityAsync(songKey, mixSongId, hash);
+
     /// <summary>清空范围内历史，null 表示全部。</summary>
     public Task<int> ClearAsync(ListeningRange? range) => _recorder.DeleteRangeAsync(range);
 
-    internal Task DrainAsync() => _recorder.DrainAsync();
+    public Task DrainAsync() => _recorder.DrainAsync();
 
     private Task EnsureLegacyMigratedAsync(string userId)
     {

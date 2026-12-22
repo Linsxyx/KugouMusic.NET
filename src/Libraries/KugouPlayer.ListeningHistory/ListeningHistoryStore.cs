@@ -106,6 +106,83 @@ public sealed class ListeningHistoryStore
         return deleted;
     }
 
+    /// <summary>
+    ///     按曲目身份删除本机历史（除精确匹配 <paramref name="songKey" /> 外，还会清掉同一 <paramref name="mixSongId" />
+    ///     或同 <paramref name="hash" /> 的在线历史旧键，避免历史迁移/回填后残留重复条目）。
+    /// </summary>
+    public int DeleteSongByIdentity(string userId, string? songKey, long mixSongId, string? hash)
+    {
+        var normalizedKey = string.IsNullOrWhiteSpace(songKey) ? null : songKey.Trim();
+        var normalizedHash = string.IsNullOrWhiteSpace(hash) ? null : hash.Trim().ToLowerInvariant();
+        if (normalizedKey is null && mixSongId <= 0 && normalizedHash is null)
+            return 0;
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        var keysToDelete = new HashSet<string>(StringComparer.Ordinal);
+        if (normalizedKey is not null)
+            keysToDelete.Add(normalizedKey);
+
+        if (mixSongId > 0)
+            keysToDelete.Add("kg:" + mixSongId.ToString(CultureInfo.InvariantCulture));
+
+        if (mixSongId > 0 || normalizedHash is not null)
+        {
+            using var find = connection.CreateCommand();
+            find.Transaction = transaction;
+            var conditions = new List<string>(2);
+            if (mixSongId > 0)
+            {
+                conditions.Add("mix_song_id = $mixSongId");
+                find.Parameters.AddWithValue("$mixSongId", mixSongId);
+            }
+
+            if (normalizedHash is not null)
+            {
+                conditions.Add("(source = 'online' AND lower(hash) = $hash)");
+                find.Parameters.AddWithValue("$hash", normalizedHash);
+            }
+
+            find.CommandText =
+                $"SELECT song_key FROM listening_songs WHERE user_id = $user AND ({string.Join(" OR ", conditions)});";
+            find.Parameters.AddWithValue("$user", userId);
+            using var reader = find.ExecuteReader();
+            while (reader.Read())
+            {
+                var found = reader.GetString(0);
+                if (!string.IsNullOrWhiteSpace(found))
+                    keysToDelete.Add(found);
+            }
+        }
+
+        if (keysToDelete.Count == 0)
+        {
+            transaction.Commit();
+            return 0;
+        }
+
+        var deleted = 0;
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM play_events WHERE user_id = $user AND song_key = $song;";
+            var userParam = command.Parameters.Add("$user", SqliteType.Text);
+            var songParam = command.Parameters.Add("$song", SqliteType.Text);
+            userParam.Value = userId;
+
+            foreach (var key in keysToDelete)
+            {
+                songParam.Value = key;
+                deleted += command.ExecuteNonQuery();
+            }
+        }
+
+        PruneOrphans(connection, transaction, userId);
+        transaction.Commit();
+        return deleted;
+    }
+
     /// <summary>删除时间范围内的事件；<paramref name="range" /> 为 null 时删除该用户全部记录。</summary>
     public int DeleteRange(string userId, ListeningRange? range)
     {

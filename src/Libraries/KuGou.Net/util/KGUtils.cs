@@ -48,15 +48,23 @@ public static class KgUtils
         try
         {
             var bytesWritten = Encoding.UTF8.GetBytes(input, utf8Bytes);
-            Span<byte> hash = stackalloc byte[MD5.HashSizeInBytes];
-            MD5.HashData(utf8Bytes[..bytesWritten], hash);
-            return Convert.ToHexStringLower(hash);
+            return Md5(utf8Bytes[..bytesWritten]);
         }
         finally
         {
             if (rentedBytes != null)
                 ArrayPool<byte>.Shared.Return(rentedBytes);
         }
+    }
+
+    /// <summary>
+    ///     对原始字节计算 MD5，返回小写 Hex 字符串
+    /// </summary>
+    public static string Md5(ReadOnlySpan<byte> data)
+    {
+        Span<byte> hash = stackalloc byte[MD5.HashSizeInBytes];
+        MD5.HashData(data, hash);
+        return Convert.ToHexStringLower(hash);
     }
 
     public static string CalcNewMid(string guid)

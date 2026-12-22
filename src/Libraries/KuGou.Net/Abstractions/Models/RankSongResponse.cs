@@ -37,6 +37,12 @@ public record RankSongItem : KgBaseModel
     public long AlbumId { get; set; }
 
     /// <summary>
+    ///     专辑音乐 ID（album_audio_id / MixSongID）。
+    /// </summary>
+    [property: JsonPropertyName("album_audio_id")]
+    public long AlbumAudioId { get; set; }
+
+    /// <summary>
     ///     作者列表。
     /// </summary>
     [property: JsonPropertyName("authors")]

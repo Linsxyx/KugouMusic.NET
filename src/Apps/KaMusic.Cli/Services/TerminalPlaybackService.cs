@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using KaMusic.Cli.Models;
 using KaMusic.Core.Contracts;
+using KaMusic.Core.History;
 using KaMusic.Core.Playback;
 using KuGou.Net.Abstractions;
 using KuGou.Net.Clients;
@@ -50,13 +51,15 @@ internal sealed class TerminalPlaybackService : IDisposable
         TerminalPersonalFmService? personalFm = null,
         ListeningRecorder? listeningRecorder = null,
         IPlaybackCoordinator? coordinator = null,
-        ITrackSourceRecoveryService? sourceRecovery = null)
+        ITrackSourceRecoveryService? sourceRecovery = null,
+        PlaybackHistoryService? historyService = null)
     {
         _lyricsService = lyricsService;
         _settingsStore = settingsStore;
         _settings = settings;
         _personalFm = personalFm;
-        _listeningRecorder = listeningRecorder;
+        // 接入统一 PlaybackHistoryService 后由 PlaybackEngine 驱动本地落库与云端同步，不再重复维护独立记录器。
+        _listeningRecorder = historyService is null ? listeningRecorder : null;
 
         if (coordinator != null)
         {
@@ -79,7 +82,7 @@ internal sealed class TerminalPlaybackService : IDisposable
             _coordinator,
             recovery,
             queueCacheStore: null,
-            historyService: null,
+            historyService: historyService,
             personalFm: personalFm?.CoreEngine,
             queue: new PlaybackQueue(maxQueueSize: int.MaxValue),
             options: new PlaybackEngineOptions
@@ -239,9 +242,18 @@ internal sealed class TerminalPlaybackService : IDisposable
             return;
         }
 
-        if (_engine.Player.Play() || _engine.Player.TryRecoverPlayback())
+        if (!_engine.Player.IsStopped)
         {
-            _engine.Guard.OnPlaybackStarted(PlaybackTriggerSource.User);
+            _engine.Resume(PlaybackTriggerSource.User);
+            if (_engine.IsPlaying || _engine.Player.IsPlaying)
+            {
+                StatusMessage = "播放中";
+                return;
+            }
+        }
+        else if (_engine.Player.TryRecoverPlayback())
+        {
+            _engine.Resume(PlaybackTriggerSource.User);
             StatusMessage = "播放中";
             return;
         }

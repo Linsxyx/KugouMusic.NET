@@ -57,8 +57,21 @@ public sealed record HistoryAlbumCard(int Rank, string Name, string Artist, stri
 /// <summary>时间线分组头（今天 / 昨天 / 12月1日 周一）。</summary>
 public sealed record HistoryDayHeaderItem(DateOnly Day, string Title, string Caption);
 
-/// <summary>时间线中的一首歌（当天多次播放已合并）。</summary>
-public sealed record HistorySongRowItem(string SongKey, SongItem Song, string TimeText, string PlaysText);
+/// <summary>时间线中的一首歌（当天本机与云端记录已归并）。</summary>
+public sealed record HistorySongRowItem(
+    string SongKey,
+    SongItem Song,
+    string TimeText,
+    string PlaysText,
+    string? LocalSongKey = null,
+    long CloudMixSongId = 0,
+    bool HasLocal = true,
+    bool HasCloud = false)
+{
+    public bool IsCloudOnly => !HasLocal && HasCloud;
+    public string SourceBadgeText => IsCloudOnly ? "云端" : "";
+    public bool HasSourceBadge => IsCloudOnly;
+}
 
 /// <summary>听歌时长、环比与日期的格式化规则。</summary>
 public static class ListeningFormat
@@ -106,6 +119,8 @@ public static class ListeningFormat
 
     public static string DayTitle(DateOnly day, DateOnly today)
     {
+        if (day == DateOnly.MinValue)
+            return "较早的云端记录";
         if (day == today)
             return "今天";
         if (day == today.AddDays(-1))

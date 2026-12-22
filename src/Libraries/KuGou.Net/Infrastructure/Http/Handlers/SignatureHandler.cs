@@ -95,23 +95,26 @@ public class KgSignatureHandler(KgSessionManager sessionManager) : DelegatingHan
         if (!string.IsNullOrEmpty(kgReq.SpecificRouter))
             request.Headers.TryAddWithoutValidation("x-router", kgReq.SpecificRouter);
 
-        if (!request.Headers.Contains("User-Agent"))
-            request.Headers.TryAddWithoutValidation("User-Agent", KuGouConfig.UserAgent);
-        if (!request.Headers.Contains("dfid"))
-            request.Headers.TryAddWithoutValidation("dfid", currentDfid);
-        if (!request.Headers.Contains("mid"))
-            request.Headers.TryAddWithoutValidation("mid", currentMid);
-        if (mergedParams.TryGetValue("clienttime", out var clientTime) && !request.Headers.Contains("clienttime"))
-            request.Headers.TryAddWithoutValidation("clienttime", clientTime);
+        if (!kgReq.ClearDefaultHeaders)
+        {
+            if (!request.Headers.Contains("User-Agent"))
+                request.Headers.TryAddWithoutValidation("User-Agent", KuGouConfig.UserAgent);
+            if (!request.Headers.Contains("dfid"))
+                request.Headers.TryAddWithoutValidation("dfid", currentDfid);
+            if (!request.Headers.Contains("mid"))
+                request.Headers.TryAddWithoutValidation("mid", currentMid);
+            if (mergedParams.TryGetValue("clienttime", out var clientTime) && !request.Headers.Contains("clienttime"))
+                request.Headers.TryAddWithoutValidation("clienttime", clientTime);
 
-        if (!request.Headers.Contains("kg-rc"))
-            request.Headers.TryAddWithoutValidation("kg-rc", "1");
-        if (!request.Headers.Contains("kg-thash"))
-            request.Headers.TryAddWithoutValidation("kg-thash", "5d816a0");
-        if (!request.Headers.Contains("kg-rec"))
-            request.Headers.TryAddWithoutValidation("kg-rec", "1");
-        if (!request.Headers.Contains("kg-rf"))
-            request.Headers.TryAddWithoutValidation("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F");
+            if (!request.Headers.Contains("kg-rc"))
+                request.Headers.TryAddWithoutValidation("kg-rc", "1");
+            if (!request.Headers.Contains("kg-thash"))
+                request.Headers.TryAddWithoutValidation("kg-thash", "5d816a0");
+            if (!request.Headers.Contains("kg-rec"))
+                request.Headers.TryAddWithoutValidation("kg-rec", "1");
+            if (!request.Headers.Contains("kg-rf"))
+                request.Headers.TryAddWithoutValidation("kg-rf", "B9EDA08A64250DEFFBCADDEE00F8F25F");
+        }
 
         return await base.SendAsync(request, cancellationToken);
     }

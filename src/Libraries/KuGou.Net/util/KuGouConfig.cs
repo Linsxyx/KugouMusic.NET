@@ -6,10 +6,11 @@ public static class KuGouConfig
     public const string OfficialAppId = "1005";
     public const string OfficialClientVer = "20489";
 
-    // ================= 身份标识 (Lite版) =================
+    // ================= 身份标识 (Lite版 / 概念版) =================
     public const string AppId = "3116";
     public const string ClientVer = "11440";
     public const string Version = "11440";
+    public const string ConceptClientVer = "11621";
     public const string UserAgent = "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi";
 
     // ================= 盐值 (Lite版) =================

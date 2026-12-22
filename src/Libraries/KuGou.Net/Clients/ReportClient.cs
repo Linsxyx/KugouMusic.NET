@@ -30,19 +30,22 @@ public class ReportClient
         return !string.IsNullOrWhiteSpace(session.Token) && session.UserId != "0";
     }
 
-    private (string Mid, string Uuid, string Dfid) ResolveDeviceIdentity()
+    private (string Mid, string Uuid, string Dfid, string DeviceModel) ResolveDeviceIdentity()
     {
         var session = _sessionManager.Session;
         var dfid = string.IsNullOrWhiteSpace(session.Dfid) ? "-" : session.Dfid;
         var mid = string.IsNullOrWhiteSpace(session.Mid) || session.Mid == "-"
             ? KgUtils.CalcNewMid(dfid)
             : session.Mid;
-        var uuid = !string.IsNullOrWhiteSpace(session.Uuid) && session.Uuid != "-"
-            ? session.Uuid
-            : !string.IsNullOrWhiteSpace(session.InstallGuid)
-                ? session.InstallGuid
-                : "-";
-        return (mid, uuid, dfid);
+        var uuid = RawReportApi.NormalizeCsccUuid(session.Uuid)
+                   ?? RawReportApi.NormalizeCsccUuid(session.InstallGuid)
+                   ?? (!string.IsNullOrWhiteSpace(session.Uuid) && session.Uuid != "-"
+                       ? session.Uuid
+                       : !string.IsNullOrWhiteSpace(session.InstallGuid)
+                           ? session.InstallGuid
+                           : "-");
+        var deviceModel = !string.IsNullOrWhiteSpace(session.InstallDev) ? session.InstallDev : "KuGouMusicApi";
+        return (mid, uuid, dfid, deviceModel);
     }
 
     public async Task<JsonElement?> UploadPlayHistoryAsync(long mixSongId, long? timestamp = null, int playCount = 1)
@@ -52,12 +55,85 @@ public class ReportClient
         return await _rawApi.UploadPlayHistoryAsync(session.UserId, session.Token, mixSongId, timestamp, playCount);
     }
 
-    /// <summary>批量上传本地播放历史到酷狗云端。</summary>
+    /// <summary>批量上传本地播放历史到酷狗云端（旧版 /playhistory/v1/upload_songs）。</summary>
     public async Task<JsonElement?> UploadPlayHistoryBatchAsync(IReadOnlyList<PlayHistoryUploadEntry> entries)
     {
         if (!IsLoggedIn() || entries.Count == 0) return null;
         var session = _sessionManager.Session;
         return await _rawApi.UploadPlayHistoryBatchAsync(session.UserId, session.Token, entries);
+    }
+
+    /// <summary>概念版云端播放历史单条上传（起播即报，POST /playhistory/youth/v1/upload_songs）。</summary>
+    public async Task<YouthPlayHistoryUploadResult> UploadYouthPlayHistoryAsync(
+        long mixSongId,
+        long? playedAtUnixSeconds = null,
+        int playCount = 1,
+        int operation = 1,
+        bool requirePerItemConfirmation = true)
+    {
+        if (!IsLoggedIn() || mixSongId <= 0)
+            return new YouthPlayHistoryUploadResult(false, null, [], mixSongId > 0 ? [mixSongId] : [], "未登录或曲目 ID 无效。");
+
+        var ot = playedAtUnixSeconds ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        return await UploadYouthPlayHistoryBatchAsync(
+            [new PlayHistoryUploadEntry(mixSongId, ot, Math.Max(0, playCount), operation)],
+            requirePerItemConfirmation: requirePerItemConfirmation);
+    }
+
+    /// <summary>概念版云端播放历史批量上传（每批最多 100 首，POST /playhistory/youth/v1/upload_songs）。</summary>
+    public async Task<YouthPlayHistoryUploadResult> UploadYouthPlayHistoryBatchAsync(
+        IReadOnlyList<PlayHistoryUploadEntry> entries,
+        int deviceType = 1,
+        bool requirePerItemConfirmation = true)
+    {
+        if (!IsLoggedIn() || entries.Count == 0)
+            return new YouthPlayHistoryUploadResult(false, null, [], [], "未登录或没有可上传的曲目。");
+
+        var session = _sessionManager.Session;
+        var (mid, _, dfid, _) = ResolveDeviceIdentity();
+        return await _rawApi.UploadYouthPlayHistoryAsync(
+            session.UserId, session.Token, mid, dfid, entries, deviceType, requirePerItemConfirmation);
+    }
+
+    /// <summary>概念版云端播放历史墓碑删除（op=0，逐条确认，POST /playhistory/youth/v1/upload_songs）。</summary>
+    public Task<YouthPlayHistoryUploadResult> RemoveYouthPlayHistoryAsync(
+        IReadOnlyList<long> mixSongIds,
+        long? operatedAtUnixSeconds = null,
+        int deviceType = 1)
+    {
+        var ot = operatedAtUnixSeconds ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var entries = new List<PlayHistoryUploadEntry>(mixSongIds.Count);
+        foreach (var id in mixSongIds)
+        {
+            if (id > 0)
+                entries.Add(new PlayHistoryUploadEntry(id, ot, PlayCount: 1, Operation: 0));
+        }
+
+        return UploadYouthPlayHistoryBatchAsync(entries, deviceType, requirePerItemConfirmation: true);
+    }
+
+    /// <summary>CSCC lite 真实播放事件上报（start/end，d.kugou.com）。</summary>
+    public async Task<CsccListenReportResult> ReportListenEventAsync(
+        string eventType,
+        long mixSongId,
+        long? durationMs = null,
+        string state = "完整播放")
+    {
+        if (!IsLoggedIn())
+            return new CsccListenReportResult(false, "auth", 401, 401, "未登录。");
+
+        var session = _sessionManager.Session;
+        var (mid, uuid, _, deviceModel) = ResolveDeviceIdentity();
+        return await _rawApi.ReportListenEventAsync(
+            session.UserId,
+            session.Token,
+            mid,
+            uuid,
+            mixSongId,
+            eventType,
+            durationMs,
+            state,
+            deviceModel);
     }
 
     public async Task<JsonElement?> GetLatestSongsAsync(int pageSize = 30)
@@ -72,7 +148,7 @@ public class ReportClient
     {
         if (!IsLoggedIn()) return null;
         var session = _sessionManager.Session;
-        var (mid, uuid, dfid) = ResolveDeviceIdentity();
+        var (mid, uuid, dfid, _) = ResolveDeviceIdentity();
         var json = await _rawApi.GetGradeInfoAsync(session.UserId, mid, uuid, dfid);
         return KgApiResponseParser.Parse(json, AppJsonContext.Default.GradeInfoModel);
     }
@@ -84,7 +160,7 @@ public class ReportClient
             return new GradeProgressReportResult(false, null, null);
 
         var session = _sessionManager.Session;
-        var (mid, uuid, dfid) = ResolveDeviceIdentity();
+        var (mid, uuid, dfid, _) = ResolveDeviceIdentity();
         var json = await _rawApi.ReportGradeProgressAsync(session.UserId, session.Token, mid, uuid, dfid, dSec, diffSec);
 
         int? status = json.TryGetProperty("status", out var statusProp) && statusProp.TryGetInt32(out var s) ? s : null;
@@ -102,7 +178,7 @@ public class ReportClient
     {
         if (!IsLoggedIn()) return null;
         var session = _sessionManager.Session;
-        var (mid, uuid, dfid) = ResolveDeviceIdentity();
+        var (mid, uuid, dfid, _) = ResolveDeviceIdentity();
         return await _rawApi.AddListenTimeAsync(session.UserId, session.Token, mid, uuid, dfid, dSec, diffSec);
     }
 }

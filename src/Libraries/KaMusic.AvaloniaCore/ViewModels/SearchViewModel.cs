@@ -394,6 +394,7 @@ public partial class SearchViewModel(
             Singer = item.Singer,
             Hash = item.Hash,
             AlbumId = item.AlbumId,
+            AlbumAudioId = item.MixSongId,
             AlbumName = item.AlbumName,
             Singers = item.Singers,
             Cover = string.IsNullOrWhiteSpace(item.Cover) ? DefaultSongCover : item.Cover,

@@ -1,17 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KaMusic.Core.History;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouPlayer.ListeningHistory;
 using Microsoft.Extensions.Logging;
-using KaMusic.Core.History;
 
-// 播放历史页：分「播放记录」「听歌统计」「云端记录」三视图，本地记录与酷狗云端同步互补展示。
+// 播放历史页：精简为「播放记录（本机+酷狗云端融合，支持全部/本机/云端筛选）」与「听歌统计（纯本机精确统计+云端等级时长）」双视图。
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
@@ -42,6 +43,7 @@ public partial class HistoryViewModel : PageViewModelBase
     private bool _isDirty = true;
     private int _loadVersion;
     private string? _loadedUserId;
+    private int _lastLocalPlays;
 
     public HistoryViewModel(
         PlaybackHistoryService historyService,
@@ -63,6 +65,7 @@ public partial class HistoryViewModel : PageViewModelBase
             _refreshDebounce.Stop();
             _ = RefreshAsync();
         };
+        TimelineItems.CollectionChanged += OnTimelineItemsCollectionChanged;
         _historyService.HistoryChanged += OnHistoryChanged;
         InitializeCloudSyncBindings();
     }
@@ -73,48 +76,116 @@ public partial class HistoryViewModel : PageViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsTimelineTab))]
     [NotifyPropertyChangedFor(nameof(IsStatsTab))]
-    [NotifyPropertyChangedFor(nameof(IsCloudTab))]
-    [NotifyPropertyChangedFor(nameof(IsLocalTab))]
-    [NotifyPropertyChangedFor(nameof(ShowLocalInitialLoading))]
-    [NotifyPropertyChangedFor(nameof(ShowEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowCloudNeedLogin))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineEmpty))]
     [NotifyPropertyChangedFor(nameof(ShowTimelineContent))]
+    [NotifyPropertyChangedFor(nameof(ShowStatsLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowStatsEmpty))]
     [NotifyPropertyChangedFor(nameof(ShowStatsContent))]
     [NotifyPropertyChangedFor(nameof(CanPlayAll))]
-    [NotifyPropertyChangedFor(nameof(CanRefreshCloud))]
-    [NotifyPropertyChangedFor(nameof(ShowCloudNeedLogin))]
-    [NotifyPropertyChangedFor(nameof(ShowCloudLoading))]
-    [NotifyPropertyChangedFor(nameof(ShowCloudEmpty))]
-    [NotifyPropertyChangedFor(nameof(ShowCloudList))]
+    [NotifyPropertyChangedFor(nameof(CanSyncCloud))]
+    [NotifyPropertyChangedFor(nameof(ShowCloudSyncStrip))]
     public partial int SelectedTabIndex { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CurrentSourceFilter))]
+    [NotifyPropertyChangedFor(nameof(IsAllSourceFilter))]
+    [NotifyPropertyChangedFor(nameof(IsLocalOnlyFilter))]
+    [NotifyPropertyChangedFor(nameof(IsCloudOnlyFilter))]
+    [NotifyPropertyChangedFor(nameof(ShowCloudNeedLogin))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineContent))]
+    [NotifyPropertyChangedFor(nameof(CanPlayAll))]
+    [NotifyPropertyChangedFor(nameof(TimelineEmptyTitle))]
+    [NotifyPropertyChangedFor(nameof(TimelineEmptyDescription))]
+    public partial int SelectedSourceIndex { get; set; }
 
     public bool IsTimelineTab => SelectedTabIndex == 0;
     public bool IsStatsTab => SelectedTabIndex == 1;
-    public bool IsCloudTab => SelectedTabIndex == 2;
-    public bool IsLocalTab => !IsCloudTab;
-    public bool ShowLocalInitialLoading => IsLocalTab && !HasLoadedOnce;
-    public bool ShowTimelineContent => HasData && IsTimelineTab;
-    public bool ShowStatsContent => HasData && IsStatsTab;
-    public bool CanPlayAll => IsCloudTab ? HasCloudData : HasData;
+
+    public HistorySourceFilter CurrentSourceFilter =>
+        (HistorySourceFilter)Math.Clamp(SelectedSourceIndex, 0, 2);
+
+    public bool IsAllSourceFilter => CurrentSourceFilter == HistorySourceFilter.All;
+    public bool IsLocalOnlyFilter => CurrentSourceFilter == HistorySourceFilter.LocalOnly;
+    public bool IsCloudOnlyFilter => CurrentSourceFilter == HistorySourceFilter.CloudOnly;
+
+    public bool ShowCloudNeedLogin => IsTimelineTab && IsCloudOnlyFilter && !IsCloudLoggedIn;
+
+    public bool ShowTimelineLoading =>
+        IsTimelineTab &&
+        !ShowCloudNeedLogin &&
+        !HasTimelineData &&
+        ((!HasLoadedOnce && IsLoading) || (IsCloudLoggedIn && !IsLocalOnlyFilter && IsCloudLoading));
+
+    public bool ShowTimelineEmpty =>
+        IsTimelineTab &&
+        !ShowCloudNeedLogin &&
+        !ShowTimelineLoading &&
+        !HasTimelineData &&
+        HasLoadedOnce;
+
+    public bool ShowTimelineContent => IsTimelineTab && !ShowCloudNeedLogin && HasTimelineData;
+
+    public bool ShowStatsLoading => IsStatsTab && !HasLoadedOnce && IsLoading;
+    public bool ShowStatsEmpty => IsStatsTab && HasLoadedOnce && !HasData;
+    public bool ShowStatsContent => IsStatsTab && HasData;
+
+    public bool CanPlayAll => IsTimelineTab
+        ? HasTimelineData && !ShowCloudNeedLogin
+        : HasData || HasTimelineData;
+
+    public bool CanSyncCloud => IsTimelineTab && IsCloudLoggedIn;
+    public bool ShowCloudSyncStrip => IsTimelineTab && IsCloudLoggedIn;
+    public bool CanClearLocal => HasData;
+
+    public string TimelineEmptyTitle => CurrentSourceFilter switch
+    {
+        HistorySourceFilter.CloudOnly when !string.IsNullOrWhiteSpace(CloudSyncError) => "加载酷狗云端记录失败",
+        HistorySourceFilter.CloudOnly => "这段时间云端还没有播放记录",
+        HistorySourceFilter.LocalOnly => "这段时间本机还没有播放记录",
+        _ => "这段时间还没有播放记录"
+    };
+
+    public string TimelineEmptyDescription => CurrentSourceFilter switch
+    {
+        HistorySourceFilter.CloudOnly when !string.IsNullOrWhiteSpace(CloudSyncError) => CloudSyncError,
+        HistorySourceFilter.CloudOnly => "在本机或其他设备播放在线歌曲后，会自动同步到酷狗概念版云端；也可切换到「全部」时间范围查看更早记录。",
+        HistorySourceFilter.LocalOnly => "在本机播放歌曲后，这里会记录你的听歌足迹与统计。",
+        _ => "在本机或其他登录同一酷狗账号的设备播放在线歌曲后，记录会自动同步到这里。"
+    };
 
     [ObservableProperty]
     public partial int SelectedRangeIndex { get; set; } = 1;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowStatsLoading))]
     public partial bool IsLoading { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowEmpty))]
-    [NotifyPropertyChangedFor(nameof(ShowTimelineContent))]
+    [NotifyPropertyChangedFor(nameof(ShowStatsEmpty))]
     [NotifyPropertyChangedFor(nameof(ShowStatsContent))]
     [NotifyPropertyChangedFor(nameof(CanPlayAll))]
+    [NotifyPropertyChangedFor(nameof(CanClearLocal))]
     public partial bool HasData { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowLocalInitialLoading))]
-    [NotifyPropertyChangedFor(nameof(ShowEmpty))]
-    public partial bool HasLoadedOnce { get; set; }
+    [NotifyPropertyChangedFor(nameof(ShowTimelineLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineContent))]
+    [NotifyPropertyChangedFor(nameof(CanPlayAll))]
+    public partial bool HasTimelineData { get; set; }
 
-    public bool ShowEmpty => IsLocalTab && HasLoadedOnce && !HasData;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowTimelineEmpty))]
+    [NotifyPropertyChangedFor(nameof(ShowStatsLoading))]
+    [NotifyPropertyChangedFor(nameof(ShowStatsEmpty))]
+    public partial bool HasLoadedOnce { get; set; }
 
     [ObservableProperty]
     public partial string Subtitle { get; set; } = "";
@@ -197,11 +268,11 @@ public partial class HistoryViewModel : PageViewModelBase
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Now);
 
-    /// <summary>页面挂到可视树时调用：有新数据或切换了账号才重新查询。</summary>
+    /// <summary>页面挂到可视树时调用：有新数据或切换了账号才重新查询，并按需触发云端同步。</summary>
     public void Activate()
     {
         _isActive = true;
-        if (_isDirty || !string.Equals(_loadedUserId, _historyService.CurrentUserId, StringComparison.Ordinal))
+        if (_isDirty || !HasLoadedOnce || !string.Equals(_loadedUserId, _historyService.CurrentUserId, StringComparison.Ordinal))
             _ = RefreshAsync();
         ActivateCloudSync();
     }
@@ -212,9 +283,44 @@ public partial class HistoryViewModel : PageViewModelBase
         _refreshDebounce.Stop();
     }
 
+    partial void OnSelectedTabIndexChanged(int value)
+    {
+        if (value is < 0 or > 1)
+            SelectedTabIndex = Math.Clamp(value, 0, 1);
+    }
+
     partial void OnSelectedRangeIndexChanged(int value)
     {
         _ = RefreshAsync();
+    }
+
+    partial void OnSelectedSourceIndexChanged(int value)
+    {
+        if (value is < 0 or > 2)
+        {
+            SelectedSourceIndex = Math.Clamp(value, 0, 2);
+            return;
+        }
+
+        _ = RebuildTimelineAsync();
+
+        if (!IsLocalOnlyFilter && IsCloudLoggedIn && !_cloudSync.GetCloudHistoryState().HasSyncedOnce)
+            _ = SyncCloudHistoryAsync(force: false);
+    }
+
+    private void OnTimelineItemsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        var hasRows = false;
+        foreach (var item in TimelineItems)
+        {
+            if (item is HistorySongRowItem)
+            {
+                hasRows = true;
+                break;
+            }
+        }
+
+        HasTimelineData = hasRows;
     }
 
     private void OnHistoryChanged(object? sender, EventArgs e)
@@ -231,28 +337,34 @@ public partial class HistoryViewModel : PageViewModelBase
         });
     }
 
-    /// <summary>重新查询仪表盘与时间线第一页。</summary>
+    /// <summary>重新查询仪表盘与融合时间线第一页。</summary>
     public async Task RefreshAsync()
     {
         _isDirty = false;
         var version = ++_loadVersion;
         var kind = CurrentKind;
         var range = CurrentRange;
+        var filter = CurrentSourceFilter;
         var userId = _historyService.CurrentUserId;
         var weeks = kind is ListeningRangeKind.ThisYear or ListeningRangeKind.All ? 53 : 26;
         var heatmapFrom = Today.AddDays(-weeks * 7);
+        var cloudRecords = ResolveEffectiveCloudRecords(filter);
+
         IsLoading = true;
         try
         {
             var dashboardTask = _historyService.GetDashboardAsync(kind, heatmapFrom, TopAlbumCount);
-            var pageTask = _historyService.GetTimelinePageAsync(range, null, TimelinePageSize);
-            await Task.WhenAll(dashboardTask, pageTask);
+            var session = CreateTimelineSession(range, filter, cloudRecords);
+            var firstPageTask = session.LoadNextPageAsync(TimelinePageSize);
+
+            await Task.WhenAll(dashboardTask, firstPageTask);
             if (version != _loadVersion)
                 return;
 
             var dashboard = dashboardTask.Result;
             ApplyDashboard(dashboard, weeks);
-            ResetTimeline(pageTask.Result, dashboard.Daily);
+            ResetTimeline(session, firstPageTask.Result, dashboard.Daily);
+            UpdateSubtitle(cloudRecords, range, filter);
             _loadedUserId = userId;
             HasLoadedOnce = true;
         }
@@ -267,23 +379,35 @@ public partial class HistoryViewModel : PageViewModelBase
         }
     }
 
+    /// <summary>下拉刷新 / 显式同步：同时刷新本机统计、强制重放酷狗云端历史并更新听歌等级。</summary>
+    public async Task RefreshWithCloudAsync()
+    {
+        if (IsCloudLoggedIn)
+        {
+            await Task.WhenAll(
+                RefreshAsync(),
+                RefreshCloudHistoryAsync());
+            return;
+        }
+
+        await RefreshAsync();
+    }
+
     private void ApplyDashboard(ListeningDashboard dashboard, int weeks)
     {
         var summary = dashboard.Summary;
         var previous = dashboard.PreviousSummary;
+        _lastLocalPlays = summary.Plays;
         HasData = summary.Plays > 0;
-        Subtitle = HasData
-            ? $"{RangeCaptions[Array.IndexOf(RangeKinds, CurrentKind)]} · 共 {summary.Plays} 次播放"
-            : RangeCaptions[Array.IndexOf(RangeKinds, CurrentKind)];
 
         var (listenedValue, listenedSuffix, listenedDecimals) = ListeningFormat.Duration(summary.ListenedMs);
         var listenedDelta = ListeningFormat.Delta(summary.ListenedMs, previous?.ListenedMs);
         ListenedMetric = new HistoryMetric("实听时长", listenedValue, listenedSuffix, listenedDecimals,
-            listenedDelta.Text, listenedDelta.Tone, "按真实收听时间累计");
+            listenedDelta.Text, listenedDelta.Tone, "按本机真实收听累计");
 
         var playsDelta = ListeningFormat.Delta(summary.Plays, previous?.Plays);
         PlaysMetric = new HistoryMetric("播放次数", summary.Plays, " 次", 0, playsDelta.Text, playsDelta.Tone,
-            "每次开始播放都计入");
+            "每次本机起播计入");
 
         var songsDelta = ListeningFormat.Delta(summary.DistinctSongs, previous?.DistinctSongs);
         SongsMetric = new HistoryMetric("听过的歌", summary.DistinctSongs, " 首", 0, songsDelta.Text, songsDelta.Tone,
@@ -309,6 +433,34 @@ public partial class HistoryViewModel : PageViewModelBase
 
         ApplyHourly(dashboard.Hourly);
         ApplyRanks(dashboard);
+    }
+
+    private void UpdateSubtitle(
+        IReadOnlyList<CloudHistoryRecord> cloudRecords,
+        ListeningRange range,
+        HistorySourceFilter filter)
+    {
+        var caption = RangeCaptions[Array.IndexOf(RangeKinds, CurrentKind)];
+        var cloudInRange = filter == HistorySourceFilter.LocalOnly || !IsCloudLoggedIn
+            ? 0
+            : HistoryTimelineMerger.FilterAndSortCloudRecords(cloudRecords, range).Count;
+
+        Subtitle = filter switch
+        {
+            HistorySourceFilter.LocalOnly => _lastLocalPlays > 0
+                ? $"{caption} · 本机 {_lastLocalPlays} 次播放"
+                : caption,
+            HistorySourceFilter.CloudOnly => cloudInRange > 0
+                ? $"{caption} · 云端 {cloudInRange} 首"
+                : caption,
+            _ => (_lastLocalPlays > 0, cloudInRange > 0) switch
+            {
+                (true, true) => $"{caption} · 本机 {_lastLocalPlays} 次 · 云端 {cloudInRange} 首",
+                (true, false) => $"{caption} · 共 {_lastLocalPlays} 次播放",
+                (false, true) => $"{caption} · 云端同步 {cloudInRange} 首",
+                _ => caption
+            }
+        };
     }
 
     private void ApplyHourly(IReadOnlyList<HourlyListening> hourly)
@@ -419,14 +571,14 @@ public partial class HistoryViewModel : PageViewModelBase
         });
     }
 
-    /// <summary>清空当前时间范围内的记录（由页面上的长按确认触发）。</summary>
+    /// <summary>清空当前时间范围内的本机记录（不影响酷狗云端记录；由页面上的长按确认触发）。</summary>
     public async Task ClearCurrentRangeAsync()
     {
         var range = CurrentKind == ListeningRangeKind.All ? (ListeningRange?)null : CurrentRange;
         await _historyService.ClearAsync(range);
     }
 
-    /// <summary>清空全部记录（由页面上的长按确认触发）。</summary>
+    /// <summary>清空全部本机记录（不影响酷狗云端记录；由页面上的长按确认触发）。</summary>
     public async Task ClearAllAsync()
     {
         await _historyService.ClearAsync(null);

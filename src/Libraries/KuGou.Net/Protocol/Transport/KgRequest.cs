@@ -34,6 +34,9 @@ public class KgRequest
     // 兼容参考项目 clearDefaultParams：只使用 Params 中显式给出的参数
     public bool ClearDefaultParams { get; set; }
 
+    // 兼容参考项目 clearDefaultHeaders：仅使用 CustomHeaders 中显式给出的请求头
+    public bool ClearDefaultHeaders { get; set; }
+
     // 兼容参考项目 notSignature/notSign：保留默认参数，但不追加 signature
     public bool NotSignature { get; set; }
 

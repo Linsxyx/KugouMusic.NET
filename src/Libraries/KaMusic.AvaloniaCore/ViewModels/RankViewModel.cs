@@ -259,6 +259,7 @@ public partial class RankViewModel : PageViewModelBase
                     Singer = s.Singers.Count > 0 ? string.Join("、", s.Singers.AsValueEnumerable().Select(x => x.Name).ToArray()) : "未知",
                     Hash = s.Hash,
                     AlbumId = s.AlbumId.ToString(),
+                    AlbumAudioId = s.AlbumAudioId,
                     AlbumName = s.Album?.Name ?? "",
                     Singers = s.Singers,
                     Cover =

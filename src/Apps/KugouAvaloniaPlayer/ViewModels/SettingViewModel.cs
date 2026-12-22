@@ -491,7 +491,7 @@ public partial class SettingViewModel : PageViewModelBase
             var grade = await _cloudListeningSyncService.RefreshGradeInfoAsync();
             if (grade is { IsSuccess: true })
             {
-                var totalSeconds = grade.TotalListenSeconds ?? grade.DurationSeconds ?? 0;
+                var totalSeconds = grade.EffectiveListenSeconds ?? 0;
                 var duration = totalSeconds > 0 ? ListeningFormat.DurationText(totalSeconds * 1000L) : "";
                 GradeStatus = (grade.Grade, duration) switch
                 {

@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-// 酷狗云端播放历史分页模型与容错解析器（/playhistory/v1/get_songs）。
+// 酷狗云端播放历史分页模型与容错解析器（兼容 /playhistory/youth/v1/get_songs 与旧版 /playhistory/v1/get_songs）。
 
 namespace KuGou.Net.Abstractions.Models;
 
@@ -54,6 +54,10 @@ public record CloudPlayHistoryItem : KgBaseModel
     [property: JsonPropertyName("pc")]
     public int PlayCount { get; set; }
 
+    /// <summary>操作类型：1=新增/播放记录（默认），0=墓碑（已删除）。</summary>
+    [property: JsonPropertyName("op")]
+    public int Operation { get; set; } = 1;
+
     /// <summary>记录标识。</summary>
     [property: JsonPropertyName("history_id")]
     public string? HistoryId { get; set; }
@@ -61,6 +65,9 @@ public record CloudPlayHistoryItem : KgBaseModel
     /// <summary>解析后的歌曲基础信息。</summary>
     [property: JsonPropertyName("info")]
     public CloudPlayHistorySongInfo? Info { get; set; }
+
+    [JsonIgnore]
+    public bool IsTombstone => Operation == 0;
 }
 
 /// <summary>
@@ -82,16 +89,17 @@ public record CloudPlayHistorySongInfo
 }
 
 /// <summary>
-///     批量上传云端播放历史时的单首曲目条目（ot 为秒级 Unix 时间戳）。
+///     批量上传/删除云端播放历史时的单首曲目条目（ot 为秒级 Unix 时间戳；op: 1=新增，0=删除墓碑）。
 /// </summary>
 public readonly record struct PlayHistoryUploadEntry(
     long MixSongId,
     long PlayedAtUnixSeconds,
-    int PlayCount = 1);
+    int PlayCount = 1,
+    int Operation = 1);
 
 /// <summary>
-///     针对 /playhistory/v1/get_songs 的容错 JSON 解析器：
-///     酷狗该接口中 album_id / bp / mxid / has_more 等字段经常在 Number 与 String 之间混用。
+///     针对 /playhistory/youth/v1/get_songs 与 /playhistory/v1/get_songs 的容错 JSON 解析器：
+///     酷狗该接口中 album_id / bp / mxid / has_more / op 等字段经常在 Number 与 String 之间混用。
 /// </summary>
 public static class CloudPlayHistoryParser
 {
@@ -100,7 +108,7 @@ public static class CloudPlayHistoryParser
         var response = new CloudPlayHistoryResponse
         {
             Status = ReadNullableInt(root, "status"),
-            ErrorCode = ReadNullableInt(root, "error_code") ?? ReadNullableInt(root, "errcode")
+            ErrorCode = ReadNullableInt(root, "error_code") ?? ReadNullableInt(root, "err_code") ?? ReadNullableInt(root, "errcode")
         };
 
         var data = root;
@@ -132,7 +140,7 @@ public static class CloudPlayHistoryParser
                     continue;
 
                 var item = ParseItem(elem);
-                if (item.Info is not null)
+                if (item.MixSongId > 0 || item.Info is not null)
                     items.Add(item);
             }
         }
@@ -143,15 +151,15 @@ public static class CloudPlayHistoryParser
 
     private static CloudPlayHistoryItem ParseItem(JsonElement record)
     {
-        var infoElement = record.TryGetProperty("info", out var infoProp) && infoProp.ValueKind == JsonValueKind.Object
-            ? infoProp
-            : record;
+        var operation = ReadNullableInt(record, "op") ?? 1;
+        var hasInfo = record.TryGetProperty("info", out var infoProp) && infoProp.ValueKind == JsonValueKind.Object;
+        var infoElement = hasInfo ? infoProp : record;
 
-        var info = ParseSongInfo(infoElement);
+        var info = operation == 0 && !hasInfo ? null : ParseSongInfo(infoElement);
         var mxid = ReadInt64(record, "mxid", "mixsongid", "album_audio_id");
-        if (mxid <= 0)
+        if (mxid <= 0 && info is not null)
             mxid = info.MixSongId;
-        else if (info.MixSongId <= 0)
+        else if (mxid > 0 && info is not null && info.MixSongId <= 0)
             info.MixSongId = mxid;
 
         var playedAt = ReadInt64(record, "ot", "play_time", "played_time", "last_play_time", "listen_time", "time");
@@ -163,6 +171,7 @@ public static class CloudPlayHistoryParser
             MixSongId = mxid,
             PlayedAtUnixSeconds = playedAt,
             PlayCount = playCount,
+            Operation = operation,
             HistoryId = historyId,
             Info = info
         };
@@ -212,7 +221,7 @@ public static class CloudPlayHistoryParser
                        ?? (transParam.HasValue ? ReadString(transParam.Value, "union_cover") : null)
                        ?? (albumInfo.HasValue ? ReadString(albumInfo.Value, "cover", "sizable_cover") : null)
                        ?? (audioInfo.HasValue ? ReadString(audioInfo.Value, "img") : null);
-        var cover = string.IsNullOrWhiteSpace(rawCover) ? null : rawCover.Replace("{size}", "400");
+        var cover = NormalizeCoverUrl(rawCover);
 
         var durationMs = ReadDurationMs(info, audioInfo);
         var mixSongId = ReadInt64(info, "mixsongid", "MixSongID", "album_audio_id", "mxid");
@@ -396,5 +405,236 @@ public static class CloudPlayHistoryParser
             JsonValueKind.String when bool.TryParse(prop.GetString(), out var b) => b ? 1 : 0,
             _ => null
         };
+    }
+
+    private static string? NormalizeCoverUrl(string? rawCover)
+    {
+        if (string.IsNullOrWhiteSpace(rawCover))
+            return null;
+
+        var cover = rawCover.Trim();
+        if (cover.StartsWith("//", StringComparison.Ordinal))
+            cover = "https:" + cover;
+        if (cover.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            cover = "https://" + cover["http://".Length..];
+        cover = cover.Replace("{size}", "400", StringComparison.OrdinalIgnoreCase);
+        return cover.Replace("c1.kgimg.com", "imge.kugou.com", StringComparison.OrdinalIgnoreCase);
+    }
+}
+
+/// <summary>
+///     概念版听歌历史上传/删除响应的逐条确认解析器（/playhistory/youth/v1/upload_songs）。
+/// </summary>
+public static class YouthPlayHistoryUploadParser
+{
+    public static YouthPlayHistoryUploadResult Parse(
+        JsonElement root,
+        IReadOnlyList<long> expectedMixSongIds,
+        bool requirePerItemConfirmation = true)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return new YouthPlayHistoryUploadResult(false, null, [], expectedMixSongIds, "上游响应格式无效", root);
+
+        var status = ReadNullableInt(root, "status");
+        var errorCode = ReadNullableInt(root, "error_code") ?? ReadNullableInt(root, "err_code") ?? ReadNullableInt(root, "errcode");
+        var errorMessage = PickMessage(root);
+        if ((status.HasValue && status.Value != 1 && status.Value != 200) ||
+            (errorCode.HasValue && errorCode.Value != 0))
+        {
+            return new YouthPlayHistoryUploadResult(
+                false,
+                null,
+                [],
+                expectedMixSongIds,
+                errorMessage ?? $"上传失败 (status={status}, error_code={errorCode})",
+                root);
+        }
+
+        var data = root.TryGetProperty("data", out var dataProp) && dataProp.ValueKind == JsonValueKind.Object
+            ? dataProp
+            : root;
+        var nextCursor = ReadString(data, "bp");
+
+        var requested = new List<long>(expectedMixSongIds.Count);
+        var requestedSet = new HashSet<long>();
+        foreach (var id in expectedMixSongIds)
+        {
+            if (id > 0 && requestedSet.Add(id))
+                requested.Add(id);
+        }
+
+        if (requested.Count == 0)
+            return new YouthPlayHistoryUploadResult(true, nextCursor, [], [], null, root);
+
+        var hasUploadedList = data.TryGetProperty("uploaded_mix_ids", out var uploadedProp) &&
+                              uploadedProp.ValueKind == JsonValueKind.Array;
+        var hasResultList = data.TryGetProperty("upload_result", out var resultProp) &&
+                            resultProp.ValueKind == JsonValueKind.Array;
+
+        if (!hasUploadedList && !hasResultList)
+        {
+            return requirePerItemConfirmation
+                ? new YouthPlayHistoryUploadResult(false, nextCursor, [], requested, errorMessage ?? "上游未返回逐条确认结果", root)
+                : new YouthPlayHistoryUploadResult(true, nextCursor, requested, [], null, root);
+        }
+
+        var acceptedSet = new HashSet<long>();
+        var failedMap = new Dictionary<long, string?>();
+
+        if (hasUploadedList)
+        {
+            foreach (var elem in uploadedProp.EnumerateArray())
+            {
+                var id = ExtractMixSongId(elem);
+                if (id > 0)
+                    acceptedSet.Add(id);
+            }
+        }
+
+        if (hasResultList)
+        {
+            foreach (var elem in resultProp.EnumerateArray())
+            {
+                if (elem.ValueKind != JsonValueKind.Object)
+                {
+                    var id = ExtractMixSongId(elem);
+                    if (id > 0)
+                        acceptedSet.Add(id);
+                    continue;
+                }
+
+                var idFromObj = ExtractMixSongId(elem);
+                if (IsItemFailure(elem))
+                {
+                    if (idFromObj > 0)
+                    {
+                        failedMap[idFromObj] = PickMessage(elem);
+                        acceptedSet.Remove(idFromObj);
+                    }
+                    continue;
+                }
+
+                if (idFromObj > 0 && !failedMap.ContainsKey(idFromObj))
+                    acceptedSet.Add(idFromObj);
+            }
+        }
+
+        var uploadedIds = new List<long>(requested.Count);
+        var failedIds = new List<long>();
+        string? firstFailureMsg = null;
+
+        foreach (var id in requested)
+        {
+            if (acceptedSet.Contains(id) && !failedMap.ContainsKey(id))
+            {
+                uploadedIds.Add(id);
+            }
+            else
+            {
+                failedIds.Add(id);
+                if (firstFailureMsg is null && failedMap.TryGetValue(id, out var msg) && !string.IsNullOrWhiteSpace(msg))
+                    firstFailureMsg = msg;
+            }
+        }
+
+        var allAccepted = failedIds.Count == 0;
+        return new YouthPlayHistoryUploadResult(
+            allAccepted,
+            nextCursor,
+            uploadedIds,
+            failedIds,
+            allAccepted ? null : firstFailureMsg ?? errorMessage ?? "部分曲目未获云端确认",
+            root);
+    }
+
+    private static long ExtractMixSongId(JsonElement elem)
+    {
+        if (elem.ValueKind == JsonValueKind.Number && elem.TryGetInt64(out var n) && n > 0)
+            return n;
+        if (elem.ValueKind == JsonValueKind.String &&
+            long.TryParse(elem.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) &&
+            parsed > 0)
+            return parsed;
+        if (elem.ValueKind != JsonValueKind.Object)
+            return 0;
+
+        foreach (var key in new[] { "mxid", "mixid", "mix_song_id", "album_audio_id", "audio_id", "id" })
+        {
+            if (!elem.TryGetProperty(key, out var prop))
+                continue;
+            var nested = ExtractMixSongId(prop);
+            if (nested > 0)
+                return nested;
+        }
+
+        return 0;
+    }
+
+    private static bool IsItemFailure(JsonElement record)
+    {
+        foreach (var flagKey in new[] { "success", "ok", "accepted" })
+        {
+            if (!record.TryGetProperty(flagKey, out var flag))
+                continue;
+            if (flag.ValueKind == JsonValueKind.False)
+                return true;
+            if (flag.ValueKind == JsonValueKind.True)
+                return false;
+        }
+
+        var code = ReadNullableInt(record, "error_code")
+                   ?? ReadNullableInt(record, "err_code")
+                   ?? ReadNullableInt(record, "errcode")
+                   ?? ReadNullableInt(record, "code");
+        if (code.HasValue && code.Value != 0)
+            return true;
+
+        foreach (var statusKey in new[] { "result", "status" })
+        {
+            var val = ReadNullableInt(record, statusKey);
+            if (!val.HasValue)
+                continue;
+            if (val.Value == 0 || val.Value >= 400)
+                return true;
+            if (val.Value == 1 || val.Value == 200)
+                return false;
+        }
+
+        var msg = PickMessage(record);
+        return !string.IsNullOrWhiteSpace(msg) && !string.Equals(msg, "0", StringComparison.Ordinal);
+    }
+
+    private static string? PickMessage(JsonElement obj)
+    {
+        foreach (var key in new[] { "error_message", "err_message", "error", "message", "msg", "errmsg" })
+        {
+            var value = ReadString(obj, key);
+            if (!string.IsNullOrWhiteSpace(value))
+                return value;
+        }
+
+        return null;
+    }
+
+    private static string? ReadString(JsonElement obj, string name)
+    {
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out var prop))
+            return null;
+
+        return prop.ValueKind == JsonValueKind.String ? prop.GetString()?.Trim() : null;
+    }
+
+    private static int? ReadNullableInt(JsonElement obj, string name)
+    {
+        if (obj.ValueKind != JsonValueKind.Object || !obj.TryGetProperty(name, out var prop))
+            return null;
+
+        if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var n))
+            return n;
+        if (prop.ValueKind == JsonValueKind.String &&
+            int.TryParse(prop.GetString()?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+            return parsed;
+
+        return null;
     }
 }

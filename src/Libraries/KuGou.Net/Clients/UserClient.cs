@@ -80,7 +80,7 @@ public class UserClient
     }
 
     /// <summary>
-    ///     获取听歌历史
+    ///     获取听歌历史（旧版 /playhistory/v1/get_songs）
     /// </summary>
     public async Task<JsonElement?> GetPlayHistoryAsync(string? bp = null)
     {
@@ -90,23 +90,65 @@ public class UserClient
     }
 
     /// <summary>
-    ///     获取云端播放历史分页数据（容错解析，兼容数字/字符串混用字段）。
+    ///     获取概念版云端听歌历史原始 JSON（/playhistory/youth/v1/get_songs）。
     /// </summary>
-    public async Task<CloudPlayHistoryResponse?> GetPlayHistoryPageAsync(string? bp = null)
+    public async Task<JsonElement?> GetYouthPlayHistoryAsync(string? bp = null, int deviceType = 1)
     {
-        var json = await GetPlayHistoryAsync(bp);
+        if (!IsLoggedIn()) return null;
+        var session = _sessionManager.Session;
+        var dfid = string.IsNullOrWhiteSpace(session.Dfid) ? "-" : session.Dfid;
+        var mid = string.IsNullOrWhiteSpace(session.Mid) || session.Mid == "-"
+            ? KgUtils.CalcNewMid(dfid)
+            : session.Mid;
+        return await _rawApi.GetYouthPlayHistoryAsync(session.UserId, session.Token, mid, dfid, bp, deviceType);
+    }
+
+    /// <summary>
+    ///     获取云端播放历史分页数据（概念版 /playhistory/youth/v1/get_songs，含 op=0 墓碑解析）。
+    /// </summary>
+    public async Task<CloudPlayHistoryResponse?> GetPlayHistoryPageAsync(string? bp = null, int deviceType = 1)
+    {
+        var json = await GetYouthPlayHistoryAsync(bp, deviceType);
         if (!json.HasValue) return null;
         return CloudPlayHistoryParser.Parse(json.Value);
     }
 
     /// <summary>
-    ///     获取听歌排行
+    ///     获取听歌排行（旧版 v2）
     /// </summary>
     public async Task<JsonElement?> GetListenRankAsync(int type = 0)
     {
         if (!IsLoggedIn()) return null;
         var (uid, token) = GetAuth();
         return await _rawApi.GetListenListAsync(uid, token, type);
+    }
+
+    /// <summary>
+    ///     获取概念版听歌排行（v3：0=最近一周榜，1=累计总榜）。
+    /// </summary>
+    public async Task<JsonElement?> GetYouthListenRankAsync(int type = 0)
+    {
+        if (!IsLoggedIn()) return null;
+        var session = _sessionManager.Session;
+        var dfid = string.IsNullOrWhiteSpace(session.Dfid) ? "-" : session.Dfid;
+        var mid = string.IsNullOrWhiteSpace(session.Mid) || session.Mid == "-"
+            ? KgUtils.CalcNewMid(dfid)
+            : session.Mid;
+        return await _rawApi.GetYouthListenRankAsync(session.UserId, session.Token, mid, dfid, type);
+    }
+
+    /// <summary>
+    ///     获取概念版听歌排行总数与封面（v3）。
+    /// </summary>
+    public async Task<JsonElement?> GetYouthListenRankTotalAsync()
+    {
+        if (!IsLoggedIn()) return null;
+        var session = _sessionManager.Session;
+        var dfid = string.IsNullOrWhiteSpace(session.Dfid) ? "-" : session.Dfid;
+        var mid = string.IsNullOrWhiteSpace(session.Mid) || session.Mid == "-"
+            ? KgUtils.CalcNewMid(dfid)
+            : session.Mid;
+        return await _rawApi.GetYouthListenRankTotalAsync(session.UserId, session.Token, mid, dfid);
     }
 
     /// <summary>

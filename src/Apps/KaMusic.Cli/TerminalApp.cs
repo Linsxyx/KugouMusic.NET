@@ -66,7 +66,6 @@ internal sealed class TerminalApp : IAsyncDisposable
     private readonly TerminalVipEntitlementService _vipEntitlement;
     private readonly TerminalLyricsService _lyrics;
     private readonly TerminalPersonalFmService _personalFm;
-    private readonly ListeningRecorder _listeningRecorder;
     private readonly TerminalPlaybackService _playback;
     private readonly ImageCache _images;
     private readonly Canvas _canvas = new();
@@ -149,12 +148,7 @@ internal sealed class TerminalApp : IAsyncDisposable
 
             RequestRender();
         });
-        // 听歌记录与桌面端共用 kugou-player.db；按当前会话 UserId 隔离，未登录为 "0"（记录器内部归一化）。
-        _listeningRecorder = new ListeningRecorder(
-            new ListeningHistoryStore(static () => TerminalLocalMusicService.OpenSharedConnection()),
-            ListeningClients.Cli,
-            () => _clients.SessionManager.Session.UserId,
-            static ex => CliLog.Warn("ListeningHistory", "写入听歌记录失败", ex));
+        // 复用 KaMusicRuntime 统一的 PlaybackHistoryService（共用 kugou-player.db，且联动云端历史、CSCC 与听歌等级同步）。
         _playback = new TerminalPlaybackService(
             _clients.Song,
             _lyrics,
@@ -163,9 +157,12 @@ internal sealed class TerminalApp : IAsyncDisposable
             _vipEntitlement,
             () => _clients.User.IsLoggedIn(),
             _personalFm,
-            _listeningRecorder,
+            listeningRecorder: null,
             _clients.Runtime.PlaybackCoordinator,
-            _clients.Runtime.TrackSourceRecovery);
+            _clients.Runtime.TrackSourceRecovery,
+            _clients.Runtime.PlaybackHistory);
+        if (_clients.User.IsLoggedIn())
+            _clients.Runtime.CloudListeningSync.NotifyAuthStateChanged(true);
         _playback.LoginRequired += OnPlaybackLoginRequired;
         _images = new ImageCache(RequestRender);
         _login = new LoginController(_clients, _images, RequestRender, OnLoginCompletedAsync);
@@ -408,6 +405,7 @@ internal sealed class TerminalApp : IAsyncDisposable
             };
         }
 
+        _clients.Runtime.CloudListeningSync.NotifyAuthStateChanged(true);
         _status = $"登录成功：{_profile.Name}";
         RequestRender();
         _ = EnsureDailyVipInBackgroundAsync();
@@ -2903,6 +2901,7 @@ internal sealed class TerminalApp : IAsyncDisposable
         _personalFm.Clear();
         _fmPreviewSongs.Clear();
         _clients.Login.LogOutAsync();
+        _clients.Runtime.CloudListeningSync.NotifyAuthStateChanged(false);
         _profile = new TerminalUserProfile { IsLoggedIn = false, Name = "未登录" };
         _status = "已退出登录";
     }
@@ -3474,18 +3473,18 @@ internal sealed class TerminalApp : IAsyncDisposable
         _login.Dispose();
         _images.Dispose();
         _playback.Dispose();
-        await DisposeListeningRecorderAsync();
+        await DrainPlaybackHistoryAsync();
         _personalFm.Dispose();
+        _clients.Dispose();
         _renderer.Dispose();
-        await Task.CompletedTask;
     }
 
     // 等待听歌记录最后一次结算落库；数据库被长时间锁住时最多等几秒，避免退出卡死。
-    private async Task DisposeListeningRecorderAsync()
+    private async Task DrainPlaybackHistoryAsync()
     {
         try
         {
-            await _listeningRecorder.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(8));
+            await _clients.Runtime.PlaybackHistory.DrainAsync().WaitAsync(TimeSpan.FromSeconds(8));
         }
         catch (TimeoutException)
         {
@@ -3493,7 +3492,7 @@ internal sealed class TerminalApp : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            CliLog.Warn("ListeningHistory", "退出时关闭听歌记录失败", ex);
+            CliLog.Warn("ListeningHistory", "退出时结算听歌记录失败", ex);
         }
     }
 }

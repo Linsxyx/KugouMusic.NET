@@ -14,9 +14,24 @@ public record GradeInfoModel : KgBaseModel
     [property: JsonPropertyName("d_sec")]
     public long? TotalListenSeconds { get; set; }
 
-    /// <summary>本次查询会话时长（秒）。</summary>
+    /// <summary>
+    ///     服务端返回的累计听歌时长（酷狗 /v2/get_grade_info 中该字段单位为分钟，而非秒）。
+    ///     展示或计算累计秒数请优先使用 <see cref="EffectiveListenSeconds" />。
+    /// </summary>
     [property: JsonPropertyName("duration")]
     public long? DurationSeconds { get; set; }
+
+    /// <summary>
+    ///     归一化后的云端累计听歌秒数：优先取 <see cref="TotalListenSeconds" />（d_sec，秒），
+    ///     缺失时回退到 <see cref="DurationSeconds" />（服务端 duration 字段，分钟 × 60）。
+    /// </summary>
+    [JsonIgnore]
+    public long? EffectiveListenSeconds =>
+        TotalListenSeconds is >= 0
+            ? TotalListenSeconds
+            : DurationSeconds is >= 0
+                ? DurationSeconds * 60L
+                : null;
 
     /// <summary>当前听歌等级。</summary>
     [property: JsonPropertyName("p_grade")]
@@ -53,4 +68,26 @@ public readonly record struct GradeProgressReportResult(
     bool Accepted,
     int? Status,
     int? ErrorCode,
+    JsonElement? Raw = null);
+
+/// <summary>
+///     CSCC 真实播放事件上报结果（d.kugou.com /v3/qrydid -> /v2/gen -> /v2/post）。
+/// </summary>
+public readonly record struct CsccListenReportResult(
+    bool Accepted,
+    string Stage,
+    int? Status,
+    int? ErrorCode,
+    string? Message = null,
+    JsonElement? Raw = null);
+
+/// <summary>
+///     概念版云端听歌历史上传/删除结果（/playhistory/youth/v1/upload_songs）。
+/// </summary>
+public sealed record YouthPlayHistoryUploadResult(
+    bool Accepted,
+    string? NextCursor,
+    IReadOnlyList<long> UploadedMixSongIds,
+    IReadOnlyList<long> FailedMixSongIds,
+    string? ErrorMessage = null,
     JsonElement? Raw = null);

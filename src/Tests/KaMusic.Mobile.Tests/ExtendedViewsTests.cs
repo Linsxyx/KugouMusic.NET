@@ -295,10 +295,12 @@ public sealed class ExtendedViewsTests
         Assert.Contains(buttons, b => b.Command == history.PlaySongCommand && ReferenceEquals(b.CommandParameter, song));
         var more = Assert.Single(buttons, b => b.Command == host.Shell.ShowSongActionsCommand);
         host.Tap(more);
-        Assert.Single(host.View.GetVisualDescendants().OfType<VelaActionSheet>());
+        var sheet = Assert.Single(host.View.GetVisualDescendants().OfType<VelaActionSheet>());
+        Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "从播放历史删除");
         host.Shell.ActionSheets.Close();
 
         var tabs = view.FindControl<VelaSegmentedControl>("Tabs")!;
+        Assert.Equal(2, tabs.Items.Count);
         tabs.SelectedIndex = 1;
         host.Layout();
         Assert.True(history.IsStatsTab);
@@ -326,18 +328,25 @@ public sealed class ExtendedViewsTests
         Assert.True(host.Shell.Navigation.PopPage());
         host.Layout();
         view = host.Find<MobileHistoryView>();
-        view.FindControl<VelaSegmentedControl>("Tabs")!.SelectedIndex = 2;
+        view.FindControl<VelaSegmentedControl>("Tabs")!.SelectedIndex = 0;
+        var sources = view.FindControl<VelaSegmentedControl>("Sources")!;
+        Assert.Equal(3, sources.Items.Count);
+        sources.SelectedIndex = 2;
         host.Layout();
         Assert.True(history.ShowCloudNeedLogin);
         Assert.Contains(view.GetVisualDescendants().OfType<Button>(), b =>
             b.IsEffectivelyVisible && b.Command == host.Profile.OpenLoginCommand);
 
         history.IsCloudLoggedIn = true;
-        history.CloudHistoryItems.Add(new HistorySongRowItem("abcd", song, "09:20", ""));
-        history.HasCloudLoadedOnce = history.HasCloudData = true;
+        var cloudSong = new SongItem { Name = "云端曲目", Hash = "c0de", Singer = "手机端歌手", AlbumAudioId = 7001 };
+        history.TimelineItems.Clear();
+        history.TimelineItems.Add(new HistoryDayHeaderItem(DateOnly.FromDateTime(today), "今天", "酷狗云端同步"));
+        history.TimelineItems.Add(new HistorySongRowItem("kg:7001", cloudSong, "10:30", "×3", LocalSongKey: null, CloudMixSongId: 7001, HasLocal: false, HasCloud: true));
         host.Layout();
+        Assert.True(history.ShowTimelineContent);
+        Assert.Contains(view.GetVisualDescendants().OfType<TextBlock>(), text => text.Text == "云端");
         Assert.Contains(view.GetVisualDescendants().OfType<Button>(), b =>
-            b.IsEffectivelyVisible && b.Command == history.PlayCloudSongCommand && ReferenceEquals(b.CommandParameter, song));
+            b.IsEffectivelyVisible && b.Command == history.PlaySongCommand && ReferenceEquals(b.CommandParameter, cloudSong));
         Assert.Contains(view.GetVisualDescendants().OfType<Button>(), b =>
             b.IsEffectivelyVisible && b.Command == history.PlayAllCommand && b.IsEffectivelyEnabled);
     }

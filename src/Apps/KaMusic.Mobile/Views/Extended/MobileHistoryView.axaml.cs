@@ -11,7 +11,7 @@ public partial class MobileHistoryView : UserControl
     {
         InitializeComponent();
         TimelineRefresh.RefreshCommand = new AsyncRelayCommand(
-            () => (DataContext as HistoryViewModel)?.RefreshAsync() ?? Task.CompletedTask);
+            () => (DataContext as HistoryViewModel)?.RefreshWithCloudAsync() ?? Task.CompletedTask);
     }
 
     private void OnHeatmapScrollChanged(object? sender, ScrollChangedEventArgs e)

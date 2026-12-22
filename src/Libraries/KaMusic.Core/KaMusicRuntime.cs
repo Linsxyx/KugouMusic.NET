@@ -141,7 +141,8 @@ public sealed class KaMusicRuntime : IDisposable
             KuGou.User,
             KuGou.Song,
             SessionManager,
-            loggerFactory.CreateLogger<CloudListeningSyncService>());
+            loggerFactory.CreateLogger<CloudListeningSyncService>(),
+            kvStore: KvStore);
         PlaybackHistory = new PlaybackHistoryService(
             SessionManager,
             CloudListeningSync,

@@ -1,22 +1,20 @@
 using System.Diagnostics;
 
-// 云端播放历史上传阈值与听歌等级时长同步状态机（纯逻辑、无网络依赖，便于两端复用与单测）。
+// 云端播放历史上传门控、CSCC 真实播放会话状态机与听歌等级时长同步状态机（纯逻辑、无网络依赖，便于全端复用与单测）。
 
 namespace KugouPlayer.ListeningHistory;
 
 /// <summary>
-///     云端播放历史上传门控：每首歌单次播放达到「至少 15 秒且过半（短歌播完）」后仅触发一次上传。
+///     云端播放历史上传门控（对齐概念版起播即报语义）：
+///     每次新起播（换歌 / 重新点播）仅允许触发一次上传，提交前即锁定标记，失败不自动重放。
 /// </summary>
 public sealed class CloudPlayHistoryUploadGate
 {
-    public const double MinUploadSeconds = 15.0;
-    public const double ProgressRatio = 0.5;
-
     private readonly Lock _gate = new();
     private long _activeMixSongId;
     private bool _uploaded;
 
-    /// <summary>切歌时重置当前曲目的上传状态。</summary>
+    /// <summary>每次新起播或停止时重置本次起播的上传标记。</summary>
     public void Reset(long mixSongId)
     {
         lock (_gate)
@@ -26,22 +24,12 @@ public sealed class CloudPlayHistoryUploadGate
         }
     }
 
-    /// <summary>计算歌曲需要播放达到的门槛秒数。</summary>
-    public static double RequiredSeconds(double durationSeconds)
+    /// <summary>
+    ///     歌曲实际起播后立即获取本次起播的唯一上传资格；同一 occurrence 内重复调用（暂停恢复/音质切换）返回 false。
+    /// </summary>
+    public bool TryAcquireImmediateUpload(long mixSongId)
     {
-        if (!double.IsFinite(durationSeconds) || durationSeconds <= 0)
-            return MinUploadSeconds;
-
-        return Math.Min(Math.Max(durationSeconds * ProgressRatio, MinUploadSeconds), durationSeconds);
-    }
-
-    /// <summary>达到门槛且当前播放会话尚未上传时返回 true，并立即标记已提交以防重复。</summary>
-    public bool TryAcquireUpload(long mixSongId, double positionSeconds, double durationSeconds)
-    {
-        if (mixSongId <= 0 || !double.IsFinite(positionSeconds) || positionSeconds < 0)
-            return false;
-
-        if (positionSeconds < RequiredSeconds(durationSeconds))
+        if (mixSongId <= 0)
             return false;
 
         lock (_gate)
@@ -52,6 +40,265 @@ public sealed class CloudPlayHistoryUploadGate
             _uploaded = true;
             return true;
         }
+    }
+}
+
+/// <summary>
+///     CSCC 真实播放事件（start / end）会话协调器（对齐 EchoMusic listeningSession + listeningTime）：
+///     <list type="bullet">
+///         <item>所有 start/end 上报严格串行执行，相邻事件强制间隔至少 <see cref="EventMinGapSeconds" /> 秒以规避上游 1203 节流。</item>
+///         <item>每次等待节流间隔前后都重新校验登录态与账号修订号，切号/登出立即作废旧事件。</item>
+///         <item>与听歌等级（d_sec）同步完全解耦，失败不自动重放，避免重复记账。</item>
+///     </list>
+/// </summary>
+public sealed class CsccListeningSessionCoordinator
+{
+    public const double EventMinGapSeconds = 3.0;
+    public const string StateCompleted = "完整播放";
+    public const string StateInterrupted = "中断播放";
+
+    private readonly Func<string> _accountKeyProvider;
+    private readonly Func<long, Task<bool>> _sendStartAsync;
+    private readonly Func<long, long, string, Task<bool>> _sendEndAsync;
+    private readonly Action<string, Exception?>? _onWarning;
+    private readonly Func<double> _clock;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
+    private readonly Lock _gate = new();
+
+    private Segment? _segment;
+    private Task _queue = Task.CompletedTask;
+    private double _lastEventAt = double.NegativeInfinity;
+    private bool _disposed;
+
+    public CsccListeningSessionCoordinator(
+        Func<string> accountKeyProvider,
+        Func<long, Task<bool>> sendStartAsync,
+        Func<long, long, string, Task<bool>> sendEndAsync,
+        Action<string, Exception?>? onWarning = null,
+        Func<double>? clock = null,
+        Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
+    {
+        _accountKeyProvider = accountKeyProvider;
+        _sendStartAsync = sendStartAsync;
+        _sendEndAsync = sendEndAsync;
+        _onWarning = onWarning;
+        _clock = clock ?? (static () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
+        _delayAsync = delayAsync ?? (static (delay, ct) => Task.Delay(delay, ct));
+    }
+
+    public bool HasActiveSegment
+    {
+        get
+        {
+            lock (_gate)
+                return _segment is not null;
+        }
+    }
+
+    /// <summary>开始播放一首在线曲目：若上一首尚未结算，先以「中断播放」结算，再排队发送新曲 start 事件。</summary>
+    public Task BeginTrack(long mixSongId)
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+                return Task.CompletedTask;
+
+            FlushLocked(StateInterrupted);
+
+            var accountKey = _accountKeyProvider() ?? "";
+            if (string.IsNullOrEmpty(accountKey) || mixSongId <= 0)
+                return _queue;
+
+            StartSegmentLocked(accountKey, mixSongId);
+            return _queue;
+        }
+    }
+
+    /// <summary>累加实听毫秒数；若当前尚未建立对应曲目的 CSCC 会话（如中途登录），自动补建并发送 start。</summary>
+    public void RecordCreditedMs(long mixSongId, double deltaMs)
+    {
+        if (!double.IsFinite(deltaMs) || deltaMs <= 0 || mixSongId <= 0)
+            return;
+
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+
+            var accountKey = _accountKeyProvider() ?? "";
+            if (string.IsNullOrEmpty(accountKey))
+            {
+                FlushLocked(StateInterrupted);
+                return;
+            }
+
+            if (_segment is not null &&
+                (!string.Equals(_segment.AccountKey, accountKey, StringComparison.Ordinal) ||
+                 _segment.MixSongId != mixSongId))
+            {
+                FlushLocked(StateInterrupted);
+            }
+
+            if (_segment is null)
+                StartSegmentLocked(accountKey, mixSongId);
+
+            _segment!.AccumulatedMs += deltaMs;
+        }
+    }
+
+    /// <summary>结算当前 CSCC 播放段（自然播完传「完整播放」，切歌/停止/登出传「中断播放」）。</summary>
+    public Task Flush(string state = StateInterrupted)
+    {
+        lock (_gate)
+        {
+            FlushLocked(state);
+            return _queue;
+        }
+    }
+
+    /// <summary>释放协调器，停止接收新事件并清空活动段。</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            _segment = null;
+        }
+    }
+
+    private void StartSegmentLocked(string accountKey, long mixSongId)
+    {
+        var previous = _queue;
+        var started = RunStartAfterAsync(previous, accountKey, mixSongId);
+        _queue = started.ContinueWith(static _ => { }, TaskScheduler.Default);
+        _segment = new Segment(accountKey, mixSongId, started);
+    }
+
+    private void FlushLocked(string state)
+    {
+        var completed = _segment;
+        _segment = null;
+        if (completed is null)
+            return;
+
+        var durationMs = Math.Max(0L, (long)Math.Floor(completed.AccumulatedMs));
+        var resolvedState = string.IsNullOrWhiteSpace(state) ? StateInterrupted : state;
+        var previous = _queue;
+        _queue = RunEndAfterAsync(previous, completed, durationMs, resolvedState);
+    }
+
+    private async Task<bool> RunStartAfterAsync(Task previous, string accountKey, long mixSongId)
+    {
+        await AwaitQuietlyAsync(previous).ConfigureAwait(false);
+        if (!IsAccountActive(accountKey))
+            return false;
+
+        await WaitForEventGapAsync().ConfigureAwait(false);
+        if (!IsAccountActive(accountKey))
+            return false;
+
+        MarkEventSent();
+        try
+        {
+            var ok = await _sendStartAsync(mixSongId).ConfigureAwait(false);
+            if (!ok)
+                _onWarning?.Invoke($"CSCC start 事件被服务端拒绝 (mixSongId={mixSongId})，不自动重放。", null);
+            return ok;
+        }
+        catch (Exception ex)
+        {
+            _onWarning?.Invoke($"CSCC start 事件上报异常 (mixSongId={mixSongId})，不自动重放。", ex);
+            return false;
+        }
+    }
+
+    private async Task RunEndAfterAsync(Task previous, Segment completed, long durationMs, string state)
+    {
+        await AwaitQuietlyAsync(previous).ConfigureAwait(false);
+        // 保持 start 先完成后再发 end，即便 start 失败也不丢弃已发生的实听时长。
+        await AwaitQuietlyAsync(completed.StartedTask).ConfigureAwait(false);
+        if (!IsAccountActive(completed.AccountKey))
+            return;
+
+        await WaitForEventGapAsync().ConfigureAwait(false);
+        if (!IsAccountActive(completed.AccountKey))
+            return;
+
+        MarkEventSent();
+        try
+        {
+            var ok = await _sendEndAsync(completed.MixSongId, durationMs, state).ConfigureAwait(false);
+            if (!ok)
+                _onWarning?.Invoke($"CSCC end 事件被服务端拒绝 (mixSongId={completed.MixSongId}, durationMs={durationMs}, state={state})，不自动重放。", null);
+        }
+        catch (Exception ex)
+        {
+            _onWarning?.Invoke($"CSCC end 事件上报异常 (mixSongId={completed.MixSongId}, durationMs={durationMs}, state={state})，不自动重放。", ex);
+        }
+    }
+
+    private async Task WaitForEventGapAsync()
+    {
+        double waitSeconds;
+        lock (_gate)
+        {
+            if (_disposed)
+                return;
+            var elapsed = _clock() - _lastEventAt;
+            waitSeconds = EventMinGapSeconds - elapsed;
+        }
+
+        if (waitSeconds > 0 && double.IsFinite(waitSeconds))
+        {
+            try
+            {
+                await _delayAsync(TimeSpan.FromSeconds(waitSeconds), CancellationToken.None).ConfigureAwait(false);
+            }
+            catch
+            {
+                // 延迟被外部取消时直接返回，由外层状态检查决定是否继续。
+            }
+        }
+    }
+
+    private void MarkEventSent()
+    {
+        lock (_gate)
+            _lastEventAt = _clock();
+    }
+
+    private bool IsAccountActive(string accountKey)
+    {
+        if (string.IsNullOrEmpty(accountKey))
+            return false;
+
+        lock (_gate)
+        {
+            if (_disposed)
+                return false;
+        }
+
+        return string.Equals(_accountKeyProvider() ?? "", accountKey, StringComparison.Ordinal);
+    }
+
+    private static async Task AwaitQuietlyAsync(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch
+        {
+            // 单步异常已在各自步骤记录，不阻塞后续队列。
+        }
+    }
+
+    private sealed class Segment(string accountKey, long mixSongId, Task<bool> startedTask)
+    {
+        public string AccountKey { get; } = accountKey;
+        public long MixSongId { get; } = mixSongId;
+        public Task<bool> StartedTask { get; } = startedTask;
+        public double AccumulatedMs { get; set; }
     }
 }
 
