@@ -15,18 +15,11 @@ public sealed class DualTrackAudioPlayer : IDisposable
     private SimpleAudioPlayer? _fadingDeck;
     private SimpleAudioPlayer _standbyDeck;
 
-    private float[] _currentEq = new float[10];
+    private AudioProcessingProfile _profile = AudioProcessingProfile.Default;
     private Task? _crossfadeTask;
     private float _crossfadeProgress;
-    private float _currentReverbAmount;
-    private float _currentReverbTimeMs = 1500f;
-    private float _currentStereoWidth;
-    private float _playbackSpeed = 1.0f;
     private float _deckANormalizationGain = 1.0f;
     private float _deckBNormalizationGain = 1.0f;
-    private bool _surroundEnabled;
-    private float _userVolume = 1.0f;
-    private bool _volumeNormalizationEnabled;
     private string? _activeSource;
     private string? _preparedSource;
     private bool _activeIsLiveStream;
@@ -76,7 +69,9 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public string? LastErrorDetail { get; private set; }
 
-    public AudioChannelMode ChannelMode => _activeDeck.ChannelMode;
+    public AudioProcessingProfile ProcessingProfile => _profile;
+
+    public AudioChannelMode ChannelMode => _profile.ChannelMode;
 
     public int SourceChannelCount => _activeDeck.SourceChannelCount;
 
@@ -86,11 +81,20 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public string OutputChannelLayoutName => _activeDeck.OutputChannelLayoutName;
 
+    /// <summary>
+    ///     一次性应用完整音频处理配置到所有轨道（若当前正在交叉过渡，不重置正在运行的过渡增益/滤波包络）。
+    /// </summary>
+    public void ApplyProcessingProfile(AudioProcessingProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _profile = profile.Normalize();
+        ForEachDeck(deck => deck.ApplyProcessingProfile(_profile, GetEffectiveNormalizationGain(deck), resetTransition: false));
+    }
+
     public void SetChannelMode(AudioChannelMode mode)
     {
-        _activeDeck.SetChannelMode(mode);
-        _standbyDeck.SetChannelMode(mode);
-        _fadingDeck?.SetChannelMode(mode);
+        _profile = _profile.WithChannelMode(mode);
+        ForEachDeck(deck => deck.SetChannelMode(mode));
     }
 
     public bool Load(string url, float normalizationGain = 1.0f)
@@ -274,9 +278,8 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void SetVolume(float volume)
     {
-        _userVolume = volume;
-        _activeDeck.SetVolume(volume);
-        _standbyDeck.SetVolume(volume);
+        _profile = _profile.WithVolume(volume);
+        ForEachDeck(deck => deck.SetVolume(_profile.Volume));
     }
 
     public bool SetOutputDevice(int deviceId)
@@ -294,23 +297,19 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void SetPlaybackSpeed(float speed)
     {
-        _playbackSpeed = Math.Clamp(speed, 0.5f, 2.0f);
-        _activeDeck.SetPlaybackSpeed(_playbackSpeed);
-        _standbyDeck.SetPlaybackSpeed(_playbackSpeed);
-        _fadingDeck?.SetPlaybackSpeed(_playbackSpeed);
+        _profile = _profile.WithPlaybackSpeed(speed);
+        ForEachDeck(deck => deck.SetPlaybackSpeed(_profile.PlaybackSpeed));
     }
 
     public float GetPlaybackSpeed()
     {
-        return _playbackSpeed;
+        return _profile.PlaybackSpeed;
     }
 
     public void SetVolumeNormalizationEnabled(bool enabled)
     {
-        _volumeNormalizationEnabled = enabled;
-        _activeDeck.SetNormalizationGain(GetEffectiveNormalizationGain(_activeDeck));
-        _standbyDeck.SetNormalizationGain(GetEffectiveNormalizationGain(_standbyDeck));
-        _fadingDeck?.SetNormalizationGain(GetEffectiveNormalizationGain(_fadingDeck));
+        _profile = _profile.WithVolumeNormalization(enabled);
+        ForEachDeck(deck => deck.SetNormalizationGain(GetEffectiveNormalizationGain(deck)));
     }
 
     public void SetActiveNormalizationGain(float gain)
@@ -352,59 +351,50 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void SetEQ(float[]? gains)
     {
-        if (gains == null || gains.Length != 10)
+        if (gains == null || gains.Length != AudioProcessingProfile.EqBandCount)
         {
             return;
         }
 
-        _currentEq = gains.ToArray();
-        _activeDeck.SetEQ(_currentEq);
-        _standbyDeck.SetEQ(_currentEq);
+        _profile = _profile.WithEq(gains);
+        var eqCopy = _profile.CopyEqGains();
+        ForEachDeck(deck => deck.SetEQ(eqCopy));
     }
 
     public void SetSurround(bool enable)
     {
-        _surroundEnabled = enable;
-        if (enable)
-        {
-            _currentStereoWidth = SimpleAudioPlayer.LiveHouseStereoWidth;
-            _currentReverbAmount = SimpleAudioPlayer.LiveHouseReverbAmount;
-            _currentReverbTimeMs = SimpleAudioPlayer.LiveHouseReverbTimeMs;
-        }
-        else
-        {
-            _currentStereoWidth = 0f;
-            _currentReverbAmount = 0f;
-            _currentReverbTimeMs = SimpleAudioPlayer.LiveHouseReverbTimeMs;
-        }
-
-        _activeDeck.SetSurround(enable);
-        _standbyDeck.SetSurround(enable);
-        _fadingDeck?.SetSurround(enable);
+        _profile = _profile.WithSurround(enable);
+        ForEachDeck(deck => deck.SetSurround(enable));
     }
 
     public void SetStereoWidth(float width)
     {
-        _currentStereoWidth = Math.Clamp(width, 0f, 1f);
-        _activeDeck.SetStereoWidth(_currentStereoWidth);
-        _standbyDeck.SetStereoWidth(_currentStereoWidth);
-        _fadingDeck?.SetStereoWidth(_currentStereoWidth);
+        _profile = _profile.WithSpatial(stereoWidth: width);
+        ForEachDeck(deck => deck.SetStereoWidth(_profile.StereoWidth));
     }
 
     public void SetReverbAmount(float amount)
     {
-        _currentReverbAmount = Math.Clamp(amount, 0f, 1f);
-        _activeDeck.SetReverbAmount(_currentReverbAmount);
-        _standbyDeck.SetReverbAmount(_currentReverbAmount);
-        _fadingDeck?.SetReverbAmount(_currentReverbAmount);
+        _profile = _profile.WithSpatial(reverbAmount: amount);
+        ForEachDeck(deck => deck.SetReverbAmount(_profile.ReverbAmount));
     }
 
     public void SetReverbTime(float milliseconds)
     {
-        _currentReverbTimeMs = Math.Clamp(milliseconds, 100f, 3000f);
-        _activeDeck.SetReverbTime(_currentReverbTimeMs);
-        _standbyDeck.SetReverbTime(_currentReverbTimeMs);
-        _fadingDeck?.SetReverbTime(_currentReverbTimeMs);
+        _profile = _profile.WithSpatial(reverbTimeMs: milliseconds);
+        ForEachDeck(deck => deck.SetReverbTime(_profile.ReverbTimeMs));
+    }
+
+    public void SetChorusMix(float mix)
+    {
+        _profile = _profile.WithSpatial(chorusMix: mix);
+        ForEachDeck(deck => deck.SetChorusMix(_profile.ChorusMix));
+    }
+
+    public void SetEchoMix(float mix)
+    {
+        _profile = _profile.WithSpatial(echoMix: mix);
+        ForEachDeck(deck => deck.SetEchoMix(_profile.EchoMix));
     }
 
     public bool StartCrossfade(TransitionProfile profile, double? availableOverlapSec = null)
@@ -527,23 +517,27 @@ public sealed class DualTrackAudioPlayer : IDisposable
         }
     }
 
+    private void ForEachDeck(Action<SimpleAudioPlayer> apply)
+    {
+        var active = _activeDeck;
+        var standby = _standbyDeck;
+        var fading = _fadingDeck;
+
+        apply(active);
+        if (!ReferenceEquals(standby, active))
+            apply(standby);
+        if (fading != null && !ReferenceEquals(fading, active) && !ReferenceEquals(fading, standby))
+            apply(fading);
+    }
+
     private void ApplyDeckSettings(SimpleAudioPlayer deck)
     {
-        deck.SetEQ(_currentEq);
-        deck.SetSurround(_surroundEnabled);
-        deck.SetStereoWidth(_currentStereoWidth);
-        deck.SetReverbAmount(_currentReverbAmount);
-        deck.SetReverbTime(_currentReverbTimeMs);
-        deck.SetPlaybackSpeed(_playbackSpeed);
-        deck.SetVolume(_userVolume);
-        deck.SetNormalizationGain(GetEffectiveNormalizationGain(deck));
-        deck.SetTransitionGain(1f);
-        deck.SetTransitionTone(0f);
+        deck.ApplyProcessingProfile(_profile, GetEffectiveNormalizationGain(deck), resetTransition: true);
     }
 
     private float GetEffectiveNormalizationGain(SimpleAudioPlayer? deck)
     {
-        if (!_volumeNormalizationEnabled || deck == null)
+        if (!_profile.VolumeNormalizationEnabled || deck == null)
         {
             return 1.0f;
         }
@@ -769,11 +763,11 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
         outgoingDeck.SetReverbAmount(outgoingReleased ? 0f : (float)Math.Clamp(profile.OutgoingReverbAmount * (0.55 + entryEnhance * 0.45), 0.0, 1.0));
         var incomingReverb = (float)Math.Clamp(profile.IncomingReverbAmount * (0.95 - incomingRatio * 0.45), 0.0, 1.0);
-        incomingDeck.SetReverbAmount(Lerp(incomingReverb, _currentReverbAmount, (float)settleRatio));
+        incomingDeck.SetReverbAmount(Lerp(incomingReverb, _profile.ReverbAmount, (float)settleRatio));
 
         outgoingDeck.SetStereoWidth(outgoingReleased ? 0f : (float)Math.Clamp(profile.StereoWidth * (0.65 + entryEnhance * 0.35), 0.0, 1.0));
         var incomingStereoWidth = (float)Math.Clamp(profile.StereoWidth * (0.70 + incomingRatio * 0.20), 0.0, 1.0);
-        incomingDeck.SetStereoWidth(Lerp(incomingStereoWidth, _currentStereoWidth, (float)settleRatio));
+        incomingDeck.SetStereoWidth(Lerp(incomingStereoWidth, _profile.StereoWidth, (float)settleRatio));
     }
 
     private static double EaseOutSine(double value)

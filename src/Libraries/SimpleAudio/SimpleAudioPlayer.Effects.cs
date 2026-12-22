@@ -12,6 +12,59 @@ public partial class SimpleAudioPlayer
     // BASS 按 priority 降序执行 FX/DSP（数值越小越晚执行），固定最低优先级确保限幅器始终处于链路末端，无需反复拆装。
     private const int OutputLimiterDspPriority = -1000;
 
+    /// <summary>
+    ///     原子应用完整音频处理配置：避免连续调用多个 setter 反复拆装 BASS DSP 与重复重算音量。
+    /// </summary>
+    public void ApplyProcessingProfile(
+        AudioProcessingProfile profile,
+        float normalizationGain = 1.0f,
+        bool resetTransition = false)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var normalized = profile.Normalize();
+        var clampedNorm = Math.Clamp(
+            normalizationGain,
+            TrackVolumeNormalizer.MinNormalizationGain,
+            TrackVolumeNormalizer.MaxNormalizationGain);
+
+        var channelModeChanged = _state.ChannelMode != normalized.ChannelMode;
+        lock (_state.EffectsGate)
+        {
+            CurrentEq = normalized.CopyEqGains();
+            SurroundEnabled = normalized.SurroundEnabled;
+            StereoWidth = normalized.StereoWidth;
+            ReverbAmount = normalized.ReverbAmount;
+            ReverbTimeMs = normalized.ReverbTimeMs;
+            ChorusMix = normalized.ChorusMix;
+            EchoMix = normalized.EchoMix;
+            PlaybackSpeed = normalized.PlaybackSpeed;
+            UserVolume = normalized.Volume;
+            VolumeNormalizationGain = clampedNorm;
+            _state.ChannelMode = normalized.ChannelMode;
+
+            if (resetTransition)
+            {
+                TransitionGain = 1f;
+                TransitionToneDepth = 0f;
+            }
+        }
+
+        if (channelModeChanged && TryReloadCurrentSourceForChannelAdaptation())
+        {
+            return;
+        }
+
+        ApplyEQ();
+        ApplySpatialEffects();
+        if (resetTransition)
+        {
+            ApplyTransitionTone();
+        }
+
+        ApplyPlaybackSpeed();
+        UpdateActualVolume();
+    }
+
     public void SetEQ(float[]? gains)
     {
         if (gains == null || gains.Length != 10)
@@ -19,7 +72,7 @@ public partial class SimpleAudioPlayer
             return;
         }
 
-        CurrentEq = gains;
+        CurrentEq = gains.ToArray();
         ApplyEQ();
         UpdateActualVolume();
     }

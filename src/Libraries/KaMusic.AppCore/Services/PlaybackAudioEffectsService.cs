@@ -28,12 +28,14 @@ public sealed class PlaybackAudioEffectsService(
 
     public void UpdateAudioEffects(string preset, bool surround)
     {
-        if (preset == "自定义")
-            _player.SetEQ(SettingsManager.Settings.CustomEqGains);
-        else
-            _player.SetEQ(KugouAvaloniaPlayer.Models.EqualizerPresets.GetGains(preset));
+        var gains = preset == "自定义"
+            ? SettingsManager.Settings.CustomEqGains
+            : KugouAvaloniaPlayer.Models.EqualizerPresets.GetGains(preset);
 
-        _player.SetSurround(surround);
+        _player.ApplyProcessingProfile(
+            _player.ProcessingProfile
+                .WithEq(gains)
+                .WithSurround(surround));
     }
 
     public async Task SetVolumeNormalizationEnabledAsync(SongItem? currentSong)

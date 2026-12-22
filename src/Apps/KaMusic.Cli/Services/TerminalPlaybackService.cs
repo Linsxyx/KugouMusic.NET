@@ -1492,10 +1492,12 @@ internal sealed class TerminalPlaybackService : IDisposable
 
     private void ApplySettings()
     {
-        _player.SetVolume(_settings.Volume);
-        _player.SetEQ(_settings.CustomEqGains);
-        _player.SetSurround(_settings.EnableSurround);
-        _player.SetChannelMode(_settings.AudioChannelMode);
+        _player.ApplyProcessingProfile(
+            _player.ProcessingProfile
+                .WithVolume(_settings.Volume)
+                .WithEq(_settings.CustomEqGains)
+                .WithSurround(_settings.EnableSurround)
+                .WithChannelMode(_settings.AudioChannelMode));
     }
 
     private void ShuffleQueue(TerminalSongItem current)

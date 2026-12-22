@@ -568,11 +568,7 @@ public partial class SimpleAudioPlayer : IDisposable
 
     public void SetVolume(float volume)
     {
-        if (Stream != 0)
-        {
-            UserVolume = volume;
-        }
-
+        UserVolume = Math.Clamp(volume, 0f, 1f);
         UpdateActualVolume();
     }
 
