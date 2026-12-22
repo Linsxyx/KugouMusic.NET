@@ -1,6 +1,6 @@
 using KgWebApi.Net.Extensions;
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using System.ComponentModel.DataAnnotations;
@@ -9,7 +9,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("song")]
-public class SongController(SongClient songClient) : ControllerBase
+public class SongController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     获取音乐相关信息。
@@ -19,7 +19,7 @@ public class SongController(SongClient songClient) : ControllerBase
     [HttpGet("/audio")]
     public async Task<IActionResult> GetAudio([FromQuery][Required(AllowEmptyStrings = false)] string hash)
     {
-        return Ok(await songClient.GetAudioAsync(hash));
+        return Ok(await kuGou.Raw.Song.GetAudioAsync(hash));
     }
 
     /// <summary>
@@ -43,7 +43,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery(Name = "show_type")] int showType = 0,
         [FromQuery(Name = "show_detail")] int showDetail = 1)
     {
-        return Ok(await songClient.GetAudioRelatedAsync(
+        return Ok(await kuGou.Raw.Song.GetAudioRelatedAsync(
             albumAudioId,
             page,
             pagesize,
@@ -66,7 +66,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery][Required(AllowEmptyStrings = false)] string fileName,
         [FromQuery][Required] long? mixId)
     {
-        return Ok(await songClient.GetAudioAccompanyMatchingAsync(hash, mixId!.Value, fileName));
+        return Ok(await kuGou.Raw.Song.GetAudioAccompanyMatchingAsync(hash, mixId!.Value, fileName));
     }
 
     /// <summary>
@@ -91,7 +91,7 @@ public class SongController(SongClient songClient) : ControllerBase
             });
         }
 
-        return Ok(await songClient.GetAudioMatchAsync(pcmData));
+        return Ok(await kuGou.Song.GetAudioMatchAsync(pcmData));
     }
 
     /// <summary>
@@ -115,7 +115,7 @@ public class SongController(SongClient songClient) : ControllerBase
 
         await using var stream = request.File.OpenReadStream();
         var pcmData = await ReadBodyAsync(stream, request.File.Length, HttpContext.RequestAborted);
-        return Ok(await songClient.GetAudioMatchAsync(pcmData));
+        return Ok(await kuGou.Song.GetAudioMatchAsync(pcmData));
     }
 
     private static async Task<byte[]> ReadBodyAsync(
@@ -160,7 +160,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery][Required(AllowEmptyStrings = false)] string songHash,
         [FromQuery][Required(AllowEmptyStrings = false)] string singerName)
     {
-        return Ok(await songClient.GetAudioKtvTotalAsync(songId, songHash, singerName));
+        return Ok(await kuGou.Raw.Song.GetAudioKtvTotalAsync(songId, songHash, singerName));
     }
 
     /// <summary>
@@ -171,7 +171,7 @@ public class SongController(SongClient songClient) : ControllerBase
     [HttpGet("climax")]
     public async Task<IActionResult> GetClimax([FromQuery][Required(AllowEmptyStrings = false)] string hash)
     {
-        return Ok(await songClient.GetSongClimaxAsync(hash));
+        return Ok(await kuGou.Song.GetSongClimaxAsync(hash));
     }
 
     /// <summary>
@@ -182,7 +182,7 @@ public class SongController(SongClient songClient) : ControllerBase
     [HttpGet("ranking")]
     public async Task<IActionResult> GetRanking([FromQuery(Name = "album_audio_id")][Required(AllowEmptyStrings = false)] string albumAudioId)
     {
-        return Ok(await songClient.GetSongRankingAsync(albumAudioId));
+        return Ok(await kuGou.Raw.Song.GetSongRankingAsync(albumAudioId));
     }
 
     /// <summary>
@@ -198,7 +198,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await songClient.GetSongRankingFilterAsync(albumAudioId, page, pagesize));
+        return Ok(await kuGou.Raw.Song.GetSongRankingFilterAsync(albumAudioId, page, pagesize));
     }
 
     /// <summary>
@@ -213,7 +213,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery(Name = "album_audio_id")][Required(AllowEmptyStrings = false)] string albumAudioIds,
         [FromQuery] string? fields = null)
     {
-        return Ok(await songClient.GetKmrAudioMvAsync(albumAudioIds, fields));
+        return Ok(await kuGou.Song.GetKmrAudioMvAsync(albumAudioIds, fields));
     }
 
     /// <summary>
@@ -227,7 +227,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery(Name = "album_audio_id")][Required(AllowEmptyStrings = false)] string albumAudioIds,
         [FromQuery] string? fields = "base")
     {
-        return Ok(await songClient.GetKmrAudioAsync(albumAudioIds, fields));
+        return Ok(await kuGou.Raw.Song.GetKmrAudioAsync(albumAudioIds, fields));
     }
 
     /// <summary>
@@ -242,7 +242,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery][Required(AllowEmptyStrings = false)] string hash,
         [FromQuery(Name = "album_id")] string? albumIds = null)
     {
-        return Ok(await songClient.GetPrivilegeLiteAsync(hash, albumIds));
+        return Ok(await kuGou.Song.GetPrivilegeLiteAsync(hash, albumIds));
     }
 
     /// <summary>
@@ -260,7 +260,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery(Name = "album_audio_id")] string? albumAudioIds = null,
         [FromQuery] int count = 5)
     {
-        return Ok(await songClient.GetImagesAsync(hash, albumIds, albumAudioIds, count));
+        return Ok(await kuGou.Song.GetImagesAsync(hash, albumIds, albumAudioIds, count));
     }
 
     /// <summary>
@@ -281,7 +281,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery(Name = "filename")] string? fileNames = null,
         [FromQuery] int count = 5)
     {
-        return Ok(await songClient.GetAudioImagesAsync(hash, audioIds, albumAudioIds, fileNames, count));
+        return Ok(await kuGou.Song.GetAudioImagesAsync(hash, audioIds, albumAudioIds, fileNames, count));
     }
 
     /*/// <summary>
@@ -318,7 +318,7 @@ public class SongController(SongClient songClient) : ControllerBase
         [FromQuery(Name = "album_audio_id")] string? albumAudioId = null,
         [FromQuery(Name = "free_part")] bool freePart = false)
     {
-        var result = await songClient.GetPlayInfoAsync(hash, quality, albumId, albumAudioId, freePart);
+        var result = await kuGou.Song.GetPlayInfoAsync(hash, quality, albumId, albumAudioId, freePart);
         return this.FromKgStatus(result);
     }
 }

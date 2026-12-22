@@ -1,27 +1,51 @@
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Adapters.Common;
+using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.util;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KuGou.Net.Clients;
 
 /// <summary>
 ///     认证客户端 - 不直接处理 JsonElement，统一使用 KgApiResponseParser 和强类型模型
 /// </summary>
-public class LoginClient(
-    RawLoginApi rawApi,
-    KgSessionManager sessionManager,
-    ILogger<LoginClient> logger
-)
+public class LoginClient
 {
+    private readonly RawLoginApi _rawApi;
+    private readonly KgSessionManager _sessionManager;
+    private readonly ILogger<LoginClient> _logger;
+
+    public LoginClient(
+        IKgTransport transport,
+        KgSessionManager sessionManager,
+        ILogger<LoginClient>? logger = null,
+        ILogger<RawLoginApi>? rawLogger = null)
+        : this(
+            new RawLoginApi(transport, sessionManager, rawLogger ?? NullLogger<RawLoginApi>.Instance),
+            sessionManager,
+            logger)
+    {
+    }
+
+    internal LoginClient(
+        RawLoginApi rawApi,
+        KgSessionManager sessionManager,
+        ILogger<LoginClient>? logger = null)
+    {
+        _rawApi = rawApi;
+        _sessionManager = sessionManager;
+        _logger = logger ?? NullLogger<LoginClient>.Instance;
+    }
+
     /// <summary>
     ///     发送验证码
     /// </summary>
     public async Task<SendCodeResponse?> SendCodeAsync(string mobile)
     {
-        var json = await rawApi.SendSmsCodeAsync(mobile);
+        var json = await _rawApi.SendSmsCodeAsync(mobile);
         return KgApiResponseParser.Parse<SendCodeResponse>(json, AppJsonContext.Default.SendCodeResponse);
     }
 
@@ -30,7 +54,7 @@ public class LoginClient(
     /// </summary>
     public async Task<LoginResponse?> LoginByMobileAsync(string mobile, string code, string? userid = null)
     {
-        var json = await rawApi.LoginByMobileAsync(mobile, code, userid);
+        var json = await _rawApi.LoginByMobileAsync(mobile, code, userid);
         var data = KgApiResponseParser.Parse<LoginResponse>(json, AppJsonContext.Default.LoginResponse);
         if (data is not null && data.Status == 1)
         {
@@ -40,8 +64,8 @@ public class LoginClient(
 
             if (!string.IsNullOrEmpty(newToken))
             {
-                sessionManager.UpdateAuth(newUserId, newToken, "0", "", t1);
-                logger.LogInformation("Token 登录成功! UserID: {newUserId}" ,newUserId);
+                _sessionManager.UpdateAuth(newUserId, newToken, "0", "", t1);
+                _logger.LogInformation("Token 登录成功! UserID: {newUserId}", newUserId);
             }
         }
         else if (data?.RequiresUserSelection == true)
@@ -50,14 +74,14 @@ public class LoginClient(
         }
         else if (data is not null)
         {
-            logger.LogWarning("[Auth] 手机验证码登录失败。Status: {Status}, ErrorCode: {ErrorCode}, Message: {Message}",
+            _logger.LogWarning("[Auth] 手机验证码登录失败。Status: {Status}, ErrorCode: {ErrorCode}, Message: {Message}",
                 data.Status,
                 data.ErrorCode,
                 string.IsNullOrWhiteSpace(data.FailureMessage) ? "无" : data.FailureMessage);
         }
         else
         {
-            logger.LogWarning("[Auth] 手机验证码登录失败，响应解析为空。");
+            _logger.LogWarning("[Auth] 手机验证码登录失败，响应解析为空。");
         }
 
         return data;
@@ -68,7 +92,7 @@ public class LoginClient(
     /// </summary>
     public async Task<QRCode?> GetQrCodeAsync()
     {
-        var json = await rawApi.GetQrKeyAsync();
+        var json = await _rawApi.GetQrKeyAsync();
         var data = KgApiResponseParser.Parse<QRCode>(json, AppJsonContext.Default.QRCode);
         return data;
     }
@@ -79,7 +103,7 @@ public class LoginClient(
     /// </summary>
     public async Task<QrLoginStatusResponse?> CheckQrStatusAsync(string key)
     {
-        var json = await rawApi.CheckQrStatusAsync(key);
+        var json = await _rawApi.CheckQrStatusAsync(key);
 
         var res = KgApiResponseParser.Parse<QrLoginStatusResponse>(json, AppJsonContext.Default.QrLoginStatusResponse);
 
@@ -88,13 +112,13 @@ public class LoginClient(
             var newUserId = res.UserId.ToString();
             var newToken = res.Token;
 
-            sessionManager.UpdateAuth(newUserId!, newToken!, "0", "", "");
+            _sessionManager.UpdateAuth(newUserId!, newToken!, "0", "", "");
 
-            logger.LogInformation("二维码登录成功! UserID: {newUserId}, Nickname: {res.Nickname}" ,newUserId, res.Nickname);
+            _logger.LogInformation("二维码登录成功! UserID: {newUserId}, Nickname: {Nickname}", newUserId, res.Nickname);
         }
         else if (res is { QrStatus: QrLoginStatus.Expired })
         {
-            logger.LogWarning("[Auth] 二维码已过期，请重新获取。");
+            _logger.LogWarning("[Auth] 二维码已过期，请重新获取。");
         }
 
         return res;
@@ -105,19 +129,18 @@ public class LoginClient(
     /// </summary>
     public async Task<RefreshTokenResponse> RefreshSessionAsync()
     {
-        var session = sessionManager.Session;
+        var session = _sessionManager.Session;
 
         // 没 Token 也没 UserID，跳过刷新
         if (string.IsNullOrEmpty(session.Token) || session.UserId == "0")
         {
-            logger.LogError("[Auth] 本地无有效 Token，跳过刷新。");
+            _logger.LogError("[Auth] 本地无有效 Token，跳过刷新。");
             return new RefreshTokenResponse();
         }
 
-        logger.LogInformation("[Auth] 正在尝试刷新 Token (User: {session.UserId})..." ,session.UserId);
+        _logger.LogInformation("[Auth] 正在尝试刷新 Token (User: {UserId})...", session.UserId);
 
-
-        var json = await rawApi.RefreshTokenAsync(session.UserId, session.Token, session.Dfid);
+        var json = await _rawApi.RefreshTokenAsync(session.UserId, session.Token, session.Dfid);
 
         var res = KgApiResponseParser.Parse<RefreshTokenResponse>(json, AppJsonContext.Default.RefreshTokenResponse);
 
@@ -130,18 +153,17 @@ public class LoginClient(
 
             if (!string.IsNullOrEmpty(newToken))
             {
-                sessionManager.UpdateAuth(newUserId, newToken, vipType, "", t1);
-                logger.LogInformation("Token 刷新成功! UserID: {newUserId}" ,newUserId);
+                _sessionManager.UpdateAuth(newUserId, newToken, vipType, "", t1);
+                _logger.LogInformation("Token 刷新成功! UserID: {newUserId}", newUserId);
             }
         }
 
         return res ?? new RefreshTokenResponse();
     }
 
-
-    //退出登录
+    // 退出登录
     public void LogOutAsync()
     {
-        sessionManager.Logout();
+        _sessionManager.Logout();
     }
 }

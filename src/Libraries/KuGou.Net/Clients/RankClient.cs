@@ -1,20 +1,32 @@
-using System.Text.Json;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Adapters.Common;
+using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Raw;
 using KuGou.Net.util;
 
 namespace KuGou.Net.Clients;
 
-public class RankClient(RawRankApi rawApi)
+public class RankClient
 {
+    private readonly RawRankApi _rawApi;
+
+    public RankClient(IKgTransport transport)
+        : this(new RawRankApi(transport))
+    {
+    }
+
+    internal RankClient(RawRankApi rawApi)
+    {
+        _rawApi = rawApi;
+    }
+
     /// <summary>
     ///     获取所有排行榜列表 (飙升榜、Top500、分类榜等)
     /// </summary>
     /// <param name="withSong">是否返回榜单下的前几首歌曲预览 (1:返回, 0:不返回)</param>
     public async Task<RankListResponse?> GetAllRanksAsync(int withSong = 1)
     {
-        var json = await rawApi.GetRankListAsync(withSong);
+        var json = await _rawApi.GetRankListAsync(withSong);
         return KgApiResponseParser.Parse<RankListResponse>(json, AppJsonContext.Default.RankListResponse);
     }
 
@@ -23,19 +35,8 @@ public class RankClient(RawRankApi rawApi)
     /// </summary>
     public async Task<RankLTopResponse?> GetRecommendedRanksAsync()
     {
-        var json = await rawApi.GetRankTopAsync();
+        var json = await _rawApi.GetRankTopAsync();
         return KgApiResponseParser.Parse<RankLTopResponse>(json, AppJsonContext.Default.RankLTopResponse);
-    }
-
-    public Task<JsonElement> GetAllRanksRawAsync(int withSong = 1)
-    {
-        return rawApi.GetRankListAsync(withSong);
-    }
-
-    public Task<JsonElement> GetRankInfoRawAsync(int rankId, int? rankCid = null, int albumImg = 1,
-        string? zone = null)
-    {
-        return rawApi.GetRankInfoAsync(rankId, rankCid, albumImg, zone);
     }
 
     /// <summary>
@@ -48,23 +49,7 @@ public class RankClient(RawRankApi rawApi)
     public async Task<RankSongResponse?> GetRankSongsAsync(int rankId, int page = 1, int pageSize = 30,
         int? rankCid = null)
     {
-        var json = await rawApi.GetRankAudioAsync(rankId, rankCid, page, pageSize);
-        var data = KgApiResponseParser.Parse<RankSongResponse>(json, AppJsonContext.Default.RankSongResponse);
-        return data;
-    }
-
-    public Task<JsonElement> GetRankSongsRawAsync(int rankId, int page = 1, int pageSize = 30,
-        int? rankCid = null)
-    {
-        return rawApi.GetRankAudioAsync(rankId, rankCid, page, pageSize);
-    }
-
-    /// <summary>
-    ///     获取排行榜的往期历史 (Vol)
-    /// </summary>
-    /// <param name="rankId">榜单 ID</param>
-    public async Task<JsonElement> GetRankHistoryAsync(int rankId)
-    {
-        return await rawApi.GetRankVolAsync(rankId);
+        var json = await _rawApi.GetRankAudioAsync(rankId, rankCid, page, pageSize);
+        return KgApiResponseParser.Parse<RankSongResponse>(json, AppJsonContext.Default.RankSongResponse);
     }
 }

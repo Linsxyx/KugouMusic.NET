@@ -1,5 +1,5 @@
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
@@ -7,7 +7,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("artist")]
-public class ArtistController(ArtistClient artistClient) : ControllerBase
+public class ArtistController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     关注歌手。
@@ -17,7 +17,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
     [HttpPost("follow")]
     public async Task<IActionResult> Follow([FromQuery][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await artistClient.FollowAsync(id));
+        return Ok(await kuGou.Artist.FollowAsync(id));
     }
 
     /// <summary>
@@ -28,7 +28,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
     [HttpPost("unfollow")]
     public async Task<IActionResult> Unfollow([FromQuery][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await artistClient.UnfollowAsync(id));
+        return Ok(await kuGou.Artist.UnfollowAsync(id));
     }
 
     /// <summary>
@@ -44,7 +44,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
         [FromQuery] int pagesize = 30,
         [FromQuery(Name = "opt_sort")] int optSort = 1)
     {
-        return Ok(await artistClient.GetFollowNewSongsAsync(lastAlbumId, pagesize, optSort));
+        return Ok(await kuGou.Raw.Artist.GetFollowNewSongsAsync(lastAlbumId, pagesize, optSort));
     }
 
     /// <summary>
@@ -60,7 +60,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await artistClient.GetHonourAsync(id, page, pagesize));
+        return Ok(await kuGou.Raw.Artist.GetHonourAsync(id, page, pagesize));
     }
 
     /// <summary>
@@ -78,7 +78,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
         [FromQuery] int type = 0,
         [FromQuery] int hotsize = 30)
     {
-        return Ok(await artistClient.GetListsAsync(musician, sexTypes, type, hotsize));
+        return Ok(await kuGou.Raw.Artist.GetListsAsync(musician, sexTypes, type, hotsize));
     }
 
     /// <summary>
@@ -94,7 +94,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
         [FromQuery] int type = 0,
         [FromQuery] int hotsize = 200)
     {
-        return Ok(await artistClient.GetSingerListAsync(sextype, type, hotsize));
+        return Ok(await kuGou.Raw.Artist.GetListsAsync(0, sextype, type, hotsize));
     }
 
     /// <summary>
@@ -113,7 +113,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
         [FromQuery] int pagesize = 30,
         [FromQuery] string tag = "all")
     {
-        return Ok(await artistClient.GetVideosAsync(id, page, pagesize, tag));
+        return Ok(await kuGou.Artist.GetVideosAsync(id, page, pagesize, tag));
     }
 
     /// <summary>
@@ -125,7 +125,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
     [ProducesResponseType(typeof(SingerDetailResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDetail([FromQuery][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await artistClient.GetDetailAsync(id));
+        return Ok(await kuGou.Artist.GetDetailAsync(id));
     }
 
     /// <summary>
@@ -144,7 +144,7 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
         [FromQuery] int pagesize = 30,
         [FromQuery] string sort = "new")
     {
-        return Ok(await artistClient.GetAudiosAsync(id, page, pagesize, sort));
+        return Ok(await kuGou.Artist.GetAudiosAsync(id, page, pagesize, sort));
     }
 
     /// <summary>
@@ -163,6 +163,6 @@ public class ArtistController(ArtistClient artistClient) : ControllerBase
         [FromQuery] int pagesize = 30,
         [FromQuery] string sort = "new")
     {
-        return Ok(await artistClient.GetAlbumsAsync(id, page, pagesize, sort));
+        return Ok(await kuGou.Artist.GetAlbumsAsync(id, page, pagesize, sort));
     }
 }

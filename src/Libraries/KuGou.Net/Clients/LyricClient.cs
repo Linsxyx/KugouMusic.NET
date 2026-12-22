@@ -1,20 +1,33 @@
 using System.Text;
 using System.Text.Json;
 using KuGou.Net.Adapters.Lyrics;
+using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Raw;
 using KuGou.Net.util;
 using JsonElement = System.Text.Json.JsonElement;
 
 namespace KuGou.Net.Clients;
 
-public class LyricClient(RawLyricApi rawApi)
+public class LyricClient
 {
+    private readonly RawLyricApi _rawApi;
+
+    public LyricClient(IKgTransport transport)
+        : this(new RawLyricApi(transport))
+    {
+    }
+
+    internal LyricClient(RawLyricApi rawApi)
+    {
+        _rawApi = rawApi;
+    }
+
     /// <summary>
     ///     搜索歌词
     /// </summary>
     public async Task<JsonElement> SearchLyricAsync(string? hash, string? albumAudioId, string? keyword, string? man)
     {
-        return await rawApi.SearchLyricAsync(hash, albumAudioId, keyword, man);
+        return await _rawApi.SearchLyricAsync(hash, albumAudioId, keyword, man);
     }
 
     /// <summary>
@@ -27,7 +40,7 @@ public class LyricClient(RawLyricApi rawApi)
         string fmt = "krc",
         bool decode = true)
     {
-        var json = await rawApi.DownloadLyricAsync(id, accessKey, fmt);
+        var json = await _rawApi.DownloadLyricAsync(id, accessKey, fmt);
 
         string? decodedContent = null;
         string? decodedTrans = null;
@@ -37,8 +50,8 @@ public class LyricClient(RawLyricApi rawApi)
                 json.GetProperty("content").GetString(),
                 decodedContent,
                 decodedTrans,
-                json
-            );
+                json);
+
         if (json.TryGetProperty("content", out var contentElem)
             && contentElem.ValueKind == JsonValueKind.String)
         {
@@ -59,14 +72,12 @@ public class LyricClient(RawLyricApi rawApi)
         if (json.TryGetProperty("trans", out var transElem)
             && transElem.ValueKind == JsonValueKind.String)
             decodedTrans = Encoding.UTF8.GetString(
-                Convert.FromBase64String(transElem.GetString()!)
-            );
+                Convert.FromBase64String(transElem.GetString()!));
 
         return new LyricResult(
             json.GetProperty("content").GetString(),
             decodedContent,
             decodedTrans,
-            json
-        );
+            json);
     }
 }

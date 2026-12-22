@@ -1,4 +1,4 @@
-using KuGou.Net.Clients;
+using KuGou.Net;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using System.ComponentModel.DataAnnotations;
@@ -6,12 +6,7 @@ using System.ComponentModel.DataAnnotations;
 namespace KgWebApi.Net.Controllers;
 
 [ApiController]
-public class MediaCatalogController(
-    VideoClient videoClient,
-    LongAudioClient longAudioClient,
-    IpClient ipClient,
-    SceneClient sceneClient,
-    ThemeClient themeClient) : ControllerBase
+public class MediaCatalogController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     获取视频详情。
@@ -21,7 +16,7 @@ public class MediaCatalogController(
     [HttpGet("video/detail")]
     public async Task<IActionResult> GetVideoDetail([FromQuery][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await videoClient.GetDetailAsync(id));
+        return Ok(await kuGou.Raw.MediaCatalog.GetVideoDetailAsync(id));
     }
 
     /// <summary>
@@ -32,7 +27,7 @@ public class MediaCatalogController(
     [HttpGet("video/url")]
     public async Task<IActionResult> GetVideoUrl([FromQuery][Required(AllowEmptyStrings = false)] string hash)
     {
-        return Ok(await videoClient.GetUrlAsync(hash));
+        return Ok(await kuGou.Raw.Song.GetVideoUrlAsync(hash));
     }
 
     /// <summary>
@@ -43,7 +38,7 @@ public class MediaCatalogController(
     [HttpGet("longaudio/album/detail")]
     public async Task<IActionResult> GetLongAudioAlbumDetail([FromQuery(Name = "album_id")][Required(AllowEmptyStrings = false)] string albumId)
     {
-        return Ok(await longAudioClient.GetAlbumDetailAsync(albumId));
+        return Ok(await kuGou.Raw.MediaCatalog.GetLongAudioAlbumDetailAsync(albumId));
     }
 
     /// <summary>
@@ -59,7 +54,7 @@ public class MediaCatalogController(
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await longAudioClient.GetAlbumAudiosAsync(albumId, page, pagesize));
+        return Ok(await kuGou.Raw.MediaCatalog.GetLongAudioAlbumAudiosAsync(albumId, page, pagesize));
     }
 
     /// <summary>
@@ -72,7 +67,7 @@ public class MediaCatalogController(
     public async Task<IActionResult> GetLongAudioDailyRecommend([FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await longAudioClient.GetDailyRecommendAsync(page, pagesize));
+        return Ok(await kuGou.Raw.MediaCatalog.GetLongAudioDailyRecommendAsync(page, pagesize));
     }
 
     /// <summary>
@@ -82,7 +77,7 @@ public class MediaCatalogController(
     [HttpGet("longaudio/rank/recommend")]
     public async Task<IActionResult> GetLongAudioRankRecommend()
     {
-        return Ok(await longAudioClient.GetRankRecommendAsync());
+        return Ok(await kuGou.Raw.MediaCatalog.GetLongAudioRankRecommendAsync());
     }
 
     /// <summary>
@@ -92,7 +87,7 @@ public class MediaCatalogController(
     [HttpGet("longaudio/vip/recommend")]
     public async Task<IActionResult> GetLongAudioVipRecommend()
     {
-        return Ok(await longAudioClient.GetVipRecommendAsync());
+        return Ok(await kuGou.Raw.MediaCatalog.GetLongAudioVipRecommendAsync());
     }
 
     /// <summary>
@@ -102,7 +97,7 @@ public class MediaCatalogController(
     [HttpGet("longaudio/week/recommend")]
     public async Task<IActionResult> GetLongAudioWeekRecommend()
     {
-        return Ok(await longAudioClient.GetWeekRecommendAsync());
+        return Ok(await kuGou.Raw.MediaCatalog.GetLongAudioWeekRecommendAsync());
     }
 
     /// <summary>
@@ -120,7 +115,7 @@ public class MediaCatalogController(
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await ipClient.GetResourcesAsync(id, type, page, pagesize));
+        return Ok(await kuGou.Raw.MediaCatalog.GetIpResourcesAsync(id, type, page, pagesize));
     }
 
     /// <summary>
@@ -131,7 +126,7 @@ public class MediaCatalogController(
     [HttpGet("ip/detail")]
     public async Task<IActionResult> GetIpDetail([FromQuery][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await ipClient.GetDetailAsync(id));
+        return Ok(await kuGou.Raw.MediaCatalog.GetIpDetailAsync(id));
     }
 
     /// <summary>
@@ -147,7 +142,7 @@ public class MediaCatalogController(
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await ipClient.GetPlaylistsAsync(id, page, pagesize));
+        return Ok(await kuGou.Raw.MediaCatalog.GetIpPlaylistsAsync(id, page, pagesize));
     }
 
     /// <summary>
@@ -157,7 +152,7 @@ public class MediaCatalogController(
     [HttpGet("ip/zone")]
     public async Task<IActionResult> GetIpZone()
     {
-        return Ok(await ipClient.GetZoneAsync());
+        return Ok(await kuGou.Raw.MediaCatalog.GetIpZoneAsync());
     }
 
     /// <summary>
@@ -168,7 +163,7 @@ public class MediaCatalogController(
     [HttpGet("ip/zone/home")]
     public async Task<IActionResult> GetIpZoneHome([FromQuery][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await ipClient.GetZoneHomeAsync(id));
+        return Ok(await kuGou.Raw.MediaCatalog.GetIpZoneHomeAsync(id));
     }
 
     /// <summary>
@@ -178,7 +173,7 @@ public class MediaCatalogController(
     [HttpGet("scene/lists")]
     public async Task<IActionResult> GetSceneLists()
     {
-        return Ok(await sceneClient.GetListsAsync());
+        return Ok(await kuGou.Raw.MediaCatalog.GetSceneListsAsync());
     }
 
     /// <summary>
@@ -198,7 +193,7 @@ public class MediaCatalogController(
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await sceneClient.GetAudiosAsync(id, moduleId, tag, page, pagesize));
+        return Ok(await kuGou.Raw.MediaCatalog.GetSceneAudiosAsync(id, moduleId, tag, page, pagesize));
     }
 
     /// <summary>
@@ -214,7 +209,7 @@ public class MediaCatalogController(
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await sceneClient.GetCollectionsAsync(tagId, page, pagesize));
+        return Ok(await kuGou.Raw.MediaCatalog.GetSceneCollectionsAsync(tagId, page, pagesize));
     }
 
     /// <summary>
@@ -232,7 +227,7 @@ public class MediaCatalogController(
         [FromQuery] int pagesize = 30,
         [FromQuery] string sort = "rec")
     {
-        return Ok(await sceneClient.GetListsV2Async(id, page, pagesize, sort));
+        return Ok(await kuGou.Raw.MediaCatalog.GetSceneListsV2Async(id, page, pagesize, sort));
     }
 
     /// <summary>
@@ -243,7 +238,7 @@ public class MediaCatalogController(
     [HttpGet("scene/module")]
     public async Task<IActionResult> GetSceneModules([FromQuery][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await sceneClient.GetModulesAsync(id));
+        return Ok(await kuGou.Raw.MediaCatalog.GetSceneModulesAsync(id));
     }
 
     /// <summary>
@@ -257,7 +252,7 @@ public class MediaCatalogController(
         [FromQuery][Required(AllowEmptyStrings = false)] string id,
         [FromQuery(Name = "module_id")][Required(AllowEmptyStrings = false)] string moduleId)
     {
-        return Ok(await sceneClient.GetModuleInfoAsync(id, moduleId));
+        return Ok(await kuGou.Raw.MediaCatalog.GetSceneModuleInfoAsync(id, moduleId));
     }
 
     /// <summary>
@@ -273,7 +268,7 @@ public class MediaCatalogController(
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await sceneClient.GetMusicAsync(id, page, pagesize));
+        return Ok(await kuGou.Raw.MediaCatalog.GetSceneMusicAsync(id, page, pagesize));
     }
 
     /// <summary>
@@ -289,7 +284,7 @@ public class MediaCatalogController(
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await sceneClient.GetVideosAsync(tagId, page, pagesize));
+        return Ok(await kuGou.Raw.MediaCatalog.GetSceneVideosAsync(tagId, page, pagesize));
     }
 
     /// <summary>
@@ -300,7 +295,7 @@ public class MediaCatalogController(
     [HttpGet("theme/music")]
     public async Task<IActionResult> GetThemeMusic([FromQuery][Required(AllowEmptyStrings = false)] string ids)
     {
-        return Ok(await themeClient.GetMusicAsync(ids));
+        return Ok(await kuGou.Raw.MediaCatalog.GetThemeMusicAsync(ids));
     }
 
     /// <summary>
@@ -310,7 +305,7 @@ public class MediaCatalogController(
     [HttpGet("theme/playlist")]
     public async Task<IActionResult> GetThemePlaylists()
     {
-        return Ok(await themeClient.GetPlaylistsAsync());
+        return Ok(await kuGou.Raw.MediaCatalog.GetThemePlaylistsAsync());
     }
 
     /// <summary>
@@ -321,7 +316,7 @@ public class MediaCatalogController(
     [HttpGet("theme/music/detail")]
     public async Task<IActionResult> GetThemeMusicDetail([FromQuery][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await themeClient.GetMusicDetailAsync(id));
+        return Ok(await kuGou.Raw.MediaCatalog.GetThemeMusicDetailAsync(id));
     }
 
     /// <summary>
@@ -332,6 +327,6 @@ public class MediaCatalogController(
     [HttpGet("theme/playlist/track")]
     public async Task<IActionResult> GetThemePlaylistTracks([FromQuery(Name = "theme_id")][Required(AllowEmptyStrings = false)] string themeId)
     {
-        return Ok(await themeClient.GetPlaylistTracksAsync(themeId));
+        return Ok(await kuGou.Raw.MediaCatalog.GetThemePlaylistTracksAsync(themeId));
     }
 }

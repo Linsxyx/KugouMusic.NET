@@ -1,7 +1,6 @@
 using System.Text;
 using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
-using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
@@ -94,7 +93,7 @@ public sealed class AppCoreStorageTests : IDisposable
     {
         Assert.Equal(Path.Combine(_root, "cache", "image-cache"), BoundedDiskCachedWebImageLoader.DefaultCacheDirectory);
         using var http = new HttpClient();
-        var client = new LyricClient(new RawLyricApi(new KgHttpTransport(http)));
+        var client = new LyricClient(new KgHttpTransport(http));
         var lyrics = new LyricsService(client, NullLogger<LyricsService>.Instance);
         File.WriteAllText(Path.Combine(_root, "track.lrc"), "[00:01.00]A local lyric");
         await lyrics.LoadLocalLyricsAsync(Path.Combine(_root, "track.mp3"));

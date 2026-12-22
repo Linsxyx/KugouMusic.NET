@@ -1,5 +1,5 @@
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
@@ -7,7 +7,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("comment")]
-public class CommentController(CommentClient commentClient) : ControllerBase
+public class CommentController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     获取歌曲评论。
@@ -23,7 +23,7 @@ public class CommentController(CommentClient commentClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await commentClient.GetMusicCommentsAsync(mixsongid, page, pagesize));
+        return Ok(await kuGou.Comment.GetMusicCommentsAsync(mixsongid, page, pagesize));
     }
 
     /// <summary>
@@ -40,7 +40,7 @@ public class CommentController(CommentClient commentClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await commentClient.GetPlaylistCommentsAsync(id, page, pagesize));
+        return Ok(await kuGou.Comment.GetPlaylistCommentsAsync(id, page, pagesize));
     }
 
     /// <summary>
@@ -57,7 +57,7 @@ public class CommentController(CommentClient commentClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await commentClient.GetAlbumCommentsAsync(id, page, pagesize));
+        return Ok(await kuGou.Comment.GetAlbumCommentsAsync(id, page, pagesize));
     }
 
     /// <summary>
@@ -72,7 +72,7 @@ public class CommentController(CommentClient commentClient) : ControllerBase
         [FromQuery][Required(AllowEmptyStrings = false)] string hash,
         [FromQuery(Name = "special_id")][Required(AllowEmptyStrings = false)] string specialId)
     {
-        return Ok(await commentClient.GetCommentCountAsync(hash, specialId));
+        return Ok(await kuGou.Comment.GetCommentCountAsync(hash, specialId));
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public class CommentController(CommentClient commentClient) : ControllerBase
         [FromQuery] int show_hotword_list = 1,
         [FromQuery] string? code = null)
     {
-        return Ok(await commentClient.GetFloorCommentsAsync(
+        return Ok(await kuGou.Raw.Comment.GetFloorCommentsAsync(
             specialId,
             tid,
             mixsongid,
@@ -129,7 +129,7 @@ public class CommentController(CommentClient commentClient) : ControllerBase
         [FromQuery] int pagesize = 30,
         [FromQuery] int sort = 1)
     {
-        return Ok(await commentClient.GetMusicCommentClassifyAsync(mixsongid, typeId, page, pagesize, sort));
+        return Ok(await kuGou.Raw.Comment.GetMusicCommentClassifyAsync(mixsongid, typeId, page, pagesize, sort));
     }
 
     /// <summary>
@@ -147,6 +147,6 @@ public class CommentController(CommentClient commentClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await commentClient.GetMusicCommentHotwordAsync(mixsongid, hotWord, page, pagesize));
+        return Ok(await kuGou.Raw.Comment.GetMusicCommentHotwordAsync(mixsongid, hotWord, page, pagesize));
     }
 }

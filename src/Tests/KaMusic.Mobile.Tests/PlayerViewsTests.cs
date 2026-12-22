@@ -23,7 +23,6 @@ using AvaloniaSilkEffects.Sonnet;
 using AvaloniaSilkEffects.Tempera;
 using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
-using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.Controls;
@@ -1173,7 +1172,7 @@ public sealed class PlayerViewsTests
         previous.CardId = 2;
         discover.SelectTopCardCommand.Execute(previous);
         var transport = new ChannelTransport();
-        DiscoveryClient(discover) = new RecommendClient(new RawDiscoveryApi(transport), SessionManager(daily));
+        DiscoveryClient(discover) = new RecommendClient(transport, SessionManager(daily));
 
         var start = host.Center(fm.Get<Border>("FmArtworkFrame"));
         using var finger = host.Window.TouchBegin(start);

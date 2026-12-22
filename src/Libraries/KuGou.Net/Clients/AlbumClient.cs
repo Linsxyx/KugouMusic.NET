@@ -1,16 +1,29 @@
+using System.Text.Json;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Adapters.Common;
+using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Raw;
 using KuGou.Net.util;
-using System.Text.Json;
 
 namespace KuGou.Net.Clients;
 
-public class AlbumClient(RawAlbumApi rawApi)
+public class AlbumClient
 {
+    private readonly RawAlbumApi _rawApi;
+
+    public AlbumClient(IKgTransport transport)
+        : this(new RawAlbumApi(transport))
+    {
+    }
+
+    internal AlbumClient(RawAlbumApi rawApi)
+    {
+        _rawApi = rawApi;
+    }
+
     public Task<JsonElement> GetAlbumShopAsync()
     {
-        return rawApi.GetAlbumShopAsync();
+        return _rawApi.GetAlbumShopAsync();
     }
 
     public async Task<List<AlbumSongItem>?> GetSongsAsync(string albumId, int page = 1, int pageSize = 30)
@@ -24,24 +37,9 @@ public class AlbumClient(RawAlbumApi rawApi)
     /// </summary>
     public async Task<AlbumSongResponse> GetAlbumSongsPageAsync(string albumId, int page = 1, int pageSize = 30)
     {
-        var json = await rawApi.GetAlbumSongAsync(albumId, page, pageSize);
+        var json = await _rawApi.GetAlbumSongAsync(albumId, page, pageSize);
 
         return KgApiResponseParser.Parse<AlbumSongResponse>(json, AppJsonContext.Default.AlbumSongResponse)
                ?? new AlbumSongResponse();
-    }
-
-    public Task<JsonElement> GetAlbumRawAsync(string albumIds, string? fields = null)
-    {
-        return rawApi.GetAlbumAsync(albumIds, fields);
-    }
-
-    public Task<JsonElement> GetDetailRawAsync(string albumId)
-    {
-        return rawApi.GetAlbumInfoAsync(albumId);
-    }
-
-    public Task<JsonElement> GetSongsRawAsync(string albumId, int page = 1, int pageSize = 30)
-    {
-        return rawApi.GetAlbumSongAsync(albumId, page, pageSize);
     }
 }

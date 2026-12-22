@@ -1,5 +1,5 @@
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
@@ -7,7 +7,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("album")]
-public class AlbumController(AlbumClient albumClient) : ControllerBase
+public class AlbumController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     新碟上架。
@@ -16,7 +16,7 @@ public class AlbumController(AlbumClient albumClient) : ControllerBase
     [HttpGet("shop")]
     public async Task<IActionResult> GetAlbumShop()
     {
-        return Ok(await albumClient.GetAlbumShopAsync());
+        return Ok(await kuGou.Album.GetAlbumShopAsync());
     }
 
     /// <summary>
@@ -29,7 +29,7 @@ public class AlbumController(AlbumClient albumClient) : ControllerBase
     public async Task<IActionResult> GetAlbum([FromQuery(Name = "album_id")][Required(AllowEmptyStrings = false)] string albumId,
         [FromQuery] string? fields = null)
     {
-        return Ok(await albumClient.GetAlbumRawAsync(albumId, fields));
+        return Ok(await kuGou.Raw.Album.GetAlbumAsync(albumId, fields));
     }
 
     /// <summary>
@@ -40,7 +40,7 @@ public class AlbumController(AlbumClient albumClient) : ControllerBase
     [HttpGet("detail")]
     public async Task<IActionResult> GetDetail([FromQuery(Name = "id")][Required(AllowEmptyStrings = false)] string id)
     {
-        return Ok(await albumClient.GetDetailRawAsync(id));
+        return Ok(await kuGou.Raw.Album.GetAlbumInfoAsync(id));
     }
 
     /// <summary>
@@ -57,6 +57,6 @@ public class AlbumController(AlbumClient albumClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await albumClient.GetSongsAsync(id, page, pagesize));
+        return Ok(await kuGou.Album.GetSongsAsync(id, page, pagesize));
     }
 }

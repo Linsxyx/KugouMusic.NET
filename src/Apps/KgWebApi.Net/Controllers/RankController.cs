@@ -1,5 +1,5 @@
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 
@@ -7,7 +7,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("rank")]
-public class RankController(RankClient rankClient) : ControllerBase
+public class RankController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     获取所有榜单
@@ -18,7 +18,7 @@ public class RankController(RankClient rankClient) : ControllerBase
     [ProducesResponseType(typeof(RankListResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetRankList([FromQuery] int withsong = 1)
     {
-        var result = await rankClient.GetAllRanksAsync(withsong);
+        var result = await kuGou.Rank.GetAllRanksAsync(withsong);
         return Ok(result);
     }
 
@@ -37,7 +37,7 @@ public class RankController(RankClient rankClient) : ControllerBase
         [FromQuery(Name = "album_img")] int albumImg = 1,
         [FromQuery] string? zone = null)
     {
-        var result = await rankClient.GetRankInfoRawAsync(rankid, rankCid, albumImg, zone);
+        var result = await kuGou.Raw.Rank.GetRankInfoAsync(rankid, rankCid, albumImg, zone);
         return Ok(result);
     }
 
@@ -55,7 +55,7 @@ public class RankController(RankClient rankClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await rankClient.GetRankSongsAsync(rankid, page, pagesize);
+        var result = await kuGou.Rank.GetRankSongsAsync(rankid, page, pagesize);
         return Ok(result);
     }
     
@@ -67,7 +67,7 @@ public class RankController(RankClient rankClient) : ControllerBase
     [ProducesResponseType(typeof(RankLTopResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetRankTop()
     {
-        var result = await rankClient.GetRecommendedRanksAsync();
+        var result = await kuGou.Rank.GetRecommendedRanksAsync();
         return Ok(result);
     }
 }

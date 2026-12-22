@@ -1,23 +1,38 @@
 using System.Text.Json;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Adapters.Common;
+using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.util;
 
 namespace KuGou.Net.Clients;
 
-public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
+public class UserClient
 {
+    private readonly RawUserApi _rawApi;
+    private readonly KgSessionManager _sessionManager;
+
+    public UserClient(IKgTransport transport, KgSessionManager sessionManager)
+        : this(new RawUserApi(transport), sessionManager)
+    {
+    }
+
+    internal UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
+    {
+        _rawApi = rawApi;
+        _sessionManager = sessionManager;
+    }
+
     private (string UserId, string Token) GetAuth()
     {
-        var s = sessionManager.Session;
+        var s = _sessionManager.Session;
         return (s.UserId, s.Token);
     }
 
     public bool IsLoggedIn()
     {
-        var s = sessionManager.Session;
+        var s = _sessionManager.Session;
         return !string.IsNullOrEmpty(s.Token) && s.UserId != "0";
     }
 
@@ -28,7 +43,7 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     {
         if (!IsLoggedIn()) return null;
         var (uid, token) = GetAuth();
-        var json = await rawApi.GetUserDetailAsync(uid, token);
+        var json = await _rawApi.GetUserDetailAsync(uid, token);
         return KgApiResponseParser.Parse<UserDetailModel>(json, AppJsonContext.Default.UserDetailModel);
     }
 
@@ -37,11 +52,8 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     /// </summary>
     public async Task<UserVipResponse?> GetVipInfoAsync()
     {
-        var json = await rawApi.GetUserVipDetailAsync();
-        return KgApiResponseParser.Parse<UserVipResponse>(
-            json,
-            AppJsonContext.Default.UserVipResponse
-        );
+        var json = await _rawApi.GetUserVipDetailAsync();
+        return KgApiResponseParser.Parse<UserVipResponse>(json, AppJsonContext.Default.UserVipResponse);
     }
 
     /// <summary>
@@ -49,7 +61,7 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     /// </summary>
     public async Task<VipReceiveHistoryResponse?> GetVipRecordAsync()
     {
-        var json = await rawApi.GetVipRecordAsync();
+        var json = await _rawApi.GetVipRecordAsync();
         return KgApiResponseParser.Parse<VipReceiveHistoryResponse>(
             json,
             AppJsonContext.Default.VipReceiveHistoryResponse);
@@ -62,11 +74,9 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     {
         if (!IsLoggedIn()) return null;
         var (uid, token) = GetAuth();
-        var jsonElement = await rawApi.GetAllListAsync(uid, token, page, pageSize);
-        var data = KgApiResponseParser.Parse<UserPlaylistResponse>(jsonElement,
+        var jsonElement = await _rawApi.GetAllListAsync(uid, token, page, pageSize);
+        return KgApiResponseParser.Parse<UserPlaylistResponse>(jsonElement,
             AppJsonContext.Default.UserPlaylistResponse);
-
-        return data;
     }
 
     /// <summary>
@@ -76,7 +86,7 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     {
         if (!IsLoggedIn()) return null;
         var (uid, token) = GetAuth();
-        return await rawApi.GetPlayHistoryAsync(uid, token, bp);
+        return await _rawApi.GetPlayHistoryAsync(uid, token, bp);
     }
 
     /// <summary>
@@ -96,7 +106,7 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     {
         if (!IsLoggedIn()) return null;
         var (uid, token) = GetAuth();
-        return await rawApi.GetListenListAsync(uid, token, type);
+        return await _rawApi.GetListenListAsync(uid, token, type);
     }
 
     /// <summary>
@@ -106,44 +116,44 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     {
         if (!IsLoggedIn()) return null;
         var (uid, token) = GetAuth();
-        return await rawApi.GetFollowSingerListAsync(uid, token);
+        return await _rawApi.GetFollowSingerListAsync(uid, token);
     }
 
     public async Task<UserCloudResponse?> GetCloudAsync(int page = 1, int pageSize = 30)
     {
         if (!IsLoggedIn()) return null;
-        var session = sessionManager.Session;
+        var session = _sessionManager.Session;
         var mid = string.IsNullOrWhiteSpace(session.Mid) || session.Mid == "-"
             ? KgUtils.CalcNewMid(session.Dfid)
             : session.Mid;
-        var json = await rawApi.GetCloudAsync(session.UserId, session.Token, mid, page, pageSize);
+        var json = await _rawApi.GetCloudAsync(session.UserId, session.Token, mid, page, pageSize);
         return KgApiResponseParser.Parse<UserCloudResponse>(json, AppJsonContext.Default.UserCloudResponse);
     }
 
     public async Task<UserCloudUrlResponse?> GetCloudUrlAsync(string hash, string? albumAudioId = null,
         string? audioId = null, string? name = null)
     {
-        var json = await rawApi.GetCloudUrlAsync(hash, albumAudioId, audioId, name);
+        var json = await _rawApi.GetCloudUrlAsync(hash, albumAudioId, audioId, name);
         return KgApiResponseParser.Parse<UserCloudUrlResponse>(json, AppJsonContext.Default.UserCloudUrlResponse);
     }
 
     public async Task<JsonElement?> GetFollowMessagesAsync(string artistId, int pageSize = 30)
     {
         if (!IsLoggedIn()) return null;
-        return await rawApi.GetFollowMessagesAsync(sessionManager.Session.UserId, artistId, pageSize);
+        return await _rawApi.GetFollowMessagesAsync(_sessionManager.Session.UserId, artistId, pageSize);
     }
 
     public async Task<JsonElement?> GetCollectedVideosAsync(int page = 1, int pageSize = 30)
     {
         if (!IsLoggedIn()) return null;
         var (uid, token) = GetAuth();
-        return await rawApi.GetCollectedVideosAsync(uid, token, page, pageSize);
+        return await _rawApi.GetCollectedVideosAsync(uid, token, page, pageSize);
     }
 
     public async Task<JsonElement?> GetLikedVideosAsync(int pageSize = 30)
     {
         if (!IsLoggedIn()) return null;
-        return await rawApi.GetLikedVideosAsync(sessionManager.Session.UserId, pageSize);
+        return await _rawApi.GetLikedVideosAsync(_sessionManager.Session.UserId, pageSize);
     }
 
     // --- VIP 领取相关 ---
@@ -151,7 +161,7 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     public async Task<OneDayVipModel?> ReceiveOneDayVipAsync()
     {
         if (!IsLoggedIn()) return null;
-        var json = await rawApi.GetOneDayVipAsync();
+        var json = await _rawApi.GetOneDayVipAsync();
         return KgApiResponseParser.Parse<OneDayVipModel>(json, AppJsonContext.Default.OneDayVipModel);
     }
 
@@ -159,89 +169,54 @@ public class UserClient(RawUserApi rawApi, KgSessionManager sessionManager)
     {
         if (!IsLoggedIn()) return null;
         var (uid, _) = GetAuth();
-        var json = await rawApi.UpgradeVipAsync(uid);
+        var json = await _rawApi.UpgradeVipAsync(uid);
         return KgApiResponseParser.Parse<UpgradeVipModel>(json, AppJsonContext.Default.UpgradeVipModel);
-    }
-
-    public Task<JsonElement> GetYouthChannelAllAsync(int page = 1, int pageSize = 30)
-    {
-        return rawApi.GetYouthChannelAllAsync(page, pageSize);
-    }
-
-    public Task<JsonElement> GetYouthChannelAmwayAsync(string globalCollectionId)
-    {
-        return rawApi.GetYouthChannelAmwayAsync(globalCollectionId);
-    }
-
-    public Task<JsonElement> GetYouthChannelDetailAsync(string globalCollectionIds)
-    {
-        return rawApi.GetYouthChannelDetailAsync(globalCollectionIds);
     }
 
     public Task<JsonElement> GetYouthChannelSimilarAsync(string channelId)
     {
-        return rawApi.GetYouthChannelSimilarAsync(channelId, sessionManager.Session.VipType);
-    }
-
-    public Task<JsonElement> GetYouthChannelSongsAsync(string globalCollectionId, int page = 1, int pageSize = 30)
-    {
-        return rawApi.GetYouthChannelSongsAsync(globalCollectionId, page, pageSize);
-    }
-
-    public Task<JsonElement> GetYouthChannelSongDetailAsync(string globalCollectionId, string fileId)
-    {
-        return rawApi.GetYouthChannelSongDetailAsync(globalCollectionId, fileId);
+        return _rawApi.GetYouthChannelSimilarAsync(channelId, _sessionManager.Session.VipType);
     }
 
     public async Task<JsonElement?> SetYouthChannelSubscriptionAsync(string globalCollectionId, bool subscribe)
     {
         if (!IsLoggedIn()) return null;
-        return await rawApi.SetYouthChannelSubscriptionAsync(globalCollectionId, subscribe);
+        return await _rawApi.SetYouthChannelSubscriptionAsync(globalCollectionId, subscribe);
     }
 
     public async Task<JsonElement?> GetYouthDynamicAsync()
     {
         if (!IsLoggedIn()) return null;
-        return await rawApi.GetYouthDynamicAsync();
+        return await _rawApi.GetYouthDynamicAsync();
     }
 
     public async Task<JsonElement?> GetYouthRecentDynamicAsync()
     {
         if (!IsLoggedIn()) return null;
-        return await rawApi.GetYouthRecentDynamicAsync();
+        return await _rawApi.GetYouthRecentDynamicAsync();
     }
 
     public async Task<JsonElement?> ReportYouthListenSongAsync(long mixSongId = 666075191)
     {
         if (!IsLoggedIn()) return null;
-        return await rawApi.ReportYouthListenSongAsync(mixSongId);
-    }
-
-    public Task<JsonElement> GetYouthUnionVipAsync()
-    {
-        return rawApi.GetYouthUnionVipAsync();
+        return await _rawApi.ReportYouthListenSongAsync(mixSongId);
     }
 
     public Task<JsonElement> GetYouthUserSongsAsync(string? userid = null, int page = 1, int pageSize = 30, int type = 0)
     {
-        var targetUserId = string.IsNullOrWhiteSpace(userid) ? sessionManager.Session.UserId : userid;
-        return rawApi.GetYouthUserSongsAsync(targetUserId, page, pageSize, type);
+        var targetUserId = string.IsNullOrWhiteSpace(userid) ? _sessionManager.Session.UserId : userid;
+        return _rawApi.GetYouthUserSongsAsync(targetUserId, page, pageSize, type);
     }
 
     public async Task<JsonElement?> ReportYouthVipAdPlayAsync()
     {
         if (!IsLoggedIn()) return null;
-        return await rawApi.ReportYouthVipAdPlayAsync();
-    }
-
-    public Task<JsonElement> GetFavoriteCountAsync(string mixSongIds)
-    {
-        return rawApi.GetFavoriteCountAsync(mixSongIds);
+        return await _rawApi.ReportYouthVipAdPlayAsync();
     }
 
     public Task<JsonElement> GetServerNowAsync()
     {
-        var session = sessionManager.Session;
-        return rawApi.GetServerNowAsync(session.UserId, session.Token);
+        var session = _sessionManager.Session;
+        return _rawApi.GetServerNowAsync(session.UserId, session.Token);
     }
 }

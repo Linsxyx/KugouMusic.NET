@@ -98,8 +98,10 @@ internal static class CliLog
     public static void Error(string category, string message, Exception? ex = null) =>
         Write("ERR", category, message, ex);
 
-    // 返回仅记录 Warning 及以上级别的 ILogger<T>，避免底层 API 产生大量常规日志。
+    // 返回仅记录 Warning 及以上级别的 ILogger<T> / ILogger，避免底层 API 产生大量常规日志。
     public static ILogger<T> CreateLogger<T>() => new CliCategoryLogger<T>();
+
+    public static ILogger CreateLogger(string categoryName) => new CliNamedLogger(categoryName);
 
     // 移除 URL 中的查询参数，避免将签名或鉴权参数写入日志。
     public static string SanitizeUrl(string? url)
@@ -293,6 +295,46 @@ internal static class CliLog
     private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
     {
         Error("TaskScheduler", "未观察的任务异常", e.Exception);
+    }
+
+    private sealed class CliNamedLogger(string categoryName) : ILogger
+    {
+        private readonly string _category = SimplifyCategory(categoryName);
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (!IsEnabled(logLevel))
+            {
+                return;
+            }
+
+            var message = formatter(state, exception);
+            if (logLevel >= LogLevel.Error)
+            {
+                Error(_category, message, exception);
+            }
+            else
+            {
+                Warn(_category, message, exception);
+            }
+        }
+
+        private static string SimplifyCategory(string categoryName)
+        {
+            if (string.IsNullOrWhiteSpace(categoryName))
+                return "App";
+            var dot = categoryName.LastIndexOf('.');
+            return dot >= 0 && dot + 1 < categoryName.Length ? categoryName[(dot + 1)..] : categoryName;
+        }
     }
 
     private sealed class CliCategoryLogger<T> : ILogger<T>

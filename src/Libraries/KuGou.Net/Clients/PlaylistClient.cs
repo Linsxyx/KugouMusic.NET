@@ -1,37 +1,32 @@
 using System.Text.Json;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Adapters.Common;
+using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.util;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KuGou.Net.Clients;
 
-public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManager)
+public class PlaylistClient
 {
-    public Task<JsonElement> GetSheetCollectionAsync(int position = 2)
+    private readonly RawPlaylistApi _rawApi;
+    private readonly KgSessionManager _sessionManager;
+
+    public PlaylistClient(
+        IKgTransport transport,
+        KgSessionManager sessionManager,
+        ILogger<RawPlaylistApi>? rawLogger = null)
+        : this(new RawPlaylistApi(transport, rawLogger ?? NullLogger<RawPlaylistApi>.Instance), sessionManager)
     {
-        return rawApi.GetSheetCollectionAsync(position);
     }
 
-    public Task<JsonElement> GetSheetCollectionDetailAsync(string collectionId, int page = 1)
+    internal PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManager)
     {
-        return rawApi.GetSheetCollectionDetailAsync(collectionId, page);
-    }
-
-    public Task<JsonElement> GetSheetDetailAsync(string id, string source)
-    {
-        return rawApi.GetSheetDetailAsync(id, source);
-    }
-
-    public Task<JsonElement> GetSheetHotAsync(int opernType = 1)
-    {
-        return rawApi.GetSheetHotAsync(opernType);
-    }
-
-    public Task<JsonElement> GetSheetListAsync(string albumAudioId, int opernType = 0, int page = 1, int pageSize = 30)
-    {
-        return rawApi.GetSheetListAsync(albumAudioId, opernType, page, pageSize);
+        _rawApi = rawApi;
+        _sessionManager = sessionManager;
     }
 
     /// <summary>
@@ -39,14 +34,10 @@ public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManag
     /// </summary>
     public async Task<PlaylistSongResponse?> GetSongsAsync(string playlistId, int page = 1, int pageSize = 30)
     {
-        // 逻辑搬运：计算起始索引
         var beginIdx = (page - 1) * pageSize;
 
-        var json = await rawApi.GetPlaylistSongsAsync(playlistId, beginIdx, pageSize);
-        var data = KgApiResponseParser.Parse<PlaylistSongResponse>(json, AppJsonContext.Default.PlaylistSongResponse);
-
-        return data;
-        //return json;
+        var json = await _rawApi.GetPlaylistSongsAsync(playlistId, beginIdx, pageSize);
+        return KgApiResponseParser.Parse<PlaylistSongResponse>(json, AppJsonContext.Default.PlaylistSongResponse);
     }
 
     /// <summary>
@@ -54,27 +45,25 @@ public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManag
     /// </summary>
     public async Task<PlaylistInfo?> GetInfoAsync(string playlistId)
     {
-        var session = sessionManager.Session;
+        var session = _sessionManager.Session;
         var userid = string.IsNullOrEmpty(session.UserId) ? "0" : session.UserId;
         var token = session.Token ?? "";
 
-        var json = await rawApi.GetPlaylistInfoAsync(playlistId, userid, token);
+        var json = await _rawApi.GetPlaylistInfoAsync(playlistId, userid, token);
         var list = KgApiResponseParser.Parse<List<PlaylistInfo>>(json, AppJsonContext.Default.ListPlaylistInfo);
         return list?.FirstOrDefault();
     }
 
-
     public async Task<List<PlaylistTagCategory>?> GetTagsAsync()
     {
-        var json = await rawApi.GetPlaylistTagsAsync();
+        var json = await _rawApi.GetPlaylistTagsAsync();
         return KgApiResponseParser.Parse<List<PlaylistTagCategory>>(json,
             AppJsonContext.Default.ListPlaylistTagCategory);
     }
 
-
     private (string UserId, string Token) GetAuth()
     {
-        var s = sessionManager.Session;
+        var s = _sessionManager.Session;
         if (string.IsNullOrEmpty(s.Token) || s.UserId == "0")
             throw new UnauthorizedAccessException("需要登录后才能操作歌单。");
         return (s.UserId, s.Token);
@@ -85,14 +74,10 @@ public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManag
     /// </summary>
     /// <param name="name">歌单名称</param>
     /// <param name="sourceGlobalId">原歌单 GlobalID</param>
-    public async Task<JsonElement?> CollectPlaylistAsync(
-        string name,
-        string sourceGlobalId)
+    public async Task<JsonElement?> CollectPlaylistAsync(string name, string sourceGlobalId)
     {
         var (uid, token) = GetAuth();
-
-        // 调用 RawApi
-        return await rawApi.CollectPlaylistAsync(uid, token, uid, "1", sourceGlobalId, name, 1, 1, 0);
+        return await _rawApi.CollectPlaylistAsync(uid, token, uid, "1", sourceGlobalId, name, 1, 1, 0);
     }
 
     /// <summary>
@@ -101,14 +86,11 @@ public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManag
     /// <param name="name">专辑名称</param>
     /// <param name="albumId">原专辑 ID</param>
     /// <param name="authorId">原专辑歌手 ID，未知时传 0</param>
-    public async Task<JsonElement?> CollectAlbumAsync(
-        string name,
-        long albumId,
-        long authorId = 0)
+    public async Task<JsonElement?> CollectAlbumAsync(string name, long albumId, long authorId = 0)
     {
         var (uid, token) = GetAuth();
 
-        return await rawApi.CollectPlaylistAsync(
+        return await _rawApi.CollectPlaylistAsync(
             uid,
             token,
             authorId > 0 ? authorId.ToString() : "0",
@@ -125,13 +107,10 @@ public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManag
     /// </summary>
     /// <param name="name">歌单名称</param>
     /// <param name="isPri">是否设为隐私，0：公开，1：隐私，仅支持创建歌单时传入</param>
-    public async Task<JsonElement?> CreatePlaylistAsync(
-        string name,
-        long isPri = 0)
+    public async Task<JsonElement?> CreatePlaylistAsync(string name, long isPri = 0)
     {
         var (uid, token) = GetAuth();
-
-        return await rawApi.CollectPlaylistAsync(uid, token, uid, "1", "", name, 0, 1, isPri);
+        return await _rawApi.CollectPlaylistAsync(uid, token, uid, "1", "", name, 0, 1, isPri);
     }
 
     /// <summary>
@@ -142,8 +121,7 @@ public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManag
     public async Task<JsonElement?> DeletePlaylistAsync(string listId)
     {
         var (uid, token) = GetAuth();
-
-        return await rawApi.DeletePlaylistAsync(uid, token, listId);
+        return await _rawApi.DeletePlaylistAsync(uid, token, listId);
     }
 
     /// <summary>
@@ -160,7 +138,7 @@ public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManag
 
         if (songs == null || songs.Count == 0) return null;
 
-        var json = await rawApi.AddSongsToPlaylistAsync(uid, token, targetListId, songs);
+        var json = await _rawApi.AddSongsToPlaylistAsync(uid, token, targetListId, songs);
         return KgApiResponseParser.Parse<AddSongResponse>(json, AppJsonContext.Default.AddSongResponse);
     }
 
@@ -176,29 +154,18 @@ public class PlaylistClient(RawPlaylistApi rawApi, KgSessionManager sessionManag
         var ids = fileIds.ToList();
         if (ids.Count == 0) return null;
 
-        var json = await rawApi.RemoveSongsFromPlaylistAsync(uid, token, targetListId, ids);
+        var json = await _rawApi.RemoveSongsFromPlaylistAsync(uid, token, targetListId, ids);
         return KgApiResponseParser.Parse<RemoveSongResponse>(json, AppJsonContext.Default.RemoveSongResponse);
-    }
-
-    public Task<JsonElement> GetSongsRawAsync(string playlistId, int page = 1, int pageSize = 30)
-    {
-        var begin = Math.Max(0, (page - 1) * pageSize);
-        return rawApi.GetPlaylistSongsAsync(playlistId, begin, pageSize);
     }
 
     public Task<JsonElement> GetSongsNewRawAsync(string listId, int page = 1, int pageSize = 30)
     {
-        var session = sessionManager.Session;
-        return rawApi.GetPlaylistSongsNewAsync(listId, session.UserId, session.Token, page, pageSize);
+        var session = _sessionManager.Session;
+        return _rawApi.GetPlaylistSongsNewAsync(listId, session.UserId, session.Token, page, pageSize);
     }
 
     public Task<JsonElement> GetSimilarRawAsync(string ids)
     {
-        return rawApi.GetSimilarPlaylistsAsync(ids, sessionManager.Session.UserId);
-    }
-
-    public Task<JsonElement> GetSoundEffectRawAsync(int page = 1, int pageSize = 30)
-    {
-        return rawApi.GetSoundEffectPlaylistsAsync(page, pageSize);
+        return _rawApi.GetSimilarPlaylistsAsync(ids, _sessionManager.Session.UserId);
     }
 }

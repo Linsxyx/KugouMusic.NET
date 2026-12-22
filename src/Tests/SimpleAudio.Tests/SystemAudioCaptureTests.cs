@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
-using System.Net;
-using KuGou.Net.Infrastructure;
+using KuGou.Net;
 using KuGou.Net.Protocol.Session;
 using Microsoft.Extensions.Logging;
 using SimpleAudio.Capture;
@@ -168,12 +167,9 @@ public sealed class SystemAudioCaptureTests(ITestOutputHelper output)
         Assert.True(captureResult.PcmData.Length >= AudioMatchPcmFormat.BytesPerSecond * Math.Min(seconds, 3));
 
         using var loggerFactory = LoggerFactory.Create(_ => { });
-        using var composition = new KuGouComposition(
-            new InMemorySessionPersistence(),
-            new CookieContainer(),
-            loggerFactory);
+        using var kuGou = KuGouClient.Create(new InMemorySessionPersistence(), loggerFactory);
 
-        var songClient = composition.Root.Song;
+        var songClient = kuGou.Song;
         var matchResponse = await songClient.GetAudioMatchAsync(captureResult.PcmData);
 
         Assert.NotNull(matchResponse);

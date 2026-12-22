@@ -1,5 +1,5 @@
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
@@ -7,7 +7,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("")]
-public class DiscoveryController(RecommendClient recommendClient) : ControllerBase
+public class DiscoveryController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     歌单推荐
@@ -21,7 +21,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
         [FromQuery(Name = "category_id")] int categoryId = 0,
         [FromQuery] int page = 1)
     {
-        var res = await recommendClient.GetRecommendedPlaylistsAsync(categoryId, page);
+        var res = await kuGou.Recommend.GetRecommendedPlaylistsAsync(categoryId, page);
         return Ok(res);
     }
 
@@ -33,7 +33,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
         [FromQuery] int type = 21608,
         [FromQuery] int page = 1)
     {
-        var res = await recommendClient.GetNewSongsAsync(type, page);
+        var res = await kuGou.Recommend.GetNewSongsAsync(type, page);
         return Ok(res);
     }
 
@@ -45,7 +45,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [ProducesResponseType(typeof(DailyRecommendResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetRecommendSong()
     {
-        var res = await recommendClient.GetRecommendedSongsAsync();
+        var res = await kuGou.Recommend.GetRecommendedSongsAsync();
         return Ok(res);
     }
 
@@ -55,7 +55,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [HttpGet("everyday/style/recommend")]
     public async Task<IActionResult> GetRecommendStyleSong()
     {
-        var res = await recommendClient.GetRecommendedStyleSongsAsync();
+        var res = await kuGou.Raw.Discovery.GetRecommendStyleSongAsync();
         return Ok(res);
     }
 
@@ -67,7 +67,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [HttpGet("ai/recommend")]
     public async Task<IActionResult> GetAiRecommend([FromQuery(Name = "album_audio_id")][Required(AllowEmptyStrings = false)] string albumAudioIds)
     {
-        var res = await recommendClient.GetAiRecommendAsync(albumAudioIds);
+        var res = await kuGou.Recommend.GetAiRecommendAsync(albumAudioIds);
         return Ok(res);
     }
 
@@ -78,7 +78,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [HttpGet("yueku")]
     public async Task<IActionResult> GetYueku()
     {
-        var res = await recommendClient.GetYuekuAsync();
+        var res = await kuGou.Raw.Discovery.GetYuekuAsync();
         return Ok(res);
     }
 
@@ -89,7 +89,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [HttpGet("yueku/banner")]
     public async Task<IActionResult> GetYuekuBanner()
     {
-        var res = await recommendClient.GetYuekuBannerAsync();
+        var res = await kuGou.Recommend.GetYuekuBannerAsync();
         return Ok(res);
     }
 
@@ -100,7 +100,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [HttpGet("yueku/fm")]
     public async Task<IActionResult> GetYuekuFm()
     {
-        var res = await recommendClient.GetYuekuFmAsync();
+        var res = await kuGou.Raw.Discovery.GetYuekuFmAsync();
         return Ok(res);
     }
 
@@ -115,7 +115,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var res = await recommendClient.GetTopAlbumsAsync(page, pagesize);
+        var res = await kuGou.Recommend.GetTopAlbumsAsync(page, pagesize);
         return Ok(res);
     }
 
@@ -128,7 +128,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [ProducesResponseType(typeof(TopCardResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetTopCard([FromQuery(Name = "card_id")] int cardId = 1)
     {
-        var res = await recommendClient.GetTopCardAsync(cardId);
+        var res = await kuGou.Recommend.GetTopCardAsync(cardId);
         return Ok(res);
     }
 
@@ -154,7 +154,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [HttpGet("top/ip")]
     public async Task<IActionResult> GetTopIp()
     {
-        var res = await recommendClient.GetTopIpAsync();
+        var res = await kuGou.Raw.Discovery.GetTopIpAsync();
         return Ok(res);
     }
 
@@ -165,7 +165,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
     [HttpGet("pc/diantai")]
     public async Task<IActionResult> GetPcDiantai()
     {
-        var res = await recommendClient.GetPcDiantaiAsync();
+        var res = await kuGou.Recommend.GetPcDiantaiAsync();
         return Ok(res);
     }
 
@@ -180,7 +180,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
         [FromQuery(Name = "song_pool_id")] int songPoolId = 0,
         [FromQuery] string mode = "normal")
     {
-        var res = await recommendClient.GetBrushAsync(songPoolId, mode);
+        var res = await kuGou.Recommend.GetBrushAsync(songPoolId, mode);
         return Ok(res);
     }
 
@@ -210,7 +210,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
         [FromQuery(Name = "history_name")] string? historyName = null,
         [FromQuery] string? date = null)
     {
-        var res = await recommendClient.GetEverydayHistoryAsync(mode, platform, historyName, date);
+        var res = await kuGou.Raw.Discovery.GetEverydayHistoryAsync(mode, platform, historyName, date);
         return Ok(res);
     }
     
@@ -237,7 +237,7 @@ public class DiscoveryController(RecommendClient recommendClient) : ControllerBa
         [FromQuery] bool isOverplay = false,
         [FromQuery] int remainSongCnt = 0)
     {
-        var res = await recommendClient.GetPersonalRecommendFMAsync(
+        var res = await kuGou.Recommend.GetPersonalRecommendFMAsync(
             hash, songid, playtime, action, mode, songPoolId, isOverplay, remainSongCnt);
             
         return Ok(res);

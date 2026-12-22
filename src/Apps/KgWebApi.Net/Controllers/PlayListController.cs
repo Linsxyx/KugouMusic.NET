@@ -1,6 +1,6 @@
 using KgWebApi.Net.Extensions;
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
@@ -8,7 +8,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("playlist")]
-public class PlayListController(PlaylistClient playlistClient) : ControllerBase
+public class PlayListController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     推荐曲谱。
@@ -18,7 +18,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
     [HttpGet("/sheet/collection")]
     public async Task<IActionResult> GetSheetCollection([FromQuery] int position = 2)
     {
-        return Ok(await playlistClient.GetSheetCollectionAsync(position));
+        return Ok(await kuGou.Raw.Playlist.GetSheetCollectionAsync(position));
     }
 
     /// <summary>
@@ -32,7 +32,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
         [FromQuery(Name = "collection_id")][Required(AllowEmptyStrings = false)] string collectionId,
         [FromQuery] int page = 1)
     {
-        return Ok(await playlistClient.GetSheetCollectionDetailAsync(collectionId, page));
+        return Ok(await kuGou.Raw.Playlist.GetSheetCollectionDetailAsync(collectionId, page));
     }
 
     /// <summary>
@@ -46,7 +46,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
         [FromQuery][Required(AllowEmptyStrings = false)] string id,
         [FromQuery][Required(AllowEmptyStrings = false)] string source)
     {
-        return Ok(await playlistClient.GetSheetDetailAsync(id, source));
+        return Ok(await kuGou.Raw.Playlist.GetSheetDetailAsync(id, source));
     }
 
     /// <summary>
@@ -57,7 +57,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
     [HttpGet("/sheet/hot")]
     public async Task<IActionResult> GetSheetHot([FromQuery(Name = "opern_type")] int opernType = 1)
     {
-        return Ok(await playlistClient.GetSheetHotAsync(opernType));
+        return Ok(await kuGou.Raw.Playlist.GetSheetHotAsync(opernType));
     }
 
     /// <summary>
@@ -75,7 +75,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        return Ok(await playlistClient.GetSheetListAsync(albumAudioId, opernType, page, pagesize));
+        return Ok(await kuGou.Raw.Playlist.GetSheetListAsync(albumAudioId, opernType, page, pagesize));
     }
 
     /// <summary>
@@ -87,7 +87,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
     [ProducesResponseType(typeof(PlaylistInfo), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetDetail([FromQuery(Name = "ids")][Required(AllowEmptyStrings = false)] string ids)
     {
-        var result = await playlistClient.GetInfoAsync(ids);
+        var result = await kuGou.Playlist.GetInfoAsync(ids);
         return this.FromKgStatus(result);
     }
 
@@ -99,7 +99,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
     [ProducesResponseType(typeof(List<PlaylistTagCategory>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetTags()
     {
-        var result = await playlistClient.GetTagsAsync();
+        var result = await kuGou.Playlist.GetTagsAsync();
 
         if (result == null) return this.ApiNotFound("未获取到标签数据", 40401);
 
@@ -120,7 +120,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await playlistClient.GetSongsAsync(id, page, pagesize);
+        var result = await kuGou.Playlist.GetSongsAsync(id, page, pagesize);
         return this.FromKgStatus(result);
     }
 
@@ -130,7 +130,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await playlistClient.GetSongsNewRawAsync(listid, page, pagesize);
+        var result = await kuGou.Playlist.GetSongsNewRawAsync(listid, page, pagesize);
         return Ok(result);
     }
 
@@ -142,7 +142,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
     [HttpGet("similar")]
     public async Task<IActionResult> GetSimilar([FromQuery][Required(AllowEmptyStrings = false)] string ids)
     {
-        var result = await playlistClient.GetSimilarRawAsync(ids);
+        var result = await kuGou.Playlist.GetSimilarRawAsync(ids);
         return Ok(result);
     }
 
@@ -155,7 +155,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
     [HttpGet("effect")]
     public async Task<IActionResult> GetEffect([FromQuery] int page = 1, [FromQuery] int pagesize = 30)
     {
-        var result = await playlistClient.GetSoundEffectRawAsync(page, pagesize);
+        var result = await kuGou.Raw.Playlist.GetSoundEffectPlaylistsAsync(page, pagesize);
         return Ok(result);
     }
 
@@ -170,7 +170,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
         [FromQuery][Required(AllowEmptyStrings = false)] string name,
         [FromQuery(Name = "list_create_gid")][Required(AllowEmptyStrings = false)] string sourceGlobalId)
     {
-        var result = await playlistClient.CollectPlaylistAsync(name, sourceGlobalId);
+        var result = await kuGou.Playlist.CollectPlaylistAsync(name, sourceGlobalId);
         return Ok(result);
     }
 
@@ -185,7 +185,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
         [FromQuery][Required(AllowEmptyStrings = false)] string name,
         [FromQuery(Name = "type")] long type = 0)
     {
-        var result = await playlistClient.CreatePlaylistAsync(name, type);
+        var result = await kuGou.Playlist.CreatePlaylistAsync(name, type);
         return Ok(result);
     }
 
@@ -197,7 +197,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
     [HttpPost("del")]
     public async Task<IActionResult> DeletePlaylist([FromQuery][Required(AllowEmptyStrings = false)] string listid)
     {
-        var result = await playlistClient.DeletePlaylistAsync(listid);
+        var result = await kuGou.Playlist.DeletePlaylistAsync(listid);
         return Ok(result);
     }
 
@@ -224,7 +224,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
             MixSongId: string.IsNullOrEmpty(s.MixSongId) ? "0" : s.MixSongId
         )).ToList();
 
-        var result = await playlistClient.AddSongsAsync(request.ListId, songList);
+        var result = await kuGou.Playlist.AddSongsAsync(request.ListId, songList);
         return this.FromKgStatus(result);
     }
 
@@ -247,7 +247,7 @@ public class PlayListController(PlaylistClient playlistClient) : ControllerBase
             if (long.TryParse(idStr, out var id))
                 idList.Add(id);
 
-        var result = await playlistClient.RemoveSongsAsync(listid, idList);
+        var result = await kuGou.Playlist.RemoveSongsAsync(listid, idList);
         return this.FromKgStatus(result);
     }
 }

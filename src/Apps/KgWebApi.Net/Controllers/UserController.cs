@@ -1,5 +1,5 @@
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 using KgWebApi.Net.Extensions;
@@ -8,7 +8,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("user")]
-public class UserController(UserClient userClient) : ControllerBase
+public class UserController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     获取当前登录用户详情。
@@ -18,7 +18,7 @@ public class UserController(UserClient userClient) : ControllerBase
     [ProducesResponseType(typeof(UserDetailModel), StatusCodes.Status200OK)]
     public async Task<IActionResult> UserDetail()
     {
-        var result = await userClient.GetUserInfoAsync();
+        var result = await kuGou.User.GetUserInfoAsync();
         return this.FromKgStatus(result);
     }
 
@@ -30,7 +30,7 @@ public class UserController(UserClient userClient) : ControllerBase
     [ProducesResponseType(typeof(UserVipResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> UserVipDetail()
     {
-        var result = await userClient.GetVipInfoAsync();
+        var result = await kuGou.User.GetVipInfoAsync();
         return this.FromKgStatus(result);
     }
 
@@ -46,7 +46,7 @@ public class UserController(UserClient userClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await userClient.GetPlaylistsAsync(page, pagesize);
+        var result = await kuGou.User.GetPlaylistsAsync(page, pagesize);
         return this.FromKgStatus(result);
     }
 
@@ -57,7 +57,7 @@ public class UserController(UserClient userClient) : ControllerBase
     [HttpGet("history")]
     public async Task<IActionResult> UserHistory()
     {
-        var result = await userClient.GetPlayHistoryAsync();
+        var result = await kuGou.User.GetPlayHistoryAsync();
         return Ok(result);
     }
 
@@ -68,7 +68,7 @@ public class UserController(UserClient userClient) : ControllerBase
     [HttpGet("listen")]
     public async Task<IActionResult> UserListen()
     {
-        var result = await userClient.GetListenRankAsync();
+        var result = await kuGou.User.GetListenRankAsync();
         return Ok(result);
     }
 
@@ -79,7 +79,7 @@ public class UserController(UserClient userClient) : ControllerBase
     [HttpGet("follow")]
     public async Task<IActionResult> UserFollow()
     {
-        var result = await userClient.GetFollowedSingersAsync();
+        var result = await kuGou.User.GetFollowedSingersAsync();
         return Ok(result);
     }
 
@@ -95,7 +95,7 @@ public class UserController(UserClient userClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await userClient.GetCloudAsync(page, pagesize);
+        var result = await kuGou.User.GetCloudAsync(page, pagesize);
         return Ok(result);
     }
 
@@ -115,7 +115,7 @@ public class UserController(UserClient userClient) : ControllerBase
         [FromQuery(Name = "audio_id")] string? audioId = null,
         [FromQuery] string? name = null)
     {
-        var result = await userClient.GetCloudUrlAsync(hash, albumAudioId, audioId, name);
+        var result = await kuGou.User.GetCloudUrlAsync(hash, albumAudioId, audioId, name);
         return Ok(result);
     }
 
@@ -130,7 +130,7 @@ public class UserController(UserClient userClient) : ControllerBase
         [FromQuery(Name = "id")][Required(AllowEmptyStrings = false)] string artistId,
         [FromQuery] int pagesize = 30)
     {
-        var result = await userClient.GetFollowMessagesAsync(artistId, pagesize);
+        var result = await kuGou.User.GetFollowMessagesAsync(artistId, pagesize);
         return Ok(result);
     }
 
@@ -145,7 +145,7 @@ public class UserController(UserClient userClient) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await userClient.GetCollectedVideosAsync(page, pagesize);
+        var result = await kuGou.User.GetCollectedVideosAsync(page, pagesize);
         return Ok(result);
     }
 
@@ -157,7 +157,7 @@ public class UserController(UserClient userClient) : ControllerBase
     [HttpGet("video/love")]
     public async Task<IActionResult> UserVideoLove([FromQuery] int pagesize = 30)
     {
-        var result = await userClient.GetLikedVideosAsync(pagesize);
+        var result = await kuGou.User.GetLikedVideosAsync(pagesize);
         return Ok(result);
     }
 
@@ -169,7 +169,7 @@ public class UserController(UserClient userClient) : ControllerBase
     [HttpGet("/favorite/count")]
     public async Task<IActionResult> FavoriteCount([FromQuery][Required(AllowEmptyStrings = false)] string mixsongids)
     {
-        var result = await userClient.GetFavoriteCountAsync(mixsongids);
+        var result = await kuGou.Raw.User.GetFavoriteCountAsync(mixsongids);
         return Ok(result);
     }
 
@@ -180,7 +180,7 @@ public class UserController(UserClient userClient) : ControllerBase
     [HttpPost("/server/now")]
     public async Task<IActionResult> ServerNow()
     {
-        var result = await userClient.GetServerNowAsync();
+        var result = await kuGou.User.GetServerNowAsync();
         return Ok(result);
     }
 }

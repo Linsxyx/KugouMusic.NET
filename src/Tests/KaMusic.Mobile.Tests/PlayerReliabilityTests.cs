@@ -8,7 +8,6 @@ using KaMusic.Mobile.Services;
 using KuGou.Net.Abstractions;
 using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
-using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.Models;
@@ -534,8 +533,8 @@ public sealed class PlayerReliabilityTests : IDisposable
         var session = new KgSessionManager(new CookieContainer());
         session.Session.UserId = "1";
         session.Session.Token = "token";
-        var user = new UserClient(new RawUserApi(transport), session);
-        var playlist = new PlaylistClient(new RawPlaylistApi(transport, NullLogger<RawPlaylistApi>.Instance), session);
+        var user = new UserClient(transport, session);
+        var playlist = new PlaylistClient(transport, session);
         Favorites(_vm) = new FavoritePlaylistService(user, playlist, session, null!, null!, null!, null!,
             NullLogger<FavoritePlaylistService>.Instance);
         return transport;

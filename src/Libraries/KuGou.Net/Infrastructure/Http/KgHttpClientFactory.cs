@@ -5,49 +5,63 @@ using KuGou.Net.Protocol.Session;
 namespace KuGou.Net.Infrastructure.Http;
 
 /// <summary>
-///     负责组装 HttpClient 的工厂。
-///     既可以在非 DI 环境下手动创建 Transport，也可以包含 DI 的配置逻辑。
+///     负责组装酷狗协议所需的 HttpClient 与 IKgTransport。
 /// </summary>
 public static class KgHttpClientFactory
 {
-    public static (IKgTransport Transport, KgSessionManager Session) CreateWithSession(
-        ISessionPersistence? sessionPersistence = null)
-    {
-        var cookieContainer = new CookieContainer();
-        var sessionManager = new KgSessionManager(cookieContainer, sessionPersistence ?? new InMemorySessionPersistence());
-
-        // 调用之前的 Create 方法 (假设你保留了 Create(KgSessionManager existing))
-        var transport = Create(sessionManager);
-
-        return (transport, sessionManager);
-    }
-
     /// <summary>
-    ///     [非 DI 模式] 手动创建一个配置好的 Transport。
-    ///     自动组装 CookieContainer -> SessionManager -> SignatureHandler -> HttpClient
+    ///     创建带签名中间件的 HttpClient（自动串联 CookieContainer、IPv4 优先的 SocketsHttpHandler 与 KgSignatureHandler）。
     /// </summary>
-    /// <param name="existingSession">如果需要在多个 Client 间共享 Session，可传入已有的 SessionManager</param>
-    /// <returns>配置好的传输层对象</returns>
-    public static IKgTransport Create(KgSessionManager? existingSession = null,
-        ISessionPersistence? sessionPersistence = null)
+    public static HttpClient CreateHttpClient(
+        CookieContainer cookieContainer,
+        KgSessionManager sessionManager,
+        HttpMessageHandler? innerHandler = null)
     {
-        //var cookieContainer = new CookieContainer();
-        var sessionManager = existingSession
-                             ?? new KgSessionManager(new CookieContainer(),
-                                 sessionPersistence ?? new InMemorySessionPersistence());
-
-        var primaryHandler = KgPrimaryHandler.Create();
-
+        ArgumentNullException.ThrowIfNull(cookieContainer);
+        ArgumentNullException.ThrowIfNull(sessionManager);
 
         var signatureHandler = new KgSignatureHandler(sessionManager)
         {
-            InnerHandler = primaryHandler
+            InnerHandler = innerHandler ?? KgPrimaryHandler.Create(cookieContainer)
         };
 
-        var httpClient = new HttpClient(signatureHandler);
-
+        var httpClient = new HttpClient(signatureHandler, disposeHandler: true);
         httpClient.DefaultRequestHeaders.Connection.Add("keep-alive");
+        return httpClient;
+    }
 
+    public static (IKgTransport Transport, KgSessionManager Session) CreateWithSession(
+        ISessionPersistence? sessionPersistence = null,
+        HttpMessageHandler? innerHandler = null)
+    {
+        var (transport, sessionManager, _) = CreateOwnedWithSession(sessionPersistence, innerHandler);
+        return (transport, sessionManager);
+    }
+
+    internal static (IKgTransport Transport, KgSessionManager Session, HttpClient HttpClient) CreateOwnedWithSession(
+        ISessionPersistence? sessionPersistence = null,
+        HttpMessageHandler? innerHandler = null)
+    {
+        var cookieContainer = new CookieContainer();
+        var sessionManager = new KgSessionManager(cookieContainer, sessionPersistence ?? new InMemorySessionPersistence());
+        var httpClient = CreateHttpClient(cookieContainer, sessionManager, innerHandler);
+        return (new KgHttpTransport(httpClient), sessionManager, httpClient);
+    }
+
+    /// <summary>
+    ///     创建一个配置好的传输层对象。若传入已有 sessionManager，则会与该会话共享登录态与 CookieContainer。
+    /// </summary>
+    public static IKgTransport Create(
+        KgSessionManager? existingSession = null,
+        ISessionPersistence? sessionPersistence = null,
+        HttpMessageHandler? innerHandler = null)
+    {
+        var cookieContainer = new CookieContainer();
+        var sessionManager = existingSession
+                             ?? new KgSessionManager(cookieContainer,
+                                 sessionPersistence ?? new InMemorySessionPersistence());
+
+        var httpClient = CreateHttpClient(cookieContainer, sessionManager, innerHandler);
         return new KgHttpTransport(httpClient);
     }
 }

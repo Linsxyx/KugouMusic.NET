@@ -1,6 +1,6 @@
 using KgWebApi.Net.Extensions;
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 
@@ -12,7 +12,7 @@ namespace KgWebApi.Net.Controllers;
 [ApiController]
 [Route("search")]
 public class SearchController(
-    SearchClient searchClient,
+    KuGouClient kuGou,
     ILogger<SearchController> logger)
     : ControllerBase
 {
@@ -39,11 +39,11 @@ public class SearchController(
 
             object? result = type switch
             {
-                "special" => await searchClient.SearchSpecialAsync(keywords, page),
-                "album" => await searchClient.SearchAlbumAsync(keywords, page),
-                "author" => await searchClient.SearchAuthorAsync(keywords, page, type),
-                "song" => await searchClient.SearchAsync(keywords, page, type),
-                _ => await searchClient.SearchRawAsync(keywords, page, pagesize, type)
+                "special" => await kuGou.Search.SearchSpecialAsync(keywords, page),
+                "album" => await kuGou.Search.SearchAlbumAsync(keywords, page),
+                "author" => await kuGou.Search.SearchAuthorAsync(keywords, page, type),
+                "song" => await kuGou.Search.SearchAsync(keywords, page, type),
+                _ => await kuGou.Search.SearchRawAsync(keywords, page, pagesize, type)
             };
 
             return Ok(result);
@@ -78,7 +78,7 @@ public class SearchController(
 
             //logger.LogInformation("开始搜索，关键词: {Keywords}, 页码: {Page}", keywords, page);
 
-            var result = await searchClient.SearchSpecialAsync(keywords, page);
+            var result = await kuGou.Search.SearchSpecialAsync(keywords, page);
 
             return Ok(result);
         }
@@ -112,7 +112,7 @@ public class SearchController(
 
             //logger.LogInformation("开始搜索，关键词: {Keywords}, 页码: {Page}", keywords, page);
 
-            var result = await searchClient.SearchAlbumAsync(keywords, page);
+            var result = await kuGou.Search.SearchAlbumAsync(keywords, page);
 
             return Ok(result);
         }
@@ -146,7 +146,7 @@ public class SearchController(
 
             //logger.LogInformation("开始搜索，关键词: {Keywords}, 页码: {Page}", keywords, page);
 
-            var result = await searchClient.SearchAuthorAsync(keywords, page);
+            var result = await kuGou.Search.SearchAuthorAsync(keywords, page);
 
             return Ok(result);
         }
@@ -170,7 +170,7 @@ public class SearchController(
     [ProducesResponseType(typeof(SearchHotResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetHot()
     {
-        var result = await searchClient.GetSearchHotAsync();
+        var result = await kuGou.Search.GetSearchHotAsync();
         return Ok(result);
     }
 
@@ -181,7 +181,7 @@ public class SearchController(
     [HttpGet("default")]
     public async Task<IActionResult> GetDefault()
     {
-        var result = await searchClient.SearchDefaultRawAsync();
+        var result = await kuGou.Search.SearchDefaultRawAsync();
         return Ok(result);
     }
 
@@ -202,7 +202,7 @@ public class SearchController(
         [FromQuery] int mvTipCount = 10,
         [FromQuery] int musicTipCount = 10)
     {
-        var result = await searchClient.SearchSuggestRawAsync(
+        var result = await kuGou.Search.SearchSuggestRawAsync(
             keywords,
             albumTipCount,
             correctTipCount,
@@ -236,7 +236,7 @@ public class SearchController(
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await searchClient.SearchComplexRawAsync(keywords, page, pagesize);
+        var result = await kuGou.Raw.Search.SearchComplexAsync(keywords, page, pagesize);
         return Ok(result);
     }
 }

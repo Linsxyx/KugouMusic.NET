@@ -1,5 +1,5 @@
+using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
-using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
 using System.ComponentModel.DataAnnotations;
 using KgWebApi.Net.Extensions;
@@ -8,7 +8,7 @@ namespace KgWebApi.Net.Controllers;
 
 [ApiController]
 [Route("youth")]
-public class YouthController(UserClient userService) : ControllerBase
+public class YouthController(KuGouClient kuGou) : ControllerBase
 {
     /// <summary>
     ///     频道 - 获取用户所有频道。
@@ -21,7 +21,7 @@ public class YouthController(UserClient userService) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await userService.GetYouthChannelAllAsync(page, pagesize);
+        var result = await kuGou.Raw.User.GetYouthChannelAllAsync(page, pagesize);
         return Ok(result);
     }
 
@@ -33,7 +33,7 @@ public class YouthController(UserClient userService) : ControllerBase
     [HttpGet("channel/amway")]
     public async Task<IActionResult> GetChannelAmway([FromQuery(Name = "global_collection_id")][Required(AllowEmptyStrings = false)] string globalCollectionId)
     {
-        var result = await userService.GetYouthChannelAmwayAsync(globalCollectionId);
+        var result = await kuGou.Raw.User.GetYouthChannelAmwayAsync(globalCollectionId);
         return Ok(result);
     }
 
@@ -45,7 +45,7 @@ public class YouthController(UserClient userService) : ControllerBase
     [HttpPost("channel/detail")]
     public async Task<IActionResult> GetChannelDetail([FromQuery(Name = "global_collection_id")][Required(AllowEmptyStrings = false)] string globalCollectionIds)
     {
-        var result = await userService.GetYouthChannelDetailAsync(globalCollectionIds);
+        var result = await kuGou.Raw.User.GetYouthChannelDetailAsync(globalCollectionIds);
         return Ok(result);
     }
 
@@ -57,7 +57,7 @@ public class YouthController(UserClient userService) : ControllerBase
     [HttpPost("channel/similar")]
     public async Task<IActionResult> GetChannelSimilar([FromQuery(Name = "channel_id")][Required(AllowEmptyStrings = false)] string channelId)
     {
-        var result = await userService.GetYouthChannelSimilarAsync(channelId);
+        var result = await kuGou.User.GetYouthChannelSimilarAsync(channelId);
         return Ok(result);
     }
 
@@ -74,7 +74,7 @@ public class YouthController(UserClient userService) : ControllerBase
         [FromQuery] int page = 1,
         [FromQuery] int pagesize = 30)
     {
-        var result = await userService.GetYouthChannelSongsAsync(globalCollectionId, page, pagesize);
+        var result = await kuGou.Raw.User.GetYouthChannelSongsAsync(globalCollectionId, page, pagesize);
         return Ok(result);
     }
 
@@ -89,7 +89,7 @@ public class YouthController(UserClient userService) : ControllerBase
         [FromQuery(Name = "global_collection_id")][Required(AllowEmptyStrings = false)] string globalCollectionId,
         [FromQuery][Required(AllowEmptyStrings = false)] string fileid)
     {
-        var result = await userService.GetYouthChannelSongDetailAsync(globalCollectionId, fileid);
+        var result = await kuGou.Raw.User.GetYouthChannelSongDetailAsync(globalCollectionId, fileid);
         return Ok(result);
     }
 
@@ -104,7 +104,7 @@ public class YouthController(UserClient userService) : ControllerBase
         [FromQuery(Name = "global_collection_id")][Required(AllowEmptyStrings = false)] string globalCollectionId,
         [FromQuery] int t = 1)
     {
-        var result = await userService.SetYouthChannelSubscriptionAsync(globalCollectionId, t != 0);
+        var result = await kuGou.User.SetYouthChannelSubscriptionAsync(globalCollectionId, t != 0);
         return Ok(result);
     }
 
@@ -115,7 +115,7 @@ public class YouthController(UserClient userService) : ControllerBase
     [HttpGet("dynamic")]
     public async Task<IActionResult> GetDynamic()
     {
-        var result = await userService.GetYouthDynamicAsync();
+        var result = await kuGou.User.GetYouthDynamicAsync();
         return Ok(result);
     }
 
@@ -126,21 +126,21 @@ public class YouthController(UserClient userService) : ControllerBase
     [HttpGet("dynamic/recent")]
     public async Task<IActionResult> GetRecentDynamic()
     {
-        var result = await userService.GetYouthRecentDynamicAsync();
+        var result = await kuGou.User.GetYouthRecentDynamicAsync();
         return Ok(result);
     }
 
     [HttpPost("listen/song")]
     public async Task<IActionResult> ReportListenSong([FromQuery] long mixsongid = 666075191)
     {
-        var result = await userService.ReportYouthListenSongAsync(mixsongid);
+        var result = await kuGou.User.ReportYouthListenSongAsync(mixsongid);
         return Ok(result);
     }
 
     [HttpGet("union/vip")]
     public async Task<IActionResult> GetUnionVip()
     {
-        var result = await userService.GetYouthUnionVipAsync();
+        var result = await kuGou.Raw.User.GetYouthUnionVipAsync();
         return Ok(result);
     }
 
@@ -159,7 +159,7 @@ public class YouthController(UserClient userService) : ControllerBase
         [FromQuery] int pagesize = 30,
         [FromQuery] int type = 0)
     {
-        var result = await userService.GetYouthUserSongsAsync(userid, page, pagesize, type);
+        var result = await kuGou.User.GetYouthUserSongsAsync(userid, page, pagesize, type);
         return Ok(result);
     }
 
@@ -170,7 +170,7 @@ public class YouthController(UserClient userService) : ControllerBase
     [HttpPost("vip")]
     public async Task<IActionResult> ReportVipAdPlay()
     {
-        var result = await userService.ReportYouthVipAdPlayAsync();
+        var result = await kuGou.User.ReportYouthVipAdPlayAsync();
         return Ok(result);
     }
 
@@ -182,7 +182,7 @@ public class YouthController(UserClient userService) : ControllerBase
     [ProducesResponseType(typeof(OneDayVipModel), StatusCodes.Status200OK)]
     public async Task<IActionResult> OneDayVip()
     {
-        var result = await userService.ReceiveOneDayVipAsync();
+        var result = await kuGou.User.ReceiveOneDayVipAsync();
         return this.FromKgStatus(result);
     }
 
@@ -194,7 +194,7 @@ public class YouthController(UserClient userService) : ControllerBase
     [ProducesResponseType(typeof(UpgradeVipModel), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpgradeVip()
     {
-        var result = await userService.UpgradeVipRewardAsync();
+        var result = await kuGou.User.UpgradeVipRewardAsync();
         return this.FromKgStatus(result);
     }
 
@@ -206,7 +206,7 @@ public class YouthController(UserClient userService) : ControllerBase
     [ProducesResponseType(typeof(VipReceiveHistoryResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetVipRecordAsync()
     {
-        var result = await userService.GetVipRecordAsync();
+        var result = await kuGou.User.GetVipRecordAsync();
         return this.FromKgStatus(result);
     }
 }

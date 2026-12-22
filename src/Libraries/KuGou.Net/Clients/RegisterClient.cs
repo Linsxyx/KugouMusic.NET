@@ -1,29 +1,57 @@
+using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.util;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KuGou.Net.Clients;
 
-public class RegisterClient(RawDeviceApi rawApi, KgSessionManager sessionManager, ILogger<RegisterClient> logger)
+public class RegisterClient
 {
+    private readonly RawDeviceApi _rawApi;
+    private readonly KgSessionManager _sessionManager;
+    private readonly ILogger<RegisterClient> _logger;
+
+    public RegisterClient(
+        IKgTransport transport,
+        KgSessionManager sessionManager,
+        ILogger<RegisterClient>? logger = null,
+        ILogger<RawDeviceApi>? rawLogger = null)
+        : this(
+            new RawDeviceApi(transport, sessionManager, rawLogger ?? NullLogger<RawDeviceApi>.Instance),
+            sessionManager,
+            logger)
+    {
+    }
+
+    internal RegisterClient(
+        RawDeviceApi rawApi,
+        KgSessionManager sessionManager,
+        ILogger<RegisterClient>? logger = null)
+    {
+        _rawApi = rawApi;
+        _sessionManager = sessionManager;
+        _logger = logger ?? NullLogger<RegisterClient>.Instance;
+    }
+
     public async Task<bool> InitDeviceAsync()
     {
-        var session = sessionManager.Session;
+        var session = _sessionManager.Session;
 
         // 检查本地是否已有有效设备信息
         if (!string.IsNullOrEmpty(session.Dfid) && session.Dfid != "-")
             return true;
 
-        logger.LogInformation("[Device] 检测到新设备，开始注册风控信息 (V2)...");
+        _logger.LogInformation("[Device] 检测到新设备，开始注册风控信息 (V2)...");
         return await RegisterDeviceAsync();
     }
 
     private async Task<bool> RegisterDeviceAsync()
     {
-        var session = sessionManager.Session;
+        var session = _sessionManager.Session;
 
-        var json = await rawApi.RegisterDevAsync(session.UserId, session.Token);
+        var json = await _rawApi.RegisterDevAsync(session.UserId, session.Token);
 
         // 解析结果
         if (json.TryGetProperty("status", out var s) && s.GetInt32() == 1 &&
@@ -38,13 +66,12 @@ public class RegisterClient(RawDeviceApi rawApi, KgSessionManager sessionManager
                     session.Mid = KgUtils.CalcNewMid(serverDfid);
                     session.Uuid = KgUtils.Md5(session.Dfid + session.Mid);
 
-                    sessionManager.Persist();
-                    //logger.LogInformation("[Device] 注册成功! DFID: {serverDfid}" , serverDfid);
+                    _sessionManager.Persist();
                     return true;
                 }
             }
 
-        logger.LogError("[Device] 注册失败:{json}",json );
+        _logger.LogError("[Device] 注册失败:{json}", json);
         return false;
     }
 }

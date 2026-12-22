@@ -3,10 +3,10 @@ using System.Net.Http;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Messaging;
 using KaMusic.Mobile.ViewModels;
+using KuGou.Net;
 using KuGou.Net.Clients;
 using KuGou.Net.ExternalPlaylists;
 using KuGou.Net.Infrastructure.Http;
-using KuGou.Net.Infrastructure.Http.Handlers;
 using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
@@ -45,10 +45,25 @@ public sealed partial class MobileAppServiceProvider
         .Bind<ILogger<TT>>().As(Singleton).To((ILoggerFactory loggerFactory) => loggerFactory.CreateLogger<TT>())
 
         .Bind<KgSessionManager>().As(Singleton).To<KgSessionManager>()
-        .Bind<KgSignatureHandler>().To<KgSignatureHandler>()
-        .Bind<HttpClient>().As(Singleton).To((CookieContainer cookieContainer, KgSignatureHandler signatureHandler, IMobilePlatformServices p) =>
-            CreateHttpClient(cookieContainer, signatureHandler, p))
+        .Bind<HttpClient>().As(Singleton).To((CookieContainer cookieContainer, KgSessionManager sessionManager, IMobilePlatformServices p) =>
+            KgHttpClientFactory.CreateHttpClient(
+                cookieContainer,
+                sessionManager,
+                p.IsHeadlessTest ? new OfflineHandler() : null))
         .Bind<IKgTransport>().As(Singleton).To<KgHttpTransport>()
+        .Bind<KuGouClient>().As(Singleton).To<KuGouClient>()
+        .Bind<LoginClient>().To((KuGouClient kg) => kg.Login)
+        .Bind<RegisterClient>().To((KuGouClient kg) => kg.Device)
+        .Bind<UserClient>().To((KuGouClient kg) => kg.User)
+        .Bind<SongClient>().To((KuGouClient kg) => kg.Song)
+        .Bind<PlaylistClient>().To((KuGouClient kg) => kg.Playlist)
+        .Bind<SearchClient>().To((KuGouClient kg) => kg.Search)
+        .Bind<RecommendClient>().To((KuGouClient kg) => kg.Recommend)
+        .Bind<RankClient>().To((KuGouClient kg) => kg.Rank)
+        .Bind<ArtistClient>().To((KuGouClient kg) => kg.Artist)
+        .Bind<AlbumClient>().To((KuGouClient kg) => kg.Album)
+        .Bind<LyricClient>().To((KuGouClient kg) => kg.Lyric)
+        .Bind<ReportClient>().To((KuGouClient kg) => kg.Report)
 
         .Bind<IKugouToastManager, MobileToastManager>().As(Singleton).To<MobileToastManager>()
         .Bind<IKugouDialogManager, MobileDialogManager>().As(Singleton).To<MobileDialogManager>()
@@ -124,17 +139,6 @@ public sealed partial class MobileAppServiceProvider
         ILoggerFactory loggerFactory,
         Dispatcher uiDispatcher,
         IMobilePlatformServices platform);
-
-    private static HttpClient CreateHttpClient(CookieContainer cookieContainer, KgSignatureHandler signatureHandler,
-        IMobilePlatformServices platform)
-    {
-        // Headless tests can navigate to any page without contacting the live APIs.
-        signatureHandler.InnerHandler = platform.IsHeadlessTest
-            ? new OfflineHandler()
-            : KgPrimaryHandler.Create(cookieContainer);
-
-        return new HttpClient(signatureHandler, disposeHandler: true);
-    }
 
     private sealed class OfflineHandler : HttpMessageHandler
     {

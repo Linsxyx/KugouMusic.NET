@@ -1,22 +1,37 @@
 using System.Text.Json;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Adapters.Common;
+using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.util;
 
 namespace KuGou.Net.Clients;
 
-public class RecommendClient(RawDiscoveryApi rawApi, KgSessionManager sessionManager)
+public class RecommendClient
 {
+    private readonly RawDiscoveryApi _rawApi;
+    private readonly KgSessionManager _sessionManager;
+
+    public RecommendClient(IKgTransport transport, KgSessionManager sessionManager)
+        : this(new RawDiscoveryApi(transport), sessionManager)
+    {
+    }
+
+    internal RecommendClient(RawDiscoveryApi rawApi, KgSessionManager sessionManager)
+    {
+        _rawApi = rawApi;
+        _sessionManager = sessionManager;
+    }
+
     private string GetUserId()
     {
-        return sessionManager.Session.UserId == "0" ? "0" : sessionManager.Session.UserId;
+        return _sessionManager.Session.UserId == "0" ? "0" : _sessionManager.Session.UserId;
     }
 
     private string GetDfid()
     {
-        return sessionManager.Session.Dfid;
+        return _sessionManager.Session.Dfid;
     }
 
     /// <summary>
@@ -30,7 +45,7 @@ public class RecommendClient(RawDiscoveryApi rawApi, KgSessionManager sessionMan
     {
         var uid = GetUserId();
         var dfid = GetDfid();
-        var json = await rawApi.GetRecommendedPlaylistsAsync(uid, dfid, categoryId, page, pageSize);
+        var json = await _rawApi.GetRecommendedPlaylistsAsync(uid, dfid, categoryId, page, pageSize);
 
         return KgApiResponseParser.Parse<RecommendPlaylistResponse>(json,
             AppJsonContext.Default.RecommendPlaylistResponse);
@@ -45,7 +60,7 @@ public class RecommendClient(RawDiscoveryApi rawApi, KgSessionManager sessionMan
     public async Task<JsonElement> GetNewSongsAsync(int type = 21608, int page = 1, int pageSize = 30)
     {
         var uid = GetUserId();
-        return await rawApi.GetNewSongsAsync(uid, type, page, pageSize);
+        return await _rawApi.GetNewSongsAsync(uid, type, page, pageSize);
     }
 
     /// <summary>
@@ -54,104 +69,55 @@ public class RecommendClient(RawDiscoveryApi rawApi, KgSessionManager sessionMan
     public async Task<DailyRecommendResponse?> GetRecommendedSongsAsync()
     {
         var uid = GetUserId();
-        var json = await rawApi.GetRecommendSongAsync(uid);
+        var json = await _rawApi.GetRecommendSongAsync(uid);
 
         return KgApiResponseParser.Parse<DailyRecommendResponse>(
             json,
-            AppJsonContext.Default.DailyRecommendResponse
-        );
-    }
-
-    /// <summary>
-    ///     获取风格推荐歌曲
-    /// </summary>
-    public async Task<JsonElement> GetRecommendedStyleSongsAsync()
-    {
-        return await rawApi.GetRecommendStyleSongAsync();
+            AppJsonContext.Default.DailyRecommendResponse);
     }
 
     public async Task<JsonElement> GetAiRecommendAsync(string? albumAudioIds = null)
     {
-        var session = sessionManager.Session;
-        return await rawApi.GetAiRecommendAsync(GetUserId(), session.Mid, albumAudioIds);
-    }
-
-    public async Task<JsonElement> GetYuekuAsync()
-    {
-        return await rawApi.GetYuekuAsync();
+        var session = _sessionManager.Session;
+        return await _rawApi.GetAiRecommendAsync(GetUserId(), session.Mid, albumAudioIds);
     }
 
     public async Task<JsonElement> GetYuekuBannerAsync()
     {
-        return await rawApi.GetYuekuBannerAsync(GetUserId());
-    }
-
-    public async Task<JsonElement> GetYuekuFmAsync()
-    {
-        return await rawApi.GetYuekuFmAsync();
+        return await _rawApi.GetYuekuBannerAsync(GetUserId());
     }
 
     public async Task<JsonElement> GetTopAlbumsAsync(int page = 1, int pageSize = 30)
     {
-        return await rawApi.GetTopAlbumsAsync(sessionManager.Session.Token, page, pageSize);
+        return await _rawApi.GetTopAlbumsAsync(_sessionManager.Session.Token, page, pageSize);
     }
 
     public async Task<TopCardResponse?> GetTopCardAsync(int cardId = 1)
     {
-        var json = await rawApi.GetTopCardAsync(GetUserId(), sessionManager.Session.Mid, cardId);
-        
+        var json = await _rawApi.GetTopCardAsync(GetUserId(), _sessionManager.Session.Mid, cardId);
+
         return KgApiResponseParser.Parse<TopCardResponse>(
-            json, 
-            AppJsonContext.Default.TopCardResponse
-        );
-    }
-
-    public async Task<JsonElement> GetTopCardYouthAsync(int cardId = 3005, int pageSize = 30, string? tagId = null)
-    {
-        return await rawApi.GetTopCardYouthAsync(cardId, pageSize, tagId);
-    }
-
-    public async Task<JsonElement> GetTopIpAsync()
-    {
-        return await rawApi.GetTopIpAsync();
+            json,
+            AppJsonContext.Default.TopCardResponse);
     }
 
     public async Task<JsonElement> GetPcDiantaiAsync()
     {
-        return await rawApi.GetPcDiantaiAsync(GetUserId());
+        return await _rawApi.GetPcDiantaiAsync(GetUserId());
     }
 
     public Task<JsonElement> GetBrushAsync(int songPoolId = 0, string mode = "normal")
     {
-        var session = sessionManager.Session;
-        return rawApi.GetBrushAsync(GetUserId(), session.VipType, session.Mid, songPoolId, mode);
+        var session = _sessionManager.Session;
+        return _rawApi.GetBrushAsync(GetUserId(), session.VipType, session.Mid, songPoolId, mode);
     }
 
-    public Task<JsonElement> GetEverydayFriendAsync()
-    {
-        return rawApi.GetEverydayFriendAsync();
-    }
-
-    public Task<JsonElement> GetEverydayHistoryAsync(string mode = "list", string platform = "ios",
-        string? historyName = null, string? date = null)
-    {
-        return rawApi.GetEverydayHistoryAsync(mode, platform, historyName, date);
-    }
-    
     /// <summary>
-    /// 获取私人推荐音乐 (私人电台) / 听歌行为上报
+    ///     获取私人推荐音乐 (私人电台) / 听歌行为上报
     /// </summary>
-    /// <param name="hash">音乐 hash (建议)</param>
-    /// <param name="songid">音乐 songid (建议)</param>
-    /// <param name="playtime">已播放时间秒数 (建议)</param>
-    /// <param name="action">行为：'play'(正常), 'garbage'(不喜欢/垃圾桶)</param>
-    /// <param name="mode">模式：'normal'(红心 Radio), 'small'(小众 Radio), 'peak'(速览 Radio)</param>
-    /// <param name="songPoolId">推荐策略：0(根据口味), 1(根据风格), 2(特殊推荐池)</param>
-    /// <param name="isOverplay">是否已播放完成</param>
-    /// <param name="remainSongCount">剩余未播歌曲数，大于 4 不返回推荐歌曲</param>
     public async Task<PersonalFmResponse?> GetPersonalRecommendFMAsync(
-        string? hash = null, 
-        string? songid = null, 
+        string? hash = null,
+        string? songid = null,
         int? playtime = null,
         string action = "play",
         string mode = "normal",
@@ -159,19 +125,17 @@ public class RecommendClient(RawDiscoveryApi rawApi, KgSessionManager sessionMan
         bool isOverplay = false,
         int remainSongCount = 0)
     {
-        var session = sessionManager.Session;
+        var session = _sessionManager.Session;
 
-        var json = await rawApi.GetPersonalRecommendAsync(
-            session.UserId, 
-            session.Token, 
-            session.VipType, 
-            session.Mid, 
-            hash, songid, playtime, action, songPoolId, remainSongCount, isOverplay, mode
-        );
-        
+        var json = await _rawApi.GetPersonalRecommendAsync(
+            session.UserId,
+            session.Token,
+            session.VipType,
+            session.Mid,
+            hash, songid, playtime, action, songPoolId, remainSongCount, isOverplay, mode);
+
         return KgApiResponseParser.Parse<PersonalFmResponse>(
-            json, 
-            AppJsonContext.Default.PersonalFmResponse
-        );
+            json,
+            AppJsonContext.Default.PersonalFmResponse);
     }
 }

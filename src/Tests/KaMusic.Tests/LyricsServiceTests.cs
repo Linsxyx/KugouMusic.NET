@@ -2,7 +2,6 @@ using System.Text;
 using System.Text.Json;
 using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
-using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,7 +20,7 @@ public sealed class LyricsServiceTests : IDisposable
     public LyricsServiceTests()
     {
         AppStoragePaths.Configure(_root, Path.Combine(_root, "cache"));
-        _service = new LyricsService(new LyricClient(new RawLyricApi(_transport)), NullLogger<LyricsService>.Instance);
+        _service = new LyricsService(new LyricClient(_transport), NullLogger<LyricsService>.Instance);
     }
 
     [Theory]

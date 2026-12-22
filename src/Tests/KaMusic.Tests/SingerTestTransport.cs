@@ -2,7 +2,6 @@ using System.Net;
 using System.Text.Json;
 using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
-using KuGou.Net.Protocol.Raw;
 using KuGou.Net.Protocol.Session;
 using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.ViewModels;
@@ -19,7 +18,7 @@ internal sealed class SingerTestTransport(string? avatar, params string?[] cover
     public SingerViewModel CreateSinger()
     {
         var session = new KgSessionManager(new CookieContainer());
-        var artist = new ArtistClient(new RawArtistApi(this, session), new RawSearchApi(this), session);
+        var artist = new ArtistClient(this, session);
         return new SingerViewModel(artist, null!, null!, null!, null!, NullLogger<SingerViewModel>.Instance,
             "42", "测试歌手");
     }

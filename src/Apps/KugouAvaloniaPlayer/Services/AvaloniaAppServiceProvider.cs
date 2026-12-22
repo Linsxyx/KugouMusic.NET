@@ -2,10 +2,10 @@ using System.Net;
 using System.Net.Http;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Messaging;
+using KuGou.Net;
 using KuGou.Net.Clients;
 using KuGou.Net.ExternalPlaylists;
 using KuGou.Net.Infrastructure.Http;
-using KuGou.Net.Infrastructure.Http.Handlers;
 using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services.DesktopLyric;
@@ -49,10 +49,22 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<ILogger<TT>>().As(Singleton).To((ILoggerFactory loggerFactory) => loggerFactory.CreateLogger<TT>())
 
         .Bind<KgSessionManager>().As(Singleton).To<KgSessionManager>()
-        .Bind<KgSignatureHandler>().To<KgSignatureHandler>()
-        .Bind<HttpClient>().As(Singleton).To((CookieContainer cookieContainer, KgSignatureHandler signatureHandler) =>
-            CreateHttpClient(cookieContainer, signatureHandler))
+        .Bind<HttpClient>().As(Singleton).To((CookieContainer cookieContainer, KgSessionManager sessionManager) =>
+            KgHttpClientFactory.CreateHttpClient(cookieContainer, sessionManager))
         .Bind<IKgTransport>().As(Singleton).To<KgHttpTransport>()
+        .Bind<KuGouClient>().As(Singleton).To<KuGouClient>()
+        .Bind<LoginClient>().To((KuGouClient kg) => kg.Login)
+        .Bind<RegisterClient>().To((KuGouClient kg) => kg.Device)
+        .Bind<UserClient>().To((KuGouClient kg) => kg.User)
+        .Bind<SongClient>().To((KuGouClient kg) => kg.Song)
+        .Bind<PlaylistClient>().To((KuGouClient kg) => kg.Playlist)
+        .Bind<SearchClient>().To((KuGouClient kg) => kg.Search)
+        .Bind<RecommendClient>().To((KuGouClient kg) => kg.Recommend)
+        .Bind<RankClient>().To((KuGouClient kg) => kg.Rank)
+        .Bind<ArtistClient>().To((KuGouClient kg) => kg.Artist)
+        .Bind<AlbumClient>().To((KuGouClient kg) => kg.Album)
+        .Bind<LyricClient>().To((KuGouClient kg) => kg.Lyric)
+        .Bind<ReportClient>().To((KuGouClient kg) => kg.Report)
 
         .Bind<IKugouToastManager, KugouToastManager>().As(Singleton).To<KugouToastManager>()
         .Bind<IKugouDialogManager, KugouDialogManager>().As(Singleton).To<KugouDialogManager>()
@@ -133,15 +145,6 @@ public sealed partial class AvaloniaAppServiceProvider
     internal partial Owned<DesktopAppRoot> CreateRoot(
         ILoggerFactory loggerFactory,
         Dispatcher uiDispatcher);
-
-    private static HttpClient CreateHttpClient(CookieContainer cookieContainer, KgSignatureHandler signatureHandler)
-    {
-        var primaryHandler = KgPrimaryHandler.Create(cookieContainer);
-
-        signatureHandler.InnerHandler = primaryHandler;
-
-        return new HttpClient(signatureHandler, disposeHandler: true);
-    }
 }
 
 internal readonly record struct DesktopAppRoot(

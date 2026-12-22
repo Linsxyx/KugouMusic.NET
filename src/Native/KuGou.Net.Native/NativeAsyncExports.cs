@@ -105,7 +105,7 @@ public static partial class NativeExports
 
     private static void ApplySessionCredentials(NativeSessionCredentials? credentials)
     {
-        var manager = _sessionManager!;
+        var manager = _client!.Session;
         var current = manager.Session;
         var userId = string.IsNullOrWhiteSpace(credentials?.UserId) ? "0" : credentials.UserId;
         var token = credentials?.Token ?? string.Empty;
@@ -122,113 +122,113 @@ public static partial class NativeExports
 
         return path switch
         {
-            "/captcha/sent" => Serialize(await _loginClient!.SendCodeAsync(Required(request, "mobile")),
+            "/captcha/sent" => Serialize(await _client!.Login.SendCodeAsync(Required(request, "mobile")),
                 NativeJsonContext.Default.SendCodeResponse),
             "/login/cellphone" => await LoginByMobileAsync(request),
-            "/login/token" => Serialize(await _loginClient!.RefreshSessionAsync(),
+            "/login/token" => Serialize(await _client!.Login.RefreshSessionAsync(),
                 NativeJsonContext.Default.RefreshTokenResponse),
             "/login/logout" => LogOut(),
-            "/login/qr/key" => Serialize(await _loginClient!.GetQrCodeAsync(), NativeJsonContext.Default.QRCode),
-            "/login/qr/check" => Serialize(await _loginClient!.CheckQrStatusAsync(Required(request, "key")),
+            "/login/qr/key" => Serialize(await _client!.Login.GetQrCodeAsync(), NativeJsonContext.Default.QRCode),
+            "/login/qr/check" => Serialize(await _client!.Login.CheckQrStatusAsync(Required(request, "key")),
                 NativeJsonContext.Default.QrLoginStatusResponse),
 
-            "/user/detail" => Serialize(await _userClient!.GetUserInfoAsync(),
+            "/user/detail" => Serialize(await _client!.User.GetUserInfoAsync(),
                 NativeJsonContext.Default.UserDetailModel),
-            "/user/playlist" => Serialize(await _userClient!.GetPlaylistsAsync(Int(request, "page", 1),
+            "/user/playlist" => Serialize(await _client!.User.GetPlaylistsAsync(Int(request, "page", 1),
                 Int(request, "pagesize", 30)), NativeJsonContext.Default.UserPlaylistResponse),
-            "/user/vip/detail" => Serialize(await _userClient!.GetVipInfoAsync(),
+            "/user/vip/detail" => Serialize(await _client!.User.GetVipInfoAsync(),
                 NativeJsonContext.Default.UserVipResponse),
-            "/user/cloud" => Serialize(await _userClient!.GetCloudAsync(Int(request, "page", 1),
+            "/user/cloud" => Serialize(await _client!.User.GetCloudAsync(Int(request, "page", 1),
                 Int(request, "pagesize", 30)), NativeJsonContext.Default.UserCloudResponse),
-            "/user/cloud/url" => Serialize(await _userClient!.GetCloudUrlAsync(Required(request, "hash"),
+            "/user/cloud/url" => Serialize(await _client!.User.GetCloudUrlAsync(Required(request, "hash"),
                 String(request, "album_audio_id"), String(request, "audio_id"), String(request, "name")),
                 NativeJsonContext.Default.UserCloudUrlResponse),
 
-            "/top/playlist" => Serialize(await _recommendClient!.GetRecommendedPlaylistsAsync(
+            "/top/playlist" => Serialize(await _client!.Recommend.GetRecommendedPlaylistsAsync(
                     Int(request, "category_id"), Int(request, "page", 1), Int(request, "pagesize", 30)),
                 NativeJsonContext.Default.RecommendPlaylistResponse),
-            "/recommend/songs" => Serialize(await _recommendClient!.GetRecommendedSongsAsync(),
+            "/recommend/songs" => Serialize(await _client!.Recommend.GetRecommendedSongsAsync(),
                 NativeJsonContext.Default.DailyRecommendResponse),
-            "/personal/fm" => Serialize(await _recommendClient!.GetPersonalRecommendFMAsync(
+            "/personal/fm" => Serialize(await _client!.Recommend.GetPersonalRecommendFMAsync(
                     String(request, "hash"), String(request, "songid"), NullableInt(request, "playtime"),
                     String(request, "action") ?? "play", String(request, "mode") ?? "normal",
                     Int(request, "songPoolId"), Bool(request, "isOverplay"), Int(request, "remainSongCnt")),
                 NativeJsonContext.Default.PersonalFmResponse),
-            "/top/song" => Raw(await _recommendClient!.GetNewSongsAsync(Int(request, "type", 21608),
+            "/top/song" => Raw(await _client!.Recommend.GetNewSongsAsync(Int(request, "type", 21608),
                 Int(request, "page", 1), Int(request, "pagesize", 30))),
-            "/top/album" => Raw(await _recommendClient!.GetTopAlbumsAsync(Int(request, "page", 1),
+            "/top/album" => Raw(await _client!.Recommend.GetTopAlbumsAsync(Int(request, "page", 1),
                 Int(request, "pagesize", 30))),
-            "/top/card" => Serialize(await _recommendClient!.GetTopCardAsync(Int(request, "card_id", 1)),
+            "/top/card" => Serialize(await _client!.Recommend.GetTopCardAsync(Int(request, "card_id", 1)),
                 NativeJsonContext.Default.TopCardResponse),
 
-            "/album/shop" => Raw(await _albumClient!.GetAlbumShopAsync()),
-            "/album/songs" => Serialize(await _albumClient!.GetSongsAsync(Required(request, "id"),
+            "/album/shop" => Raw(await _client!.Album.GetAlbumShopAsync()),
+            "/album/songs" => Serialize(await _client!.Album.GetSongsAsync(Required(request, "id"),
                 Int(request, "page", 1), Int(request, "pagesize", 30)),
                 NativeJsonContext.Default.ListAlbumSongItem),
-            "/artist/detail" => Serialize(await _artistClient!.GetDetailAsync(Required(request, "id")),
+            "/artist/detail" => Serialize(await _client!.Artist.GetDetailAsync(Required(request, "id")),
                 NativeJsonContext.Default.SingerDetailResponse),
-            "/artist/audios" => Serialize(await _artistClient!.GetAudiosAsync(Required(request, "id"),
+            "/artist/audios" => Serialize(await _client!.Artist.GetAudiosAsync(Required(request, "id"),
                     Int(request, "page", 1), Int(request, "pagesize", 30), String(request, "sort") ?? "new"),
                 NativeJsonContext.Default.SingerAudioResponse),
-            "/artist/albums" => Serialize(await _artistClient!.GetAlbumsAsync(Required(request, "id"),
+            "/artist/albums" => Serialize(await _client!.Artist.GetAlbumsAsync(Required(request, "id"),
                     Int(request, "page", 1), Int(request, "pagesize", 30), String(request, "sort") ?? "new"),
                 NativeJsonContext.Default.ArtistAlbumResponse),
 
-            "/fm/recommend" => Serialize(await _fmClient!.GetRecommendAsync(),
+            "/fm/recommend" => Serialize(await _client!.Fm.GetRecommendAsync(),
                 NativeJsonContext.Default.FmRecommendResponse),
-            "/fm/class" => Raw(await _fmClient!.GetClassSongAsync()),
-            "/fm/songs" => Serialize(await _fmClient!.GetSongsAsync(Required(request, "fmid"),
+            "/fm/class" => Raw(await _client!.Fm.GetClassSongAsync()),
+            "/fm/songs" => Serialize(await _client!.Fm.GetSongsAsync(Required(request, "fmid"),
                     Int(request, "type", 2), Int(request, "offset", -1), Int(request, "size", 20)),
                 NativeJsonContext.Default.FmSongResponse),
-            "/fm/image" => Serialize(await _fmClient!.GetImagesAsync(Required(request, "fmid")),
+            "/fm/image" => Serialize(await _client!.Fm.GetImagesAsync(Required(request, "fmid")),
                 NativeJsonContext.Default.FmImageResponse),
 
-            "/comment/music" => Serialize(await _commentClient!.GetMusicCommentsAsync(
+            "/comment/music" => Serialize(await _client!.Comment.GetMusicCommentsAsync(
                     Required(request, "mixsongid"), Int(request, "page", 1), Int(request, "pagesize", 30)),
                 NativeJsonContext.Default.MusicCommentResponse),
 
-            "/playlist/detail" => Serialize(await _playlistClient!.GetInfoAsync(Required(request, "ids")),
+            "/playlist/detail" => Serialize(await _client!.Playlist.GetInfoAsync(Required(request, "ids")),
                 NativeJsonContext.Default.PlaylistInfo),
-            "/playlist/track/all" => Serialize(await _playlistClient!.GetSongsAsync(Required(request, "id"),
+            "/playlist/track/all" => Serialize(await _client!.Playlist.GetSongsAsync(Required(request, "id"),
                     Int(request, "page", 1), Int(request, "pagesize", 30)),
                 NativeJsonContext.Default.PlaylistSongResponse),
-            "/playlist/similar" => Raw(await _playlistClient!.GetSimilarRawAsync(Required(request, "ids"))),
-            "/playlist/create" => RawNullable(await _playlistClient!.CreatePlaylistAsync(
+            "/playlist/similar" => Raw(await _client!.Playlist.GetSimilarRawAsync(Required(request, "ids"))),
+            "/playlist/create" => RawNullable(await _client!.Playlist.CreatePlaylistAsync(
                 Required(request, "name"), Long(request, "type"))),
-            "/playlist/add" => RawNullable(await _playlistClient!.CollectPlaylistAsync(
+            "/playlist/add" => RawNullable(await _client!.Playlist.CollectPlaylistAsync(
                 Required(request, "name"), Required(request, "list_create_gid"))),
-            "/playlist/del" => RawNullable(await _playlistClient!.DeletePlaylistAsync(Required(request, "listid"))),
+            "/playlist/del" => RawNullable(await _client!.Playlist.DeletePlaylistAsync(Required(request, "listid"))),
             "/playlist/tracks/add" => await AddTracksAsync(request),
-            "/playlist/tracks/del" => Serialize(await _playlistClient!.RemoveSongsAsync(
+            "/playlist/tracks/del" => Serialize(await _client!.Playlist.RemoveSongsAsync(
                     Required(request, "listid"), LongList(request, "fileids")),
                 NativeJsonContext.Default.RemoveSongResponse),
 
-            "/song/climax" => Raw(await _songClient!.GetSongClimaxAsync(Required(request, "hash"))),
-            "/song/url" => Serialize(await _songClient!.GetPlayInfoAsync(Required(request, "hash"),
+            "/song/climax" => Raw(await _client!.Song.GetSongClimaxAsync(Required(request, "hash"))),
+            "/song/url" => Serialize(await _client!.Song.GetPlayInfoAsync(Required(request, "hash"),
                     String(request, "quality") ?? "128", String(request, "album_id"),
                     String(request, "album_audio_id"), Bool(request, "free_part")),
                 NativeJsonContext.Default.PlayUrlData),
 
-            "/search" => Serialize(await _searchClient!.SearchAsync(Required(request, "keywords"),
+            "/search" => Serialize(await _client!.Search.SearchAsync(Required(request, "keywords"),
                     Int(request, "page", 1), String(request, "type") ?? "song", Int(request, "pagesize", 30)),
                 NativeJsonContext.Default.ListSongInfo),
-            "/search/hot" => Serialize(await _searchClient!.GetSearchHotAsync(),
+            "/search/hot" => Serialize(await _client!.Search.GetSearchHotAsync(),
                 NativeJsonContext.Default.SearchHotResponse),
-            "/search/suggest" => Raw(await _searchClient!.SearchSuggestRawAsync(Required(request, "keywords"))),
-            "/search/lyric" => Raw(await _lyricClient!.SearchLyricAsync(String(request, "hash"),
+            "/search/suggest" => Raw(await _client!.Search.SearchSuggestRawAsync(Required(request, "keywords"))),
+            "/search/lyric" => Raw(await _client!.Lyric.SearchLyricAsync(String(request, "hash"),
                 String(request, "album_audio_id"), String(request, "keyword"), String(request, "man"))),
-            "/lyric" => Serialize(await _lyricClient!.GetLyricAsync(Required(request, "id"),
+            "/lyric" => Serialize(await _client!.Lyric.GetLyricAsync(Required(request, "id"),
                     Required(request, "accesskey"), String(request, "fmt") ?? "krc", Bool(request, "decode")),
                 NativeJsonContext.Default.LyricResult),
 
-            "/lastest/songs/listen" => RawNullable(await _reportClient!.GetLatestSongsAsync(
+            "/lastest/songs/listen" => RawNullable(await _client!.Report.GetLatestSongsAsync(
                 Int(request, "pagesize", 30))),
-            "/listen/timeadd" => RawNullable(await _reportClient!.AddListenTimeAsync()),
-            "/youth/month/vip/record" => Serialize(await _userClient!.GetVipRecordAsync(),
+            "/listen/timeadd" => RawNullable(await _client!.Report.AddListenTimeAsync()),
+            "/youth/month/vip/record" => Serialize(await _client!.User.GetVipRecordAsync(),
                 NativeJsonContext.Default.VipReceiveHistoryResponse),
-            "/youth/day/vip" => Serialize(await _userClient!.ReceiveOneDayVipAsync(),
+            "/youth/day/vip" => Serialize(await _client!.User.ReceiveOneDayVipAsync(),
                 NativeJsonContext.Default.OneDayVipModel),
-            "/youth/day/vip/upgrade" => Serialize(await _userClient!.UpgradeVipRewardAsync(),
+            "/youth/day/vip/upgrade" => Serialize(await _client!.User.UpgradeVipRewardAsync(),
                 NativeJsonContext.Default.UpgradeVipModel),
 
             // These are application-server features rather than KuGou SDK features. Flutter can
@@ -242,7 +242,7 @@ public static partial class NativeExports
     private static async Task<string> LoginByMobileAsync(NativeRequest request)
     {
         var body = Body<NativeLoginRequest>(request, NativeJsonContext.Default.NativeLoginRequest);
-        var response = await _loginClient!.LoginByMobileAsync(body.Mobile, body.Code, body.UserId);
+        var response = await _client!.Login.LoginByMobileAsync(body.Mobile, body.Code, body.UserId);
         if (response?.RequiresUserSelection == true)
         {
             var selection = new NativeLoginAccountSelection(
@@ -266,13 +266,13 @@ public static partial class NativeExports
             Hash: song.Hash,
             AlbumId: string.IsNullOrEmpty(song.AlbumId) ? "0" : song.AlbumId,
             MixSongId: string.IsNullOrEmpty(song.MixSongId) ? "0" : song.MixSongId)).ToList();
-        var result = await _playlistClient!.AddSongsAsync(body.ListId, songs);
+        var result = await _client!.Playlist.AddSongsAsync(body.ListId, songs);
         return Serialize(result, NativeJsonContext.Default.AddSongResponse);
     }
 
     private static string LogOut()
     {
-        _loginClient!.LogOutAsync();
+        _client!.Login.LogOutAsync();
         return "null";
     }
 
