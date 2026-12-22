@@ -217,6 +217,9 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         scheduler.Schedule(TimeSpan.FromSeconds(20));
         scheduler.Schedule(TimeSpan.FromSeconds(30));
         scheduler.Schedule(TimeSpan.FromSeconds(45));
+        Assert.True(scheduler.TryGetPendingTarget(playVersion, out var pendingTarget));
+        Assert.Equal(TimeSpan.FromSeconds(45), pendingTarget);
+        Assert.False(scheduler.TryGetPendingTarget(playVersion + 1, out _));
         releaseFirst.SetResult();
 
         var deadline = DateTime.UtcNow.AddSeconds(5);

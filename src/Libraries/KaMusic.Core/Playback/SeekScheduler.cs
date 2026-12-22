@@ -28,6 +28,21 @@ public sealed class SeekScheduler(
         }
     }
 
+    public bool TryGetPendingTarget(int expectedPlayVersion, out TimeSpan target)
+    {
+        lock (_gate)
+        {
+            if (_pendingTarget.HasValue && _pendingPlayVersion == expectedPlayVersion)
+            {
+                target = _pendingTarget.Value;
+                return true;
+            }
+        }
+
+        target = default;
+        return false;
+    }
+
     public void Schedule(TimeSpan target)
     {
         if (Volatile.Read(ref _disposed) != 0)

@@ -163,7 +163,9 @@ internal sealed class TerminalApp : IAsyncDisposable
             _vipEntitlement,
             () => _clients.User.IsLoggedIn(),
             _personalFm,
-            _listeningRecorder);
+            _listeningRecorder,
+            _clients.Runtime.PlaybackCoordinator,
+            _clients.Runtime.TrackSourceRecovery);
         _playback.LoginRequired += OnPlaybackLoginRequired;
         _images = new ImageCache(RequestRender);
         _login = new LoginController(_clients, _images, RequestRender, OnLoginCompletedAsync);
