@@ -25,6 +25,7 @@
         <PackageReference Include="SkiaSharp"/>
         <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies"/>
         <PackageReference Include="z440.atl.core"/>
+        <ProjectReference Include="..\..\Libraries\KaMusic.Core\KaMusic.Core.csproj"/>
         <ProjectReference Include="..\..\Libraries\SimpleAudio\SimpleAudio.csproj"/>
         <ProjectReference Include="..\..\Libraries\KuGou.Net\KuGou.Net.csproj"/>
         <ProjectReference Include="..\..\Libraries\KugouPlayer.ListeningHistory\KugouPlayer.ListeningHistory.csproj"/>

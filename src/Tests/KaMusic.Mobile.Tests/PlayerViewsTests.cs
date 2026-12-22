@@ -68,7 +68,7 @@ public sealed class PlayerViewsTests
     [AvaloniaFact]
     public void QueuedArtworkPrewarmSkipsADetachedView()
     {
-        using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+        using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg"));
         using var cover = new Bitmap(asset);
         using var host = new Host();
         host.SetTrack();
@@ -941,7 +941,7 @@ public sealed class PlayerViewsTests
         var song = host.SetTrack();
         Assert.False(host.Sheet.IsExpanded);
         Assert.Null(host.Sheet.ExpandedContent);
-        song.Cover = "avares://KaMusic.AppCore/Assets/LikeList.jpg";
+        song.Cover = "avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg";
         await host.WaitForArtworkAsync(host.View.TrackCover);
         var backdrop = Assert.Single(host.Expanded.GetVisualDescendants().OfType<AmbientCover>());
         for (var i = 0; i < 100 && backdrop.Source == null; i++)

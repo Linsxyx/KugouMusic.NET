@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>KaMusic.Core</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="KaMusic.Tests" />
+    <InternalsVisibleTo Include="KaMusic.Cli.Tests" />
+    <InternalsVisibleTo Include="KaMusic.Mobile.Tests" />
+    <InternalsVisibleTo Include="KaMusic.AvaloniaCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../KuGou.Net/KuGou.Net.csproj" />
+    <ProjectReference Include="../SimpleAudio/SimpleAudio.csproj" />
+    <ProjectReference Include="../KaMusic.LocalRec/KaMusic.LocalRec.csproj" />
+    <ProjectReference Include="../KugouPlayer.ListeningHistory/KugouPlayer.ListeningHistory.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MemoryPack" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="Microsoft.Extensions.Http" />
+    <PackageReference Include="ZLinq" />
+    <PackageReference Include="z440.atl.core" />
+  </ItemGroup>
+</Project>

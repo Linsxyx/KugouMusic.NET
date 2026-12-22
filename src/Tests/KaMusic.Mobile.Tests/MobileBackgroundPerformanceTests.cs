@@ -202,7 +202,7 @@ public sealed class MobileBackgroundPerformanceTests
     public async Task AmbientCoverDefersBlurWorkUntilReturningToForeground()
     {
         var token = TestContext.Current.CancellationToken;
-        using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/default_song.webp"));
+        using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/default_song.webp"));
         using var cover = new Bitmap(asset);
 
         var ambient = new AmbientCover { Width = 200, Height = 200 };
@@ -267,7 +267,7 @@ public sealed class MobileBackgroundPerformanceTests
         var directory = Directory.CreateTempSubdirectory();
         try
         {
-            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg"));
             using var buffer = new MemoryStream();
             await asset.CopyToAsync(buffer, token);
             var bytes = buffer.ToArray();

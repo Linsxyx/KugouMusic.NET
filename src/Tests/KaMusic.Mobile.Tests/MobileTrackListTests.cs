@@ -50,7 +50,7 @@ public sealed class MobileTrackListTests(ITestOutputHelper output)
         {
             var song = Assert.IsType<SongItem>(row.DataContext);
             song.IsPlaying = true;
-            song.Cover = "avares://KaMusic.AppCore/Assets/default_song.webp";
+            song.Cover = "avares://KaMusic.AvaloniaCore/Assets/default_song.webp";
             Assert.Single(row.GetVisualDescendants().OfType<Image>()).Source = new DrawingImage();
             Assert.True(Assert.Single(row.GetVisualDescendants().OfType<VelaBadge>()).IsVisible);
         }

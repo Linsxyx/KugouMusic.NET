@@ -7,6 +7,7 @@ using KuGou.Net.Clients;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
+using KaMusic.Core.Recommendations;
 
 namespace KaMusic.Mobile.ViewModels;
 

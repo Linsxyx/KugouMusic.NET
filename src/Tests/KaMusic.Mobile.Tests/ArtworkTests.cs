@@ -20,7 +20,7 @@ public sealed class ArtworkTests
     {
         foreach (var name in new[] { "default_song", "default_singer", "default_listcard" })
         {
-            using var asset = AssetLoader.Open(new Uri($"avares://KaMusic.AppCore/Assets/{name}.webp"));
+            using var asset = AssetLoader.Open(new Uri($"avares://KaMusic.AvaloniaCore/Assets/{name}.webp"));
             using var bitmap = new Bitmap(asset);
             Assert.Equal(new PixelSize(512, 512), bitmap.PixelSize);
         }
@@ -30,7 +30,7 @@ public sealed class ArtworkTests
     [InlineData("  http://img.kugou.com/{SiZe}/cover.jpg  ", "http://img.kugou.com/400/cover.jpg")]
     [InlineData("HTTPS://IMG.KUGOU.COM/{size}/image?width={SIZE}", "https://img.kugou.com/400/image?width=400")]
     [InlineData("https://img.kugou.com/500/a.jpg?sig=b%2Fc", "https://img.kugou.com/500/a.jpg?sig=b%2Fc")]
-    [InlineData("avares://KaMusic.AppCore/Assets/default_song.webp", null)]
+    [InlineData("avares://KaMusic.AvaloniaCore/Assets/default_song.webp", null)]
     [InlineData("kg-embedded-cover://track?path=test", null)]
     [InlineData("file:///music/local.jpg", null)]
     [InlineData("http://", null)]
@@ -86,7 +86,7 @@ public sealed class ArtworkTests
     [InlineData("https://img.kugou.com/artist/400/song.jpg?cover=/stdmusic/400/song.jpg")]
     [InlineData("https://img.kugou.com/stdmusic/1080/song.jpg")]
     [InlineData("https://img.kugou.com/stdmusic/1920/song.jpg")]
-    [InlineData("avares://KaMusic.AppCore/Assets/default_song.webp")]
+    [InlineData("avares://KaMusic.AvaloniaCore/Assets/default_song.webp")]
     [InlineData("/music/stdmusic/400/song.jpg")]
     [InlineData(null)]
     public void PlaybackLeavesOtherArtworkUnchanged(string? source) =>
@@ -141,7 +141,7 @@ public sealed class ArtworkTests
         var directory = Directory.CreateTempSubdirectory();
         try
         {
-            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg"));
             using var buffer = new MemoryStream();
             await asset.CopyToAsync(buffer, token);
             var bytes = buffer.ToArray();
@@ -175,7 +175,7 @@ public sealed class ArtworkTests
         var directory = Directory.CreateTempSubdirectory();
         try
         {
-            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg"));
             using var buffer = new MemoryStream();
             await asset.CopyToAsync(buffer, token);
             var bytes = buffer.ToArray();
@@ -185,8 +185,8 @@ public sealed class ArtworkTests
             const string rawUrl = "http://img.kugou.com/{size}/cover.jpg";
 
             Assert.Null(BoundedDiskCachedWebImageLoader.ForThumbnailCover(null));
-            Assert.Equal("avares://KaMusic.AppCore/Assets/default_song.webp",
-                BoundedDiskCachedWebImageLoader.ForThumbnailCover("avares://KaMusic.AppCore/Assets/default_song.webp"));
+            Assert.Equal("avares://KaMusic.AvaloniaCore/Assets/default_song.webp",
+                BoundedDiskCachedWebImageLoader.ForThumbnailCover("avares://KaMusic.AvaloniaCore/Assets/default_song.webp"));
             var thumbUrl = BoundedDiskCachedWebImageLoader.ForThumbnailCover(rawUrl, 120);
             Assert.NotNull(thumbUrl);
             Assert.NotEqual(rawUrl, thumbUrl);
@@ -225,7 +225,7 @@ public sealed class ArtworkTests
         Window? window = null;
         try
         {
-            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg"));
             using var buffer = new MemoryStream();
             await asset.CopyToAsync(buffer, token);
             var handler = new CoverHandler(buffer.ToArray());
@@ -296,7 +296,7 @@ public sealed class ArtworkTests
         Window? window = null;
         try
         {
-            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg"));
             using var buffer = new MemoryStream();
             await asset.CopyToAsync(buffer, token);
             var handler = new CoverHandler(buffer.ToArray());
@@ -354,7 +354,7 @@ public sealed class ArtworkTests
         Window? window = null;
         try
         {
-            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+            using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg"));
             using var buffer = new MemoryStream();
             await asset.CopyToAsync(buffer, token);
             var handler = new CoverHandler(buffer.ToArray());

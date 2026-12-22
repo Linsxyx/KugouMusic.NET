@@ -4,7 +4,7 @@
              xmlns:glass="using:Vela.Avalonia.Glass"
              xmlns:mobile="using:Vela.Avalonia.Mobile"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
-             xmlns:converters="clr-namespace:KugouAvaloniaPlayer.Converters;assembly=KaMusic.AppCore"
+             xmlns:converters="clr-namespace:KugouAvaloniaPlayer.Converters;assembly=KaMusic.AvaloniaCore"
              xmlns:services="using:KaMusic.Mobile.Services"
              x:Class="KaMusic.Mobile.MobileApp" Name="KaMusic">
   <Application.Resources>

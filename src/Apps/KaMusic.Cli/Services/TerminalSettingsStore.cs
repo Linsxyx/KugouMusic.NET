@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using KaMusic.Cli.Models;
 using KuGou.Net.Clients;
 using SimpleAudio;
+using KaMusic.Core.Recommendations;
 
 namespace KaMusic.Cli.Services;
 

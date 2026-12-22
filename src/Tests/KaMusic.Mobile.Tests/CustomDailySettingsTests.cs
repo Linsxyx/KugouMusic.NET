@@ -24,6 +24,7 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 using Xunit;
+using KaMusic.Core.Recommendations;
 
 namespace KaMusic.Mobile.Tests;
 

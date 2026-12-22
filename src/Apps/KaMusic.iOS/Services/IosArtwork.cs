@@ -5,6 +5,7 @@ using KuGou.Net.Infrastructure.Http;
 using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.Services;
 using UIKit;
+using KaMusic.Core.Contracts;
 
 namespace KaMusic.iOS.Services;
 

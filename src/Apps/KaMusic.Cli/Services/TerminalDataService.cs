@@ -2,6 +2,7 @@ using System.Globalization;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KaMusic.Cli.Models;
+using KaMusic.Core.Recommendations;
 
 namespace KaMusic.Cli.Services;
 

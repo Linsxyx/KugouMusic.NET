@@ -4,6 +4,9 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using KugouPlayer.ListeningHistory;
 using Microsoft.Extensions.Logging.Abstractions;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Lyrics;
+using Track = ATL.Track;
 
 namespace KaMusic.Tests;
 

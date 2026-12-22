@@ -59,7 +59,7 @@
     <ItemGroup>
         <AvaloniaResource Include="Assets\**" Exclude="Assets\**\*.svg;Assets\Test.ico"/>
         <!-- Preserve the original avares paths for saved covers and desktop XAML. -->
-        <AvaloniaResource Include="../../Libraries/KaMusic.AppCore/Assets/*" Link="Assets/%(Filename)%(Extension)" />
+        <AvaloniaResource Include="../../Libraries/KaMusic.AvaloniaCore/Assets/*" Link="Assets/%(Filename)%(Extension)" />
         <EmbeddedResource Include="Shaders\SukiAmbientBubble.sksl" />
     </ItemGroup>
 
@@ -105,7 +105,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <ProjectReference Include="../../Libraries/KaMusic.AppCore/KaMusic.AppCore.csproj" />
+        <ProjectReference Include="../../Libraries/KaMusic.AvaloniaCore/KaMusic.AvaloniaCore.csproj" />
         <ProjectReference Include="../../Libraries/KaMusic.NowPlayingThemes/KaMusic.NowPlayingThemes.csproj" />
         <ProjectReference Include="..\..\Libraries\AvaloniaSilkEffects\AvaloniaSilkEffects.csproj"/>
         <ProjectReference Include="..\..\Libraries\AvaloniaLyrics\AvaloniaLyrics.csproj"/>

@@ -4,7 +4,7 @@ namespace KaMusic.Tests;
 
 public sealed class SingerViewModelTests
 {
-    private const string Default = "avares://KaMusic.AppCore/Assets/default_singer.webp";
+    private const string Default = "avares://KaMusic.AvaloniaCore/Assets/default_singer.webp";
     private const string Official = "https://img.kugou.com/artist.jpg";
     private const string Song = "https://img.kugou.com/400/first.jpg";
     private const string Other = "https://img.kugou.com/400/second.jpg";
@@ -27,7 +27,7 @@ public sealed class SingerViewModelTests
     [InlineData("https://img.kugou.com/Default_Singer.jpg")]
     public void MissingAvatarUsesFirstUsableSongCover(string? avatar)
     {
-        using var singer = new SingerTestTransport(avatar, null, " ", "avares://KaMusic.AppCore/Assets/default_song.webp",
+        using var singer = new SingerTestTransport(avatar, null, " ", "avares://KaMusic.AvaloniaCore/Assets/default_song.webp",
             "AVARES://Other/cover.jpg", "https://img.kugou.com/NOPIC.png", "https://img.kugou.com/default_song.jpg",
             " https://img.kugou.com/{SiZe}/first.jpg ", Other).CreateSinger();
         Assert.Equal(Song, singer.SingerAvatar);
@@ -75,7 +75,7 @@ public sealed class SingerViewModelTests
     public void NoUsableCoverKeepsTheSingerPlaceholder()
     {
         using var singer = new SingerTestTransport(null, null, " ", "https://img.kugou.com/nopic.png",
-            "avares://KaMusic.AppCore/Assets/default_song.webp").CreateSinger();
+            "avares://KaMusic.AvaloniaCore/Assets/default_song.webp").CreateSinger();
         Assert.Equal(4, singer.Songs.Count);
         Assert.Equal(Default, singer.SingerAvatar);
     }

@@ -14,6 +14,7 @@ using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using Serilog;
 using SimpleAudio;
 using AndroidUri = Android.Net.Uri;
+using KaMusic.Core.Contracts;
 
 namespace KaMusic.Android.Services;
 

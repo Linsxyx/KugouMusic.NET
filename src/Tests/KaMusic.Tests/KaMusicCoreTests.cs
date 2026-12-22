@@ -1,0 +1,246 @@
+using System.Text;
+using System.Text.Json;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Lyrics;
+using KaMusic.Core.Lyrics.Parsers;
+using KaMusic.Core.Recommendations;
+using KaMusic.Core.Storage;
+using KuGou.Net.Abstractions.Models;
+using KuGou.Net.Clients;
+using KuGou.Net.Infrastructure.Http;
+using KuGou.Net.Protocol.Transport;
+using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.ViewModels;
+
+namespace KaMusic.Tests;
+
+/// <summary>
+///     KaMusic.Core 纯核心层并发单测（不加 App storage 串行集合，验证多实例隔离与零 UI 依赖）。
+/// </summary>
+public sealed class KaMusicCoreTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"kamusic-core-{Guid.NewGuid():N}");
+
+    public KaMusicCoreTests()
+    {
+        Directory.CreateDirectory(_root);
+    }
+
+    [Fact]
+    public void CoreAssemblyHasZeroUiDependencies()
+    {
+        var referenced = typeof(Track).Assembly
+            .GetReferencedAssemblies()
+            .Select(static name => name.Name ?? string.Empty)
+            .ToArray();
+
+        string[] forbiddenPrefixes = ["Avalonia", "SkiaSharp", "CommunityToolkit.Mvvm", "Vela"];
+        foreach (var prefix in forbiddenPrefixes)
+        {
+            Assert.DoesNotContain(
+                referenced,
+                name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    [Fact]
+    public async Task CoreStorageAndKvStoreAreIsolatedPerInstance()
+    {
+        var storageA = new CoreStorageContext(Path.Combine(_root, "data-a"), Path.Combine(_root, "cache-a"));
+        var storageB = new CoreStorageContext(Path.Combine(_root, "data-b"), Path.Combine(_root, "cache-b"));
+        var storeA = new SqliteKvStore(storageA);
+        var storeB = new SqliteKvStore(storageB);
+
+        try
+        {
+            await Task.WhenAll(
+                Task.Run(() => storeA.SaveValue("settings", "theme", "dark")),
+                Task.Run(() => storeB.SaveValue("settings", "theme", "light")));
+
+            Assert.Equal("dark", storeA.LoadValue("settings", "theme"));
+            Assert.Equal("light", storeB.LoadValue("settings", "theme"));
+
+            storeA.DeleteValue("settings", "theme");
+            Assert.Null(storeA.LoadValue("settings", "theme"));
+            Assert.Equal("light", storeB.LoadValue("settings", "theme"));
+        }
+        finally
+        {
+            storageA.CloseAllPools();
+            storageB.CloseAllPools();
+        }
+    }
+
+    [Fact]
+    public void LyricClockFindsActiveLineAcrossBoundaries()
+    {
+        IReadOnlyList<ParsedLyricLine> lines =
+        [
+            new() { Content = "L1", StartTime = 1000, Duration = 2000 },
+            new() { Content = "L2", StartTime = 3000, Duration = 2000 },
+            new() { Content = "L3", StartTime = 6000, Duration = 1500 }
+        ];
+
+        Assert.Equal(-1, LyricClock.FindActiveLineIndex(Array.Empty<ParsedLyricLine>(), 0));
+        Assert.Equal(0, LyricClock.FindActiveLineIndex(lines, 0));
+        Assert.Equal(0, LyricClock.FindActiveLineIndex(lines, 2999));
+        Assert.Equal(1, LyricClock.FindActiveLineIndex(lines, 3000));
+        Assert.Equal(1, LyricClock.FindActiveLineIndex(lines, 5999));
+        Assert.Equal(2, LyricClock.FindActiveLineIndex(lines, 6000));
+        Assert.Equal(2, LyricClock.FindActiveLineIndex(lines, 99999));
+    }
+
+    [Fact]
+    public void LyricParserRegistryParsesMultipleFormatsWithoutUiTypes()
+    {
+        var lrc = LyricParserRegistry.Parse("[00:01.00]Hello\n[00:03.50]World", ".lrc");
+        Assert.Equal(2, lrc.Count);
+        Assert.Equal("Hello", lrc[0].Content);
+        Assert.Equal(1000, lrc[0].StartTime);
+
+        var krc = LyricParserRegistry.Parse("[1000,2000]<0,500,0>你<500,500,0>好", ".krc");
+        Assert.Single(krc);
+        Assert.Equal("你好", krc[0].Content);
+        Assert.True(krc[0].IsKrcWordLevel);
+        Assert.Equal(2, krc[0].Words.Count);
+
+        var vtt = LyricParserRegistry.Parse("WEBVTT\n\n00:00:01.000 --> 00:00:02.500\nLine A", ".vtt");
+        Assert.Single(vtt);
+        Assert.Equal("Line A", vtt[0].Content);
+    }
+
+    [Fact]
+    public async Task LyricRepositoryUsesIsolatedParseCacheForOnlineAndLocalLyrics()
+    {
+        var storage = new CoreStorageContext(Path.Combine(_root, "lyric-data"), Path.Combine(_root, "lyric-cache"));
+        var cache = new LyricParseCache(storage);
+        var transport = new CountingLyricTransport();
+        var repository = new LyricRepository(new LyricClient(transport), cache);
+
+        var first = await repository.LoadOnlineAsync("HASH1", "Demo Song");
+        var second = await repository.LoadOnlineAsync("HASH1", "Demo Song");
+
+        Assert.Single(first.Lines);
+        Assert.Equal("Cached Line", first.Lines[0].Content);
+        Assert.Single(second.Lines);
+        Assert.Equal("Cached Line", second.Lines[0].Content);
+        Assert.Equal(1, transport.DownloadCount);
+        Assert.Single(Directory.EnumerateFiles(storage.LyricParseCacheDirectory, "*.mpack"));
+
+        var audioDir = Path.Combine(_root, "audio");
+        Directory.CreateDirectory(audioDir);
+        var audioFile = Path.Combine(audioDir, "demo.flac");
+        var lrcFile = Path.Combine(audioDir, "demo.lrc");
+        File.WriteAllText(audioFile, "stub");
+        File.WriteAllText(lrcFile, "[00:02.00]Local Lyric");
+
+        var local = await repository.LoadLocalAsync(audioFile);
+        Assert.Single(local.Lines);
+        Assert.Equal("Local Lyric", local.Lines[0].Content);
+    }
+
+    [Fact]
+    public void TrackIdentityDisplayTitleAndSongItemBridgeRoundTrip()
+    {
+        var original = new SongItem
+        {
+            Hash = "ABCDEF",
+            Name = "Artist - Song Title",
+            Singer = "Artist",
+            Singers = [new SingerLite { Id = 7, Name = "Artist" }],
+            AlbumId = "AL1",
+            AlbumAudioId = 101,
+            AlbumName = "Album",
+            AudioId = 202,
+            FileId = 303,
+            DurationSeconds = 215.5,
+            Cover = "https://img.example.com/cover.jpg",
+            PlaybackSource = SongPlaybackSource.PersonalFm,
+            TemporaryLyricHash = "TEMP_H",
+            TemporaryLyricName = "TEMP_N"
+        };
+
+        var track = original.ToTrack();
+        Assert.Equal("hash:ABCDEF", track.IdentityKey);
+        Assert.Equal("Song Title", track.DisplayTitle);
+        Assert.Equal(TrackPlaybackSource.PersonalFm, track.PlaybackSource);
+        Assert.True(track.HasSameIdentity(track with { Name = "Other" }));
+
+        var restored = SongItem.FromTrack(track);
+        Assert.Equal(original.Hash, restored.Hash);
+        Assert.Equal(original.DisplayTitle, restored.DisplayTitle);
+        Assert.Equal(original.Cover, restored.Cover);
+        Assert.Equal(original.PlaybackSource, restored.PlaybackSource);
+        Assert.Equal(original.TemporaryLyricHash, restored.TemporaryLyricHash);
+        Assert.Single(restored.Singers);
+
+        var fallbackSong = SongItem.FromTrack(new Track { Hash = "H2", Name = "NoCover" });
+        Assert.Equal(CoverAssets.Song, fallbackSong.Cover);
+        Assert.Equal(
+            CoverAssets.Song,
+            CoverAssets.NormalizeLegacyUri("avares://KaMusic.AppCore/Assets/default_song.webp"));
+    }
+
+    [Fact]
+    public void OperationResultAndDailyRecommendCacheRoundTrip()
+    {
+        var ok = OperationResult<int>.Ok(42, "完成");
+        Assert.True(ok.Succeeded);
+        Assert.Equal(42, ok.Value);
+        Assert.Equal("完成", ok.Message);
+        Assert.Equal(OperationSeverity.Success, ok.Severity);
+
+        var fail = OperationResult.Fail("ERR_DEMO", "操作失败", OperationSeverity.Error);
+        Assert.False(fail.Succeeded);
+        Assert.Equal("ERR_DEMO", fail.ErrorCode);
+        Assert.Equal("操作失败", fail.Message);
+        Assert.Equal(OperationSeverity.Error, fail.Severity);
+
+        var response = new DailyRecommendResponse
+        {
+            SubTitle = "今日精选",
+            Songs = [new DailyRecommendSong { Hash = "H1", Name = "Track 1" }]
+        };
+        var entry = DailyRecommendCachePolicy.CreateEntry("测试来源", response);
+        var json = DailyRecommendCachePolicy.SerializeEntry(entry);
+        var restored = DailyRecommendCachePolicy.DeserializeEntry(json);
+
+        Assert.NotNull(restored);
+        Assert.Equal("测试来源", restored.Subtitle);
+        Assert.Equal("H1", Assert.Single(restored.Response.Songs).Hash);
+        Assert.True(DailyRecommendCachePolicy.IsFresh(restored));
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_root))
+                Directory.Delete(_root, recursive: true);
+        }
+        catch
+        {
+            // Best-effort temp cleanup.
+        }
+    }
+
+    private sealed class CountingLyricTransport : IKgTransport
+    {
+        public int DownloadCount { get; private set; }
+
+        public Task<JsonElement> SendAsync(KgRequest request)
+        {
+            if (request.Path == "/v1/search")
+            {
+                return Task.FromResult(JsonSerializer.SerializeToElement(new
+                {
+                    candidates = new[] { new { id = "L1", accesskey = "K1", fmt = "lrc" } }
+                }));
+            }
+
+            DownloadCount++;
+            var content = Convert.ToBase64String(Encoding.UTF8.GetBytes("[00:01.00]Cached Line"));
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { content }));
+        }
+    }
+}

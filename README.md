@@ -36,7 +36,7 @@
 - 桌面客户端：`KugouAvaloniaPlayer`（Windows / Linux / macOS，前往 [Releases](https://github.com/Linsxyx/KugouMusic.NET/releases) 下载）
 - 终端播放器：`KaMusic.Cli`（npm 全局安装 `npm i -g @linsxyx/kamusic` 或 `npx @linsxyx/kamusic`）
 - 移动端推荐：Flutter 版 [kgka_Music_hl](https://github.com/umr-xiaomai/kgka_Music_hl)（本仓库 Releases 另附带由 PC 版改造的实验性 Avalonia 移动端，日常使用优先推荐 Flutter 版）
-- 开发者入口：`KuGou.Net` / `KaMusic.AppCore` / `KaMusic.LocalRec` / `SimpleAudio` / `AvaloniaLyrics` / `AvaloniaSilkEffects` / `KgWebApi.Net`
+- 开发者入口：`KuGou.Net` / `KaMusic.Core` / `KaMusic.AvaloniaCore` / `KaMusic.LocalRec` / `SimpleAudio` / `AvaloniaLyrics` / `AvaloniaSilkEffects` / `KgWebApi.Net`
 
 ## 为什么值得用
 
@@ -244,7 +244,8 @@ xattr -dr com.apple.quarantine /Applications/KugouAvaloniaPlayer.app
 - `src/Apps/KaMusic.Mobile` / `KaMusic.Android` / `KaMusic.iOS` / `KaMusic.Mobile.DesktopPreview`：实验性移动端共享 UI、Android/iOS 宿主与桌面预览宿主
 - `src/Apps/AvaloniaSilkEffects.Showcase`：播放页 OpenGL 特效预览示例程序
 - `src/Libraries/KuGou.Net`：酷狗业务 SDK（登录、搜索、歌单、歌词、榜单、听歌识曲、云盘、外部歌单解析等）
-- `src/Libraries/KaMusic.AppCore`：跨端共享的业务核心、ViewModel 与服务层
+- `src/Libraries/KaMusic.Core`：零 UI 依赖的跨端纯核心层（领域模型、实例化存储、歌词引擎、推荐客户端等，供桌面/移动端/CLI 共享）
+- `src/Libraries/KaMusic.AvaloniaCore`：Avalonia 跨端共享的 ViewModel、服务适配与资源层
 - `src/Libraries/KaMusic.LocalRec`：零服务端本地多平台每日推荐引擎（网易云 / QQ 音乐 / YouTube Music）
 - `src/Libraries/KaMusic.NowPlayingThemes`：沉浸式播放页主题实现
 - `src/Libraries/AvaloniaSilkEffects`：基于 Silk.NET OpenGL 的播放页图形特效引擎
@@ -348,7 +349,8 @@ KugouMusic.NET
 │  │  └─ AvaloniaSilkEffects.Showcase  # OpenGL 播放页特效示例
 │  ├─ Libraries
 │  │  ├─ KuGou.Net                     # 酷狗业务 SDK
-│  │  ├─ KaMusic.AppCore               # 跨端共享业务核心
+│  │  ├─ KaMusic.Core                  # 零 UI 跨端纯核心层
+│  │  ├─ KaMusic.AvaloniaCore          # Avalonia 跨端共享 ViewModel 与适配层
 │  │  ├─ KaMusic.LocalRec              # 本地多平台每日推荐引擎
 │  │  ├─ KaMusic.NowPlayingThemes      # 沉浸式播放页主题
 │  │  ├─ AvaloniaSilkEffects           # OpenGL 图形特效引擎

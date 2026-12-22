@@ -1,5 +1,6 @@
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
+using KaMusic.Core.Recommendations;
 
 namespace KaMusic.Cli.Services;
 

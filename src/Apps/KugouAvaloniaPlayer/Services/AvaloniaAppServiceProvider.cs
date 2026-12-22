@@ -21,6 +21,7 @@ using SimpleAudio.Capture;
 using static Pure.DI.Lifetime;
 using GlobalShortcutServiceImpl = KugouAvaloniaPlayer.Services.GlobalShortcutService.GlobalShortcutService;
 using SystemMediaSessionServiceImpl = KugouAvaloniaPlayer.Services.SystemMediaSession.SystemMediaSessionService;
+using KaMusic.Core.Recommendations;
 
 namespace KugouAvaloniaPlayer.Services;
 

@@ -4,6 +4,7 @@ using AsyncImageLoader;
 using KuGou.Net.Infrastructure.Http;
 using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.Services;
+using KaMusic.Core.Contracts;
 
 namespace KaMusic.Android.Services;
 

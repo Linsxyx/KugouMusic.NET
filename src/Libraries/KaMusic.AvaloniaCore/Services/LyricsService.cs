@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using Avalonia.Collections;
+using AvaloniaLyrics;
+using KaMusic.Core.Lyrics;
+using KuGou.Net.Clients;
+using KugouAvaloniaPlayer.ViewModels;
+using Microsoft.Extensions.Logging;
+using ZLinq;
+
+namespace KugouAvaloniaPlayer.Services;
+
+/// <summary>
+///     Avalonia 歌词展示适配层：委托 <see cref="LyricRepository" /> 与 <see cref="LyricClock" /> 执行无 UI 核心加载、缓存与时间查找，
+///     自身仅维护 UI 绑定集合（<see cref="LyricLines" /> / <see cref="RenderLyricLines" />）与切歌代次防抖。
+/// </summary>
+public class LyricsService
+{
+    private readonly LyricRepository _repository;
+    private readonly ILogger<LyricsService> _logger;
+    private readonly Lock _loadLock = new();
+    private long _loadGeneration;
+    private LyricLineViewModel? _currentActiveLine;
+
+    public LyricsService(LyricClient lyricClient, ILogger<LyricsService> logger)
+        : this(new LyricRepository(lyricClient, LyricParseCache.Default), logger)
+    {
+    }
+
+    private LyricsService(LyricRepository repository, ILogger<LyricsService> logger)
+    {
+        _repository = repository;
+        _logger = logger;
+    }
+
+    internal static LyricsService CreateWithRepository(LyricRepository repository, ILogger<LyricsService> logger) =>
+        new(repository, logger);
+
+    public AvaloniaList<LyricLineViewModel> LyricLines { get; } = new();
+    public AvaloniaList<LyricLine> RenderLyricLines { get; } = new();
+    public int CurrentLyricIndex { get; private set; } = -1;
+
+    public void Clear() => BeginLoad();
+
+    private long BeginLoad()
+    {
+        lock (_loadLock)
+        {
+            var generation = ++_loadGeneration;
+            ClearLines(generation);
+            return generation;
+        }
+    }
+
+    private void ClearLines(long generation)
+    {
+        _currentActiveLine = null;
+        CurrentLyricIndex = -1;
+        LyricLines.Clear();
+        if (generation == _loadGeneration)
+            RenderLyricLines.Clear();
+    }
+
+    public LyricLineViewModel? SyncLyrics(double currentMs)
+    {
+        var resultIndex = LyricClock.FindActiveLineIndex(LyricLines, currentMs, static line => line.StartTime);
+        if (resultIndex < 0)
+        {
+            CurrentLyricIndex = -1;
+            return null;
+        }
+
+        var activeLine = LyricLines[resultIndex];
+        CurrentLyricIndex = resultIndex;
+
+        if (_currentActiveLine != activeLine)
+        {
+            if (_currentActiveLine != null) _currentActiveLine.IsActive = false;
+            activeLine.IsActive = true;
+            _currentActiveLine = activeLine;
+        }
+
+        return activeLine;
+    }
+
+    public LyricLineViewModel? GetLineAt(int index)
+    {
+        return index >= 0 && index < LyricLines.Count ? LyricLines[index] : null;
+    }
+
+    public async Task LoadOnlineLyricsAsync(string hash, string name, CancellationToken cancellationToken = default)
+    {
+        var generation = BeginLoad();
+        try
+        {
+            var document = await _repository.LoadOnlineAsync(hash, name, cancellationToken);
+            if (generation != Volatile.Read(ref _loadGeneration) || document.IsEmpty)
+                return;
+
+            AddLyricLines(document.Lines, generation, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "获取在线歌词失败");
+        }
+    }
+
+    public Task<DownloadedOnlineLyric?> DownloadOnlineLyricAsync(string hash, string name) =>
+        _repository.DownloadOnlineAsync(hash, name);
+
+    public static Task EmbedLyricsAsync(
+        string audioFilePath,
+        DownloadedOnlineLyric lyric,
+        CancellationToken cancellationToken = default) =>
+        LyricRepository.EmbedLyricsAsync(audioFilePath, lyric, cancellationToken);
+
+    public async Task LoadLocalLyricsAsync(string audioFilePath, CancellationToken cancellationToken = default)
+    {
+        var generation = BeginLoad();
+        try
+        {
+            var document = await _repository.LoadLocalAsync(audioFilePath, cancellationToken);
+            if (generation != Volatile.Read(ref _loadGeneration) || document.IsEmpty)
+                return;
+
+            AddLyricLines(document.Lines, generation, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "加载本地歌词失败");
+        }
+    }
+
+    private void AddLyricLines(
+        IReadOnlyList<ParsedLyricLine> parsedLines,
+        long generation,
+        CancellationToken cancellationToken)
+    {
+        var lines = parsedLines.AsValueEnumerable().Select(ToLyricLineViewModel).ToList();
+        var renderLines = parsedLines.AsValueEnumerable().Select(ConvertToRenderLine).ToArray();
+        lock (_loadLock)
+        {
+            if (generation != Volatile.Read(ref _loadGeneration) || cancellationToken.IsCancellationRequested)
+                return;
+
+            // 集合通知可能同步触发下一次切歌。
+            ClearLines(generation);
+            if (generation == _loadGeneration)
+                LyricLines.AddRange(lines);
+            if (generation == _loadGeneration)
+                RenderLyricLines.AddRange(renderLines);
+        }
+    }
+
+    private static LyricLine ConvertToRenderLine(ParsedLyricLine line)
+    {
+        return new LyricLine
+        {
+            Text = line.Content,
+            Translation = string.IsNullOrWhiteSpace(line.Translation) ? null : line.Translation,
+            Romanization = string.IsNullOrWhiteSpace(line.Romanization) ? null : line.Romanization,
+            Start = TimeSpan.FromMilliseconds(line.StartTime),
+            Duration = TimeSpan.FromMilliseconds(line.Duration),
+            Words = line.Words.AsValueEnumerable().Select(ConvertToRenderWord).ToArray(),
+            TranslationWords = line.TranslationWords.AsValueEnumerable().Select(ConvertToRenderWord).ToArray()
+        };
+    }
+
+    private static LyricWord ConvertToRenderWord(ParsedLyricWord word)
+    {
+        return new LyricWord
+        {
+            Text = word.Text,
+            Start = TimeSpan.FromMilliseconds(word.StartTime),
+            Duration = TimeSpan.FromMilliseconds(word.Duration)
+        };
+    }
+
+    private static LyricLineViewModel ToLyricLineViewModel(ParsedLyricLine line)
+    {
+        var viewModel = new LyricLineViewModel
+        {
+            Content = line.Content,
+            Translation = line.Translation,
+            Romanization = line.Romanization,
+            StartTime = line.StartTime,
+            Duration = line.Duration,
+            HasWordLevelTranslation = line.HasWordLevelTranslation,
+            IsKrcWordLevel = line.IsKrcWordLevel,
+            IsActive = false
+        };
+
+        foreach (var word in line.Words)
+            viewModel.Words.Add(ToLyricWordViewModel(word));
+
+        foreach (var word in line.TranslationWords)
+            viewModel.TranslationWords.Add(ToLyricWordViewModel(word));
+
+        return viewModel;
+    }
+
+    private static LyricWordViewModel ToLyricWordViewModel(ParsedLyricWord word)
+    {
+        return new LyricWordViewModel
+        {
+            Text = word.Text,
+            StartTime = word.StartTime,
+            Duration = word.Duration
+        };
+    }
+}

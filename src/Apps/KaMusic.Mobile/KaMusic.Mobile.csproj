@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../Libraries/KaMusic.AppCore/KaMusic.AppCore.csproj" />
+    <ProjectReference Include="../../Libraries/KaMusic.AvaloniaCore/KaMusic.AvaloniaCore.csproj" />
     <ProjectReference Include="../../Libraries/KaMusic.NowPlayingThemes/KaMusic.NowPlayingThemes.csproj" />
     <ProjectReference Include="../../Libraries/AvaloniaLyrics/AvaloniaLyrics.csproj" />
   </ItemGroup>

@@ -16,9 +16,9 @@ public partial class MobileDiscoverView : UserControl
 {
     private static readonly string[] ChineseWeekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
-    // AppCore uses bundled placeholder covers for missing artwork. Let the feature gradients show instead.
+    // AvaloniaCore uses bundled placeholder covers for missing artwork. Let the feature gradients show instead.
     public static readonly IValueConverter HeroArtwork = new FuncValueConverter<string?, string?>(cover =>
-        string.IsNullOrWhiteSpace(cover) || cover.StartsWith("avares://KaMusic.AppCore/Assets/", StringComparison.OrdinalIgnoreCase)
+        string.IsNullOrWhiteSpace(cover) || cover.StartsWith("avares://KaMusic.AvaloniaCore/Assets/", StringComparison.OrdinalIgnoreCase)
             ? null : BoundedDiskCachedWebImageLoader.ForThumbnailCover(cover, 384));
 
     // Avoid stacking a real vinyl disc behind the bundled default_listcard.webp placeholder (which already depicts a silver CD).

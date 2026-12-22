@@ -155,7 +155,7 @@ public sealed partial class MobilePlaylistDetail : ObservableObject
     }
 
     private static bool IsPlaceholder(string? cover) => string.IsNullOrWhiteSpace(cover) ||
-        cover.StartsWith("avares://KaMusic.AppCore/Assets/", StringComparison.OrdinalIgnoreCase);
+        cover.StartsWith("avares://KaMusic.AvaloniaCore/Assets/", StringComparison.OrdinalIgnoreCase);
 
     // Some channels return their title verbatim as the recommendation description.
     internal static string ChannelCaption(DiscoverTopCard card) =>

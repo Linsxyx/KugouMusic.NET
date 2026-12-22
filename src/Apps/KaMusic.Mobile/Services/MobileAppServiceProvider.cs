@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Pure.DI;
 using SimpleAudio;
 using static Pure.DI.Lifetime;
+using KaMusic.Core.Recommendations;
 
 namespace KaMusic.Mobile.Services;
 

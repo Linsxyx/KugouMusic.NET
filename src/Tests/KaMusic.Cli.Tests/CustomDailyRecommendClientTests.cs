@@ -4,6 +4,7 @@ using KaMusic.Cli.Models;
 using KaMusic.Cli.Services;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
+using KaMusic.Core.Recommendations;
 
 namespace KaMusic.Cli.Tests;
 

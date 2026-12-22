@@ -30,6 +30,7 @@ using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging.Abstractions;
 using Vela.Avalonia.Controls;
 using Xunit;
+using KaMusic.Core.Recommendations;
 
 namespace KaMusic.Mobile.Tests;
 
@@ -432,7 +433,7 @@ public sealed class CoreViewsTests
         using var host = new Host();
         const string url = "http://img.kugou.com/400/cover.jpg";
         var token = TestContext.Current.CancellationToken;
-        using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AppCore/Assets/LikeList.jpg"));
+        using var asset = AssetLoader.Open(new Uri("avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg"));
         using var buffer = new MemoryStream();
         await asset.CopyToAsync(buffer, token);
         var handler = new ArtworkTests.CoverHandler(buffer.ToArray());
@@ -604,7 +605,7 @@ public sealed class CoreViewsTests
         singer.IsLoadingAlbumSongs = true;
         singer.AlbumDetailTitle = "更新后的标题";
         singer.AlbumDetailSubTitle = "更新后的介绍";
-        singer.AlbumDetailCover = "avares://KaMusic.AppCore/Assets/LikeList.jpg";
+        singer.AlbumDetailCover = "avares://KaMusic.AvaloniaCore/Assets/LikeList.jpg";
         host.Layout();
         Assert.Contains(host.Visible<TextBlock>(), text => text.Text == singer.AlbumDetailTitle);
         Assert.Contains(host.Visible<TextBlock>(), text => text.Text == singer.AlbumDetailSubTitle);

@@ -5,6 +5,7 @@ using Android.Provider;
 using Avalonia.Threading;
 using KugouAvaloniaPlayer.Services;
 using Uri = Android.Net.Uri;
+using KaMusic.Core.Contracts;
 
 namespace KaMusic.Android.Services;
 
