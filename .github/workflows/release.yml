@@ -190,10 +190,24 @@ jobs:
         run: |
           Get-ChildItem -Path ./publish -Recurse -Include '*.pdb','*.dbg' -File -ErrorAction SilentlyContinue | Remove-Item -Force
 
-          foreach ($required in @('KugouAvaloniaPlayer.exe', 'KugouTaskbarNative.dll', 'KugouTaskbarLyrics.exe')) {
+          $requiredFiles = @('KugouAvaloniaPlayer.exe', 'KugouTaskbarNative.dll', 'KugouTaskbarLyrics.exe')
+          if ('${{ matrix.rid }}' -eq 'win-x64') {
+            $requiredFiles += @('bassasio.dll', 'bassmix.dll')
+          }
+
+          foreach ($required in $requiredFiles) {
             $path = Join-Path './publish' $required
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
               throw "Missing required Windows publish file: $path"
+            }
+          }
+
+          if ('${{ matrix.rid }}' -ne 'win-x64') {
+            foreach ($forbidden in @('bassasio.dll', 'bassmix.dll')) {
+              $path = Join-Path './publish' $forbidden
+              if (Test-Path -LiteralPath $path) {
+                throw "Unexpected x64-only ASIO library in ${{ matrix.rid }} publish output: $path"
+              }
             }
           }
 

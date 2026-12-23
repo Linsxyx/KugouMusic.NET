@@ -6,4 +6,7 @@
                             $([System.String]::Copy(';$(RuntimeIdentifiers);').Contains(';android-arm;'))">
     <EnableRuntimePackDownload>false</EnableRuntimePackDownload>
   </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)Libraries\SimpleAudio\SimpleAudio.NativeAssets.targets"
+          Condition="Exists('$(MSBuildThisFileDirectory)Libraries\SimpleAudio\SimpleAudio.NativeAssets.targets')" />
 </Project>

@@ -1,0 +1,41 @@
+<Project>
+  <!-- Attach native BASS libraries in the consuming executable/test project (rather than inside
+       SimpleAudio.csproj) so explicit target RuntimeIdentifiers (e.g. win-arm64 built on an x64
+       host) are honored instead of being stripped across RID-agnostic ProjectReference boundaries. -->
+  <Target Name="_IncludeSimpleAudioNativeAssets"
+          BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="ResolvePackageAssets"
+          Condition="('$(OutputType)' != 'Library' Or '$(IsTestProject)' == 'true') And
+                     !$([System.String]::Copy('$(TargetFramework)').Contains('-android')) And
+                     !$([System.String]::Copy('$(TargetFramework)').Contains('-ios'))">
+    <ItemGroup>
+      <_SimpleAudioMarker Include="@(ResolvedCompileFileDefinitions)" Condition="'%(Filename)' == 'ManagedBass'" />
+      <_SimpleAudioMarker Include="@(RuntimeCopyLocalItems)" Condition="'%(Filename)' == 'ManagedBass'" />
+    </ItemGroup>
+
+    <PropertyGroup Condition="'@(_SimpleAudioMarker)' != ''">
+      <_SimpleAudioRuntimesRoot>$(MSBuildThisFileDirectory)runtimes</_SimpleAudioRuntimesRoot>
+      <_SimpleAudioNativeFolder Condition="'$(RuntimeIdentifier)' == 'win-x64'">win-x64</_SimpleAudioNativeFolder>
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And '$(RuntimeIdentifier)' == 'win-arm64'">win-arm64</_SimpleAudioNativeFolder>
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And '$(RuntimeIdentifier)' == 'linux-x64'">linux-x64</_SimpleAudioNativeFolder>
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And '$(RuntimeIdentifier)' == 'linux-arm64'">linux-arm64</_SimpleAudioNativeFolder>
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('osx-'))">osx-universal</_SimpleAudioNativeFolder>
+
+      <!-- Fall back to the build host only for RID-less local builds/tests. -->
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And '$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')) And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">win-arm64</_SimpleAudioNativeFolder>
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And '$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')) And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">win-x64</_SimpleAudioNativeFolder>
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And '$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux')) And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">linux-arm64</_SimpleAudioNativeFolder>
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And '$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux')) And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64'">linux-x64</_SimpleAudioNativeFolder>
+      <_SimpleAudioNativeFolder Condition="'$(_SimpleAudioNativeFolder)' == '' And '$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">osx-universal</_SimpleAudioNativeFolder>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_SimpleAudioNativeFolder)' != ''">
+      <_SimpleAudioNativeFiles Include="$(_SimpleAudioRuntimesRoot)\$(_SimpleAudioNativeFolder)\**" />
+      <Content Include="@(_SimpleAudioNativeFiles)">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <TargetPath>%(Filename)%(Extension)</TargetPath>
+      </Content>
+    </ItemGroup>
+  </Target>
+</Project>

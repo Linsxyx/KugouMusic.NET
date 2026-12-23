@@ -120,7 +120,7 @@ jobs:
         shell: pwsh
         run: |
           $publishDirectory = 'artifacts/nativeaot'
-          foreach ($file in @('KugouAvaloniaPlayer.exe', 'KugouTaskbarNative.dll', 'KugouTaskbarLyrics.exe')) {
+          foreach ($file in @('KugouAvaloniaPlayer.exe', 'KugouTaskbarNative.dll', 'KugouTaskbarLyrics.exe', 'bassasio.dll', 'bassmix.dll')) {
             $path = Join-Path $publishDirectory $file
             if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
               throw "Required NativeAOT output was not produced: $path"
@@ -167,6 +167,8 @@ jobs:
           APP_BIN="./artifacts/nativeaot/KugouAvaloniaPlayer"
           test -x "$APP_BIN"
           test ! -f "./artifacts/nativeaot/KuGou.Net.xml"
+          test ! -f "./artifacts/nativeaot/bassasio.dll"
+          test ! -f "./artifacts/nativeaot/bassmix.dll"
 
           "$APP_BIN" > smoke.log 2>&1 &
           APP_PID=$!
@@ -238,3 +240,5 @@ jobs:
         run: |
           test -x "./artifacts/nativeaot/KugouAvaloniaPlayer"
           test ! -f "./artifacts/nativeaot/KuGou.Net.xml"
+          test ! -f "./artifacts/nativeaot/bassasio.dll"
+          test ! -f "./artifacts/nativeaot/bassmix.dll"
