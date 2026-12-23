@@ -8,6 +8,7 @@ using Android.Provider;
 using Android.Views;
 using AndroidX.Core.Content;
 using Avalonia.Threading;
+using KaMusic.Android.Widgets;
 using KaMusic.Mobile.Services;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
@@ -59,6 +60,7 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     internal void UpdateScreenInteractive(bool interactive)
     {
         AndroidFloatingLyricService.Instance.SetScreenInteractive(interactive);
+        AndroidMusicWidgetUpdater.SetScreenInteractive(interactive);
         if (_isScreenInteractive == interactive)
             return;
         _isScreenInteractive = interactive;

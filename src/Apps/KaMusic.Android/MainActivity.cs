@@ -7,6 +7,7 @@ using Android.Views;
 using Avalonia;
 using Avalonia.Android;
 using KaMusic.Android.Services;
+using KaMusic.Android.Widgets;
 using KaMusic.Mobile;
 using Serilog;
 using AndroidColor = Android.Graphics.Color;
@@ -32,6 +33,27 @@ public sealed class MainActivity : AvaloniaMainActivity
         VolumeControlStream = AudioStream.Music;
         EnsureEdgeToEdgeWindow();
         RequestHighestRefreshRate();
+        HandleWidgetLaunchIntent(Intent);
+    }
+
+    protected override void OnNewIntent(Intent? intent)
+    {
+        base.OnNewIntent(intent);
+        HandleWidgetLaunchIntent(intent);
+    }
+
+    private static void HandleWidgetLaunchIntent(Intent? intent)
+    {
+        var raw = intent?.GetStringExtra(AndroidMusicWidgetProvider.ExtraWidgetCommand);
+        if (string.IsNullOrWhiteSpace(raw) ||
+            !Enum.TryParse<AndroidSystemMediaSessionService.Command>(raw, out var command))
+            return;
+
+        intent?.RemoveExtra(AndroidMusicWidgetProvider.ExtraWidgetCommand);
+        if (AndroidSystemMediaSessionService.Current is { Song: not null } session)
+            session.Execute(command);
+        else
+            AndroidMusicWidgetUpdater.QueueColdStartCommand(command);
     }
 
     protected override void OnResume()

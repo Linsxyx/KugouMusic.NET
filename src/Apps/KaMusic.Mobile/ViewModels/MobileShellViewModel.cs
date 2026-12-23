@@ -95,6 +95,9 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         set => NowPlaying.IsOpen = value;
     }
 
+    private Task? _restorePlaybackTask;
+    private Task? _initializeAccountTask;
+
     internal async Task InitializeAsync()
     {
         try
@@ -108,8 +111,8 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
             // The local session already provides the cache key. A slow profile request
             // must not hold up the cached queue or the home page.
             await Task.WhenAll(
-                RestorePlaybackAsync(),
-                InitializeAccountAsync(),
+                EnsureRestorePlaybackAsync(),
+                EnsureInitializeAccountAsync(),
                 DailyRecommend.LoadContentAsync(),
                 Discover.LoadContentAsync(),
                 CheckForUpdatesOnStartupAsync());
@@ -119,6 +122,20 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
             Log.Error(error, "移动端初始化失败");
         }
     }
+
+    internal async Task EnsurePlaybackReadyAsync()
+    {
+        if (Platform.IsHeadlessTest)
+            return;
+
+        await Task.WhenAll(EnsureRestorePlaybackAsync(), EnsureInitializeAccountAsync());
+    }
+
+    private Task EnsureRestorePlaybackAsync() =>
+        _restorePlaybackTask ??= RestorePlaybackAsync();
+
+    private Task EnsureInitializeAccountAsync() =>
+        _initializeAccountTask ??= InitializeAccountAsync();
 
     private async Task RestorePlaybackAsync()
     {

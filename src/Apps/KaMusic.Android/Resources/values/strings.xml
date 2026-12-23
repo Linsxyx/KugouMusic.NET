@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="widget_music_label">KaMusic 音乐播放器</string>
+  <string name="widget_empty_title">KaMusic</string>
+  <string name="widget_empty_subtitle">点击播放开始听歌</string>
+  <string name="widget_action_play_pause">播放或暂停</string>
+  <string name="widget_action_prev">上一首</string>
+  <string name="widget_action_next">下一首</string>
+  <string name="widget_action_favorite">收藏或取消收藏</string>
+  <string name="widget_action_play_mode">切换播放模式</string>
+  <string name="widget_action_lyric">开关悬浮歌词</string>
+</resources>
