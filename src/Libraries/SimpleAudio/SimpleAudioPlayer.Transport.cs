@@ -132,19 +132,17 @@ public partial class SimpleAudioPlayer : IDisposable
         int generation;
         lock (BassDeviceGate)
         {
-            if (!TryInitializeOutputDevice(_preferredOutputDeviceId, out _))
+            var selectedAsio = IsAsioSupported ? _selectedAsioOutput : null;
+            if (selectedAsio != null)
+                sourceFlags |= BassFlags.AsyncFile;
+
+            if (!TryInitializeStreamDevice(selectedAsio))
             {
-                _preferredOutputDeviceId = Bass.DefaultDevice;
-                if (!TryInitializeOutputDevice(Bass.DefaultDevice, out _))
-                {
-                    LastErrorDetail = $"音频输出设备初始化失败，preferredDevice={_preferredOutputDeviceId}";
-                    return false;
-                }
+                LastErrorDetail = $"音频输出设备初始化失败，preferredDevice={_preferredOutputDeviceId}";
+                return false;
             }
 
-            deviceSpeakers = Bass.GetInfo(out var bassInfo) && bassInfo.SpeakerCount > 0
-                ? bassInfo.SpeakerCount
-                : 2;
+            deviceSpeakers = GetCurrentOutputDeviceSpeakerCount();
             generation = Interlocked.Increment(ref _state.LoadGeneration);
             _state.PendingAbortableSource = pendingAbortable;
         }
@@ -170,13 +168,14 @@ public partial class SimpleAudioPlayer : IDisposable
                 }
                 else if (opened.IsSuccess)
                 {
-                    if (!TryInitializeOutputDevice(_preferredOutputDeviceId, out _))
-                    {
-                        _preferredOutputDeviceId = Bass.DefaultDevice;
-                        TryInitializeOutputDevice(Bass.DefaultDevice, out _);
-                    }
+                    var asioOutput = OperatingSystem.IsWindows() && IsAsioSupported ? _selectedAsioOutput : null;
+                    var tempoFlags = flags | BassFlags.FxFreeSource;
+                    if (asioOutput != null)
+                        tempoFlags |= BassFlags.Decode;
 
-                    var tempoStream = BassFx.TempoCreate(opened.Handle, flags | BassFlags.FxFreeSource);
+                    var tempoStream = TryInitializeStreamDevice(asioOutput)
+                        ? BassFx.TempoCreate(opened.Handle, tempoFlags)
+                        : 0;
                     if (tempoStream == 0)
                     {
                         openError = $"BASS_FX TempoCreate 失败(ch={opened.OutputChannels}): {Bass.LastError}";
@@ -184,18 +183,42 @@ public partial class SimpleAudioPlayer : IDisposable
                     else
                     {
                         var (sourceStream, owner) = opened.Detach();
+                        var playback = new StreamPlayback(tempoStream, generation, remoteStatus, asioOutput);
                         Stream = tempoStream;
-                        _state.Playback = new StreamPlayback(tempoStream, generation, remoteStatus);
+                        _state.Playback = playback;
                         SourceStream = sourceStream;
                         StreamSourceOwner = owner;
-                        _state.SourceChannelLayout = opened.SourceLayout;
-                        _state.OutputChannelLayout = opened.TargetLayout;
-                        _state.SourceChannelCount = opened.SourceChannels;
-                        _state.OutputChannelCount = opened.OutputChannels;
-                        _state.SourceChannelLayoutName = opened.SourceLayoutName;
-                        _state.OutputChannelLayoutName = opened.OutputLayoutName;
-                        _state.ReloadableSourcePath = reloadableSourcePath;
-                        createdStream = tempoStream;
+
+                        var asioAttachFailed = false;
+                        if (asioOutput != null && OperatingSystem.IsWindows())
+                        {
+                            SyncProcedure endSync = EndSync;
+                            EndSyncProc = endSync;
+                            if (!asioOutput.AddSource(tempoStream, endSync, generation))
+                            {
+                                openError = $"ASIO 混音流添加音轨失败: {Bass.LastError}";
+                                Stream = 0;
+                                _state.Playback = null;
+                                SourceStream = 0;
+                                StreamSourceOwner = null;
+                                EndSyncProc = null;
+                                Bass.StreamFree(tempoStream);
+                                owner?.Dispose();
+                                asioAttachFailed = true;
+                            }
+                        }
+
+                        if (!asioAttachFailed)
+                        {
+                            _state.SourceChannelLayout = opened.SourceLayout;
+                            _state.OutputChannelLayout = opened.TargetLayout;
+                            _state.SourceChannelCount = opened.SourceChannels;
+                            _state.OutputChannelCount = opened.OutputChannels;
+                            _state.SourceChannelLayoutName = opened.SourceLayoutName;
+                            _state.OutputChannelLayoutName = opened.OutputLayoutName;
+                            _state.ReloadableSourcePath = reloadableSourcePath;
+                            createdStream = tempoStream;
+                        }
                     }
                 }
             }
@@ -221,11 +244,7 @@ public partial class SimpleAudioPlayer : IDisposable
 
         if (createdStream == 0)
         {
-            var detailSuffix = string.IsNullOrWhiteSpace(openError) ? string.Empty : $", detail={openError}";
-            LastErrorDetail =
-                $"BASS CreateStream 失败: path={sourceDescription}, extension={Path.GetExtension(sourceDescription)}, error={Bass.LastError}{detailSuffix}";
-            Console.WriteLine($"[BASS CreateStream Error] {LastErrorDetail}");
-            return false;
+            return FailStreamLoad(sourceDescription, openError);
         }
 
         if (Volatile.Read(ref _state.LoadGeneration) != generation || Stream != createdStream)
@@ -233,14 +252,17 @@ public partial class SimpleAudioPlayer : IDisposable
             return false;
         }
 
-        SyncProcedure endSync = EndSync;
-        EndSyncProc = endSync;
-        Bass.ChannelSetSync(createdStream, SyncFlags.End, 0, endSync, generation);
+        if (_state.Playback?.AsioOutput == null)
+        {
+            SyncProcedure endSync = EndSync;
+            EndSyncProc = endSync;
+            Bass.ChannelSetSync(createdStream, SyncFlags.End, 0, endSync, generation);
 
-        // 监听输出设备失效（如蓝牙断开、系统休眠唤醒或 CoreAudio/WASAPI 重置），在独立线程自动恢复播放设备。
-        SyncProcedure deviceFailSync = DeviceFailSync;
-        DeviceFailSyncProc = deviceFailSync;
-        Bass.ChannelSetSync(createdStream, SyncFlags.Stop | SyncFlags.Thread, 0, deviceFailSync, generation);
+            // 监听输出设备失效（如蓝牙断开、系统休眠唤醒或 CoreAudio/WASAPI 重置），在独立线程自动恢复播放设备。
+            SyncProcedure deviceFailSync = DeviceFailSync;
+            DeviceFailSyncProc = deviceFailSync;
+            Bass.ChannelSetSync(createdStream, SyncFlags.Stop | SyncFlags.Thread, 0, deviceFailSync, generation);
+        }
 
         lock (_state.EffectsGate)
         {
@@ -263,6 +285,27 @@ public partial class SimpleAudioPlayer : IDisposable
         UpdateActualVolume();
 
         return true;
+    }
+
+    private bool FailStreamLoad(string sourceDescription, string? error)
+    {
+        var detailSuffix = string.IsNullOrWhiteSpace(error) ? string.Empty : $", detail={error}";
+        LastErrorDetail =
+            $"BASS CreateStream 失败: path={sourceDescription}, extension={Path.GetExtension(sourceDescription)}, error={Bass.LastError}{detailSuffix}";
+        Console.WriteLine($"[BASS CreateStream Error] {LastErrorDetail}");
+        return false;
+    }
+
+    private static bool TryInitializeStreamDevice(AsioOutput? asioOutput)
+    {
+        if (asioOutput != null)
+            return TryInitializeOutputDevice(0, out _);
+
+        if (TryInitializeOutputDevice(_preferredOutputDeviceId, out _))
+            return true;
+
+        _preferredOutputDeviceId = Bass.DefaultDevice;
+        return TryInitializeOutputDevice(Bass.DefaultDevice, out _);
     }
 
     // 切换设备或声道策略后，仅当当前在播多声道曲目且目标布局变化时无缝重载并恢复进度。
@@ -315,6 +358,11 @@ public partial class SimpleAudioPlayer : IDisposable
         // 显式播放允许重播，设备恢复不能隐式重播。
         Interlocked.Exchange(ref playback.Ended, 0);
         playback.PlaybackRequested = true;
+        if (playback.AsioOutput != null)
+        {
+            return TryRecoverPlayback(playback, resumePlayback: true);
+        }
+
         if (Bass.ChannelPlay(playback.Channel))
         {
             return true;
@@ -353,6 +401,45 @@ public partial class SimpleAudioPlayer : IDisposable
             }
 
             var stream = playback.Channel;
+            if (playback.AsioOutput is { } asioOutput && OperatingSystem.IsWindows())
+            {
+                if (!resumePlayback)
+                    return true;
+
+                if (AsioOutput.GetState(stream) == PlaybackState.Stopped)
+                {
+                    var length = Bass.ChannelGetLength(stream);
+                    if (length > 0 && AsioOutput.GetPosition(stream) >= length)
+                        return false;
+                }
+
+                if (!playback.CanRecover(automatic))
+                    return false;
+
+                if (!asioOutput.Play(stream, out var asioError))
+                {
+                    LastErrorDetail = asioError;
+                    return false;
+                }
+
+                LastErrorDetail = null;
+                if (Volatile.Read(ref playback.Ended) != 0)
+                {
+                    AsioOutput.Pause(stream);
+                    return false;
+                }
+
+                if (!automatic)
+                    playback.PlaybackRequested = true;
+                else if (!playback.PlaybackRequested)
+                {
+                    AsioOutput.Pause(stream);
+                    return false;
+                }
+
+                return true;
+            }
+
             bool Resume()
             {
                 // 初始化设备期间也可能收到 EndSync。已停在结尾时，回调可能尚在排队。
@@ -424,7 +511,10 @@ public partial class SimpleAudioPlayer : IDisposable
         if (_state.Playback is { } playback)
         {
             playback.PlaybackRequested = false;
-            Bass.ChannelPause(playback.Channel);
+            if (playback.AsioOutput != null && OperatingSystem.IsWindows())
+                AsioOutput.Pause(playback.Channel);
+            else
+                Bass.ChannelPause(playback.Channel);
         }
     }
 
@@ -432,6 +522,8 @@ public partial class SimpleAudioPlayer : IDisposable
     {
         int stream;
         int sourceStream;
+        AsioOutput? asioOutput;
+        SyncProcedure? endSync;
         IDisposable? streamSourceOwner;
         IAbortableStreamSource? pendingAbortable;
         lock (BassDeviceGate)
@@ -442,6 +534,8 @@ public partial class SimpleAudioPlayer : IDisposable
 
             stream = Stream;
             sourceStream = SourceStream;
+            asioOutput = _state.Playback?.AsioOutput;
+            endSync = EndSyncProc;
             _state.Playback = null;
             Stream = 0;
             SourceStream = 0;
@@ -481,9 +575,20 @@ public partial class SimpleAudioPlayer : IDisposable
 
         if (stream != 0)
         {
-            Bass.ChannelStop(stream);
+            if (asioOutput == null)
+                Bass.ChannelStop(stream);
             if (!Bass.StreamFree(stream) && sourceStream != 0)
                 Bass.StreamFree(sourceStream);
+            GC.KeepAlive(endSync);
+        }
+
+        if (asioOutput != null && OperatingSystem.IsWindows())
+        {
+            lock (BassDeviceGate)
+            {
+                asioOutput.ReleaseSource();
+                ReleaseUnusedAsioOutput(asioOutput);
+            }
         }
 
         streamSourceOwner?.Dispose();
@@ -499,7 +604,9 @@ public partial class SimpleAudioPlayer : IDisposable
                 return;
             }
 
-            for (var deviceId = 1; Bass.GetDeviceInfo(deviceId, out var info); deviceId++)
+            ReleaseAllAsioOutputsLocked();
+
+            for (var deviceId = 0; Bass.GetDeviceInfo(deviceId, out var info); deviceId++)
             {
                 if (!info.IsInitialized)
                 {
@@ -534,7 +641,7 @@ public partial class SimpleAudioPlayer : IDisposable
             }
 
             _preferredOutputDeviceId = deviceId;
-            if (Stream == 0)
+            if (Stream == 0 || _state.Playback?.AsioOutput != null)
             {
                 return true;
             }
@@ -635,7 +742,7 @@ public partial class SimpleAudioPlayer : IDisposable
 
     private static void Seek(StreamPlayback playback, long position)
     {
-        if (Bass.ChannelSetPosition(playback.Channel, position) &&
+        if (SetStreamPosition(playback, position) &&
             Volatile.Read(ref playback.Ended) != 0 &&
             position < Bass.ChannelGetLength(playback.Channel))
             Volatile.Write(ref playback.Ended, 0);
@@ -643,24 +750,26 @@ public partial class SimpleAudioPlayer : IDisposable
 
     public TimeSpan GetDuration()
     {
-        if (Stream == 0)
+        var playback = _state.Playback;
+        if (playback == null)
         {
             return TimeSpan.Zero;
         }
 
-        var len = Bass.ChannelGetLength(Stream);
-        return len < 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(Bass.ChannelBytes2Seconds(Stream, len));
+        var len = Bass.ChannelGetLength(playback.Channel);
+        return len < 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(Bass.ChannelBytes2Seconds(playback.Channel, len));
     }
 
     public TimeSpan GetPosition()
     {
-        if (Stream == 0)
+        var playback = _state.Playback;
+        if (playback == null)
         {
             return TimeSpan.Zero;
         }
 
-        var pos = Bass.ChannelGetPosition(Stream);
-        return pos < 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(Bass.ChannelBytes2Seconds(Stream, pos));
+        var pos = GetStreamPosition(playback);
+        return pos < 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(Bass.ChannelBytes2Seconds(playback.Channel, pos));
     }
 
     public void Dispose()

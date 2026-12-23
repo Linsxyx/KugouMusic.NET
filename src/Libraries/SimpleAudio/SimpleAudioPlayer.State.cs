@@ -5,9 +5,14 @@ namespace SimpleAudio;
 public partial class SimpleAudioPlayer
 {
     // 同步回调与延迟恢复任务只持有本次加载的状态，避免污染复用同一音轨的新流。
-    private sealed class StreamPlayback(int channel, int generation, IRemoteAudioStreamStatus? remoteStatus)
+    private sealed class StreamPlayback(
+        int channel,
+        int generation,
+        IRemoteAudioStreamStatus? remoteStatus,
+        AsioOutput? asioOutput = null)
     {
         public readonly IRemoteAudioStreamStatus? RemoteStatus = remoteStatus;
+        public readonly AsioOutput? AsioOutput = asioOutput;
         public readonly int Channel = channel;
         public readonly int Generation = generation;
         public int Ended;

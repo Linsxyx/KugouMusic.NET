@@ -20,7 +20,10 @@
     </ItemGroup>
 
     <!-- An explicit target must not inherit native libraries from the build host. -->
-    <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-arm64'">
+    <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-arm64' or
+                          ('$(RuntimeIdentifier)' == '' and
+                           $([MSBuild]::IsOSPlatform('Windows')) and
+                           '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64')">
         <Content Include="runtimes\win-arm64\**">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
             <TargetPath>%(Filename)%(Extension)</TargetPath>
@@ -28,7 +31,9 @@
     </ItemGroup>
 
     <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' or
-                          ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))">
+                          ('$(RuntimeIdentifier)' == '' and
+                           $([MSBuild]::IsOSPlatform('Windows')) and
+                           '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'X64')">
         <Content Include="runtimes\win-x64\**">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
             <TargetPath>%(Filename)%(Extension)</TargetPath>
