@@ -4,10 +4,13 @@ using Android.Content.PM;
 using Android.Media.Session;
 using Android.OS;
 using Android.Views;
+using Avalonia;
 using Avalonia.Android;
 using KaMusic.Android.Services;
 using KaMusic.Mobile;
 using Serilog;
+using AndroidColor = Android.Graphics.Color;
+using AvaloniaTopLevel = Avalonia.Controls.TopLevel;
 using AudioStream = Android.Media.Stream;
 using SessionMediaController = Android.Media.Session.MediaController;
 
@@ -27,6 +30,7 @@ public sealed class MainActivity : AvaloniaMainActivity
     {
         base.OnCreate(savedInstanceState);
         VolumeControlStream = AudioStream.Music;
+        EnsureEdgeToEdgeWindow();
         RequestHighestRefreshRate();
     }
 
@@ -128,21 +132,62 @@ public sealed class MainActivity : AvaloniaMainActivity
         return base.DispatchKeyEvent(e);
     }
 
+    private bool EnsureEdgeToEdgeInsets()
+    {
+        if (Content is not Visual visual ||
+            AvaloniaTopLevel.GetTopLevel(visual)?.InsetsManager is not { } insets ||
+            insets.DisplayEdgeToEdgePreference)
+            return false;
+
+        insets.DisplayEdgeToEdgePreference = true;
+        return true;
+    }
+
+    private void EnsureEdgeToEdgeWindow()
+    {
+        if (Window is not { } window)
+            return;
+
+        var changed = EnsureEdgeToEdgeInsets();
+        if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+            ClearTranslucentSystemBarFlags(window);
+        if (changed)
+            window.DecorView.RequestApplyInsets();
+    }
+
+    private static void ClearTranslucentSystemBarFlags(Window window)
+    {
+        // Avalonia's AndroidInsetsManager adds translucent bar flags when enabling
+        // DisplayEdgeToEdgePreference on API < 35, which paints a scrim over transparent bars.
+#pragma warning disable CA1422
+        window.ClearFlags(WindowManagerFlags.TranslucentStatus | WindowManagerFlags.TranslucentNavigation);
+        window.AddFlags(WindowManagerFlags.DrawsSystemBarBackgrounds);
+        window.SetStatusBarColor(AndroidColor.Transparent);
+        window.SetNavigationBarColor(AndroidColor.Transparent);
+#pragma warning restore CA1422
+    }
+
     internal void SetSystemBars(bool dark)
     {
         if (Window is not { } window)
             return;
 
+        var edgeToEdgeChanged = EnsureEdgeToEdgeInsets();
+
         if (OperatingSystem.IsAndroidVersionAtLeast(30))
         {
             if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+            {
+                ClearTranslucentSystemBarFlags(window);
                 window.SetDecorFitsSystemWindows(false);
+            }
             const int mask = (int)(WindowInsetsControllerAppearance.LightStatusBars |
                                    WindowInsetsControllerAppearance.LightNavigationBars);
             window.InsetsController?.SetSystemBarsAppearance(dark ? 0 : mask, mask);
         }
         else
         {
+            ClearTranslucentSystemBarFlags(window);
             var flags = SystemUiFlags.LayoutStable | SystemUiFlags.LayoutFullscreen |
                         SystemUiFlags.LayoutHideNavigation;
             if (!dark)
@@ -153,6 +198,9 @@ public sealed class MainActivity : AvaloniaMainActivity
             }
             window.DecorView.SystemUiFlags = flags;
         }
+
+        if (edgeToEdgeChanged)
+            window.DecorView.RequestApplyInsets();
     }
 
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)

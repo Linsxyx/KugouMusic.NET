@@ -77,6 +77,10 @@ public partial class MobileMainView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        // Avalonia Android defaults DisplayEdgeToEdgePreference to false on API < 35,
+        // which causes InsetsManager.SafeAreaPadding to report 0 even when edge-to-edge.
+        if (TopLevel.GetTopLevel(this)?.InsetsManager is { } insets && !insets.DisplayEdgeToEdgePreference)
+            insets.DisplayEdgeToEdgePreference = true;
         if (DataContext is not MobileShellViewModel shell)
             return;
         _attached = shell;

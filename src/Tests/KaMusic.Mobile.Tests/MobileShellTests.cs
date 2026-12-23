@@ -1,13 +1,17 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Embedding;
+using Avalonia.Controls.Platform;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Input.Raw;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -806,6 +810,51 @@ public sealed class MobileShellTests
     }
 
     [AvaloniaFact]
+    public void AttachingMainViewEnablesEdgeToEdgeInsetsWhenPlatformDefaultsOff()
+    {
+        var app = Assert.IsType<MobileTestApp>(Application.Current);
+        var (insets, updateInsets) = CreateAndroidLikeInsetsManager(new Thickness(0, 32, 0, 24));
+        var inner = CreateHeadlessTopLevelImpl();
+        var root = new EmbeddableControlRoot(WrapTopLevelWithInsets(inner, insets))
+        {
+            Width = 393,
+            Height = 852
+        };
+        try
+        {
+            var view = app.CreateMainView();
+            root.Content = view;
+            root.Prepare();
+            root.StartRendering();
+            Dispatcher.UIThread.RunJobs();
+            root.Measure(new Size(393, 852));
+            root.Arrange(new Rect(0, 0, 393, 852));
+            root.UpdateLayout();
+
+            Assert.True(insets.DisplayEdgeToEdgePreference);
+            Assert.True(insets.DisplaysEdgeToEdge);
+
+            var stack = Assert.IsType<VelaNavigationStack>(view.FindControl<VelaNavigationStack>("MainNavStack"));
+            var bar = Assert.Single(stack.GetVisualDescendants().OfType<VelaNavigationBar>(), b => b.IsEffectivelyVisible);
+            var bottomInset = Assert.IsType<VelaSafeArea>(view.FindControl<VelaSafeArea>("BottomInset"));
+            Assert.Equal(32 + 48, bar.Bounds.Height);
+            Assert.Equal(24, bottomInset.Padding.Bottom);
+
+            updateInsets(new Thickness(0, 44, 0, 16));
+            Dispatcher.UIThread.RunJobs();
+            root.UpdateLayout();
+            Assert.Equal(44 + 48, bar.Bounds.Height);
+            Assert.Equal(16, bottomInset.Padding.Bottom);
+        }
+        finally
+        {
+            root.StopRendering();
+            root.Dispose();
+            app.Shutdown();
+        }
+    }
+
+    [AvaloniaFact]
     public void PlaylistDialogRendersAsASelectableBottomSheet()
     {
         using var host = new Host();
@@ -1018,6 +1067,98 @@ public sealed class MobileShellTests
         {
             Window.Close();
             App.Shutdown();
+        }
+    }
+
+    private static ITopLevelImpl CreateHeadlessTopLevelImpl()
+    {
+        var manager = typeof(TopLevel).Assembly.GetType("Avalonia.Controls.Platform.PlatformManager", throwOnError: true)!;
+        var create = manager.GetMethod("CreateWindow", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!;
+        return Assert.IsAssignableFrom<ITopLevelImpl>(create.Invoke(null, null));
+    }
+
+    private static (IInsetsManager Manager, Action<Thickness> UpdateInsets) CreateAndroidLikeInsetsManager(Thickness initial)
+    {
+        // Avalonia marks IInsetsManager and ITopLevelImpl as [NotClientImplementable].
+        // DispatchProxy lets tests mirror AndroidInsetsManager's API < 35 behavior directly.
+        var manager = DispatchProxy.Create<IInsetsManager, AndroidLikeInsetsProxy>();
+        var proxy = (AndroidLikeInsetsProxy)(object)manager;
+        proxy.EdgeToEdgePadding = initial;
+        return (manager, proxy.UpdateInsets);
+    }
+
+    private static ITopLevelImpl WrapTopLevelWithInsets(ITopLevelImpl inner, IInsetsManager insets)
+    {
+        var wrapped = DispatchProxy.Create<ITopLevelImpl, TopLevelInsetsProxy>();
+        var proxy = (TopLevelInsetsProxy)(object)wrapped;
+        proxy.Inner = inner;
+        proxy.Insets = insets;
+        return wrapped;
+    }
+
+    public class AndroidLikeInsetsProxy : DispatchProxy
+    {
+        private bool? _isSystemBarVisible = true;
+        private bool _displayEdgeToEdgePreference;
+        private Color? _systemBarColor;
+        private EventHandler<SafeAreaChangedArgs>? _safeAreaChanged;
+
+        public Thickness EdgeToEdgePadding { get; set; }
+
+        public void UpdateInsets(Thickness padding)
+        {
+            EdgeToEdgePadding = padding;
+            _safeAreaChanged?.Invoke(this, new SafeAreaChangedArgs(
+                _displayEdgeToEdgePreference ? EdgeToEdgePadding : default));
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod?.Name switch
+        {
+            "get_IsSystemBarVisible" => _isSystemBarVisible,
+            "set_IsSystemBarVisible" => Set(ref _isSystemBarVisible, (bool?)args![0]),
+            "get_DisplayEdgeToEdgePreference" => _displayEdgeToEdgePreference,
+            "set_DisplayEdgeToEdgePreference" => Set(ref _displayEdgeToEdgePreference, (bool)args![0]!),
+            "get_DisplaysEdgeToEdge" => _displayEdgeToEdgePreference,
+            "get_SafeAreaPadding" => _displayEdgeToEdgePreference ? EdgeToEdgePadding : default,
+            "get_SystemBarColor" => _systemBarColor,
+            "set_SystemBarColor" => Set(ref _systemBarColor, (Color?)args![0]),
+            "add_SafeAreaChanged" => AddEvent((EventHandler<SafeAreaChangedArgs>?)args![0]),
+            "remove_SafeAreaChanged" => RemoveEvent((EventHandler<SafeAreaChangedArgs>?)args![0]),
+            _ => null
+        };
+
+        private static object? Set<T>(ref T field, T value)
+        {
+            field = value;
+            return null;
+        }
+
+        private object? AddEvent(EventHandler<SafeAreaChangedArgs>? handler)
+        {
+            _safeAreaChanged += handler;
+            return null;
+        }
+
+        private object? RemoveEvent(EventHandler<SafeAreaChangedArgs>? handler)
+        {
+            _safeAreaChanged -= handler;
+            return null;
+        }
+    }
+
+    public class TopLevelInsetsProxy : DispatchProxy
+    {
+        public ITopLevelImpl Inner { get; set; } = null!;
+        public IInsetsManager Insets { get; set; } = null!;
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod is null)
+                return null;
+            if (targetMethod.Name == nameof(IOptionalFeatureProvider.TryGetFeature) &&
+                args is [Type featureType] && featureType == typeof(IInsetsManager))
+                return Insets;
+            return targetMethod.Invoke(Inner, args);
         }
     }
 }
