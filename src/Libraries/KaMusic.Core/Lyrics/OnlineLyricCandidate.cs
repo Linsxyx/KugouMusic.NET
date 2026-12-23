@@ -38,6 +38,10 @@ public sealed record OnlineLyricCandidate
     };
 
     [JsonIgnore]
+    public bool IsValid =>
+        !string.IsNullOrWhiteSpace(Id) && !string.IsNullOrWhiteSpace(AccessKey);
+
+    [JsonIgnore]
     public double DurationSeconds => DurationMs > 0 ? DurationMs / 1000.0 : 0;
 }
 

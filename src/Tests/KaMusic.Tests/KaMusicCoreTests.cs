@@ -220,14 +220,16 @@ public sealed class KaMusicCoreTests : IDisposable
 
         try
         {
-            // 1. 带 hash 搜索多候选（man=yes）并按 id 去重。
+            // 1. 带 hash 搜索多候选（man=yes）并按 id 去重，保留评分与来源信息。
             var candidates = await repository.SearchOnlineCandidatesAsync("SONG_HASH", "绣归期", "玄觞");
             Assert.Equal("yes", transport.LastLyricSearchMan);
             Assert.Equal(2, candidates.Count);
             Assert.Equal("C1", candidates[0].Id);
+            Assert.Equal(60, candidates[0].Score);
             Assert.Equal("LRC", candidates[0].FormatLabel);
             Assert.Equal("官方推荐歌词", candidates[0].SourceLabel);
             Assert.Equal("C2", candidates[1].Id);
+            Assert.Equal(50, candidates[1].Score);
             Assert.Equal("逐字 KRC", candidates[1].FormatLabel);
             Assert.Equal("用户贡献", candidates[1].SourceLabel);
             Assert.True(candidates[1].HasTranslation);
@@ -247,26 +249,73 @@ public sealed class KaMusicCoreTests : IDisposable
             Assert.Single(hyphenCandidates);
             Assert.Equal("HYPHEN_ID", hyphenCandidates[0].Id);
 
-            // 4. 纯关键词无结果时自动通过歌曲搜索拿 hash 聚合候选。
+            // 4. 纯关键词无结果时并发歌曲搜索回退：归一化 FileName 避免重复歌手名，且单首失败保留其余成功候选。
             var fallbackCandidates = await repository.SearchOnlineCandidatesAsync(null, "起风了");
             Assert.Single(fallbackCandidates);
             Assert.Equal("SONG_FALLBACK_ID", fallbackCandidates[0].Id);
+            Assert.Equal("买辣椒也用券 - 起风了", transport.FallbackLyricKeywords["FALLBACK_SONG_HASH"]);
 
-            // 5. SQLite 持久化保存、读取与恢复默认。
+            // 5. SQLite 持久化保存、读取、内存缓存、损坏 JSON 容错与恢复默认。
             var trackKey = new Track { Hash = "song_hash", Name = "绣归期", Singer = "玄觞" }.IdentityKey;
             selectionStore.Save(trackKey, candidates[1]);
             var loaded = selectionStore.Load(trackKey);
             Assert.NotNull(loaded);
             Assert.Equal("C2", loaded.Id);
             Assert.Equal("K2", loaded.AccessKey);
+            Assert.Equal(50, loaded.Score);
             Assert.True(loaded.HasTranslation);
+
+            // 新建同库 Store 验证磁盘落盘及损坏 JSON 容错。
+            var freshStore = new LyricSelectionStore(kvStore);
+            Assert.Equal("C2", freshStore.Load(trackKey)?.Id);
+            kvStore.SaveValue("lyric_selection", "hash:CORRUPT", "{not-json");
+            Assert.Null(freshStore.Load("hash:CORRUPT"));
 
             selectionStore.Remove(trackKey);
             Assert.Null(selectionStore.Load(trackKey));
+
+            // 6. 验证 LyricSearchDialogViewModel 评分、自动实时预览及清空关键词取消状态。
+            var lyricsService = KugouAvaloniaPlayer.Services.LyricsService.CreateWithRepository(
+                repository,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<KugouAvaloniaPlayer.Services.LyricsService>.Instance,
+                selectionStore);
+            using var dialogVm = new LyricSearchDialogViewModel(
+                new SongItem { Hash = "SONG_HASH", Name = "绣归期", Singer = "玄觞" },
+                lyricsService,
+                candidates[1],
+                _ => { },
+                () => { });
+            dialogVm.StartInitialLoad();
+            await WaitUntilAsync(() => !dialogVm.IsSearching && dialogVm.Candidates.Count == 2);
+            Assert.Equal("C2", dialogVm.SelectedCandidate?.Candidate.Id);
+            Assert.True(dialogVm.SelectedCandidate?.HasScore);
+            Assert.Equal("50 分", dialogVm.SelectedCandidate?.ScoreText);
+
+            await WaitUntilAsync(() => !dialogVm.IsPreviewLoading && dialogVm.PreviewLines.Count == 1);
+            Assert.Equal("第二版歌词", dialogVm.PreviewLines[0].Content);
+            Assert.Equal("00:02", dialogVm.PreviewLines[0].Timestamp);
+
+            dialogVm.ClearSongKeywordCommand.Execute(null);
+            dialogVm.ClearSingerKeywordCommand.Execute(null);
+            await dialogVm.SearchCommand.ExecuteAsync(null);
+            Assert.False(dialogVm.IsSearching);
+            Assert.Empty(dialogVm.Candidates);
+            Assert.Empty(dialogVm.PreviewLines);
         }
         finally
         {
             storage.CloseAllPools();
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, int timeoutMs = 3000)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (!predicate())
+        {
+            if (Environment.TickCount64 > deadline)
+                throw new TimeoutException("Condition was not satisfied before timeout.");
+            await Task.Delay(15);
         }
     }
 
@@ -470,6 +519,7 @@ public sealed class KaMusicCoreTests : IDisposable
     private sealed class MultiCandidateLyricTransport : IKgTransport
     {
         public Dictionary<string, int> DownloadCounts { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string> FallbackLyricKeywords { get; } = new(StringComparer.Ordinal);
         public string? LastLyricSearchMan { get; private set; }
 
         public Task<JsonElement> SendAsync(KgRequest request)
@@ -490,18 +540,18 @@ public sealed class KaMusicCoreTests : IDisposable
                             {
                                 id = "C1", accesskey = "K1", song = "绣归期", singer = "玄觞",
                                 duration = 239000, nickname = "热心用户", product_from = "官方推荐歌词",
-                                contenttype = 1, language = "国语"
+                                score = 60, contenttype = 1, language = "国语"
                             },
                             new
                             {
                                 id = "C1", accesskey = "K1_DUP", song = "绣归期", singer = "玄觞",
-                                duration = 239000, contenttype = 1
+                                duration = 239000, score = 60, contenttype = 1
                             },
                             new
                             {
                                 id = "C2", accesskey = "K2", song = "绣归期", singer = "玄觞",
                                 duration = 239000, nickname = "歌词作者A", product_from = "ugc",
-                                contenttype = 0, transuid = "12345", language = "国语"
+                                score = 50, contenttype = 0, transuid = "12345", language = "国语"
                             }
                         }
                     }));
@@ -518,8 +568,12 @@ public sealed class KaMusicCoreTests : IDisposable
                     }));
                 }
 
+                if (hash == "FALLBACK_FAIL_HASH")
+                    throw new HttpRequestException("simulated transient failure");
+
                 if (hash == "FALLBACK_SONG_HASH")
                 {
+                    FallbackLyricKeywords[hash] = keyword;
                     return Task.FromResult(JsonSerializer.SerializeToElement(new
                     {
                         candidates = new[]
@@ -549,7 +603,14 @@ public sealed class KaMusicCoreTests : IDisposable
                             new
                             {
                                 FileHash = "FALLBACK_SONG_HASH",
-                                SongName = "起风了",
+                                FileName = "买辣椒也用券 - 起风了",
+                                SingerName = "买辣椒也用券",
+                                Duration = 325
+                            },
+                            new
+                            {
+                                FileHash = "FALLBACK_FAIL_HASH",
+                                FileName = "买辣椒也用券 - 起风了 (Live)",
                                 SingerName = "买辣椒也用券",
                                 Duration = 325
                             }

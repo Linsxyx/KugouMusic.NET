@@ -436,11 +436,11 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
-    private void SearchCurrentSongLyrics()
+    private async Task SearchCurrentSongLyricsAsync()
     {
         var song = Player.DisplayedPlayingSong;
         if (song != null)
-            _ = _songInteractionService.SearchLyricsAsync(song);
+            await _songInteractionService.SearchLyricsAsync(song);
     }
 
     [RelayCommand]

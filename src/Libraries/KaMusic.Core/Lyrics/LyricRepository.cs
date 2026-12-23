@@ -70,7 +70,7 @@ public sealed partial class LyricRepository(
         OnlineLyricCandidate candidate,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(candidate.Id) || string.IsNullOrWhiteSpace(candidate.AccessKey))
+        if (!candidate.IsValid)
             return ParsedLyricDocument.Empty;
 
         try
@@ -90,7 +90,7 @@ public sealed partial class LyricRepository(
     }
 
     /// <summary>
-    ///     搜索酷狗全部候选歌词版本（man=yes）。当仅按关键词搜索无结果时，自动尝试规范化格式并通过歌曲搜索聚合候选。
+    ///     搜索酷狗全部候选歌词版本（man=yes）。当仅按关键词搜索无结果时，自动尝试规范化格式并通过歌曲搜索并发聚合候选。
     /// </summary>
     public async Task<IReadOnlyList<OnlineLyricCandidate>> SearchOnlineCandidatesAsync(
         string? hash,
@@ -101,11 +101,14 @@ public sealed partial class LyricRepository(
         cancellationToken.ThrowIfCancellationRequested();
         var results = new List<OnlineLyricCandidate>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
-        var keyword = BuildLyricSearchKeyword(songName, singerName);
+        var queriedHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var keyword = CombineSingerAndSong(songName, singerName, " - ");
 
         if (!string.IsNullOrWhiteSpace(hash))
         {
-            var byHash = await lyricClient.SearchLyricAsync(hash.Trim(), null, keyword, "yes")
+            var trimmedHash = hash.Trim();
+            queriedHashes.Add(trimmedHash);
+            var byHash = await lyricClient.SearchLyricAsync(trimmedHash, null, keyword, "yes")
                 .WaitAsync(cancellationToken);
             AppendCandidates(byHash, results, seenIds);
             if (results.Count > 0)
@@ -127,32 +130,64 @@ public sealed partial class LyricRepository(
             AppendCandidates(byHyphenated, results, seenIds);
         }
 
-        // 部分曲目在无 hash 时纯关键词歌词接口仍返回空，回退歌曲搜索拿 hash 聚合多版本候选。
+        // 部分曲目在无 hash 时纯关键词歌词接口仍返回空，回退歌曲搜索拿 hash 并发聚合多版本候选。
         if (results.Count == 0 && searchClient is not null)
         {
-            var songQuery = BuildSongFallbackQuery(songName, singerName);
+            var songQuery = CombineSingerAndSong(songName, singerName, " ");
             if (!string.IsNullOrWhiteSpace(songQuery))
             {
                 var songs = await searchClient.SearchAsync(songQuery, page: 1, pageSize: 5)
                     .WaitAsync(cancellationToken);
-                var queried = 0;
+                var fallbackTargets = new List<(string Hash, string Keyword)>(MaxFallbackSongs);
                 foreach (var song in songs)
                 {
-                    if (queried >= MaxFallbackSongs || results.Count >= MaxCandidateResults)
+                    if (fallbackTargets.Count >= MaxFallbackSongs)
                         break;
-                    if (string.IsNullOrWhiteSpace(song.Hash))
+                    if (string.IsNullOrWhiteSpace(song.Hash) || !queriedHashes.Add(song.Hash.Trim()))
                         continue;
 
-                    queried++;
-                    var candidateKeyword = BuildLyricSearchKeyword(song.Name, song.Singer);
-                    var songLyrics = await lyricClient.SearchLyricAsync(song.Hash, null, candidateKeyword, "yes")
-                        .WaitAsync(cancellationToken);
-                    AppendCandidates(songLyrics, results, seenIds);
+                    // SongInfo.Name 来自 FileName，常已带 "歌手 - 歌名" 前缀，需先归一化避免拼接重复歌手名。
+                    var normalizedTitle = KaMusic.Core.Contracts.Track.NormalizeDisplayTitle(song.Name, song.Singer);
+                    var candidateKeyword = CombineSingerAndSong(normalizedTitle, song.Singer, " - ");
+                    fallbackTargets.Add((song.Hash.Trim(), candidateKeyword));
+                }
+
+                if (fallbackTargets.Count > 0)
+                {
+                    var tasks = fallbackTargets.Select(target =>
+                        SearchFallbackSongLyricsAsync(target.Hash, target.Keyword, cancellationToken)).ToArray();
+                    var fallbackResponses = await Task.WhenAll(tasks);
+                    foreach (var response in fallbackResponses)
+                    {
+                        if (response is { } json)
+                            AppendCandidates(json, results, seenIds);
+                    }
                 }
             }
         }
 
         return results;
+    }
+
+    private async Task<JsonElement?> SearchFallbackSongLyricsAsync(
+        string songHash,
+        string keyword,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await lyricClient.SearchLyricAsync(songHash, null, keyword, "yes")
+                .WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "回退歌曲歌词搜索失败: {Hash}", songHash);
+            return null;
+        }
     }
 
     public async Task<DownloadedOnlineLyric?> DownloadOnlineAsync(string hash, string name)
@@ -168,7 +203,7 @@ public sealed partial class LyricRepository(
         OnlineLyricCandidate candidate,
         CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(candidate.Id) || string.IsNullOrWhiteSpace(candidate.AccessKey))
+        if (!candidate.IsValid)
             return null;
 
         var requestFormat = NormalizeRequestFormat(candidate.RequestFormat);
@@ -191,19 +226,17 @@ public sealed partial class LyricRepository(
         var requestFormat = NormalizeRequestFormat(candidate.RequestFormat);
         // 缓存键与下载前可确定的请求格式绑定，避免同一候选二次加载时重复请求下载接口。
         var cacheExt = NormalizeLyricExtension(requestFormat);
-        if (_cache.TryLoadOnline(candidate.Id, candidate.AccessKey, cacheExt, out var cachedLines))
+        var cachedLines = await Task.Run(
+            () => _cache.TryLoadOnline(candidate.Id, candidate.AccessKey, cacheExt, out var hit) ? hit : null,
+            cancellationToken);
+        if (cachedLines is not null)
             return new ParsedLyricDocument(cachedLines);
 
-        var lyricResult = await lyricClient.GetLyricAsync(candidate.Id, candidate.AccessKey, requestFormat)
-            .WaitAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(lyricResult.DecodedContent))
+        var downloaded = await DownloadOnlineCandidateAsync(candidate, cancellationToken);
+        if (downloaded is null)
             return ParsedLyricDocument.Empty;
 
-        var resolvedExt = ResolveOnlineLyricExtension(
-            cacheExt,
-            lyricResult.RawJson,
-            lyricResult.DecodedContent);
-        var lines = LyricParserRegistry.Parse(lyricResult.DecodedContent, resolvedExt);
+        var lines = LyricParserRegistry.Parse(downloaded.Content, downloaded.Extension);
         _cache.SaveOnline(candidate.Id, candidate.AccessKey, cacheExt, lines);
         return new ParsedLyricDocument(lines);
     }
@@ -417,12 +450,18 @@ public sealed partial class LyricRepository(
         return normalized.StartsWith(".", StringComparison.Ordinal) ? normalized : "." + normalized;
     }
 
+    private static bool TryGetCandidatesArray(JsonElement searchJson, out JsonElement candidatesElem)
+    {
+        candidatesElem = default;
+        return searchJson.ValueKind == JsonValueKind.Object &&
+               searchJson.TryGetProperty("candidates", out candidatesElem) &&
+               candidatesElem.ValueKind == JsonValueKind.Array;
+    }
+
     private static bool TrySelectBestCandidate(JsonElement searchJson, out OnlineLyricCandidate candidate)
     {
         candidate = null!;
-        if (searchJson.ValueKind != JsonValueKind.Object ||
-            !searchJson.TryGetProperty("candidates", out var candidatesElem) ||
-            candidatesElem.ValueKind != JsonValueKind.Array)
+        if (!TryGetCandidatesArray(searchJson, out var candidatesElem))
             return false;
 
         foreach (var item in candidatesElem.EnumerateArray())
@@ -439,9 +478,7 @@ public sealed partial class LyricRepository(
         List<OnlineLyricCandidate> target,
         HashSet<string> seenIds)
     {
-        if (searchJson.ValueKind != JsonValueKind.Object ||
-            !searchJson.TryGetProperty("candidates", out var candidatesElem) ||
-            candidatesElem.ValueKind != JsonValueKind.Array)
+        if (!TryGetCandidatesArray(searchJson, out var candidatesElem))
             return;
 
         foreach (var item in candidatesElem.EnumerateArray())
@@ -495,7 +532,7 @@ public sealed partial class LyricRepository(
         return string.IsNullOrWhiteSpace(normalized) ? "krc" : normalized;
     }
 
-    private static string BuildLyricSearchKeyword(string? songName, string? singerName)
+    private static string CombineSingerAndSong(string? songName, string? singerName, string separator)
     {
         var song = songName?.Trim() ?? string.Empty;
         var singer = singerName?.Trim() ?? string.Empty;
@@ -503,7 +540,7 @@ public sealed partial class LyricRepository(
             return singer;
         if (string.IsNullOrEmpty(singer))
             return song;
-        return $"{singer} - {song}";
+        return $"{singer}{separator}{song}";
     }
 
     private static bool TryBuildHyphenatedKeyword(string? songName, string? singerName, out string hyphenated)
@@ -522,17 +559,6 @@ public sealed partial class LyricRepository(
 
         hyphenated = $"{parts[0]} - {string.Join(' ', parts[1..])}";
         return true;
-    }
-
-    private static string BuildSongFallbackQuery(string? songName, string? singerName)
-    {
-        var song = songName?.Trim() ?? string.Empty;
-        var singer = singerName?.Trim() ?? string.Empty;
-        if (string.IsNullOrEmpty(song))
-            return singer;
-        if (string.IsNullOrEmpty(singer))
-            return song;
-        return $"{singer} {song}";
     }
 
     private static string? GetOptionalString(JsonElement obj, string propertyName)

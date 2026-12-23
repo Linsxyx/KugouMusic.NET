@@ -108,18 +108,49 @@ public sealed class MobileMatchService(IKugouDialogManager dialogs, LyricsServic
         OnlineLyricCandidate? currentSelection)
     {
         var candidates = await lyricsService.SearchOnlineCandidatesAsync(song.Hash, song.DisplayTitle, song.Singer);
-        if (candidates.Count == 0)
+        var options = new List<MobileLyricOption>(candidates.Count + 1);
+        if (currentSelection is not null)
+            options.Add(new MobileLyricOption("恢复默认歌词", LyricSearchSelectionAction.ResetToDefault, null));
+
+        foreach (var candidate in candidates)
+        {
+            var title = string.IsNullOrWhiteSpace(candidate.Song) ? "未命名歌词" : candidate.Song;
+            var singer = string.IsNullOrWhiteSpace(candidate.Singer) ? "未知歌手" : candidate.Singer;
+            var score = candidate.Score > 0 ? $" · {candidate.Score}分" : string.Empty;
+            var currentTag = currentSelection is not null &&
+                             string.Equals(candidate.Id, currentSelection.Id, StringComparison.Ordinal)
+                ? " [当前]"
+                : string.Empty;
+            options.Add(new MobileLyricOption(
+                $"{title} - {singer} [{candidate.FormatLabel}{score}]{currentTag}",
+                LyricSearchSelectionAction.Apply,
+                candidate));
+        }
+
+        if (options.Count == 0)
+        {
+            dialogs.CreateDialog()
+                .WithTitle("搜索歌词")
+                .WithContent("未找到该歌曲的候选歌词版本。")
+                .WithActionButton("知道了", _ => { }, true, "primary")
+                .TryShow();
             return null;
+        }
 
         var selected = await MobilePrompt.Choose(
             dialogs,
             $"切换歌词 - {song.DisplayTitle}",
-            candidates,
-            c => $"{c.Song} - {c.Singer} [{c.FormatLabel}]");
+            options,
+            item => item.Label);
         return selected is null
             ? null
-            : new LyricSearchSelectionResult(LyricSearchSelectionAction.Apply, selected);
+            : new LyricSearchSelectionResult(selected.Action, selected.Candidate);
     }
+
+    private sealed record MobileLyricOption(
+        string Label,
+        LyricSearchSelectionAction Action,
+        OnlineLyricCandidate? Candidate);
 }
 
 public sealed class MobileLibrarySearchService(IKugouDialogManager dialogs, ILocalMusicLibraryService library)

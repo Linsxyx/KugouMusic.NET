@@ -86,9 +86,9 @@ public sealed class KaMusicRuntime : IDisposable
         LyricParseCache = ReferenceEquals(Storage, CoreStorageContext.Default)
             ? LyricParseCache.Default
             : new LyricParseCache(Storage);
-        LyricSelections = ReferenceEquals(Storage, CoreStorageContext.Default)
-            ? LyricSelectionStore.Default
-            : new LyricSelectionStore(KvStore, loggerFactory.CreateLogger<LyricSelectionStore>());
+        LyricSelections = new LyricSelectionStore(
+            KvStore,
+            loggerFactory.CreateLogger<LyricSelectionStore>());
         Lyrics = new LyricRepository(
             KuGou.Lyric,
             LyricParseCache,

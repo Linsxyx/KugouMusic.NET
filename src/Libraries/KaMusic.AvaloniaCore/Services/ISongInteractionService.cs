@@ -184,14 +184,14 @@ public sealed class SongInteractionService(
     {
         try
         {
-            var currentSelection = lyricsService.GetSavedSelection(song);
+            var currentSelection = await lyricsService.GetSavedSelectionAsync(song);
             var result = await lyricSearchDialogService.SearchAndSelectAsync(song, currentSelection);
             if (result is null)
                 return;
 
             if (result.Action == LyricSearchSelectionAction.ResetToDefault)
             {
-                lyricsService.ClearSelection(song);
+                await lyricsService.ClearSelectionAsync(song);
                 song.TemporaryLyricHash = "";
                 song.TemporaryLyricName = "";
                 await playbackCommands.ReloadLyricsAsync(song);
@@ -202,7 +202,15 @@ public sealed class SongInteractionService(
             if (result.Candidate is not { } candidate)
                 return;
 
-            lyricsService.SaveSelection(song, candidate);
+            // 保存前确认该候选确实可下载并解析出有效歌词（复用解析缓存，避免写入失效版本）。
+            var document = await lyricsService.PreviewOnlineCandidateAsync(candidate);
+            if (document.IsEmpty)
+            {
+                ShowToast(NotificationType.Warning, "切换失败", "所选歌词版本内容为空或已失效，请尝试其他版本");
+                return;
+            }
+
+            await lyricsService.SaveSelectionAsync(song, candidate);
             song.TemporaryLyricHash = "";
             song.TemporaryLyricName = "";
             await playbackCommands.ReloadLyricsAsync(song);

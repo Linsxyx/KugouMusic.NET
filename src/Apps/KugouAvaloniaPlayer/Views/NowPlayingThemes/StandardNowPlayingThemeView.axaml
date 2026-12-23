@@ -190,6 +190,34 @@
             <Setter Property="IsEnabled" Value="False" />
             <Setter Property="RenderTransform" Value="translateY(14px)" />
         </Style>
+
+        <Style Selector="Button.NowPlayingActionPillBtn">
+            <Setter Property="Padding" Value="16,7" />
+            <Setter Property="CornerRadius" Value="18" />
+            <Setter Property="Background" Value="#24FFFFFF" />
+            <Setter Property="BorderBrush" Value="#38FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="#F0FFFFFF" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+            <Setter Property="RenderTransform" Value="scale(1)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.14" Easing="CubicEaseOut" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.NowPlayingActionPillBtn /template/ Border#PART_StateLayer">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Button.NowPlayingActionPillBtn:pointerover">
+            <Setter Property="Background" Value="#36FFFFFF" />
+            <Setter Property="RenderTransform" Value="scale(1.03)" />
+        </Style>
+        <Style Selector="Button.NowPlayingActionPillBtn:pressed">
+            <Setter Property="Background" Value="#46FFFFFF" />
+            <Setter Property="RenderTransform" Value="scale(0.97)" />
+        </Style>
     </UserControl.Styles>
 
     <ThemeVariantScope RequestedThemeVariant="Dark">
@@ -564,13 +592,8 @@
                                HorizontalAlignment="Center" />
                     <Button Command="{Binding SearchCurrentSongLyricsCommand}"
                             IsVisible="{Binding HasDisplayedSong}"
-                            HorizontalAlignment="Center"
-                            Padding="16,7"
-                            CornerRadius="18"
-                            Background="#24FFFFFF"
-                            BorderBrush="#38FFFFFF"
-                            BorderThickness="1"
-                            Cursor="Hand">
+                            Classes="NowPlayingActionPillBtn"
+                            HorizontalAlignment="Center">
                         <StackPanel Orientation="Horizontal"
                                     Spacing="6"
                                     VerticalAlignment="Center">
@@ -580,8 +603,7 @@
                                       Foreground="#E6FFFFFF"
                                       VerticalAlignment="Center" />
                             <TextBlock Text="搜索歌词"
-                                       FontSize="12.5"
-                                       Foreground="#F0FFFFFF"
+                                       FontSize="{StaticResource VelaTextXs}"
                                        VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
