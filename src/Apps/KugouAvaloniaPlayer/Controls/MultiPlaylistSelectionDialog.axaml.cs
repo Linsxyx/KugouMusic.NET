@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using KugouAvaloniaPlayer.ViewModels;
@@ -42,48 +41,35 @@ public partial class MultiPlaylistSelectionDialog : UserControl
             return;
 
         if (_subscribedViewModel is not null)
-            _subscribedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _subscribedViewModel.SelectionSyncRequested -= OnSelectionSyncRequested;
 
         _subscribedViewModel = viewModel;
 
         if (_subscribedViewModel is not null)
-            _subscribedViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            _subscribedViewModel.SelectionSyncRequested += OnSelectionSyncRequested;
     }
 
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void OnSelectionSyncRequested()
     {
         if (_isSyncingSelection)
             return;
 
-        if (e.PropertyName is nameof(MultiPlaylistSelectionDialogViewModel.SelectedCount)
-            or nameof(MultiPlaylistSelectionDialogViewModel.HasFilteredPlaylists))
-        {
-            SyncListSelectionFromViewModel();
-        }
+        SyncListSelectionFromViewModel();
     }
 
     private void OnPlaylistSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_isSyncingSelection || DataContext is not MultiPlaylistSelectionDialogViewModel viewModel)
+        if (_isSyncingSelection ||
+            DataContext is not MultiPlaylistSelectionDialogViewModel viewModel ||
+            viewModel.IsUpdatingFilter)
+        {
             return;
+        }
 
         _isSyncingSelection = true;
         try
         {
-            foreach (var item in e.AddedItems)
-            {
-                if (item is PlaylistDialogPlaylistItemViewModel playlist)
-                    playlist.IsSelected = true;
-            }
-
-            foreach (var item in e.RemovedItems)
-            {
-                if (item is PlaylistDialogPlaylistItemViewModel playlist &&
-                    viewModel.FilteredPlaylists.Contains(playlist))
-                {
-                    playlist.IsSelected = false;
-                }
-            }
+            viewModel.ApplySelectionChanges(e.AddedItems, e.RemovedItems);
         }
         finally
         {
@@ -103,11 +89,24 @@ public partial class MultiPlaylistSelectionDialog : UserControl
             try
             {
                 PlaylistListBox.Selection.Clear();
-                for (var i = 0; i < viewModel.FilteredPlaylists.Count; i++)
+                var count = viewModel.FilteredPlaylists.Count;
+                var rangeStart = -1;
+                for (var i = 0; i < count; i++)
                 {
                     if (viewModel.FilteredPlaylists[i].IsSelected)
-                        PlaylistListBox.Selection.Select(i);
+                    {
+                        if (rangeStart < 0)
+                            rangeStart = i;
+                    }
+                    else if (rangeStart >= 0)
+                    {
+                        PlaylistListBox.Selection.SelectRange(rangeStart, i - 1);
+                        rangeStart = -1;
+                    }
                 }
+
+                if (rangeStart >= 0)
+                    PlaylistListBox.Selection.SelectRange(rangeStart, count - 1);
             }
             finally
             {

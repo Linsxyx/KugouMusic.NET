@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using KugouAvaloniaPlayer.ViewModels;
@@ -42,48 +41,35 @@ public partial class SongBatchActionDialog : UserControl
             return;
 
         if (_subscribedViewModel is not null)
-            _subscribedViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+            _subscribedViewModel.SelectionSyncRequested -= OnSelectionSyncRequested;
 
         _subscribedViewModel = viewModel;
 
         if (_subscribedViewModel is not null)
-            _subscribedViewModel.PropertyChanged += OnViewModelPropertyChanged;
+            _subscribedViewModel.SelectionSyncRequested += OnSelectionSyncRequested;
     }
 
-    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void OnSelectionSyncRequested()
     {
         if (_isSyncingSelection)
             return;
 
-        if (e.PropertyName is nameof(SongBatchActionDialogViewModel.SelectedCount)
-            or nameof(SongBatchActionDialogViewModel.HasFilteredSongs))
-        {
-            SyncListSelectionFromViewModel();
-        }
+        SyncListSelectionFromViewModel();
     }
 
     private void OnSongSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        if (_isSyncingSelection || DataContext is not SongBatchActionDialogViewModel viewModel)
+        if (_isSyncingSelection ||
+            DataContext is not SongBatchActionDialogViewModel viewModel ||
+            viewModel.IsUpdatingFilter)
+        {
             return;
+        }
 
         _isSyncingSelection = true;
         try
         {
-            foreach (var item in e.AddedItems)
-            {
-                if (item is SelectableSongItemViewModel song)
-                    song.IsSelected = true;
-            }
-
-            foreach (var item in e.RemovedItems)
-            {
-                if (item is SelectableSongItemViewModel song &&
-                    viewModel.FilteredSongs.Contains(song))
-                {
-                    song.IsSelected = false;
-                }
-            }
+            viewModel.ApplySelectionChanges(e.AddedItems, e.RemovedItems);
         }
         finally
         {
@@ -103,11 +89,24 @@ public partial class SongBatchActionDialog : UserControl
             try
             {
                 SongListBox.Selection.Clear();
-                for (var i = 0; i < viewModel.FilteredSongs.Count; i++)
+                var count = viewModel.FilteredSongs.Count;
+                var rangeStart = -1;
+                for (var i = 0; i < count; i++)
                 {
                     if (viewModel.FilteredSongs[i].IsSelected)
-                        SongListBox.Selection.Select(i);
+                    {
+                        if (rangeStart < 0)
+                            rangeStart = i;
+                    }
+                    else if (rangeStart >= 0)
+                    {
+                        SongListBox.Selection.SelectRange(rangeStart, i - 1);
+                        rangeStart = -1;
+                    }
                 }
+
+                if (rangeStart >= 0)
+                    SongListBox.Selection.SelectRange(rangeStart, count - 1);
             }
             finally
             {

@@ -74,6 +74,7 @@
                      assist:VelaListAssist.ShowSelectionIndicator="True"
                      assist:VelaListAssist.ShowCheckmarks="False"
                      SelectionMode="Multiple,Toggle"
+                     AutoScrollToSelectedItem="False"
                      ItemsSource="{Binding FilteredSongs}"
                      MaxHeight="440"
                      SelectionChanged="OnSongSelectionChanged">

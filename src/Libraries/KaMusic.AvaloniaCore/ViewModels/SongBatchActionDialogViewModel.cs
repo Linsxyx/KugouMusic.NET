@@ -1,28 +1,33 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Threading.Tasks;
-using ZLinq;
+using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using ZLinq;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class SongBatchActionDialogViewModel : ObservableObject
 {
     private readonly List<SelectableSongItemViewModel> _allSongs;
+    private readonly HashSet<SelectableSongItemViewModel> _filteredSongSet;
     private readonly Func<IReadOnlyList<SongItem>, Task> _addToQueueAction;
     private readonly Func<IReadOnlyList<SongItem>, Task> _addToPlaylistAction;
     private readonly Action _cancelAction;
     private readonly Func<IReadOnlyList<SongItem>, Task> _playSelectedAction;
+    private int _selectedCount;
+    private bool _isBatchUpdatingSelection;
 
     [ObservableProperty]
     public partial string? FilterText { get; set; }
 
     [ObservableProperty]
     public partial bool IsSubmitting { get; set; }
+
+    public event Action? SelectionSyncRequested;
 
     public SongBatchActionDialogViewModel(
         IEnumerable<SongItem> songs,
@@ -40,25 +45,30 @@ public partial class SongBatchActionDialogViewModel : ObservableObject
         _allSongs = songs.AsValueEnumerable()
             .Select(song => new SelectableSongItemViewModel(song))
             .ToList();
+        _filteredSongSet = new HashSet<SelectableSongItemViewModel>(_allSongs.Count, ReferenceEqualityComparer.Instance);
 
-        foreach (var song in _allSongs)
+        for (var i = 0; i < _allSongs.Count; i++)
         {
+            var song = _allSongs[i];
             song.PropertyChanged += OnSongPropertyChanged;
-            FilteredSongs.Add(song);
+            _filteredSongSet.Add(song);
         }
 
-        FilteredSongs.CollectionChanged += OnFilteredSongsCollectionChanged;
+        if (_allSongs.Count > 0)
+            FilteredSongs.AddRange(_allSongs);
+
         RefreshSelectionState();
     }
 
-    public ObservableCollection<SelectableSongItemViewModel> FilteredSongs { get; } = new();
+    public AvaloniaList<SelectableSongItemViewModel> FilteredSongs { get; } = new();
 
     public bool AllowAddToPlaylist { get; }
+    public bool IsUpdatingFilter { get; private set; }
     public int TotalSongCount => _allSongs.Count;
     public bool HasSongs => _allSongs.Count > 0;
     public bool HasFilteredSongs => FilteredSongs.Count > 0;
-    public int SelectedCount => _allSongs.AsValueEnumerable().Count(song => song.IsSelected);
-    public bool CanExecuteBatchActions => SelectedCount > 0 && !IsSubmitting;
+    public int SelectedCount => _selectedCount;
+    public bool CanExecuteBatchActions => _selectedCount > 0 && !IsSubmitting;
 
     partial void OnFilterTextChanged(string? value)
     {
@@ -67,7 +77,7 @@ public partial class SongBatchActionDialogViewModel : ObservableObject
 
     partial void OnIsSubmittingChanged(bool value)
     {
-        RefreshSelectionState();
+        RefreshBatchActionState();
     }
 
     [RelayCommand]
@@ -82,21 +92,103 @@ public partial class SongBatchActionDialogViewModel : ObservableObject
     [RelayCommand]
     private void SelectAllFiltered()
     {
-        if (IsSubmitting)
+        if (IsSubmitting || FilteredSongs.Count == 0)
             return;
 
-        foreach (var song in FilteredSongs)
-            song.IsSelected = true;
+        var changed = false;
+        _isBatchUpdatingSelection = true;
+        try
+        {
+            for (var i = 0; i < FilteredSongs.Count; i++)
+            {
+                var song = FilteredSongs[i];
+                if (!song.IsSelected)
+                {
+                    song.IsSelected = true;
+                    changed = true;
+                }
+            }
+        }
+        finally
+        {
+            _isBatchUpdatingSelection = false;
+        }
+
+        if (changed)
+        {
+            RefreshSelectionState();
+            SelectionSyncRequested?.Invoke();
+        }
     }
 
     [RelayCommand]
     private void ClearSelection()
     {
-        if (IsSubmitting)
+        if (IsSubmitting || _selectedCount == 0)
             return;
 
-        foreach (var song in _allSongs)
-            song.IsSelected = false;
+        var changed = false;
+        _isBatchUpdatingSelection = true;
+        try
+        {
+            for (var i = 0; i < _allSongs.Count; i++)
+            {
+                var song = _allSongs[i];
+                if (song.IsSelected)
+                {
+                    song.IsSelected = false;
+                    changed = true;
+                }
+            }
+        }
+        finally
+        {
+            _isBatchUpdatingSelection = false;
+        }
+
+        if (changed)
+        {
+            RefreshSelectionState();
+            SelectionSyncRequested?.Invoke();
+        }
+    }
+
+    public void ApplySelectionChanges(IList addedItems, IList removedItems)
+    {
+        if (IsUpdatingFilter)
+            return;
+
+        var changed = false;
+        _isBatchUpdatingSelection = true;
+        try
+        {
+            for (var i = 0; i < addedItems.Count; i++)
+            {
+                if (addedItems[i] is SelectableSongItemViewModel song && !song.IsSelected)
+                {
+                    song.IsSelected = true;
+                    changed = true;
+                }
+            }
+
+            for (var i = 0; i < removedItems.Count; i++)
+            {
+                if (removedItems[i] is SelectableSongItemViewModel song &&
+                    song.IsSelected &&
+                    _filteredSongSet.Contains(song))
+                {
+                    song.IsSelected = false;
+                    changed = true;
+                }
+            }
+        }
+        finally
+        {
+            _isBatchUpdatingSelection = false;
+        }
+
+        if (changed)
+            RefreshSelectionState();
     }
 
     [RelayCommand]
@@ -145,46 +237,95 @@ public partial class SongBatchActionDialogViewModel : ObservableObject
 
     private List<SongItem> GetSelectedSongs()
     {
-        return _allSongs.AsValueEnumerable()
-            .Where(song => song.IsSelected)
-            .Select(song => song.Song)
-            .ToList();
+        if (_selectedCount == 0)
+            return [];
+
+        var result = new List<SongItem>(_selectedCount);
+        for (var i = 0; i < _allSongs.Count; i++)
+        {
+            var song = _allSongs[i];
+            if (song.IsSelected)
+                result.Add(song.Song);
+        }
+
+        return result;
     }
 
     private void ApplyFilter(string? filter)
     {
         var keyword = filter?.Trim();
-        IEnumerable<SelectableSongItemViewModel> source = _allSongs;
+        List<SelectableSongItemViewModel> matches;
 
-        if (!string.IsNullOrWhiteSpace(keyword))
+        if (string.IsNullOrWhiteSpace(keyword))
         {
-            source = source.AsValueEnumerable().Where(song =>
-                song.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-                song.Singer.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-                song.AlbumName.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToArray();
+            matches = _allSongs;
+        }
+        else
+        {
+            matches = new List<SelectableSongItemViewModel>();
+            for (var i = 0; i < _allSongs.Count; i++)
+            {
+                var song = _allSongs[i];
+                if (song.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                    song.Singer.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
+                    song.AlbumName.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                {
+                    matches.Add(song);
+                }
+            }
         }
 
-        FilteredSongs.Clear();
-        foreach (var song in source)
-            FilteredSongs.Add(song);
+        var hadFilteredSongs = HasFilteredSongs;
+        IsUpdatingFilter = true;
+        try
+        {
+            _filteredSongSet.Clear();
+            if (matches.Count > 0)
+            {
+                _filteredSongSet.EnsureCapacity(matches.Count);
+                for (var i = 0; i < matches.Count; i++)
+                    _filteredSongSet.Add(matches[i]);
+            }
 
-        OnPropertyChanged(nameof(HasFilteredSongs));
+            if (FilteredSongs.Count > 0)
+                FilteredSongs.Clear();
+
+            if (matches.Count > 0)
+                FilteredSongs.AddRange(matches);
+        }
+        finally
+        {
+            IsUpdatingFilter = false;
+        }
+
+        if (hadFilteredSongs != HasFilteredSongs)
+            OnPropertyChanged(nameof(HasFilteredSongs));
+
+        SelectionSyncRequested?.Invoke();
     }
 
     private void OnSongPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(SelectableSongItemViewModel.IsSelected))
-            RefreshSelectionState();
-    }
+        if (e.PropertyName != nameof(SelectableSongItemViewModel.IsSelected) ||
+            sender is not SelectableSongItemViewModel song)
+            return;
 
-    private void OnFilteredSongsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        OnPropertyChanged(nameof(HasFilteredSongs));
+        _selectedCount += song.IsSelected ? 1 : -1;
+        if (!_isBatchUpdatingSelection)
+        {
+            RefreshSelectionState();
+            SelectionSyncRequested?.Invoke();
+        }
     }
 
     private void RefreshSelectionState()
     {
         OnPropertyChanged(nameof(SelectedCount));
+        RefreshBatchActionState();
+    }
+
+    private void RefreshBatchActionState()
+    {
         OnPropertyChanged(nameof(CanExecuteBatchActions));
         AddToQueueCommand.NotifyCanExecuteChanged();
         AddToPlaylistCommand.NotifyCanExecuteChanged();

@@ -82,6 +82,7 @@
                      assist:VelaListAssist.ShowSelectionIndicator="True"
                      assist:VelaListAssist.ShowCheckmarks="False"
                      SelectionMode="Multiple,Toggle"
+                     AutoScrollToSelectedItem="False"
                      MaxHeight="360"
                      ItemsSource="{Binding FilteredPlaylists}"
                      SelectionChanged="OnPlaylistSelectionChanged">
