@@ -2,6 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using KaMusic.Core.Library;
 using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
 using KaMusic.Core.Playback;
@@ -99,6 +100,11 @@ public partial class PlayerViewModel
         }
     }
 
+    private static bool IsLocalLyricTrack(SongItem song) =>
+        !string.IsNullOrWhiteSpace(song.LocalFilePath) &&
+        !string.Equals(song.LocalSourceType, LocalMusicLibraryService.SourceTypeJellyfin, StringComparison.OrdinalIgnoreCase) &&
+        !song.LocalFilePath.StartsWith("jellyfin://", StringComparison.OrdinalIgnoreCase);
+
     public Task ReloadLyricsAsync(SongItem song)
     {
         if (CurrentPlayingSong is null || CurrentPlayingSong != song)
@@ -106,7 +112,7 @@ public partial class PlayerViewModel
 
         CurrentPlayingSong.TemporaryLyricHash = song.TemporaryLyricHash;
         CurrentPlayingSong.TemporaryLyricName = song.TemporaryLyricName;
-        StartLyricsLoad(CurrentPlayingSong, !string.IsNullOrWhiteSpace(CurrentPlayingSong.LocalFilePath));
+        StartLyricsLoad(CurrentPlayingSong, IsLocalLyricTrack(CurrentPlayingSong));
         return Task.CompletedTask;
     }
 

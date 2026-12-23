@@ -87,6 +87,49 @@ public sealed class DeferredPageLoadTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task RestoringTheQueueLoadsLyricsForTheRestoredSong()
+    {
+        var player = _app.EnsureRootInitialized().ShellViewModel.Player;
+        var cache = new PlaybackQueueCacheService(NullLogger<PlaybackQueueCacheService>.Instance);
+        var tempDir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var audioFile = Path.Combine(tempDir.FullName, "restored.mp3");
+            var lyricFile = Path.Combine(tempDir.FullName, "restored.lrc");
+            File.WriteAllText(audioFile, "stub");
+            File.WriteAllText(lyricFile, "[00:00.00]启动恢复的首句歌词\n[00:05.00]第二句歌词");
+
+            var restoredSong = new SongItem
+            {
+                Name = "恢复曲目",
+                Singer = "测试歌手",
+                LocalFilePath = audioFile
+            };
+            cache.Save([restoredSong], restoredSong);
+
+            await player.RestoreCachedPlaybackQueueAsync();
+
+            var deadline = Environment.TickCount64 + 3000;
+            while (player.LyricLines.Count == 0 && Environment.TickCount64 < deadline)
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(15);
+            }
+
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, player.LyricLines.Count);
+            Assert.Equal("启动恢复的首句歌词", player.LyricLines[0].Content);
+            Assert.Equal("启动恢复的首句歌词", player.RenderLyricLines[0].Text);
+            Assert.Equal("启动恢复的首句歌词", player.CurrentLyricLine?.Content);
+        }
+        finally
+        {
+            cache.Save([], null);
+            try { tempDir.Delete(true); } catch { }
+        }
+    }
+
+    [AvaloniaFact]
     public async Task DirectRankCardsDoNotActivateTheFullChartList()
     {
         var shell = _app.EnsureRootInitialized().ShellViewModel;
