@@ -109,7 +109,7 @@ npx @linsxyx/kamusic
 
 Releases 同步附带由桌面端 Avalonia 改造而来的实验性移动端构建：
 
-- Android 64 位（`arm64-v8a`）：`KaMusic-android-arm64-v8a.apk`（支持应用内检查 GitHub Releases 更新并下载安装）
+- Android 64 位（`arm64-v8a`）：`KaMusic-android-arm64-v8a.apk`（支持应用内检查 Cloudflare R2 + GitHub Releases 双更新源并下载安装）
 - Android 32 位（`armeabi-v7a`）：`KaMusic-android-armeabi-v7a.apk`
 - iOS ARM64：`KaMusic-ios-arm64-unsigned.ipa`（无签名 IPA，需使用签名工具自行签名安装，详情见 [src/Apps/KaMusic.iOS/README.md](src/Apps/KaMusic.iOS/README.md)）
 

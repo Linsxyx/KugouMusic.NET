@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Media;
@@ -13,6 +15,10 @@ public sealed partial class MobileAppUpdateService(
     IHttpClientFactory clients, IMobilePlatformServices platform, IKugouDialogManager dialogs, IKugouToastManager toasts)
     : ObservableObject, IAppUpdateService
 {
+    private const int CloudflareR2Priority = 1;
+    private const int GitHubPriority = 0;
+    private static readonly TimeSpan SecondarySourceGracePeriod = TimeSpan.FromSeconds(4);
+
     private readonly SemaphoreSlim _operation = new(1, 1);
     private string _releaseUrl = MobileRelease.ReleasesUrl;
 
@@ -56,17 +62,16 @@ public sealed partial class MobileAppUpdateService(
                 UpdateMessage = "正在检查更新…";
             }
 
-            MobileRelease? release;
+            IReadOnlyList<MobileUpdateSource> candidates;
             try
             {
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 using var client = clients.CreateClient(nameof(MobileAppUpdateService));
-                using var feed = await GitHubReleaseService.GetReleaseFeedAsync(client, platform.AppVersion, 15, timeout.Token);
-                release = MobileRelease.FindUpdate(feed.RootElement, current, platform.SupportedAbis);
+                candidates = await CheckAllSourcesAsync(client, current, timeout.Token);
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "检查 GitHub Releases 失败");
+                Log.Warning(ex, "检查所有移动端更新源失败");
                 return silent
                     ? new(UpdateCheckState.Failed, "检查更新失败，请稍后重试或在浏览器中查看。")
                     : Report(UpdateCheckState.Failed, "检查更新失败，请稍后重试或在浏览器中查看。", showNoUpdateToast);
@@ -77,19 +82,20 @@ public sealed partial class MobileAppUpdateService(
                     IsCheckingUpdate = false;
             }
 
-            if (release is null)
+            if (candidates.Count == 0)
                 return silent
                     ? new(UpdateCheckState.Current, "暂无适用于此设备的 Android 更新。")
                     : Report(UpdateCheckState.Current, "暂无适用于此设备的 Android 更新。", showNoUpdateToast);
 
+            var primary = candidates[0].Release;
             CanOpenRelease = false;
-            _releaseUrl = release.HtmlUrl;
-            UpdateMessage = $"发现新版本 {release.TagName}";
-            var choice = await PromptAsync(current, release);
+            _releaseUrl = primary.HtmlUrl;
+            UpdateMessage = $"发现新版本 {primary.TagName}";
+            var choice = await PromptAsync(current, primary);
             if (choice == UpdateAction.Browser)
                 await OpenReleaseAsync();
             else if (choice == UpdateAction.Install)
-                return await DownloadAndInstallAsync(release.Asset);
+                return await DownloadAndInstallAsync(candidates);
             return new(UpdateCheckState.Available, UpdateMessage);
         }
         finally
@@ -98,7 +104,117 @@ public sealed partial class MobileAppUpdateService(
         }
     }
 
+    private async Task<IReadOnlyList<MobileUpdateSource>> CheckAllSourcesAsync(
+        HttpClient client, SemVersion current, CancellationToken cancellationToken)
+    {
+        using var githubCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+        var r2Task = CheckSourceAsync(
+            "Cloudflare R2",
+            CloudflareR2Priority,
+            ct => GetMirrorReleaseFeedAsync(client, platform.AppVersion, ct),
+            current,
+            cancellationToken);
+        var githubTask = CheckSourceAsync(
+            "GitHub",
+            GitHubPriority,
+            ct => GitHubReleaseService.GetReleaseFeedAsync(client, platform.AppVersion, 15, ct),
+            current,
+            githubCts.Token);
+
+        // If Cloudflare R2 succeeds first, avoid blocking for the full 20s timeout when GitHub is blackholed.
+        var firstFinished = await Task.WhenAny(r2Task, githubTask).ConfigureAwait(false);
+        if (firstFinished == r2Task && (await r2Task.ConfigureAwait(false)).Succeeded && !githubTask.IsCompleted)
+            githubCts.CancelAfter(SecondarySourceGracePeriod);
+
+        var results = await Task.WhenAll(r2Task, githubTask).ConfigureAwait(false);
+        var succeededCount = 0;
+        var available = new List<MobileUpdateSource>(results.Length);
+        Exception? lastError = null;
+
+        foreach (var result in results)
+        {
+            if (result.Succeeded)
+            {
+                succeededCount++;
+                if (result.Source is not null)
+                    available.Add(result.Source);
+            }
+            else if (result.Error is not null)
+            {
+                lastError = result.Error;
+            }
+        }
+
+        if (succeededCount == 0)
+            throw lastError ?? new InvalidOperationException("所有移动端更新源均不可达。");
+
+        return SelectBestVersionSources(available);
+    }
+
+    private async Task<SourceCheckResult> CheckSourceAsync(
+        string sourceName,
+        int priority,
+        Func<CancellationToken, Task<JsonDocument>> fetchFeed,
+        SemVersion current,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var feed = await fetchFeed(cancellationToken).ConfigureAwait(false);
+            var release = MobileRelease.FindUpdate(feed.RootElement, current, platform.SupportedAbis);
+            return new SourceCheckResult(
+                Succeeded: true,
+                Source: release is null ? null : new MobileUpdateSource(sourceName, release, priority),
+                Error: null);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "检查 {SourceName} 移动端更新源失败", sourceName);
+            return new SourceCheckResult(Succeeded: false, Source: null, Error: ex);
+        }
+    }
+
+    private static IReadOnlyList<MobileUpdateSource> SelectBestVersionSources(List<MobileUpdateSource> sources)
+    {
+        if (sources.Count == 0)
+            return [];
+
+        sources.Sort((a, b) =>
+        {
+            var versionCmp = b.Release.Version.ComparePrecedenceTo(a.Release.Version);
+            return versionCmp != 0 ? versionCmp : b.Priority.CompareTo(a.Priority);
+        });
+
+        var bestVersion = sources[0].Release.Version;
+        var selected = new List<MobileUpdateSource>(sources.Count);
+        foreach (var source in sources)
+        {
+            if (source.Release.Version.ComparePrecedenceTo(bestVersion) == 0)
+                selected.Add(source);
+        }
+        return selected;
+    }
+
+    private static async Task<JsonDocument> GetMirrorReleaseFeedAsync(
+        HttpClient client, string appVersion, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, MobileRelease.MirrorFeedUrl);
+        request.Headers.UserAgent.ParseAdd($"KA-Music/{appVersion}");
+        request.Headers.Accept.ParseAdd("application/json");
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+            .ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
     private enum UpdateAction { Later, Browser, Install }
+
+    private sealed record MobileUpdateSource(string SourceName, MobileRelease Release, int Priority);
+
+    private sealed record SourceCheckResult(bool Succeeded, MobileUpdateSource? Source, Exception? Error);
 
     private Task<UpdateAction> PromptAsync(SemVersion current, MobileRelease release)
     {
@@ -127,30 +243,53 @@ public sealed partial class MobileAppUpdateService(
         return choice.Task;
     }
 
-    private async Task<UpdateCheckResult> DownloadAndInstallAsync(ApkAsset asset)
+    private async Task<UpdateCheckResult> DownloadAndInstallAsync(IReadOnlyList<MobileUpdateSource> sources)
     {
         PendingInstallApkPath = null;
         DownloadProgress = 0;
         IsDownloadingUpdate = true;
-        UpdateMessage = $"正在下载 {asset.Name}…";
+        UpdateMessage = $"正在下载 {sources[0].Release.Asset.Name}…";
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
             using var client = clients.CreateClient(nameof(MobileAppUpdateService));
             client.DefaultRequestHeaders.UserAgent.ParseAdd($"KA-Music/{platform.AppVersion}");
             var directory = Path.Combine(platform.CacheDirectory, "updates");
-            var progress = new Progress<(long Bytes, long Total, int Percent)>(value =>
+
+            Exception? lastException = null;
+            for (var i = 0; i < sources.Count; i++)
             {
-                if (!IsDownloadingUpdate)
-                    return;
-                DownloadProgress = value.Percent;
-                var amount = value.Total > 0
-                    ? $"{value.Percent}% ({Megabytes(value.Bytes)} / {Megabytes(value.Total)} MB)"
-                    : $"{Megabytes(value.Bytes)} MB";
-                UpdateMessage = $"正在下载 {asset.Name} · {amount}";
-            });
-            PendingInstallApkPath = await DownloadAsync(client, asset, directory, progress, timeout.Token);
-            DownloadProgress = 100;
+                var source = sources[i];
+                var asset = source.Release.Asset;
+                try
+                {
+                    DownloadProgress = 0;
+                    UpdateMessage = $"正在下载 {asset.Name}…";
+                    var progress = new Progress<(long Bytes, long Total, int Percent)>(value =>
+                    {
+                        if (!IsDownloadingUpdate)
+                            return;
+                        DownloadProgress = value.Percent;
+                        var amount = value.Total > 0
+                            ? $"{value.Percent}% ({Megabytes(value.Bytes)} / {Megabytes(value.Total)} MB)"
+                            : $"{Megabytes(value.Bytes)} MB";
+                        UpdateMessage = $"正在下载 {asset.Name} · {amount}";
+                    });
+                    PendingInstallApkPath = await DownloadAsync(client, asset, directory, progress, timeout.Token);
+                    DownloadProgress = 100;
+                    lastException = null;
+                    break;
+                }
+                catch (Exception ex) when (i < sources.Count - 1 && !timeout.IsCancellationRequested)
+                {
+                    lastException = ex;
+                    Log.Warning(ex, "从 {SourceName} 下载 Android 安装包失败，尝试切换备用更新源", source.SourceName);
+                    UpdateMessage = $"{source.SourceName} 下载失败，正在尝试其他更新源…";
+                }
+            }
+
+            if (lastException is not null || PendingInstallApkPath is null)
+                throw lastException ?? new InvalidOperationException("所有更新源下载均失败。");
         }
         catch (Exception ex)
         {
@@ -179,6 +318,7 @@ public sealed partial class MobileAppUpdateService(
         var total = asset.Size > 0 ? asset.Size : response.Content.Headers.ContentLength.GetValueOrDefault();
         try
         {
+            using var hasher = asset.Sha256 is not null ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
             await using var input = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
             await using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, true))
             {
@@ -191,6 +331,7 @@ public sealed partial class MobileAppUpdateService(
                     received += read;
                     if (total > 0 && received > total)
                         throw new InvalidDataException("安装包超过预期大小。");
+                    hasher?.AppendData(buffer, 0, read);
                     await output.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
                     var percent = total > 0 ? (int)(received * 100 / total) : 0;
                     if (percent != lastPercent || total == 0)
@@ -202,6 +343,14 @@ public sealed partial class MobileAppUpdateService(
                 if (received == 0 || (total > 0 && received != total))
                     throw new InvalidDataException("安装包下载不完整。");
             }
+
+            if (hasher is not null)
+            {
+                var actualSha = Convert.ToHexString(hasher.GetHashAndReset());
+                if (!string.Equals(actualSha, asset.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("安装包校验和 (SHA256) 不匹配。");
+            }
+
             File.Move(part, path);
             return path;
         }

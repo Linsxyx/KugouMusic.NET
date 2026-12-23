@@ -4,12 +4,23 @@ using Semver;
 
 namespace KaMusic.Mobile.Services;
 
-internal sealed record MobileRelease(string TagName, string HtmlUrl, string PublishedAt, string Summary, ApkAsset Asset)
+internal sealed record MobileRelease(
+    string TagName,
+    SemVersion Version,
+    string HtmlUrl,
+    string PublishedAt,
+    string Summary,
+    ApkAsset Asset)
 {
     internal const string ReleasesUrl = "https://github.com/Linsxyx/KugouMusic.NET/releases";
+    internal const string MirrorFeedUrl = "https://update.kamusic.org/android/releases.json";
+    internal const string MirrorDownloadBaseUrl = "https://update.kamusic.org/android/";
 
     internal static MobileRelease? FindUpdate(JsonElement feed, SemVersion current, IReadOnlyList<string> abis)
     {
+        if (feed.ValueKind != JsonValueKind.Array)
+            return null;
+
         MobileRelease? result = null;
         var best = current;
         foreach (var item in feed.EnumerateArray())
@@ -28,10 +39,13 @@ internal sealed record MobileRelease(string TagName, string HtmlUrl, string Publ
             // A newer desktop-only release must not hide a compatible Android release.
             best = version;
             var url = Text(item, "html_url");
-            result = new MobileRelease(tag,
+            result = new MobileRelease(
+                tag,
+                version,
                 url.StartsWith(ReleasesUrl + "/", StringComparison.OrdinalIgnoreCase) ? url : $"{ReleasesUrl}/tag/{tag}",
                 GitHubReleaseService.FormatPublishedAt(Text(item, "published_at")),
-                GitHubReleaseService.FormatReleaseSummary(Text(item, "body")), asset);
+                GitHubReleaseService.FormatReleaseSummary(Text(item, "body")),
+                asset);
         }
         return result;
     }
@@ -47,7 +61,11 @@ internal sealed record MobileRelease(string TagName, string HtmlUrl, string Publ
                 var name = Text(asset, "name");
                 var url = Text(asset, "browser_download_url");
                 if (!name.EndsWith(".apk", StringComparison.OrdinalIgnoreCase) || name.IndexOfAny(['/', '\\']) >= 0 ||
-                    !url.StartsWith(ReleasesUrl + "/download/", StringComparison.OrdinalIgnoreCase))
+                    !IsAllowedDownloadUrl(url))
+                    continue;
+
+                var sha256 = ParseOptionalSha256(asset, out var shaValid);
+                if (!shaValid)
                     continue;
 
                 var file = name.ToLowerInvariant();
@@ -59,11 +77,64 @@ internal sealed record MobileRelease(string TagName, string HtmlUrl, string Publ
                     _ => false
                 };
                 if (matches)
-                    return new ApkAsset(name, url, asset.TryGetProperty("size", out var size) &&
-                        size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var bytes) ? bytes : 0);
+                    return new ApkAsset(
+                        name,
+                        url,
+                        asset.TryGetProperty("size", out var size) &&
+                        size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var bytes) ? bytes : 0,
+                        sha256);
             }
         }
         return null;
+    }
+
+    internal static bool IsAllowedDownloadUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrEmpty(uri.UserInfo) ||
+            uri.AbsolutePath.Contains("..", StringComparison.Ordinal))
+            return false;
+
+        return (string.Equals(uri.Host, "update.kamusic.org", StringComparison.OrdinalIgnoreCase) &&
+                uri.AbsolutePath.StartsWith("/android/", StringComparison.OrdinalIgnoreCase)) ||
+               (string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) &&
+                url.StartsWith(ReleasesUrl + "/download/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? ParseOptionalSha256(JsonElement asset, out bool valid)
+    {
+        if (!asset.TryGetProperty("sha256", out var prop) || prop.ValueKind == JsonValueKind.Null)
+        {
+            valid = true;
+            return null;
+        }
+        if (prop.ValueKind != JsonValueKind.String)
+        {
+            valid = false;
+            return null;
+        }
+        var raw = prop.GetString()?.Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            valid = true;
+            return null;
+        }
+        if (raw.Length != 64)
+        {
+            valid = false;
+            return null;
+        }
+        foreach (var ch in raw)
+        {
+            if (!Uri.IsHexDigit(ch))
+            {
+                valid = false;
+                return null;
+            }
+        }
+        valid = true;
+        return raw.ToUpperInvariant();
     }
 
     private static string Text(JsonElement item, string key) =>
@@ -73,4 +144,4 @@ internal sealed record MobileRelease(string TagName, string HtmlUrl, string Publ
         item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
 }
 
-internal sealed record ApkAsset(string Name, string Url, long Size);
+internal sealed record ApkAsset(string Name, string Url, long Size, string? Sha256 = null);

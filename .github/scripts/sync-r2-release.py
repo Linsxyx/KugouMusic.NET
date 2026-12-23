@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sync desktop Velopack update files from a GitHub Release to Cloudflare R2."""
+"""Sync desktop Velopack and Android APK update files from a GitHub Release to Cloudflare R2."""
 
 from __future__ import annotations
 
@@ -40,6 +40,9 @@ PACKAGE_VERSION_RE = re.compile(
     r"(?P<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)-"
     r"(?:win-x64|win-arm64|linux-x64|linux-arm64|osx-x64|osx-arm64)-full\.nupkg$"
 )
+ANDROID_VERSION_KEY_RE = re.compile(
+    r"^v(?P<version>\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/(?P<name>[A-Za-z0-9._-]+\.apk)$"
+)
 SEMVER_RE = re.compile(
     r"^(?P<major>0|[1-9]\d*)\.(?P<minor>0|[1-9]\d*)\.(?P<patch>0|[1-9]\d*)"
     r"(?:-(?P<pre>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
@@ -48,10 +51,14 @@ SEMVER_RE = re.compile(
 DEFAULT_GITHUB_REPO = "Linsxyx/KugouMusic.NET"
 DEFAULT_PREFIX = "desktop"
 DEFAULT_PUBLIC_BASE_URL = "https://update.kamusic.org/desktop/"
+DEFAULT_ANDROID_PREFIX = "android"
+DEFAULT_ANDROID_PUBLIC_BASE_URL = "https://update.kamusic.org/android/"
 DEFAULT_RETAIN_VERSIONS = 2
 
 PACKAGE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 INDEX_CACHE_CONTROL = "no-cache, max-age=0"
+ANDROID_FEED_FILENAME = "releases.json"
+APK_CONTENT_TYPE = "application/vnd.android.package-archive"
 
 TRANSIENT_HTTP_STATUSES = {408, 429, 500, 502, 503, 504}
 
@@ -106,6 +113,21 @@ class SyncPayload:
     @property
     def total_bytes(self) -> int:
         return sum(item.size for item in self.all_files)
+
+
+@dataclass(frozen=True)
+class AndroidSyncPayload:
+    tag: str
+    version: str
+    published_at: str
+    html_url: str
+    body: str
+    prerelease: bool
+    apk_files: tuple[SyncFile, ...]
+
+    @property
+    def total_bytes(self) -> int:
+        return sum(item.size for item in self.apk_files)
 
 
 @dataclass(frozen=True)
@@ -289,6 +311,80 @@ def select_keys_to_prune(
             obsolete.extend(objs)
 
     return obsolete
+
+
+def select_android_keys_to_prune(
+    remote_objects: list[RemoteObject],
+    *,
+    prefix: str,
+    current_version: str,
+    current_keys: set[str],
+    retain_versions: int,
+) -> list[RemoteObject]:
+    """Identify obsolete versioned Android APK keys under android/v<ver>/*.apk."""
+    if retain_versions < 1:
+        raise SyncError("retain_versions must be >= 1")
+
+    versioned_apks: dict[str, list[RemoteObject]] = {}
+    obsolete: list[RemoteObject] = []
+
+    for obj in remote_objects:
+        if prefix and not obj.key.startswith(prefix):
+            continue
+        if obj.key in current_keys:
+            continue
+        rel = obj.key[len(prefix) :]
+        match = ANDROID_VERSION_KEY_RE.match(rel)
+        if match:
+            ver = match.group("version")
+            versioned_apks.setdefault(ver, []).append(obj)
+
+    kept_versions: set[str] = {current_version}
+    if retain_versions > 1:
+        other_versions: list[tuple[tuple, str]] = []
+        for ver in versioned_apks:
+            if ver == current_version:
+                continue
+            key = semver_sort_key(ver)
+            if key is not None:
+                other_versions.append((key, ver))
+        other_versions.sort(key=lambda item: item[0], reverse=True)
+        for _, ver in other_versions[: retain_versions - 1]:
+            kept_versions.add(ver)
+
+    for ver, objs in sorted(versioned_apks.items()):
+        if ver not in kept_versions:
+            obsolete.extend(objs)
+
+    return obsolete
+
+
+def build_android_feed_json(payload: AndroidSyncPayload, public_base_url: str) -> bytes:
+    """Build a GitHub-Releases-compatible JSON feed pointing APK assets to Cloudflare R2."""
+    base = public_base_url.rstrip("/")
+    assets = []
+    for apk in payload.apk_files:
+        entry: dict[str, Any] = {
+            "name": apk.name,
+            "size": apk.size,
+            "browser_download_url": f"{base}/{quote(payload.tag, safe='')}/{quote(apk.name, safe='')}",
+        }
+        if apk.sha256:
+            entry["sha256"] = apk.sha256
+        assets.append(entry)
+
+    feed = [
+        {
+            "tag_name": payload.tag,
+            "draft": False,
+            "prerelease": payload.prerelease,
+            "published_at": payload.published_at,
+            "html_url": payload.html_url,
+            "body": payload.body,
+            "assets": assets,
+        }
+    ]
+    return (json.dumps(feed, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 class CurlTransport:
@@ -582,10 +678,7 @@ class R2S3Client:
             retries=3,
         )
 
-    def fetch_public_file(self, filename: str) -> bytes:
-        if not self.public_base_url:
-            raise SyncError("public_base_url is empty")
-        url = f"{self.public_base_url}/{quote(filename, safe='')}"
+    def fetch_public_url(self, url: str) -> bytes:
         status, body, _ = self._http.request(
             "GET",
             url,
@@ -597,10 +690,7 @@ class R2S3Client:
             raise HttpError(status, url, body.decode("utf-8", errors="replace"))
         return body
 
-    def head_public_file(self, filename: str) -> tuple[int, dict[str, str]]:
-        if not self.public_base_url:
-            raise SyncError("public_base_url is empty")
-        url = f"{self.public_base_url}/{quote(filename, safe='')}"
+    def head_public_url(self, url: str) -> tuple[int, dict[str, str]]:
         status, _, headers = self._http.request(
             "HEAD",
             url,
@@ -610,6 +700,16 @@ class R2S3Client:
             retries=3,
         )
         return status, headers
+
+    def fetch_public_file(self, filename: str) -> bytes:
+        if not self.public_base_url:
+            raise SyncError("public_base_url is empty")
+        return self.fetch_public_url(f"{self.public_base_url}/{quote(filename, safe='')}")
+
+    def head_public_file(self, filename: str) -> tuple[int, dict[str, str]]:
+        if not self.public_base_url:
+            raise SyncError("public_base_url is empty")
+        return self.head_public_url(f"{self.public_base_url}/{quote(filename, safe='')}")
 
 
 def prepare_payload_from_local_dir(
@@ -668,15 +768,41 @@ def prepare_payload_from_local_dir(
     )
 
 
-def prepare_payload_from_github(
-    gh_client: GitHubReleaseClient,
-    staging_dir: Path,
+def prepare_android_payload_from_local_dir(
+    local_dir: Path,
     *,
-    tag: str | None,
-    allow_prerelease: bool,
-    download_packages: bool,
-) -> SyncPayload:
-    release = gh_client.get_release(tag)
+    tag: str,
+    version: str,
+    github_repo: str = DEFAULT_GITHUB_REPO,
+) -> AndroidSyncPayload | None:
+    apk_paths = sorted(p for p in local_dir.glob("*.apk") if p.is_file())
+    if not apk_paths:
+        return None
+
+    apk_files: list[SyncFile] = []
+    for path in apk_paths:
+        validate_filename(path.name)
+        apk_files.append(
+            SyncFile(
+                name=path.name,
+                size=path.stat().st_size,
+                path=path,
+                sha256=sha256_file(path),
+            )
+        )
+
+    return AndroidSyncPayload(
+        tag=tag,
+        version=version,
+        published_at="",
+        html_url=f"https://github.com/{github_repo}/releases/tag/{tag}",
+        body="",
+        prerelease="-" in version,
+        apk_files=tuple(apk_files),
+    )
+
+
+def validate_github_release(release: dict[str, Any], *, allow_prerelease: bool) -> str:
     release_tag = str(release.get("tag_name", "")).strip()
     if not release_tag:
         raise SyncError("GitHub Release response is missing tag_name")
@@ -689,6 +815,18 @@ def prepare_payload_from_github(
         )
     if not release_tag.startswith("v"):
         raise SyncError(f"Refusing to sync non-desktop release tag: {release_tag}")
+    return release_tag
+
+
+def prepare_payload_from_release(
+    gh_client: GitHubReleaseClient,
+    release: dict[str, Any],
+    staging_dir: Path,
+    *,
+    allow_prerelease: bool,
+    download_packages: bool,
+) -> SyncPayload:
+    release_tag = validate_github_release(release, allow_prerelease=allow_prerelease)
 
     assets_by_name: dict[str, dict[str, Any]] = {}
     for asset in release.get("assets", []):
@@ -763,6 +901,81 @@ def prepare_payload_from_github(
     )
 
 
+def prepare_android_payload_from_release(
+    gh_client: GitHubReleaseClient,
+    release: dict[str, Any],
+    staging_dir: Path,
+    *,
+    allow_prerelease: bool,
+    download_packages: bool,
+) -> AndroidSyncPayload | None:
+    release_tag = validate_github_release(release, allow_prerelease=allow_prerelease)
+    version = release_tag[1:]
+
+    apk_assets: list[dict[str, Any]] = []
+    for asset in release.get("assets", []):
+        name = str(asset.get("name", "")).strip()
+        if name.lower().endswith(".apk"):
+            validate_filename(name)
+            apk_assets.append(asset)
+
+    if not apk_assets:
+        return None
+
+    apk_assets.sort(key=lambda item: str(item.get("name", "")))
+    apk_files: list[SyncFile] = []
+    for asset in apk_assets:
+        name = str(asset["name"]).strip()
+        remote_size = int(asset.get("size", 0))
+        if remote_size <= 0:
+            raise SyncError(f"GitHub Android asset {name} has invalid size: {remote_size}")
+
+        if download_packages:
+            dest = staging_dir / name
+            log(f"Downloading {name} ({format_mb(remote_size)}) from GitHub Release {release_tag}...")
+            gh_client.download_asset(asset, dest)
+            actual_size = dest.stat().st_size
+            if actual_size != remote_size:
+                raise SyncError(
+                    f"Downloaded size mismatch for {name}: {actual_size} != {remote_size}"
+                )
+            actual_sha = sha256_file(dest)
+            apk_files.append(
+                SyncFile(name=name, size=actual_size, path=dest, sha256=actual_sha)
+            )
+        else:
+            apk_files.append(SyncFile(name=name, size=remote_size, path=None, sha256=None))
+
+    html_url = str(release.get("html_url") or f"https://github.com/{gh_client.repo}/releases/tag/{release_tag}")
+    return AndroidSyncPayload(
+        tag=release_tag,
+        version=version,
+        published_at=str(release.get("published_at") or ""),
+        html_url=html_url,
+        body=str(release.get("body") or ""),
+        prerelease=bool(release.get("prerelease")),
+        apk_files=tuple(apk_files),
+    )
+
+
+def prepare_payload_from_github(
+    gh_client: GitHubReleaseClient,
+    staging_dir: Path,
+    *,
+    tag: str | None,
+    allow_prerelease: bool,
+    download_packages: bool,
+) -> SyncPayload:
+    release = gh_client.get_release(tag)
+    return prepare_payload_from_release(
+        gh_client,
+        release,
+        staging_dir,
+        allow_prerelease=allow_prerelease,
+        download_packages=download_packages,
+    )
+
+
 def sync_to_r2(
     r2: R2S3Client,
     payload: SyncPayload,
@@ -774,7 +987,7 @@ def sync_to_r2(
 ) -> None:
     norm_prefix = normalize_prefix(prefix)
     log(
-        f"Prepared payload for {payload.tag} (version={payload.version}): "
+        f"Prepared desktop payload for {payload.tag} (version={payload.version}): "
         f"{len(payload.package_files)} packages + {len(payload.index_files)} indexes, "
         f"total {format_mb(payload.total_bytes)}, target prefix={norm_prefix or '<root>'}"
     )
@@ -783,7 +996,7 @@ def sync_to_r2(
     if not dry_run or (r2.access_key_id and r2.secret_access_key):
         existing_objects = r2.list_objects(norm_prefix)
         log(
-            f"Found {len(existing_objects)} existing objects under {norm_prefix or '<root>'} "
+            f"Found {len(existing_objects)} existing desktop objects under {norm_prefix or '<root>'} "
             f"({format_mb(sum(o.size for o in existing_objects))})"
         )
 
@@ -797,7 +1010,7 @@ def sync_to_r2(
     )
 
     if dry_run:
-        log("=== DRY RUN PLAN (no changes sent to Cloudflare R2) ===")
+        log("=== DRY RUN PLAN (Desktop - no changes sent to Cloudflare R2) ===")
         for item in payload.package_files:
             log(f"  [PUT package] {norm_prefix}{item.name} ({format_mb(item.size)}, Cache-Control: {PACKAGE_CACHE_CONTROL})")
         for item in payload.index_files:
@@ -806,7 +1019,7 @@ def sync_to_r2(
             for obj in to_prune:
                 log(f"  [DELETE old]  {obj.key} ({format_mb(obj.size)})")
         else:
-            log(f"  [PRUNE]       No obsolete packages to delete (retain_versions={retain_versions})")
+            log(f"  [PRUNE]       No obsolete desktop packages to delete (retain_versions={retain_versions})")
         return
 
     # Phase A: Upload all new .nupkg packages before updating any releases.*.json index.
@@ -845,7 +1058,7 @@ def sync_to_r2(
         elif obj.size != expected_size:
             problems.append(f"{key}: expected {expected_size} B, found {obj.size} B")
     if problems:
-        raise SyncError("Post-upload R2 verification failed: " + "; ".join(problems))
+        raise SyncError("Post-upload desktop R2 verification failed: " + "; ".join(problems))
 
     obsolete = select_keys_to_prune(
         current_objects,
@@ -855,7 +1068,7 @@ def sync_to_r2(
         retain_versions=retain_versions,
     )
     for obj in obsolete:
-        log(f"Deleting obsolete package {obj.key} ({format_mb(obj.size)})...")
+        log(f"Deleting obsolete desktop package {obj.key} ({format_mb(obj.size)})...")
         r2.delete_object(obj.key)
 
     # Phase D: Probe the public custom domain to verify end-to-end HTTPS serving.
@@ -877,14 +1090,14 @@ def sync_to_r2(
                     break
             except Exception as exc:
                 if attempt == 3:
-                    raise SyncError(f"Public index probe failed for {probe_index}: {exc}") from exc
+                    raise SyncError(f"Public desktop index probe failed for {probe_index}: {exc}") from exc
             if attempt < 3:
-                log(f"Public probe attempt {attempt}/3 did not see {payload.version} yet; retrying...")
+                log(f"Public desktop probe attempt {attempt}/3 did not see {payload.version} yet; retrying...")
                 time.sleep(2.0)
 
         if payload.version not in probe_versions or not probe_pkg_name:
             raise SyncError(
-                f"Public index {probe_index} returned versions {probe_versions}, expected {payload.version}"
+                f"Public desktop index {probe_index} returned versions {probe_versions}, expected {payload.version}"
             )
 
         status, headers = r2.head_public_file(probe_pkg_name)
@@ -896,20 +1109,173 @@ def sync_to_r2(
                 f"Public HEAD Content-Length mismatch for {probe_pkg_name}: {cl} != {probe_pkg_size}"
             )
         log(
-            f"Public probe verified: {r2.public_base_url}/{probe_index} == {payload.version}, "
+            f"Public desktop probe verified: {r2.public_base_url}/{probe_index} == {payload.version}, "
             f"HEAD {probe_pkg_name} == HTTP 200 ({format_mb(probe_pkg_size or 0)})"
         )
 
     final_count = len(current_objects) - len(obsolete)
     log(
-        f"Sync complete! {len(payload.all_files)} current files verified on R2 "
+        f"Desktop sync complete! {len(payload.all_files)} current files verified on R2 "
+        f"(total objects under {norm_prefix or '<root>'}: {final_count}, pruned: {len(obsolete)})."
+    )
+
+
+def sync_android_to_r2(
+    r2: R2S3Client,
+    payload: AndroidSyncPayload,
+    *,
+    prefix: str = DEFAULT_ANDROID_PREFIX,
+    public_base_url: str = DEFAULT_ANDROID_PUBLIC_BASE_URL,
+    retain_versions: int = DEFAULT_RETAIN_VERSIONS,
+    verify_public: bool = True,
+    dry_run: bool = False,
+) -> None:
+    norm_prefix = normalize_prefix(prefix)
+    clean_public_base = public_base_url.rstrip("/")
+    feed_bytes = build_android_feed_json(payload, clean_public_base)
+    feed_key = f"{norm_prefix}{ANDROID_FEED_FILENAME}"
+    expected_sizes: dict[str, int] = {
+        f"{norm_prefix}{payload.tag}/{apk.name}": apk.size for apk in payload.apk_files
+    }
+    expected_sizes[feed_key] = len(feed_bytes)
+
+    log(
+        f"Prepared Android payload for {payload.tag} (version={payload.version}): "
+        f"{len(payload.apk_files)} APKs + {ANDROID_FEED_FILENAME}, "
+        f"total {format_mb(payload.total_bytes)}, target prefix={norm_prefix or '<root>'}"
+    )
+
+    existing_objects: list[RemoteObject] = []
+    if not dry_run or (r2.access_key_id and r2.secret_access_key):
+        existing_objects = r2.list_objects(norm_prefix)
+        log(
+            f"Found {len(existing_objects)} existing Android objects under {norm_prefix or '<root>'} "
+            f"({format_mb(sum(o.size for o in existing_objects))})"
+        )
+
+    current_keys = set(expected_sizes)
+    to_prune = select_android_keys_to_prune(
+        existing_objects,
+        prefix=norm_prefix,
+        current_version=payload.version,
+        current_keys=current_keys,
+        retain_versions=retain_versions,
+    )
+
+    if dry_run:
+        log("=== DRY RUN PLAN (Android - no changes sent to Cloudflare R2) ===")
+        for apk in payload.apk_files:
+            log(
+                f"  [PUT apk]     {norm_prefix}{payload.tag}/{apk.name} "
+                f"({format_mb(apk.size)}, Cache-Control: {PACKAGE_CACHE_CONTROL})"
+            )
+        log(
+            f"  [PUT feed]    {feed_key} ({len(feed_bytes)} B, Cache-Control: {INDEX_CACHE_CONTROL})"
+        )
+        if to_prune:
+            for obj in to_prune:
+                log(f"  [DELETE old]  {obj.key} ({format_mb(obj.size)})")
+        else:
+            log(f"  [PRUNE]       No obsolete Android APKs to delete (retain_versions={retain_versions})")
+        return
+
+    # Phase A: Upload all versioned Android APKs before publishing android/releases.json.
+    for apk in payload.apk_files:
+        assert apk.path is not None
+        key = f"{norm_prefix}{payload.tag}/{apk.name}"
+        log(f"Uploading Android APK {key} ({format_mb(apk.size)})...")
+        r2.upload_file(
+            key,
+            apk.path,
+            content_type=APK_CONTENT_TYPE,
+            cache_control=PACKAGE_CACHE_CONTROL,
+        )
+
+    # Phase B: Atomically overwrite android/releases.json with no-cache headers.
+    with tempfile.TemporaryDirectory(prefix="sync-r2-android-feed-") as tmpdir:
+        feed_path = Path(tmpdir) / ANDROID_FEED_FILENAME
+        feed_path.write_bytes(feed_bytes)
+        log(f"Uploading Android feed {feed_key} ({len(feed_bytes)} B)...")
+        r2.upload_file(
+            feed_key,
+            feed_path,
+            content_type="application/json; charset=utf-8",
+            cache_control=INDEX_CACHE_CONTROL,
+        )
+
+    # Phase C: Verify all uploaded Android keys exist with exact sizes, then prune obsolete versions.
+    current_objects = r2.list_objects(norm_prefix)
+    current_by_key = {obj.key: obj for obj in current_objects}
+    problems: list[str] = []
+    for key, expected_size in sorted(expected_sizes.items()):
+        obj = current_by_key.get(key)
+        if obj is None:
+            problems.append(f"missing {key}")
+        elif obj.size != expected_size:
+            problems.append(f"{key}: expected {expected_size} B, found {obj.size} B")
+    if problems:
+        raise SyncError("Post-upload Android R2 verification failed: " + "; ".join(problems))
+
+    obsolete = select_android_keys_to_prune(
+        current_objects,
+        prefix=norm_prefix,
+        current_version=payload.version,
+        current_keys=current_keys,
+        retain_versions=retain_versions,
+    )
+    for obj in obsolete:
+        log(f"Deleting obsolete Android APK {obj.key} ({format_mb(obj.size)})...")
+        r2.delete_object(obj.key)
+
+    # Phase D: Probe public custom domain android/releases.json and first APK HEAD.
+    if verify_public and clean_public_base:
+        feed_url = f"{clean_public_base}/{ANDROID_FEED_FILENAME}"
+        probe_apk_url: str | None = None
+        probe_apk_size: int | None = None
+
+        for attempt in range(1, 4):
+            try:
+                raw = r2.fetch_public_url(feed_url)
+                parsed = json.loads(raw.decode("utf-8"))
+                if isinstance(parsed, list) and parsed:
+                    first = parsed[0]
+                    if first.get("tag_name") == payload.tag and first.get("assets"):
+                        probe_apk_url = str(first["assets"][0]["browser_download_url"])
+                        probe_apk_size = int(first["assets"][0]["size"])
+                        break
+            except Exception as exc:
+                if attempt == 3:
+                    raise SyncError(f"Public Android feed probe failed for {feed_url}: {exc}") from exc
+            if attempt < 3:
+                log(f"Public Android probe attempt {attempt}/3 did not see {payload.tag} yet; retrying...")
+                time.sleep(2.0)
+
+        if not probe_apk_url:
+            raise SyncError(f"Public Android feed {feed_url} did not return tag {payload.tag}")
+
+        status, headers = r2.head_public_url(probe_apk_url)
+        if status != 200:
+            raise SyncError(f"Public HEAD probe for {probe_apk_url} returned HTTP {status}")
+        cl = headers.get("content-length")
+        if cl is not None and probe_apk_size is not None and int(cl) != probe_apk_size:
+            raise SyncError(
+                f"Public HEAD Content-Length mismatch for {probe_apk_url}: {cl} != {probe_apk_size}"
+            )
+        log(
+            f"Public Android probe verified: {feed_url} == {payload.tag}, "
+            f"HEAD {probe_apk_url} == HTTP 200 ({format_mb(probe_apk_size or 0)})"
+        )
+
+    final_count = len(current_objects) - len(obsolete)
+    log(
+        f"Android sync complete! {len(expected_sizes)} current files verified on R2 "
         f"(total objects under {norm_prefix or '<root>'}: {final_count}, pruned: {len(obsolete)})."
     )
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Sync Velopack desktop update files from GitHub Release (or local dir) to Cloudflare R2."
+        description="Sync Velopack desktop and Android APK update files from GitHub Release (or local dir) to Cloudflare R2."
     )
     parser.add_argument(
         "--github-repo",
@@ -919,17 +1285,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--tag",
         default="",
-        help="Source GitHub Release tag (e.g. v5.1.7). Omit to use the latest stable GitHub Release.",
+        help="Source GitHub Release tag (e.g. v5.1.8). Omit to use the latest stable GitHub Release.",
     )
     parser.add_argument(
         "--local-dir",
         default="",
-        help="Optional local directory containing releases.*.json and *.nupkg instead of downloading from GitHub.",
+        help="Optional local directory containing releases.*.json, *.nupkg, and optional *.apk instead of downloading from GitHub.",
     )
     parser.add_argument(
         "--version",
         default="",
-        help="Optional version override when using --local-dir (e.g. 5.1.7).",
+        help="Optional version override when using --local-dir (e.g. 5.1.8).",
     )
     parser.add_argument(
         "--account-id",
@@ -949,18 +1315,33 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--prefix",
         default=os.environ.get("R2_PREFIX", DEFAULT_PREFIX),
-        help=f"Object key prefix inside the bucket (default: {DEFAULT_PREFIX}).",
+        help=f"Desktop object key prefix inside the bucket (default: {DEFAULT_PREFIX}).",
     )
     parser.add_argument(
         "--public-base-url",
         default=os.environ.get("R2_PUBLIC_BASE_URL", DEFAULT_PUBLIC_BASE_URL),
-        help=f"Public custom domain base URL for post-sync verification (default: {DEFAULT_PUBLIC_BASE_URL}).",
+        help=f"Public custom domain base URL for desktop verification (default: {DEFAULT_PUBLIC_BASE_URL}).",
+    )
+    parser.add_argument(
+        "--android-prefix",
+        default=os.environ.get("R2_ANDROID_PREFIX", DEFAULT_ANDROID_PREFIX),
+        help=f"Android object key prefix inside the bucket (default: {DEFAULT_ANDROID_PREFIX}).",
+    )
+    parser.add_argument(
+        "--android-public-base-url",
+        default=os.environ.get("R2_ANDROID_PUBLIC_BASE_URL", DEFAULT_ANDROID_PUBLIC_BASE_URL),
+        help=f"Public custom domain base URL for Android feed/APK URLs (default: {DEFAULT_ANDROID_PUBLIC_BASE_URL}).",
+    )
+    parser.add_argument(
+        "--skip-android",
+        action="store_true",
+        help="Sync desktop Velopack files only and skip Android APKs.",
     )
     parser.add_argument(
         "--retain-versions",
         type=int,
         default=DEFAULT_RETAIN_VERSIONS,
-        help="Number of recent desktop versions' .nupkg files to keep in R2 (default: 2).",
+        help="Number of recent versions' packages/APKs to keep in R2 (default: 2).",
     )
     parser.add_argument(
         "--allow-prerelease",
@@ -980,7 +1361,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--verify-downloads",
         action="store_true",
-        help="Also download and SHA256-verify .nupkg files during --dry-run.",
+        help="Also download and SHA256-verify packages during --dry-run.",
     )
     return parser.parse_args(argv)
 
@@ -1019,32 +1400,66 @@ def main(argv: list[str]) -> int:
         public_base_url=args.public_base_url.strip() or None,
     )
 
+    download_packages = (not args.dry_run) or args.verify_downloads
+    android_payload: AndroidSyncPayload | None = None
+
     with tempfile.TemporaryDirectory(prefix="sync-r2-stage-") as staging_root:
         staging_dir = Path(staging_root)
         if args.local_dir:
-            payload = prepare_payload_from_local_dir(
-                Path(args.local_dir).resolve(),
+            local_dir = Path(args.local_dir).resolve()
+            desktop_payload = prepare_payload_from_local_dir(
+                local_dir,
                 tag=args.tag or None,
                 version=args.version or None,
             )
+            if not args.skip_android and args.android_prefix.strip():
+                android_payload = prepare_android_payload_from_local_dir(
+                    local_dir,
+                    tag=desktop_payload.tag,
+                    version=desktop_payload.version,
+                    github_repo=args.github_repo,
+                )
         else:
             gh = GitHubReleaseClient(args.github_repo, token=github_token or None)
-            payload = prepare_payload_from_github(
+            release = gh.get_release(args.tag.strip() or None)
+            desktop_payload = prepare_payload_from_release(
                 gh,
+                release,
                 staging_dir,
-                tag=args.tag.strip() or None,
                 allow_prerelease=args.allow_prerelease,
-                download_packages=(not args.dry_run) or args.verify_downloads,
+                download_packages=download_packages,
             )
+            if not args.skip_android and args.android_prefix.strip():
+                android_payload = prepare_android_payload_from_release(
+                    gh,
+                    release,
+                    staging_dir,
+                    allow_prerelease=args.allow_prerelease,
+                    download_packages=download_packages,
+                )
 
         sync_to_r2(
             r2,
-            payload,
+            desktop_payload,
             prefix=args.prefix,
             retain_versions=args.retain_versions,
             verify_public=not args.skip_public_probe,
             dry_run=args.dry_run,
         )
+
+        if not args.skip_android and args.android_prefix.strip():
+            if android_payload is None:
+                log(f"No Android APK assets in {desktop_payload.tag}; skipping Android R2 sync.")
+            else:
+                sync_android_to_r2(
+                    r2,
+                    android_payload,
+                    prefix=args.android_prefix,
+                    public_base_url=args.android_public_base_url,
+                    retain_versions=args.retain_versions,
+                    verify_public=not args.skip_public_probe,
+                    dry_run=args.dry_run,
+                )
 
     return 0
 

@@ -61,7 +61,7 @@ jobs:
             exit 1
           fi
 
-      - name: Sync Velopack update files to Cloudflare R2
+      - name: Sync Velopack and Android update files to Cloudflare R2
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -77,6 +77,8 @@ jobs:
             --github-repo "${GITHUB_REPOSITORY}"
             --prefix "desktop"
             --public-base-url "https://update.kamusic.org/desktop/"
+            --android-prefix "android"
+            --android-public-base-url "https://update.kamusic.org/android/"
             --retain-versions 2
           )
           if [[ -n "$RELEASE_TAG" ]]; then

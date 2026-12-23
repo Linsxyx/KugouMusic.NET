@@ -16,6 +16,7 @@ namespace KaMusic.Mobile.Tests;
 public sealed class MobileUpdateTests
 {
     private const string Releases = "https://github.com/Linsxyx/KugouMusic.NET/releases";
+    private const string MirrorBase = "https://update.kamusic.org/android";
     private const string Arm64 = "KaMusic-android-arm64-v8a.apk";
     private const string Arm32 = "KaMusic-android-armeabi-v7a.apk";
 
@@ -28,6 +29,22 @@ public sealed class MobileUpdateTests
             body = $"## 下载\n- Android 64位 (arm64-v8a): [{Arm64}](https://example.com)\n" +
                    $"- Android 32位 (armeabi-v7a): {Arm32}\n### {tag}\n- **改善播放体验**",
             assets = names.Select(name => new { name, size, browser_download_url = $"{Releases}/download/{tag}/{name}" })
+        };
+
+    private static object MirrorRelease(string tag, string[] names, long size = 1024, string? sha256 = null, string? customBase = null) =>
+        new
+        {
+            tag_name = tag, draft = false, prerelease = false,
+            published_at = "2026-12-12T12:00:00Z",
+            html_url = $"{Releases}/tag/{tag}",
+            body = $"### {tag}\n- **R2 镜像更新**",
+            assets = names.Select(name => new
+            {
+                name,
+                size,
+                sha256,
+                browser_download_url = $"{(customBase ?? MirrorBase)}/{tag}/{name}"
+            })
         };
 
     [AvaloniaFact]
@@ -244,6 +261,103 @@ public sealed class MobileUpdateTests
         Assert.Equal(UpdateCheckState.Available, (await check).State);
     }
 
+    [AvaloniaFact]
+    public async Task PrefersCloudflareR2WhenBothSourcesHaveSameLatestVersion()
+    {
+        var bytes = new byte[4096];
+        Random.Shared.NextBytes(bytes);
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        using var host = new Host(Release("v5.0.10", [Arm64], bytes.Length));
+        host.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length, sha)];
+        host.Http.ContentFactory = _ => new ByteArrayContent(bytes);
+
+        var check = host.Service.CheckForUpdatesAsync();
+        host.Layout();
+        Assert.True(host.Dialog.IsDialogOpen);
+        Assert.Contains("R2 镜像更新", host.Text);
+        host.Click("立即下载并安装");
+        Assert.Equal(UpdateCheckState.Available, (await check).State);
+        Assert.Equal([$"{MirrorBase}/v5.0.10/{Arm64}"], host.Http.DownloadUrls);
+        Assert.Equal(1, host.Http.MirrorChecks);
+        Assert.Equal(1, host.Http.Checks);
+        Assert.Single(host.Platform.Installs);
+    }
+
+    [AvaloniaFact]
+    public async Task FallsBackToGitHubWhenR2DownloadFails()
+    {
+        var bytes = new byte[2048];
+        Random.Shared.NextBytes(bytes);
+        using var host = new Host(Release("v5.0.10", [Arm64], bytes.Length));
+        host.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length)];
+        host.Http.MirrorDownloadStatus = HttpStatusCode.ServiceUnavailable;
+        host.Http.ContentFactory = _ => new ByteArrayContent(bytes);
+
+        var check = host.Service.CheckForUpdatesAsync();
+        host.Layout();
+        host.Click("立即下载并安装");
+        Assert.Equal(UpdateCheckState.Available, (await check).State);
+        Assert.Equal(
+            [$"{MirrorBase}/v5.0.10/{Arm64}", $"{Releases}/download/v5.0.10/{Arm64}"],
+            host.Http.DownloadUrls);
+        Assert.Single(host.Platform.Installs);
+    }
+
+    [AvaloniaFact]
+    public async Task SucceedsWithR2WhenGitHubFeedFails()
+    {
+        var bytes = new byte[2048];
+        Random.Shared.NextBytes(bytes);
+        using var host = new Host();
+        host.Http.Status = HttpStatusCode.Forbidden;
+        host.Http.MirrorStatus = HttpStatusCode.OK;
+        host.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length)];
+        host.Http.ContentFactory = _ => new ByteArrayContent(bytes);
+
+        var check = host.Service.CheckForUpdatesAsync();
+        host.Layout();
+        Assert.True(host.Dialog.IsDialogOpen);
+        host.Click("立即下载并安装");
+        Assert.Equal(UpdateCheckState.Available, (await check).State);
+        Assert.Equal([$"{MirrorBase}/v5.0.10/{Arm64}"], host.Http.DownloadUrls);
+        Assert.Single(host.Platform.Installs);
+    }
+
+    [AvaloniaFact]
+    public async Task SelectsHigherVersionFromGitHubWhenR2IsBehind()
+    {
+        var bytes = new byte[1024];
+        using var host = new Host(Release("v5.0.10", [Arm64], bytes.Length));
+        host.Http.MirrorReleases = [MirrorRelease("v5.0.9", [Arm64], bytes.Length)];
+        host.Http.ContentFactory = _ => new ByteArrayContent(bytes);
+
+        var check = host.Service.CheckForUpdatesAsync();
+        host.Layout();
+        Assert.Contains("发现新版本 v5.0.10", host.Text);
+        host.Click("立即下载并安装");
+        Assert.Equal(UpdateCheckState.Available, (await check).State);
+        Assert.Equal([$"{Releases}/download/v5.0.10/{Arm64}"], host.Http.DownloadUrls);
+    }
+
+    [AvaloniaFact]
+    public async Task RejectsUntrustedMirrorUrlAndSha256Mismatch()
+    {
+        using var untrusted = new Host();
+        untrusted.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], 1024, customBase: "https://evil.example/android")];
+        Assert.Equal(UpdateCheckState.Current, (await untrusted.Service.CheckForUpdatesAsync()).State);
+        Assert.False(untrusted.Dialog.IsDialogOpen);
+
+        var bytes = new byte[1024];
+        using var badHash = new Host();
+        badHash.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length, sha256: new string('0', 64))];
+        badHash.Http.ContentFactory = _ => new ByteArrayContent(bytes);
+        var check = badHash.Service.CheckForUpdatesAsync();
+        badHash.Layout();
+        badHash.Click("立即下载并安装");
+        Assert.Equal(UpdateCheckState.Failed, (await check).State);
+        Assert.Empty(badHash.Platform.Installs);
+    }
+
     private sealed class PausedStream(byte[] bytes) : MemoryStream(bytes)
     {
         public TaskCompletionSource Resume { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -282,9 +396,15 @@ public sealed class MobileUpdateTests
     private sealed class ClientFactory(object[] releases) : HttpMessageHandler, IHttpClientFactory
     {
         public int Checks { get; private set; }
+        public int MirrorChecks { get; private set; }
         public int Downloads { get; private set; }
+        public List<string> DownloadUrls { get; } = [];
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
+        public HttpStatusCode? MirrorStatus { get; set; }
+        public HttpStatusCode MirrorDownloadStatus { get; set; } = HttpStatusCode.OK;
+        public object[] MirrorReleases { get; set; } = [];
         public HttpContent? Content { get; set; }
+        public Func<HttpRequestMessage, HttpContent>? ContentFactory { get; set; }
         public string? Agent { get; private set; }
         public string? Accept { get; private set; }
         public string? Endpoint { get; private set; }
@@ -300,8 +420,18 @@ public sealed class MobileUpdateTests
                 Endpoint = request.RequestUri.AbsoluteUri;
                 return Task.FromResult(new HttpResponseMessage(Status) { Content = new StringContent(JsonSerializer.Serialize(releases)) });
             }
+            if (string.Equals(request.RequestUri.AbsoluteUri, MobileRelease.MirrorFeedUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                MirrorChecks++;
+                var status = MirrorStatus ?? Status;
+                return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(JsonSerializer.Serialize(MirrorReleases)) });
+            }
             Downloads++;
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = Content });
+            DownloadUrls.Add(request.RequestUri.AbsoluteUri);
+            if (request.RequestUri.Host == "update.kamusic.org" && MirrorDownloadStatus != HttpStatusCode.OK)
+                return Task.FromResult(new HttpResponseMessage(MirrorDownloadStatus));
+            var content = ContentFactory is not null ? ContentFactory(request) : Content;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
     }
 
