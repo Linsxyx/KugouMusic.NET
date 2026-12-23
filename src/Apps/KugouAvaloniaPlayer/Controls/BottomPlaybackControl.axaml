@@ -82,6 +82,10 @@
                     IsVisible="False"
                     IsHitTestVisible="False" />
 
+            <!-- 透明命中层：拦截面板空白区域的鼠标事件，防止穿透到后方页面 -->
+            <Border CornerRadius="{StaticResource VelaRadiusPanel}"
+                    Background="Transparent" />
+
             <Grid ColumnDefinitions="*, Auto, *"
                   Margin="16,0"
                   ClipToBounds="False">
