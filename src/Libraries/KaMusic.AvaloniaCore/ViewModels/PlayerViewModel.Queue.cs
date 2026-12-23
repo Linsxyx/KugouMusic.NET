@@ -359,7 +359,7 @@ public partial class PlayerViewModel
             return;
 
         if (wasStopped)
-            StopAndReset();
+            StopAndReset(preserveLyrics: true);
         else
             TogglePlayPause();
     }
@@ -504,7 +504,7 @@ public partial class PlayerViewModel
         CancelAndDisposeLoadCancellation();
     }
 
-    private void StopAndReset(bool switchingTrack = false)
+    private void StopAndReset(bool switchingTrack = false, bool preserveLyrics = false)
     {
         _resumeLoadedOutputTrack = false;
         if (!switchingTrack)
@@ -517,7 +517,8 @@ public partial class PlayerViewModel
         }
 
         IsBuffering = false;
-        CancelAndDisposeLyricsLoadCancellation();
+        if (!preserveLyrics)
+            CancelAndDisposeLyricsLoadCancellation();
         CancelAndDisposeDelayedVisualSwitchCancellation();
         ResetTransitionPipeline(true);
         ClearPendingSeeks();
@@ -529,13 +530,20 @@ public partial class PlayerViewModel
         _playbackEnd = PlaybackEndState.None;
         _historyService.OnPlaybackStopped();
         IsPlayingAudio = false;
-        CurrentLyricLine = null;
-        CurrentLyricIndex = -1;
-        NextLyricLine = null;
         SetCurrentPositionSilently(0);
-        _lyricsService.Clear();
-        Interlocked.Increment(ref _lyricsLoadVersion);
-        CompleteNowPlayingLyricsTransition();
+        if (preserveLyrics)
+        {
+            SyncCurrentLyricFromPosition(0);
+        }
+        else
+        {
+            CurrentLyricLine = null;
+            CurrentLyricIndex = -1;
+            NextLyricLine = null;
+            _lyricsService.Clear();
+            Interlocked.Increment(ref _lyricsLoadVersion);
+            CompleteNowPlayingLyricsTransition();
+        }
         ResetTailTelemetry();
         ResetVisualizerBars();
     }
@@ -578,6 +586,8 @@ public partial class PlayerViewModel
                 SetCurrentPositionSilently(0);
                 IsPlayingAudio = false;
                 SyncDisplayPlaybackQueue();
+                // 恢复上次退出时的当前曲目后立即加载歌词，避免首次打开播放页显示“暂无歌词”。
+                StartLyricsLoad(currentSong, IsLocalLyricTrack(currentSong));
             }
             finally
             {
