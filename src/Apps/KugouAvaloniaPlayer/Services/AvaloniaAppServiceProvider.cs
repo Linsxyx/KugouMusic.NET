@@ -109,6 +109,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<IGlobalShortcutService>().As(Singleton).To<GlobalShortcutServiceImpl>()
         .Bind<ISystemMediaSessionService>().As(Singleton).To<SystemMediaSessionServiceImpl>()
         .Bind<ITaskbarLyricsService>().As(Singleton).To<TaskbarLyricsService>()
+        .Bind<IAsioOutputService>().As(Singleton).To<AsioOutputService>()
         .Bind<IFolderPickerService>().As(Singleton).To<FolderPickerService>()
         .Bind<ISongInteractionService>().As(Singleton).To<SongInteractionService>()
         .Bind<ILocalMusicSearchDialogService>().As(Singleton).To<LocalMusicSearchDialogService>()

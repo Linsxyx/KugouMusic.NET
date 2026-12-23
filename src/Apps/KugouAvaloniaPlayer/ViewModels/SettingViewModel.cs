@@ -73,6 +73,7 @@ public partial class SettingViewModel : PageViewModelBase
     private readonly IDesktopLyricWindowService _desktopLyricWindowService;
     private readonly IMessenger _messenger;
     private readonly ITaskbarLyricsService _taskbarLyricsService;
+    private readonly IAsioOutputService _asioOutputService;
     private readonly IUiPreferencesState _uiPreferencesState;
     private readonly UserClient _userClient;
     private readonly CloudListeningSyncService _cloudListeningSyncService;
@@ -259,6 +260,7 @@ public partial class SettingViewModel : PageViewModelBase
         IGlobalShortcutService globalShortcutService, IGitHubReleaseService releaseService,
         IFolderPickerService folderPickerService, IUiPreferencesState uiPreferencesState,
         IDesktopMainWindowService mainWindowService, IMessenger messenger, ITaskbarLyricsService taskbarLyricsService,
+        IAsioOutputService asioOutputService,
         IDesktopLyricWindowService desktopLyricWindowService, INavigationService navigation,
         CloudListeningSyncService cloudListeningSyncService,
         CustomDailyRecommendClient customDailyRecommendClient,
@@ -286,6 +288,7 @@ public partial class SettingViewModel : PageViewModelBase
         _desktopLyricWindowService = desktopLyricWindowService;
         _messenger = messenger;
         _taskbarLyricsService = taskbarLyricsService;
+        _asioOutputService = asioOutputService;
 
         Player = player;
         _playbackSettings = new PlaybackSettingsService(player);
@@ -324,6 +327,8 @@ public partial class SettingViewModel : PageViewModelBase
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
             UseLightweightNowPlayingLyricScroll = SettingsManager.Settings.UseLightweightNowPlayingLyricScroll;
             RefreshOutputDeviceOptions(SettingsManager.Settings.AudioOutputDeviceId);
+            if (IsAsioOutputVisible)
+                RefreshAsioDevices();
             SelectedAudioChannelMode = AudioChannelModeOption.Find(SettingsManager.Settings.AudioChannelMode);
             RefreshDeviceChannelSummary();
             DesktopLyricDoubleLineEnabled = SettingsManager.Settings.DesktopLyricDoubleLineEnabled;
@@ -383,7 +388,7 @@ public partial class SettingViewModel : PageViewModelBase
 
     public string[] EQPresetOptions { get; }
 
-    public bool IsOutputDeviceSelectionVisible => !OperatingSystem.IsLinux();
+    public bool IsOutputDeviceSelectionVisible => !OperatingSystem.IsLinux() && !EnableAsioOutput;
 
     public bool IsTaskbarLyricsSupported => _taskbarLyricsService.IsSupported;
 
@@ -822,6 +827,12 @@ public partial class SettingViewModel : PageViewModelBase
     {
         var speakers = SimpleAudioPlayer.GetCurrentOutputDeviceSpeakerCount();
         var mode = SelectedAudioChannelMode?.Mode ?? SettingsManager.Settings.AudioChannelMode;
+        if (EnableAsioOutput && mode == AudioChannelMode.Passthrough)
+        {
+            CurrentDeviceChannelSummary = "当前使用 ASIO 立体声输出，多声道曲目将混音为立体声。";
+            return;
+        }
+
         CurrentDeviceChannelSummary = mode switch
         {
             AudioChannelMode.HeadphoneSpatial => $"当前输出设备支持 {speakers} 声道，多声道曲目将通过双耳 HRTF 虚拟环绕渲染出 3D 方位感。",
@@ -1237,6 +1248,8 @@ public partial class SettingViewModel : PageViewModelBase
         {
             SettingsManager.ResetSettings();
             ApplySettingsSnapshot();
+            if (IsAsioOutputVisible)
+                _ = ResetAsioOutputSafelyAsync();
             UpdateStatus = "设置已恢复默认。";
         });
     }
@@ -1284,6 +1297,8 @@ public partial class SettingViewModel : PageViewModelBase
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
             UseLightweightNowPlayingLyricScroll = SettingsManager.Settings.UseLightweightNowPlayingLyricScroll;
             RefreshOutputDeviceOptions(SettingsManager.Settings.AudioOutputDeviceId);
+            if (IsAsioOutputVisible)
+                RefreshAsioDevices();
             SelectedAudioChannelMode = AudioChannelModeOption.Find(SettingsManager.Settings.AudioChannelMode);
             RefreshDeviceChannelSummary();
             DesktopLyricDoubleLineEnabled = SettingsManager.Settings.DesktopLyricDoubleLineEnabled;

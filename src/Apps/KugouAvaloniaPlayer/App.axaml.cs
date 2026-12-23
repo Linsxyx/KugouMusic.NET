@@ -58,6 +58,13 @@ public partial class App : Application
             ConfigureImageLoader();
             SettingsManager.Load();
             SimpleAudioPlayer.Initialize(SettingsManager.Settings.AudioOutputDeviceId);
+#if KUGOU_WINDOWS
+            if (SimpleAudioPlayer.IsAsioSupported && SettingsManager.Settings.EnableAsioOutput &&
+                !SimpleAudioPlayer.SetAsioOutputDevice(SettingsManager.Settings.AsioOutputDeviceKey, out var asioError))
+            {
+                Log.Warning("无法恢复 ASIO 输出，已使用系统音频输出。{AsioError}", asioError);
+            }
+#endif
 
             _loggerFactory = new SerilogLoggerFactory(Log.Logger, true);
 
