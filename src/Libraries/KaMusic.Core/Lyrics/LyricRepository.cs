@@ -14,18 +14,29 @@ namespace KaMusic.Core.Lyrics;
 /// <summary>
 ///     歌词加载、解析、缓存与本地内嵌读写仓储。
 /// </summary>
-public sealed class LyricRepository(
+public sealed partial class LyricRepository(
     LyricClient lyricClient,
     LyricParseCache? cache = null,
     ILogger<LyricRepository>? logger = null)
 {
     private const string EmbeddedRawLyricPrefix = "KUGOU_EMBEDDED_LYRIC:";
-    private static readonly Regex YrcLineRegex = new(@"(?m)^\[\d+,\d+\]\(", RegexOptions.Compiled);
-    private static readonly Regex QrcLineRegex = new(@"(?m)^\[\d+,\d+\].*?\(\d+,\d+\)", RegexOptions.Compiled);
-    private static readonly Regex KrcLineRegex = new(@"(?m)^\[\d+,\d+\]", RegexOptions.Compiled);
-    private static readonly Regex LrcTimestampRegex = new(@"\[\d{1,3}:\d{2}(?:[.:]\d{1,4})?\]", RegexOptions.Compiled);
     private readonly LyricParseCache _cache = cache ?? LyricParseCache.Default;
     private readonly ILogger<LyricRepository> _logger = logger ?? NullLogger<LyricRepository>.Instance;
+
+    [GeneratedRegex(@"^\[[0-9]+,[0-9]+\]\(", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex YrcLineRegex();
+
+    [GeneratedRegex(@"^\[[0-9]+,[0-9]+\].*?\([0-9]+,[0-9]+\)", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex QrcLineRegex();
+
+    [GeneratedRegex(@"^\[[0-9]+,[0-9]+\]", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex KrcLineRegex();
+
+    [GeneratedRegex(@"^[ \t]*\[[0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,4})?\]", RegexOptions.Multiline | RegexOptions.CultureInvariant)]
+    private static partial Regex LrcLineRegex();
+
+    [GeneratedRegex(@"\[[0-9]{1,3}:[0-9]{2}(?:[.:][0-9]{1,4})?\]", RegexOptions.CultureInvariant)]
+    private static partial Regex LrcTimestampRegex();
 
     public async Task<ParsedLyricDocument> LoadOnlineAsync(
         string hash,
@@ -46,11 +57,11 @@ public sealed class LyricRepository(
 
             var lyricResult = await lyricClient.GetLyricAsync(candidate.Id, candidate.AccessKey, candidate.RequestFormat)
                 .WaitAsync(cancellationToken);
-            if (string.IsNullOrEmpty(lyricResult.DecodedContent))
+            if (string.IsNullOrWhiteSpace(lyricResult.DecodedContent))
                 return ParsedLyricDocument.Empty;
 
             var resolvedExt = ResolveOnlineLyricExtension(
-                candidate.RequestFormat,
+                cacheExt,
                 lyricResult.RawJson,
                 lyricResult.DecodedContent);
             var lines = LyricParserRegistry.Parse(lyricResult.DecodedContent, resolvedExt);
@@ -79,7 +90,7 @@ public sealed class LyricRepository(
             return null;
 
         var resolvedExt = ResolveOnlineLyricExtension(
-            candidate.RequestFormat,
+            NormalizeLyricExtension(candidate.RequestFormat),
             result.RawJson,
             result.DecodedContent);
         return new DownloadedOnlineLyric(result.DecodedContent, resolvedExt);
@@ -265,7 +276,7 @@ public sealed class LyricRepository(
 
     public static string DetectEmbeddedLyricFormat(string content)
     {
-        var normalized = content.TrimStart('\uFEFF');
+        var normalized = content.AsSpan().TrimStart('\uFEFF');
         var trimmed = normalized.TrimStart();
         if (trimmed.StartsWith("WEBVTT", StringComparison.OrdinalIgnoreCase) ||
             trimmed.Contains("-->", StringComparison.Ordinal))
@@ -273,16 +284,16 @@ public sealed class LyricRepository(
             return ".vtt";
         }
 
-        if (YrcLineRegex.IsMatch(normalized))
+        if (YrcLineRegex().IsMatch(normalized))
             return ".yrc";
 
-        if (QrcLineRegex.IsMatch(normalized))
+        if (QrcLineRegex().IsMatch(normalized))
             return ".qrc";
 
-        if (KrcLineRegex.IsMatch(normalized))
+        if (KrcLineRegex().IsMatch(normalized))
             return ".krc";
 
-        if (LrcTimestampRegex.IsMatch(normalized))
+        if (LrcTimestampRegex().IsMatch(normalized))
             return ".lrc";
 
         return ".txt";
@@ -302,67 +313,94 @@ public sealed class LyricRepository(
             candidatesElem.ValueKind != JsonValueKind.Array)
             return false;
 
-        var bestMatch = candidatesElem.EnumerateArray().FirstOrDefault();
-        if (bestMatch.ValueKind != JsonValueKind.Object)
-            return false;
+        foreach (var item in candidatesElem.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object)
+                continue;
 
-        var id = bestMatch.TryGetProperty("id", out var idElem) && idElem.ValueKind == JsonValueKind.String
-            ? idElem.GetString()
-            : null;
-        var accessKey = bestMatch.TryGetProperty("accesskey", out var keyElem) && keyElem.ValueKind == JsonValueKind.String
-            ? keyElem.GetString()
-            : null;
-        var requestFormat = bestMatch.TryGetProperty("fmt", out var fmtElem) && fmtElem.ValueKind == JsonValueKind.String
-            ? fmtElem.GetString()
-            : null;
+            var id = item.TryGetProperty("id", out var idElem) && idElem.ValueKind == JsonValueKind.String
+                ? idElem.GetString()
+                : null;
+            var accessKey = item.TryGetProperty("accesskey", out var keyElem) && keyElem.ValueKind == JsonValueKind.String
+                ? keyElem.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(accessKey))
+                continue;
 
-        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(accessKey))
-            return false;
+            var rawFormat = item.TryGetProperty("fmt", out var fmtElem) && fmtElem.ValueKind == JsonValueKind.String
+                ? fmtElem.GetString()?.Trim().TrimStart('.')
+                : null;
 
-        candidate = new OnlineLyricCandidate(
-            id,
-            accessKey,
-            string.IsNullOrWhiteSpace(requestFormat) ? "krc" : requestFormat);
-        return true;
+            candidate = new OnlineLyricCandidate(
+                id,
+                accessKey,
+                string.IsNullOrWhiteSpace(rawFormat) ? "krc" : rawFormat);
+            return true;
+        }
+
+        return false;
     }
 
     private static string ResolveOnlineLyricExtension(
-        string requestedFormat,
+        string requestedExt,
         JsonElement downloadJson,
         string decodedContent)
     {
         // 酷狗搜索候选通常不含 fmt，且 /download 会原样回显请求 fmt="krc"；
         // 当 contenttype != 0（如 1=LRC / 2=纯文本）时服务端返回明文，需按实际内容匹配解析器。
-        var requestedExt = NormalizeLyricExtension(requestedFormat);
-        var normalized = decodedContent.TrimStart('\uFEFF');
-        var contentType = TryGetContentType(downloadJson);
+        var normalized = decodedContent.AsSpan().TrimStart('\uFEFF');
+        var contentType = LyricClient.GetContentType(downloadJson);
 
         if (requestedExt == ".lrc" || contentType != 0)
         {
-            if (LrcTimestampRegex.IsMatch(normalized))
-                return ".lrc";
-            if (KrcLineRegex.IsMatch(normalized))
+            if (KrcLineRegex().IsMatch(normalized))
                 return ".krc";
-            return ".txt";
+            if (LrcLineRegex().IsMatch(normalized))
+                return ".lrc";
+            // 仅含 [ti:...]/[ar:...] 等元信息头的空 LRC 不应降级为 .txt，避免把标签渲染为歌词正文。
+            return IsMetadataOnlyLyric(normalized) ? ".lrc" : ".txt";
         }
 
-        if (requestedExt == ".krc" && !KrcLineRegex.IsMatch(normalized) && LrcTimestampRegex.IsMatch(normalized))
+        if (requestedExt == ".krc" && !KrcLineRegex().IsMatch(normalized) && LrcLineRegex().IsMatch(normalized))
             return ".lrc";
 
         return requestedExt;
     }
 
-    private static int TryGetContentType(JsonElement json)
+    private static bool IsMetadataOnlyLyric(ReadOnlySpan<char> content)
     {
-        if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("contenttype", out var value))
-            return 0;
-
-        return value.ValueKind switch
+        var hasMetadataLine = false;
+        foreach (var range in content.SplitAny("\r\n"))
         {
-            JsonValueKind.Number when value.TryGetInt32(out var number) => number,
-            JsonValueKind.String when int.TryParse(value.GetString(), out var number) => number,
-            _ => 0
-        };
+            var line = content[range].Trim();
+            if (line.IsEmpty)
+                continue;
+
+            if (!IsMetadataTagLine(line))
+                return false;
+
+            hasMetadataLine = true;
+        }
+
+        return hasMetadataLine;
+    }
+
+    private static bool IsMetadataTagLine(ReadOnlySpan<char> line)
+    {
+        if (line.Length < 4 || line[0] != '[' || line[^1] != ']')
+            return false;
+
+        var colonIndex = line.IndexOf(':');
+        if (colonIndex <= 1)
+            return false;
+
+        foreach (var c in line[1..colonIndex])
+        {
+            if (c is not (>= 'a' and <= 'z') and not (>= 'A' and <= 'Z'))
+                return false;
+        }
+
+        return true;
     }
 
     private readonly record struct OnlineLyricCandidate(string Id, string AccessKey, string RequestFormat);
