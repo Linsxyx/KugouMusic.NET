@@ -486,6 +486,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
             return false;
         }
 
+        _resumeLoadedOutputTrack = false;
         _playbackGuard.OnPlaybackStarted(source);
         ResetPlaybackWatchdog();
         IsBuffering = false;

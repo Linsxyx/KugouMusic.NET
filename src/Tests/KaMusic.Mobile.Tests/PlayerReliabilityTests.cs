@@ -576,6 +576,72 @@ public sealed class PlayerReliabilityTests : IDisposable
         Assert.Equal([_song, _next], _vm.PlaybackQueue);
     }
 
+    [AvaloniaFact]
+    public async Task SwitchAudioOutputBackend_WhilePaused_ResumesFromSavedPositionWithoutRestarting()
+    {
+        await _vm.PlaySongAsync(_song);
+        _audio.Player.SetPosition(TimeSpan.FromSeconds(8));
+        PausePlayback(_vm, PlaybackPauseReason.User, cancelPendingChange: false);
+        var loadsBeforeSwitch = _audio.Loads.Count;
+
+        var error = await _vm.SwitchAudioOutputBackendAsync(
+            () => AudioOutputBackendSwitchResult.Succeeded,
+            () => null);
+
+        Assert.Null(error);
+        Assert.Equal(loadsBeforeSwitch + 1, _audio.Loads.Count);
+        Assert.False(_vm.IsPlayingAudio);
+        Assert.True(_audio.Player.IsStopped);
+        Assert.InRange(_vm.CurrentPositionSeconds, 7.5, 8.5);
+
+        ((IPlaybackCommands)_vm).TogglePlayPause();
+
+        Assert.Equal(loadsBeforeSwitch + 1, _audio.Loads.Count);
+        Assert.True(_vm.IsPlayingAudio);
+        Assert.True(_audio.Player.IsPlaying);
+        Assert.InRange(_audio.Player.GetPosition().TotalSeconds, 7.5, 9.5);
+    }
+
+    [AvaloniaFact]
+    public async Task SwitchAudioOutputBackend_WhilePlaying_ReloadsAtCurrentPositionAndResumes()
+    {
+        await _vm.PlaySongAsync(_song);
+        _audio.Player.SetPosition(TimeSpan.FromSeconds(6));
+        var loadsBeforeSwitch = _audio.Loads.Count;
+
+        var error = await _vm.SwitchAudioOutputBackendAsync(
+            () => AudioOutputBackendSwitchResult.Succeeded,
+            () => null);
+
+        Assert.Null(error);
+        Assert.Equal(loadsBeforeSwitch + 1, _audio.Loads.Count);
+        Assert.True(_vm.IsPlayingAudio);
+        Assert.True(_audio.Player.IsPlaying);
+        Assert.InRange(_audio.Player.GetPosition().TotalSeconds, 5.5, 7.5);
+    }
+
+    [AvaloniaFact]
+    public async Task SwitchAudioOutputBackend_WhenReloadFails_RollsBackAndKeepsPlaying()
+    {
+        await _vm.PlaySongAsync(_song);
+        _audio.Player.SetPosition(TimeSpan.FromSeconds(5));
+        var rolledBack = false;
+        _audio.FailNextLoad = true;
+
+        var error = await _vm.SwitchAudioOutputBackendAsync(
+            () => AudioOutputBackendSwitchResult.Succeeded,
+            () =>
+            {
+                rolledBack = true;
+                return null;
+            });
+
+        Assert.NotNull(error);
+        Assert.True(rolledBack);
+        Assert.True(_vm.IsPlayingAudio);
+        Assert.True(_audio.Player.IsPlaying);
+    }
+
     private async Task StartFailedStream(HttpStatusCode status)
     {
         // A short response forces the real progressive stream to reconnect via Range.
@@ -725,11 +791,17 @@ public sealed class PlayerReliabilityTests : IDisposable
         public List<string> Loads { get; } = [];
         public List<string> Prepared { get; } = [];
         public RemoteAudioPlaybackSource? FirstStream { get; set; }
+        public bool FailNextLoad { get; set; }
 
         public Task<bool> LoadAsync(string source, string songName, float normalizationGain, TimeSpan timeout,
             CancellationToken cancellationToken)
         {
             Loads.Add(source);
+            if (FailNextLoad)
+            {
+                FailNextLoad = false;
+                return Task.FromResult(false);
+            }
             if (source == BadUrl) return Task.FromResult(false);
             if (Loads.Count == 1 && FirstStream != null)
                 return Task.FromResult(Player.Load(FirstStream));

@@ -260,7 +260,7 @@ public partial class PlayerViewModel
             CurrentPlayingSong == null || _resumeCancellation != null)
             return;
 
-        if (_player.IsStopped)
+        if (_player.IsStopped && !_resumeLoadedOutputTrack)
         {
             _ = PlaySongAsync(CurrentPlayingSong, preservePersonalFmSession: IsPersonalFmSessionActive, triggerSource: source);
             return;
@@ -506,6 +506,7 @@ public partial class PlayerViewModel
 
     private void StopAndReset(bool switchingTrack = false)
     {
+        _resumeLoadedOutputTrack = false;
         if (!switchingTrack)
         {
             _playbackGuard.OnStopped();

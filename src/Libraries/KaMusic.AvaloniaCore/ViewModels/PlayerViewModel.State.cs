@@ -202,7 +202,7 @@ public partial class PlayerViewModel
 
     private double ReadAuthoritativePositionSeconds()
     {
-        if (!_player.IsStopped && (IsPlayingAudio || _player.IsPaused))
+        if ((!_player.IsStopped && (IsPlayingAudio || _player.IsPaused)) || _resumeLoadedOutputTrack)
             return _player.GetPosition().TotalSeconds;
         return _lastKnownPositionSeconds;
     }
@@ -442,7 +442,7 @@ public partial class PlayerViewModel
         _systemMediaSessionService.UpdateTimeline(targetSeconds, TotalDurationSeconds);
         SyncCurrentLyricFromPosition(targetSeconds * 1000);
 
-        if (_player.IsStopped)
+        if (_player.IsStopped && !_resumeLoadedOutputTrack)
             return;
 
         if (_player.IsCrossfading)
