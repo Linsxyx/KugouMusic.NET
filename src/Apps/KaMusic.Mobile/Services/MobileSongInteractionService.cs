@@ -321,4 +321,5 @@ public sealed partial class MobileSongInteractionService(
     public Task ShowBatchActionsAsync(IReadOnlyList<SongItem> songs, bool allowAddToPlaylist = true) =>
         core.ShowBatchActionsAsync(songs, allowAddToPlaylist);
     public Task MatchLocalLyricsAsync(SongItem song) => core.MatchLocalLyricsAsync(song);
+    public Task SearchLyricsAsync(SongItem song) => core.SearchLyricsAsync(song);
 }

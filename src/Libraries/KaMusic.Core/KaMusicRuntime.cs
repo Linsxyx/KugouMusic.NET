@@ -86,10 +86,14 @@ public sealed class KaMusicRuntime : IDisposable
         LyricParseCache = ReferenceEquals(Storage, CoreStorageContext.Default)
             ? LyricParseCache.Default
             : new LyricParseCache(Storage);
+        LyricSelections = ReferenceEquals(Storage, CoreStorageContext.Default)
+            ? LyricSelectionStore.Default
+            : new LyricSelectionStore(KvStore, loggerFactory.CreateLogger<LyricSelectionStore>());
         Lyrics = new LyricRepository(
             KuGou.Lyric,
             LyricParseCache,
-            loggerFactory.CreateLogger<LyricRepository>());
+            loggerFactory.CreateLogger<LyricRepository>(),
+            KuGou.Search);
 
         VipEntitlement = new VipEntitlementService(
             KuGou.User,
@@ -206,6 +210,7 @@ public sealed class KaMusicRuntime : IDisposable
     public KuGouClient KuGou { get; }
     public IHttpClientFactory HttpClientFactory { get; }
     public LyricParseCache LyricParseCache { get; }
+    public LyricSelectionStore LyricSelections { get; }
     public LyricRepository Lyrics { get; }
     public IVipEntitlementService VipEntitlement { get; }
     public DailyRecommendCacheService DailyRecommendCache { get; }

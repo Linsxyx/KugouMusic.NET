@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using KaMusic.Core.Lyrics;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
@@ -91,7 +92,8 @@ public sealed class MobileCreatePlaylistDialogService(IKugouDialogManager dialog
         MobilePrompt.Choose(dialogs, "选择音乐库", libraries, item => item.Name);
 }
 
-public sealed class MobileMatchService(IKugouDialogManager dialogs) : ILocalLyricMatchService, ILocalSingerMatchService
+public sealed class MobileMatchService(IKugouDialogManager dialogs, LyricsService lyricsService)
+    : ILocalLyricMatchService, ILocalSingerMatchService, ILyricSearchDialogService
 {
     public async Task<SingerLite?> MatchSingerAsync(SingerLite localSinger, List<SearchAuthorItem> candidates) =>
         await MobilePrompt.Choose(dialogs, "选择歌手", candidates, item => item.Name) is { } artist
@@ -100,6 +102,24 @@ public sealed class MobileMatchService(IKugouDialogManager dialogs) : ILocalLyri
     public async Task<LocalLyricMatchResult?> MatchLyricAsync(SongItem localSong, List<SongInfo> candidates) =>
         await MobilePrompt.Choose(dialogs, "选择临时歌词", candidates, song => song.Name) is { } selected
             ? new LocalLyricMatchResult(selected, LocalLyricMatchAction.Temporary) : null;
+
+    public async Task<LyricSearchSelectionResult?> SearchAndSelectAsync(
+        SongItem song,
+        OnlineLyricCandidate? currentSelection)
+    {
+        var candidates = await lyricsService.SearchOnlineCandidatesAsync(song.Hash, song.DisplayTitle, song.Singer);
+        if (candidates.Count == 0)
+            return null;
+
+        var selected = await MobilePrompt.Choose(
+            dialogs,
+            $"切换歌词 - {song.DisplayTitle}",
+            candidates,
+            c => $"{c.Song} - {c.Singer} [{c.FormatLabel}]");
+        return selected is null
+            ? null
+            : new LyricSearchSelectionResult(LyricSearchSelectionAction.Apply, selected);
+    }
 }
 
 public sealed class MobileLibrarySearchService(IKugouDialogManager dialogs, ILocalMusicLibraryService library)

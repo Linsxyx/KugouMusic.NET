@@ -17,9 +17,12 @@ namespace KaMusic.Core.Lyrics;
 public sealed partial class LyricRepository(
     LyricClient lyricClient,
     LyricParseCache? cache = null,
-    ILogger<LyricRepository>? logger = null)
+    ILogger<LyricRepository>? logger = null,
+    SearchClient? searchClient = null)
 {
     private const string EmbeddedRawLyricPrefix = "KUGOU_EMBEDDED_LYRIC:";
+    private const int MaxCandidateResults = 20;
+    private const int MaxFallbackSongs = 3;
     private readonly LyricParseCache _cache = cache ?? LyricParseCache.Default;
     private readonly ILogger<LyricRepository> _logger = logger ?? NullLogger<LyricRepository>.Instance;
 
@@ -50,23 +53,7 @@ public sealed partial class LyricRepository(
             if (!TrySelectBestCandidate(searchJson, out var candidate))
                 return ParsedLyricDocument.Empty;
 
-            // 缓存键与下载前可确定的请求格式绑定，避免同一候选二次加载时重复请求下载接口。
-            var cacheExt = NormalizeLyricExtension(candidate.RequestFormat);
-            if (_cache.TryLoadOnline(candidate.Id, candidate.AccessKey, cacheExt, out var cachedLines))
-                return new ParsedLyricDocument(cachedLines);
-
-            var lyricResult = await lyricClient.GetLyricAsync(candidate.Id, candidate.AccessKey, candidate.RequestFormat)
-                .WaitAsync(cancellationToken);
-            if (string.IsNullOrWhiteSpace(lyricResult.DecodedContent))
-                return ParsedLyricDocument.Empty;
-
-            var resolvedExt = ResolveOnlineLyricExtension(
-                cacheExt,
-                lyricResult.RawJson,
-                lyricResult.DecodedContent);
-            var lines = LyricParserRegistry.Parse(lyricResult.DecodedContent, resolvedExt);
-            _cache.SaveOnline(candidate.Id, candidate.AccessKey, cacheExt, lines);
-            return new ParsedLyricDocument(lines);
+            return await LoadOnlineCandidateCoreAsync(candidate, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -79,21 +66,146 @@ public sealed partial class LyricRepository(
         }
     }
 
+    public async Task<ParsedLyricDocument> LoadOnlineCandidateAsync(
+        OnlineLyricCandidate candidate,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(candidate.Id) || string.IsNullOrWhiteSpace(candidate.AccessKey))
+            return ParsedLyricDocument.Empty;
+
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return await LoadOnlineCandidateCoreAsync(candidate, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "按候选加载在线歌词失败: {CandidateId}", candidate.Id);
+            return ParsedLyricDocument.Empty;
+        }
+    }
+
+    /// <summary>
+    ///     搜索酷狗全部候选歌词版本（man=yes）。当仅按关键词搜索无结果时，自动尝试规范化格式并通过歌曲搜索聚合候选。
+    /// </summary>
+    public async Task<IReadOnlyList<OnlineLyricCandidate>> SearchOnlineCandidatesAsync(
+        string? hash,
+        string? songName,
+        string? singerName = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var results = new List<OnlineLyricCandidate>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+        var keyword = BuildLyricSearchKeyword(songName, singerName);
+
+        if (!string.IsNullOrWhiteSpace(hash))
+        {
+            var byHash = await lyricClient.SearchLyricAsync(hash.Trim(), null, keyword, "yes")
+                .WaitAsync(cancellationToken);
+            AppendCandidates(byHash, results, seenIds);
+            if (results.Count > 0)
+                return results;
+        }
+
+        if (string.IsNullOrWhiteSpace(keyword))
+            return results;
+
+        var byKeyword = await lyricClient.SearchLyricAsync(string.Empty, null, keyword, "yes")
+            .WaitAsync(cancellationToken);
+        AppendCandidates(byKeyword, results, seenIds);
+
+        // 酷狗纯关键词歌词接口偏好 "歌手 - 歌名" 格式，单框空格输入时尝试转换为连字符格式。
+        if (results.Count == 0 && TryBuildHyphenatedKeyword(songName, singerName, out var hyphenated))
+        {
+            var byHyphenated = await lyricClient.SearchLyricAsync(string.Empty, null, hyphenated, "yes")
+                .WaitAsync(cancellationToken);
+            AppendCandidates(byHyphenated, results, seenIds);
+        }
+
+        // 部分曲目在无 hash 时纯关键词歌词接口仍返回空，回退歌曲搜索拿 hash 聚合多版本候选。
+        if (results.Count == 0 && searchClient is not null)
+        {
+            var songQuery = BuildSongFallbackQuery(songName, singerName);
+            if (!string.IsNullOrWhiteSpace(songQuery))
+            {
+                var songs = await searchClient.SearchAsync(songQuery, page: 1, pageSize: 5)
+                    .WaitAsync(cancellationToken);
+                var queried = 0;
+                foreach (var song in songs)
+                {
+                    if (queried >= MaxFallbackSongs || results.Count >= MaxCandidateResults)
+                        break;
+                    if (string.IsNullOrWhiteSpace(song.Hash))
+                        continue;
+
+                    queried++;
+                    var candidateKeyword = BuildLyricSearchKeyword(song.Name, song.Singer);
+                    var songLyrics = await lyricClient.SearchLyricAsync(song.Hash, null, candidateKeyword, "yes")
+                        .WaitAsync(cancellationToken);
+                    AppendCandidates(songLyrics, results, seenIds);
+                }
+            }
+        }
+
+        return results;
+    }
+
     public async Task<DownloadedOnlineLyric?> DownloadOnlineAsync(string hash, string name)
     {
         var searchJson = await lyricClient.SearchLyricAsync(hash, null, name, "no");
         if (!TrySelectBestCandidate(searchJson, out var candidate))
             return null;
 
-        var result = await lyricClient.GetLyricAsync(candidate.Id, candidate.AccessKey, candidate.RequestFormat);
+        return await DownloadOnlineCandidateAsync(candidate);
+    }
+
+    public async Task<DownloadedOnlineLyric?> DownloadOnlineCandidateAsync(
+        OnlineLyricCandidate candidate,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(candidate.Id) || string.IsNullOrWhiteSpace(candidate.AccessKey))
+            return null;
+
+        var requestFormat = NormalizeRequestFormat(candidate.RequestFormat);
+        var result = await lyricClient.GetLyricAsync(candidate.Id, candidate.AccessKey, requestFormat)
+            .WaitAsync(cancellationToken);
         if (string.IsNullOrWhiteSpace(result.DecodedContent))
             return null;
 
         var resolvedExt = ResolveOnlineLyricExtension(
-            NormalizeLyricExtension(candidate.RequestFormat),
+            NormalizeLyricExtension(requestFormat),
             result.RawJson,
             result.DecodedContent);
         return new DownloadedOnlineLyric(result.DecodedContent, resolvedExt);
+    }
+
+    private async Task<ParsedLyricDocument> LoadOnlineCandidateCoreAsync(
+        OnlineLyricCandidate candidate,
+        CancellationToken cancellationToken)
+    {
+        var requestFormat = NormalizeRequestFormat(candidate.RequestFormat);
+        // 缓存键与下载前可确定的请求格式绑定，避免同一候选二次加载时重复请求下载接口。
+        var cacheExt = NormalizeLyricExtension(requestFormat);
+        if (_cache.TryLoadOnline(candidate.Id, candidate.AccessKey, cacheExt, out var cachedLines))
+            return new ParsedLyricDocument(cachedLines);
+
+        var lyricResult = await lyricClient.GetLyricAsync(candidate.Id, candidate.AccessKey, requestFormat)
+            .WaitAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(lyricResult.DecodedContent))
+            return ParsedLyricDocument.Empty;
+
+        var resolvedExt = ResolveOnlineLyricExtension(
+            cacheExt,
+            lyricResult.RawJson,
+            lyricResult.DecodedContent);
+        var lines = LyricParserRegistry.Parse(lyricResult.DecodedContent, resolvedExt);
+        _cache.SaveOnline(candidate.Id, candidate.AccessKey, cacheExt, lines);
+        return new ParsedLyricDocument(lines);
     }
 
     public async Task<ParsedLyricDocument> LoadLocalAsync(
@@ -307,7 +419,7 @@ public sealed partial class LyricRepository(
 
     private static bool TrySelectBestCandidate(JsonElement searchJson, out OnlineLyricCandidate candidate)
     {
-        candidate = default;
+        candidate = null!;
         if (searchJson.ValueKind != JsonValueKind.Object ||
             !searchJson.TryGetProperty("candidates", out var candidatesElem) ||
             candidatesElem.ValueKind != JsonValueKind.Array)
@@ -315,30 +427,138 @@ public sealed partial class LyricRepository(
 
         foreach (var item in candidatesElem.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.Object)
-                continue;
-
-            var id = item.TryGetProperty("id", out var idElem) && idElem.ValueKind == JsonValueKind.String
-                ? idElem.GetString()
-                : null;
-            var accessKey = item.TryGetProperty("accesskey", out var keyElem) && keyElem.ValueKind == JsonValueKind.String
-                ? keyElem.GetString()
-                : null;
-            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(accessKey))
-                continue;
-
-            var rawFormat = item.TryGetProperty("fmt", out var fmtElem) && fmtElem.ValueKind == JsonValueKind.String
-                ? fmtElem.GetString()?.Trim().TrimStart('.')
-                : null;
-
-            candidate = new OnlineLyricCandidate(
-                id,
-                accessKey,
-                string.IsNullOrWhiteSpace(rawFormat) ? "krc" : rawFormat);
-            return true;
+            if (TryParseCandidate(item, out candidate))
+                return true;
         }
 
         return false;
+    }
+
+    private static void AppendCandidates(
+        JsonElement searchJson,
+        List<OnlineLyricCandidate> target,
+        HashSet<string> seenIds)
+    {
+        if (searchJson.ValueKind != JsonValueKind.Object ||
+            !searchJson.TryGetProperty("candidates", out var candidatesElem) ||
+            candidatesElem.ValueKind != JsonValueKind.Array)
+            return;
+
+        foreach (var item in candidatesElem.EnumerateArray())
+        {
+            if (target.Count >= MaxCandidateResults)
+                break;
+            if (TryParseCandidate(item, out var candidate) && seenIds.Add(candidate.Id))
+                target.Add(candidate);
+        }
+    }
+
+    private static bool TryParseCandidate(JsonElement item, out OnlineLyricCandidate candidate)
+    {
+        candidate = null!;
+        if (item.ValueKind != JsonValueKind.Object)
+            return false;
+
+        var id = GetOptionalString(item, "id");
+        var accessKey = GetOptionalString(item, "accesskey");
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(accessKey))
+            return false;
+
+        var rawFormat = GetOptionalString(item, "fmt")?.Trim().TrimStart('.');
+        var transUid = GetOptionalString(item, "transuid");
+        var soundUid = GetOptionalString(item, "sounduid");
+
+        candidate = new OnlineLyricCandidate
+        {
+            Id = id.Trim(),
+            AccessKey = accessKey.Trim(),
+            RequestFormat = NormalizeRequestFormat(rawFormat),
+            Song = GetOptionalString(item, "song") ?? string.Empty,
+            Singer = GetOptionalString(item, "singer") ?? string.Empty,
+            DurationMs = GetOptionalInt64(item, "duration"),
+            Creator = GetOptionalString(item, "nickname") ?? string.Empty,
+            ProductFrom = GetOptionalString(item, "product_from") ?? string.Empty,
+            Score = (int)GetOptionalInt64(item, "score"),
+            ContentType = LyricClient.GetContentType(item),
+            Language = GetOptionalString(item, "language") ?? string.Empty,
+            HasTranslation = (!string.IsNullOrWhiteSpace(transUid) && transUid != "0") ||
+                             !string.IsNullOrWhiteSpace(GetOptionalString(item, "transname")),
+            HasRomanization = (!string.IsNullOrWhiteSpace(soundUid) && soundUid != "0") ||
+                              !string.IsNullOrWhiteSpace(GetOptionalString(item, "soundname"))
+        };
+        return true;
+    }
+
+    private static string NormalizeRequestFormat(string? format)
+    {
+        var normalized = format?.Trim().TrimStart('.');
+        return string.IsNullOrWhiteSpace(normalized) ? "krc" : normalized;
+    }
+
+    private static string BuildLyricSearchKeyword(string? songName, string? singerName)
+    {
+        var song = songName?.Trim() ?? string.Empty;
+        var singer = singerName?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(song))
+            return singer;
+        if (string.IsNullOrEmpty(singer))
+            return song;
+        return $"{singer} - {song}";
+    }
+
+    private static bool TryBuildHyphenatedKeyword(string? songName, string? singerName, out string hyphenated)
+    {
+        hyphenated = string.Empty;
+        if (!string.IsNullOrWhiteSpace(singerName) || string.IsNullOrWhiteSpace(songName))
+            return false;
+
+        var trimmed = songName.Trim();
+        if (trimmed.Contains('-', StringComparison.Ordinal))
+            return false;
+
+        var parts = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length < 2)
+            return false;
+
+        hyphenated = $"{parts[0]} - {string.Join(' ', parts[1..])}";
+        return true;
+    }
+
+    private static string BuildSongFallbackQuery(string? songName, string? singerName)
+    {
+        var song = songName?.Trim() ?? string.Empty;
+        var singer = singerName?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(song))
+            return singer;
+        if (string.IsNullOrEmpty(singer))
+            return song;
+        return $"{singer} {song}";
+    }
+
+    private static string? GetOptionalString(JsonElement obj, string propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out var value))
+            return null;
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString(),
+            JsonValueKind.Number => value.GetRawText(),
+            _ => null
+        };
+    }
+
+    private static long GetOptionalInt64(JsonElement obj, string propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out var value))
+            return 0;
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt64(out var number) => number,
+            JsonValueKind.String when long.TryParse(value.GetString(), out var number) => number,
+            _ => 0
+        };
     }
 
     private static string ResolveOnlineLyricExtension(
@@ -402,6 +622,4 @@ public sealed partial class LyricRepository(
 
         return true;
     }
-
-    private readonly record struct OnlineLyricCandidate(string Id, string AccessKey, string RequestFormat);
 }

@@ -225,6 +225,9 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     public bool HasCurrentSinger =>
         Player.DisplayedPlayingSong?.Singers.Count > 0;
 
+    public bool HasDisplayedSong =>
+        Player.DisplayedPlayingSong is not null;
+
     public bool CanAddCurrentSongToPlaylist =>
         Player.DisplayedPlayingSong is { LocalFilePath: null };
 
@@ -433,6 +436,14 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     }
 
     [RelayCommand]
+    private void SearchCurrentSongLyrics()
+    {
+        var song = Player.DisplayedPlayingSong;
+        if (song != null)
+            _ = _songInteractionService.SearchLyricsAsync(song);
+    }
+
+    [RelayCommand]
     private void RequestWindowMinimize()
     {
         _mainWindowService.Minimize();
@@ -462,6 +473,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
             return;
 
         OnPropertyChanged(nameof(HasCurrentSinger));
+        OnPropertyChanged(nameof(HasDisplayedSong));
         OnPropertyChanged(nameof(CanAddCurrentSongToPlaylist));
         OnPropertyChanged(nameof(CurrentSingerDisplayText));
         OnPropertyChanged(nameof(NowPlayingBackgroundImageSource));

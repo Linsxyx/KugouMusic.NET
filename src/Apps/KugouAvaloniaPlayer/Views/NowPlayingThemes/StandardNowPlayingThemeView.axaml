@@ -550,16 +550,42 @@
                     </lyrics:LyricView.RenderTransform>
                 </lyrics:LyricView>
 
-                <TextBlock Grid.Column="{Binding LyricsGridColumn}"
-                           Grid.ColumnSpan="{Binding LyricsGridColumnSpan}"
-                           Text="暂无歌词"
-                           IsVisible="{Binding !Player.LyricLines.Count}"
-                           Foreground="White"
-                           Opacity="0.5"
-                           FontSize="24"
-                           FontWeight="ExtraLight"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Center" />
+                <StackPanel Grid.Column="{Binding LyricsGridColumn}"
+                            Grid.ColumnSpan="{Binding LyricsGridColumnSpan}"
+                            IsVisible="{Binding !Player.LyricLines.Count}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Spacing="14">
+                    <TextBlock Text="暂无歌词"
+                               Foreground="White"
+                               Opacity="0.5"
+                               FontSize="24"
+                               FontWeight="ExtraLight"
+                               HorizontalAlignment="Center" />
+                    <Button Command="{Binding SearchCurrentSongLyricsCommand}"
+                            IsVisible="{Binding HasDisplayedSong}"
+                            HorizontalAlignment="Center"
+                            Padding="16,7"
+                            CornerRadius="18"
+                            Background="#24FFFFFF"
+                            BorderBrush="#38FFFFFF"
+                            BorderThickness="1"
+                            Cursor="Hand">
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="6"
+                                    VerticalAlignment="Center">
+                            <PathIcon Data="{x:Static kc:KugouIcons.Search}"
+                                      Width="13"
+                                      Height="13"
+                                      Foreground="#E6FFFFFF"
+                                      VerticalAlignment="Center" />
+                            <TextBlock Text="搜索歌词"
+                                       FontSize="12.5"
+                                       Foreground="#F0FFFFFF"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </Grid>
 
             <!-- 右下角 VelaGlassMenu：原位毛玻璃形变菜单（歌词模式子菜单 / 歌手跳转子菜单 / 沉浸模式 / 写真模式 / 添加到歌单） -->

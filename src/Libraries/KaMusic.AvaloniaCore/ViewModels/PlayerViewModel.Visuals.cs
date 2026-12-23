@@ -59,7 +59,10 @@ public partial class PlayerViewModel
     {
         try
         {
-            if (!string.IsNullOrWhiteSpace(song.TemporaryLyricHash))
+            var savedSelection = _lyricsService.GetSavedSelection(song);
+            if (savedSelection is not null)
+                await _lyricsService.LoadOnlineCandidateAsync(savedSelection, token);
+            else if (!string.IsNullOrWhiteSpace(song.TemporaryLyricHash))
                 await _lyricsService.LoadOnlineLyricsAsync(song.TemporaryLyricHash, song.TemporaryLyricName, token);
             else if (isLocal && !string.IsNullOrWhiteSpace(song.LocalFilePath))
                 await _lyricsService.LoadLocalLyricsAsync(song.LocalFilePath, token);
@@ -101,7 +104,8 @@ public partial class PlayerViewModel
 
     public Task ReloadLyricsAsync(SongItem song)
     {
-        if (CurrentPlayingSong is null || CurrentPlayingSong != song)
+        if (CurrentPlayingSong is null ||
+            (!ReferenceEquals(CurrentPlayingSong, song) && !CurrentPlayingSong.ToTrack().HasSameIdentity(song.ToTrack())))
             return Task.CompletedTask;
 
         CurrentPlayingSong.TemporaryLyricHash = song.TemporaryLyricHash;

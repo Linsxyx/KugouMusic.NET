@@ -1,0 +1,180 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:assist="using:Vela.Avalonia.Primitives"
+             xmlns:vela="using:Vela.Avalonia.Controls"
+             xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+             xmlns:behaviors="using:KugouAvaloniaPlayer.Behaviors"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             x:Class="KugouAvaloniaPlayer.Controls.LyricSearchDialog"
+             x:DataType="vm:LyricSearchDialogViewModel">
+
+    <UserControl.Styles>
+        <Style Selector="ListBox.LyricSearchList">
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto" />
+            <Setter Property="ScrollViewer.IsScrollChainingEnabled" Value="False" />
+        </Style>
+
+        <Style Selector="ListBox.LyricSearchList ListBoxItem">
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+    </UserControl.Styles>
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto"
+          Width="560"
+          MaxHeight="600">
+        <!-- 标题栏 -->
+        <StackPanel Spacing="3"
+                    Margin="0,0,0,14">
+            <TextBlock Text="{Binding Title}"
+                       FontSize="{StaticResource VelaTextXl}"
+                       FontWeight="SemiBold" />
+            <TextBlock Text="{Binding Subtitle}"
+                       FontSize="{StaticResource VelaTextXs}"
+                       Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                       TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+
+        <!-- 歌名 / 歌手搜索栏 -->
+        <Grid Grid.Row="1"
+              ColumnDefinitions="1.2*,0.9*,Auto"
+              ColumnSpacing="8"
+              Margin="0,0,0,14">
+            <TextBox PlaceholderText="歌名或关键词"
+                     assist:VelaAssist.LeadingIcon="{x:Static kc:KugouIcons.Search}"
+                     assist:VelaAssist.IsClearable="True"
+                     Text="{Binding SongKeyword, Mode=TwoWay}"
+                     behaviors:InteractionBehaviors.EnterKeyCommand="{Binding SearchCommand}" />
+
+            <TextBox Grid.Column="1"
+                     PlaceholderText="歌手（可选）"
+                     assist:VelaAssist.IsClearable="True"
+                     Text="{Binding SingerKeyword, Mode=TwoWay}"
+                     behaviors:InteractionBehaviors.EnterKeyCommand="{Binding SearchCommand}" />
+
+            <Button Grid.Column="2"
+                    Classes="primary md"
+                    Command="{Binding SearchCommand}"
+                    assist:VelaAssist.IsLoading="{Binding IsSearching}"
+                    MinWidth="76"
+                    Content="搜索" />
+        </Grid>
+
+        <!-- 候选歌词列表 / 加载与空状态 -->
+        <Grid Grid.Row="2"
+              MinHeight="280"
+              MaxHeight="380">
+            <StackPanel IsVisible="{Binding IsSearching}"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="10">
+                <kc:KugouLoading Width="36"
+                                 Height="36"
+                                 HorizontalAlignment="Center" />
+                <TextBlock Text="正在搜索候选歌词..."
+                           FontSize="{StaticResource VelaTextSm}"
+                           Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                           HorizontalAlignment="Center" />
+            </StackPanel>
+
+            <vela:VelaEmptyState IsVisible="{Binding ShowEmptyState}"
+                                 Icon="{x:Static kc:KugouIcons.Lyrics}"
+                                 Title="{Binding EmptyTitle}"
+                                 Description="{Binding EmptyDescription}" />
+
+            <ListBox x:Name="CandidateList"
+                     IsVisible="{Binding HasResults}"
+                     Classes="LyricSearchList"
+                     assist:VelaListAssist.Variant="Card"
+                     assist:VelaListAssist.ShowSelectionIndicator="True"
+                     assist:VelaListAssist.ShowCheckmarks="True"
+                     SelectionMode="Single"
+                     ItemsSource="{Binding Candidates}"
+                     SelectedItem="{Binding SelectedCandidate, Mode=TwoWay}"
+                     DoubleTapped="CandidateList_OnDoubleTapped">
+                <ListBox.ItemTemplate>
+                    <DataTemplate DataType="vm:LyricSearchCandidateItem">
+                        <Grid ColumnDefinitions="*,Auto"
+                              ColumnSpacing="12">
+                            <StackPanel Spacing="4"
+                                        VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal"
+                                            Spacing="6"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}"
+                                               FontSize="{StaticResource VelaTextSm}"
+                                               FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis"
+                                               MaxWidth="260"
+                                               VerticalAlignment="Center" />
+
+                                    <Border CornerRadius="{StaticResource KaRadiusSm}"
+                                            Padding="6,1"
+                                            Background="{DynamicResource VelaSurfaceMutedBrush}"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding FormatLabel}"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                    </Border>
+
+                                    <Border IsVisible="{Binding IsCurrent}"
+                                            CornerRadius="{StaticResource KaRadiusSm}"
+                                            Padding="6,1"
+                                            Background="{DynamicResource VelaAccentSubtleBrush}"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="当前使用"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource VelaAccentBrush}" />
+                                    </Border>
+                                </StackPanel>
+
+                                <TextBlock Text="{Binding Singer}"
+                                           FontSize="{StaticResource VelaTextXs}"
+                                           Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+
+                                <TextBlock Text="{Binding MetadataSummary}"
+                                           FontSize="{StaticResource VelaTextXs}"
+                                           Foreground="{DynamicResource VelaTextMutedBrush}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding DurationSeconds, Converter={StaticResource SecondsToTimeConverter}}"
+                                       VerticalAlignment="Center"
+                                       Margin="4,0,4,0"
+                                       FontSize="{StaticResource VelaTextXs}"
+                                       FontFeatures="+tnum"
+                                       Foreground="{DynamicResource VelaTextMutedBrush}" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+
+        <!-- 底部操作栏 -->
+        <Grid Grid.Row="3"
+              ColumnDefinitions="Auto,*,Auto"
+              Margin="0,16,0,0">
+            <Button Classes="ghost md"
+                    IsVisible="{Binding HasCustomSelection}"
+                    Command="{Binding ResetToDefaultCommand}"
+                    Content="恢复默认歌词" />
+
+            <StackPanel Grid.Column="2"
+                        Orientation="Horizontal"
+                        Spacing="10">
+                <Button Classes="ghost md EscapeDialogCancelButton"
+                        Command="{Binding CancelCommand}"
+                        Content="关闭" />
+                <Button Classes="primary md"
+                        Command="{Binding ApplySelectedCommand}"
+                        Content="使用此歌词" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

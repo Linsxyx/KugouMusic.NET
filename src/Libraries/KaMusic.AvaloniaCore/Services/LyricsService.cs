@@ -19,24 +19,32 @@ namespace KugouAvaloniaPlayer.Services;
 public class LyricsService
 {
     private readonly LyricRepository _repository;
+    private readonly LyricSelectionStore _selectionStore;
     private readonly ILogger<LyricsService> _logger;
     private readonly Lock _loadLock = new();
     private long _loadGeneration;
     private LyricLineViewModel? _currentActiveLine;
 
     public LyricsService(LyricClient lyricClient, ILogger<LyricsService> logger)
-        : this(new LyricRepository(lyricClient, LyricParseCache.Default), logger)
+        : this(new LyricRepository(lyricClient, LyricParseCache.Default), LyricSelectionStore.Default, logger)
     {
     }
 
-    private LyricsService(LyricRepository repository, ILogger<LyricsService> logger)
+    private LyricsService(
+        LyricRepository repository,
+        LyricSelectionStore selectionStore,
+        ILogger<LyricsService> logger)
     {
         _repository = repository;
+        _selectionStore = selectionStore;
         _logger = logger;
     }
 
-    public static LyricsService CreateWithRepository(LyricRepository repository, ILogger<LyricsService> logger) =>
-        new(repository, logger);
+    public static LyricsService CreateWithRepository(
+        LyricRepository repository,
+        ILogger<LyricsService> logger,
+        LyricSelectionStore? selectionStore = null) =>
+        new(repository, selectionStore ?? LyricSelectionStore.Default, logger);
 
     public AvaloniaList<LyricLineViewModel> LyricLines { get; } = new();
     public AvaloniaList<LyricLine> RenderLyricLines { get; } = new();
@@ -109,6 +117,44 @@ public class LyricsService
             _logger.LogError(ex, "获取在线歌词失败");
         }
     }
+
+    public async Task LoadOnlineCandidateAsync(
+        OnlineLyricCandidate candidate,
+        CancellationToken cancellationToken = default)
+    {
+        var generation = BeginLoad();
+        try
+        {
+            var document = await _repository.LoadOnlineCandidateAsync(candidate, cancellationToken);
+            if (generation != Volatile.Read(ref _loadGeneration) || document.IsEmpty)
+                return;
+
+            AddLyricLines(document.Lines, generation, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "按候选加载在线歌词失败");
+        }
+    }
+
+    public Task<IReadOnlyList<OnlineLyricCandidate>> SearchOnlineCandidatesAsync(
+        string? hash,
+        string? songName,
+        string? singerName = null,
+        CancellationToken cancellationToken = default) =>
+        _repository.SearchOnlineCandidatesAsync(hash, songName, singerName, cancellationToken);
+
+    public OnlineLyricCandidate? GetSavedSelection(SongItem song) =>
+        _selectionStore.Load(song.ToTrack().IdentityKey);
+
+    public void SaveSelection(SongItem song, OnlineLyricCandidate candidate) =>
+        _selectionStore.Save(song.ToTrack().IdentityKey, candidate);
+
+    public void ClearSelection(SongItem song) =>
+        _selectionStore.Remove(song.ToTrack().IdentityKey);
 
     public Task<DownloadedOnlineLyric?> DownloadOnlineLyricAsync(string hash, string name) =>
         _repository.DownloadOnlineAsync(hash, name);

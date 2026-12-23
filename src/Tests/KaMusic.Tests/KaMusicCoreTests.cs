@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using KaMusic.Core.Contracts;
@@ -8,6 +9,7 @@ using KaMusic.Core.Storage;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
+using KuGou.Net.Protocol.Session;
 using KuGou.Net.Protocol.Transport;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
@@ -204,6 +206,71 @@ public sealed class KaMusicCoreTests : IDisposable
     }
 
     [Fact]
+    public async Task LyricRepositorySearchesMultipleCandidatesLoadsSelectedAndPersistsSelection()
+    {
+        var storage = new CoreStorageContext(Path.Combine(_root, "sel-data"), Path.Combine(_root, "sel-cache"));
+        var kvStore = new SqliteKvStore(storage);
+        var selectionStore = new LyricSelectionStore(kvStore);
+        var cache = new LyricParseCache(storage);
+        var transport = new MultiCandidateLyricTransport();
+        var repository = new LyricRepository(
+            new LyricClient(transport),
+            cache,
+            searchClient: new SearchClient(transport, new KgSessionManager(new CookieContainer())));
+
+        try
+        {
+            // 1. 带 hash 搜索多候选（man=yes）并按 id 去重。
+            var candidates = await repository.SearchOnlineCandidatesAsync("SONG_HASH", "绣归期", "玄觞");
+            Assert.Equal("yes", transport.LastLyricSearchMan);
+            Assert.Equal(2, candidates.Count);
+            Assert.Equal("C1", candidates[0].Id);
+            Assert.Equal("LRC", candidates[0].FormatLabel);
+            Assert.Equal("官方推荐歌词", candidates[0].SourceLabel);
+            Assert.Equal("C2", candidates[1].Id);
+            Assert.Equal("逐字 KRC", candidates[1].FormatLabel);
+            Assert.Equal("用户贡献", candidates[1].SourceLabel);
+            Assert.True(candidates[1].HasTranslation);
+
+            // 2. 直接按选中的第二个候选加载并缓存，不回退到默认候选。
+            var selectedDoc = await repository.LoadOnlineCandidateAsync(candidates[1]);
+            Assert.Single(selectedDoc.Lines);
+            Assert.Equal("第二版歌词", selectedDoc.Lines[0].Content);
+            Assert.Equal(1, transport.DownloadCounts["C2"]);
+
+            var cachedSelectedDoc = await repository.LoadOnlineCandidateAsync(candidates[1]);
+            Assert.Equal("第二版歌词", Assert.Single(cachedSelectedDoc.Lines).Content);
+            Assert.Equal(1, transport.DownloadCounts["C2"]);
+
+            // 3. 单框空格关键词自动尝试 "歌手 - 歌名" 规范化命中。
+            var hyphenCandidates = await repository.SearchOnlineCandidatesAsync(null, "玄觞 绣归期");
+            Assert.Single(hyphenCandidates);
+            Assert.Equal("HYPHEN_ID", hyphenCandidates[0].Id);
+
+            // 4. 纯关键词无结果时自动通过歌曲搜索拿 hash 聚合候选。
+            var fallbackCandidates = await repository.SearchOnlineCandidatesAsync(null, "起风了");
+            Assert.Single(fallbackCandidates);
+            Assert.Equal("SONG_FALLBACK_ID", fallbackCandidates[0].Id);
+
+            // 5. SQLite 持久化保存、读取与恢复默认。
+            var trackKey = new Track { Hash = "song_hash", Name = "绣归期", Singer = "玄觞" }.IdentityKey;
+            selectionStore.Save(trackKey, candidates[1]);
+            var loaded = selectionStore.Load(trackKey);
+            Assert.NotNull(loaded);
+            Assert.Equal("C2", loaded.Id);
+            Assert.Equal("K2", loaded.AccessKey);
+            Assert.True(loaded.HasTranslation);
+
+            selectionStore.Remove(trackKey);
+            Assert.Null(selectionStore.Load(trackKey));
+        }
+        finally
+        {
+            storage.CloseAllPools();
+        }
+    }
+
+    [Fact]
     public void TrackIdentityDisplayTitleAndSongItemBridgeRoundTrip()
     {
         var original = new SongItem
@@ -396,6 +463,109 @@ public sealed class KaMusicCoreTests : IDisposable
                 fmt = "krc",
                 contenttype = 1,
                 content = lrcBase64
+            }));
+        }
+    }
+
+    private sealed class MultiCandidateLyricTransport : IKgTransport
+    {
+        public Dictionary<string, int> DownloadCounts { get; } = new(StringComparer.Ordinal);
+        public string? LastLyricSearchMan { get; private set; }
+
+        public Task<JsonElement> SendAsync(KgRequest request)
+        {
+            if (request.Path == "/v1/search")
+            {
+                LastLyricSearchMan = request.Params.GetValueOrDefault("man");
+                var hash = request.Params.GetValueOrDefault("hash", "");
+                var keyword = request.Params.GetValueOrDefault("keyword", "");
+
+                if (hash == "SONG_HASH")
+                {
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        candidates = new object[]
+                        {
+                            new
+                            {
+                                id = "C1", accesskey = "K1", song = "绣归期", singer = "玄觞",
+                                duration = 239000, nickname = "热心用户", product_from = "官方推荐歌词",
+                                contenttype = 1, language = "国语"
+                            },
+                            new
+                            {
+                                id = "C1", accesskey = "K1_DUP", song = "绣归期", singer = "玄觞",
+                                duration = 239000, contenttype = 1
+                            },
+                            new
+                            {
+                                id = "C2", accesskey = "K2", song = "绣归期", singer = "玄觞",
+                                duration = 239000, nickname = "歌词作者A", product_from = "ugc",
+                                contenttype = 0, transuid = "12345", language = "国语"
+                            }
+                        }
+                    }));
+                }
+
+                if (hash == "" && keyword == "玄觞 - 绣归期")
+                {
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        candidates = new[]
+                        {
+                            new { id = "HYPHEN_ID", accesskey = "HK1", song = "绣归期", singer = "玄觞", contenttype = 1 }
+                        }
+                    }));
+                }
+
+                if (hash == "FALLBACK_SONG_HASH")
+                {
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        candidates = new[]
+                        {
+                            new { id = "SONG_FALLBACK_ID", accesskey = "FK1", song = "起风了", singer = "买辣椒也用券", contenttype = 1 }
+                        }
+                    }));
+                }
+
+                return Task.FromResult(JsonSerializer.SerializeToElement(new { candidates = Array.Empty<object>() }));
+            }
+
+            if (request.Path == "/search")
+            {
+                return Task.FromResult(JsonSerializer.SerializeToElement(new { candidates = Array.Empty<object>() }));
+            }
+
+            if (request.Path == "/v3/search/song")
+            {
+                return Task.FromResult(JsonSerializer.SerializeToElement(new
+                {
+                    status = 1,
+                    data = new
+                    {
+                        lists = new[]
+                        {
+                            new
+                            {
+                                FileHash = "FALLBACK_SONG_HASH",
+                                SongName = "起风了",
+                                SingerName = "买辣椒也用券",
+                                Duration = 325
+                            }
+                        }
+                    }
+                }));
+            }
+
+            var downloadId = request.Params["id"];
+            DownloadCounts[downloadId] = DownloadCounts.GetValueOrDefault(downloadId) + 1;
+            var text = downloadId == "C2" ? "[00:02.00]第二版歌词" : "[00:01.00]第一版歌词";
+            return Task.FromResult(JsonSerializer.SerializeToElement(new
+            {
+                fmt = "krc",
+                contenttype = 1,
+                content = Convert.ToBase64String(Encoding.UTF8.GetBytes(text))
             }));
         }
     }
