@@ -38,7 +38,7 @@ public class RawLyricApi(IKgTransport transport)
         var result = await transport.SendAsync(request);
 
         // /v1/search 对部分直连 IP 返回 200 + 空响应（IP 风控），此时回退到老接口 /search。
-        // 两个接口的响应结构一致（candidates[].id/accesskey），老接口无 fmt 字段，调用方默认按 krc 处理。
+        // 老接口需同样携带 lrctxt=1，否则仅包含 LRC/纯文本歌词的曲目会返回空候选。
         if (!HasCandidates(result))
             result = await transport.SendAsync(BuildLegacySearchRequest(hash, keyword));
 
@@ -59,7 +59,8 @@ public class RawLyricApi(IKgTransport transport)
                 { "client", "pc" },
                 { "duration", "0" },
                 { "hash", hash ?? "" },
-                { "keyword", keyword ?? "" }
+                { "keyword", keyword ?? "" },
+                { "lrctxt", "1" }
             },
             SignatureType = SignatureType.Default
         };
