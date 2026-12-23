@@ -12,7 +12,7 @@ namespace KaMusic.Mobile.Services;
 
 public interface IMobileActionSheetService
 {
-    void ShowSheet(Control content, VelaBottomSheetOptions? options = null);
+    void ShowSheet(Control content, VelaBottomSheetOptions? options = null, Action? onClosed = null);
     void ShowActionSheet(IEnumerable<VelaActionSheetItem> items, Control? header = null, string? cancelText = "取消");
     void Close();
 }
@@ -36,8 +36,8 @@ public sealed class MobileActionSheetService : IMobileActionSheetService
         host.Close();
     }
 
-    public void ShowSheet(Control content, VelaBottomSheetOptions? options = null) =>
-        _host?.Show(content, options);
+    public void ShowSheet(Control content, VelaBottomSheetOptions? options = null, Action? onClosed = null) =>
+        _host?.Show(content, options, onClosed);
 
     internal bool TryShow(Control content, Action onClosed)
     {

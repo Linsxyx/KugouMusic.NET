@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Avalonia.Controls;
+using KaMusic.Mobile.Views.Player;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
@@ -10,8 +11,8 @@ namespace KaMusic.Mobile.Services;
 
 public sealed partial class MobileSongInteractionService(
     IMobileActionSheetService sheets, IKugouDialogManager dialogs, IKugouToastManager toasts,
-    FavoritePlaylistService favorites, PlayerViewModel player, SongInteractionService core,
-    ISingerViewModelFactory singers, INavigationService navigation) : ISongInteractionService
+    FavoritePlaylistService favorites, PlayerViewModel player, SongCommentViewModel comments,
+    SongInteractionService core, ISingerViewModelFactory singers, INavigationService navigation) : ISongInteractionService
 {
     public void ShowSongActions(SongItem song)
     {
@@ -39,6 +40,22 @@ public sealed partial class MobileSongInteractionService(
                     .WithActionButton("完成", _ => { }, true, "primary").TryShow()
             }
         };
+
+        if (SongCommentViewModel.IsSongCommentSupported(song))
+        {
+            actions.Insert(4, new VelaActionSheetItem
+            {
+                Title = "查看评论",
+                OnClick = () =>
+                {
+                    comments.OpenForSong(song);
+                    sheets.ShowSheet(
+                        new MobileSongCommentsSheet { DataContext = comments },
+                        new VelaBottomSheetOptions { Detents = [VelaSheetDetent.Fraction(0.78), VelaSheetDetent.Fraction(0.94)] },
+                        onClosed: comments.CloseSheet);
+                }
+            });
+        }
 
         if (navigation is MobileNavigationService { CurrentPage: HistoryViewModel historyVm })
         {

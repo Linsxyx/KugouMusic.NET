@@ -45,7 +45,7 @@ public sealed class KuGouClient : IDisposable
 
         Album = new AlbumClient(Raw.Album);
         Artist = new ArtistClient(Raw.Artist, Raw.Search, sessionManager);
-        Comment = new CommentClient(Raw.Comment);
+        Comment = new CommentClient(Raw.Comment, sessionManager);
         Device = new RegisterClient(Raw.Device, sessionManager, lf.CreateLogger<RegisterClient>());
         Fm = new FmClient(Raw.Fm);
         Login = new LoginClient(Raw.Login, sessionManager, lf.CreateLogger<LoginClient>());

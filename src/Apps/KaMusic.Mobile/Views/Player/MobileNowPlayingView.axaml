@@ -130,24 +130,36 @@
                             AutomationProperties.Name="播放速度" Click="OnSpeedClick" />
                   </StackPanel>
                 </Grid>
-                <Grid x:Name="Utilities" Grid.Row="2" ColumnDefinitions="*,*,*,*" Margin="0,10,0,2">
+                <Grid x:Name="Utilities" Grid.Row="2" ColumnDefinitions="*,*,*,*,*" Margin="0,10,0,2">
                   <Button Classes="ghost player-icon" Classes.liked="{Binding Player.IsLiked}"
                           Command="{Binding Player.ToggleLikeCommand}" AutomationProperties.Name="喜欢或取消喜欢">
                     <PathIcon Width="23" Height="21" Data="{Binding Player.IsLiked, Converter={x:Static player:PlayerIcons.Favorite}}" />
                   </Button>
-                  <Button x:Name="Sleep" Grid.Column="1" Classes="ghost player-icon" AutomationProperties.Name="定时暂停" Click="OnSleepClick">
+                  <Button x:Name="CommentsButton" Grid.Column="1" Classes="ghost player-icon"
+                          AutomationProperties.Name="歌曲评论"
+                          Command="{Binding $parent[views:MobileMainView].Shell.OpenCommentsCommand}"
+                          IsEnabled="{Binding $parent[views:MobileMainView].Shell.Comments.CanViewComments}">
+                    <StackPanel Spacing="1">
+                      <PathIcon Width="21" Height="20" Data="{x:Static player:PlayerIcons.Comment}" />
+                      <TextBlock x:Name="CommentCountLabel"
+                                 Text="{Binding $parent[views:MobileMainView].Shell.Comments.CommentCountBadgeText}"
+                                 IsVisible="{Binding $parent[views:MobileMainView].Shell.Comments.HasCommentCount}"
+                                 FontSize="10" FontFeatures="+tnum" HorizontalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+                  <Button x:Name="Sleep" Grid.Column="2" Classes="ghost player-icon" AutomationProperties.Name="定时暂停" Click="OnSleepClick">
                     <StackPanel Spacing="2">
                       <PathIcon Width="22" Height="22" Data="{x:Static player:PlayerIcons.Moon}" />
                       <TextBlock x:Name="SleepLabel" x:DataType="player:PlayerSleepTimer" Text="{Binding Label}"
                                  IsVisible="{Binding IsScheduled}" FontSize="10" FontFeatures="+tnum" />
                     </StackPanel>
                   </Button>
-                  <Button Grid.Column="2" Classes="ghost player-icon" AutomationProperties.Name="10 段均衡器"
+                  <Button Grid.Column="3" Classes="ghost player-icon" AutomationProperties.Name="10 段均衡器"
                           Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenEqualizerCommand}">
                     <Path Width="23" Height="22" Stretch="Uniform" Stroke="White" StrokeThickness="1.8" StrokeLineCap="Round"
                           Data="M3 2V12 M3 18V22 M12 2V6 M12 12V22 M21 2V13 M21 19V22 M0 15H6 M9 9H15 M18 16H24" />
                   </Button>
-                  <Button Grid.Column="3" Classes="ghost player-icon" AutomationProperties.Name="添加到歌单"
+                  <Button Grid.Column="4" Classes="ghost player-icon" AutomationProperties.Name="添加到歌单"
                           Command="{Binding AddCurrentSongToPlaylistCommand}" IsEnabled="{Binding CanAddCurrentSongToPlaylist}">
                     <Path Width="23" Height="21" Stretch="Uniform" Stroke="White" StrokeThickness="1.8" StrokeLineCap="Round"
                           Data="M1 3H20 M1 10H12 M1 17H9 M18 13V23 M13 18H23" />

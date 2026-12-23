@@ -1018,7 +1018,7 @@ public sealed class MobileShellTests
         menu.Command!.Execute(menu.CommandParameter);
         host.Layout();
         var actions = Assert.Single(host.View.GetVisualDescendants().OfType<VelaActionSheet>());
-        Assert.Equal(5, actions.Items.Count);
+        Assert.Equal(6, actions.Items.Count);
         Assert.True(host.Back());
         Assert.True(shell.Navigation.CanGoBack);
     }

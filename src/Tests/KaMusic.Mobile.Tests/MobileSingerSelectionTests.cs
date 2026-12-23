@@ -236,7 +236,7 @@ public sealed class MobileSingerSelectionTests
         host.Layout();
 
         var actionsSheet = host.Actions;
-        Assert.Equal(5, actionsSheet.Items.Count);
+        Assert.Equal(6, actionsSheet.Items.Count);
         host.ClickAction("查看歌手");
 
         var pickerSheet = host.Actions;

@@ -728,8 +728,9 @@ public sealed class PlayerViewsTests
         Assert.Equal(["Quality", "AudioEffects", "Speed"], metadata.Children.Select(c => c.Name));
         Assert.All(metadata.Children, c => Assert.InRange(c.Bounds.Width, 44, 80));
         var utilities = view.Get<Grid>("Utilities");
-        Assert.Equal(4, utilities.Children.Count);
+        Assert.Equal(5, utilities.Children.Count);
         Assert.All(utilities.Children, c => Assert.Equal(new Size(44, 44), c.Bounds.Size));
+        Assert.True(utilities.IsVisualAncestorOf(view.Get<Button>("CommentsButton")));
         Assert.True(utilities.IsVisualAncestorOf(view.ButtonFor(host.View.Shell.Profile.OpenEqualizerCommand)));
         host.Player.CurrentLyricLine = new LyricLineViewModel { Content = "星河落在远方" };
         host.Layout();
@@ -1515,6 +1516,142 @@ public sealed class PlayerViewsTests
             host.Layout();
             Assert.NotNull(host.Window.CaptureRenderedFrame());
         }
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public void NowPlayingOpensCommentsSheetWithOrdersRepliesPreviewAndComposer()
+    {
+        using var host = new Host();
+        var onlineSong = new SongItem
+        {
+            Name = "星河曲",
+            Singer = "示例歌手",
+            Hash = "cmt88",
+            AlbumAudioId = 88001
+        };
+        host.Player.CurrentPlayingSong = onlineSong;
+        host.Sheet.Expand();
+        host.Layout();
+
+        var comments = host.View.Shell.Comments;
+        Assert.True(comments.CanViewComments);
+        comments.TotalCount = 1234;
+        host.Layout();
+
+        var commentButton = host.Expanded.Get<Button>("CommentsButton");
+        Assert.True(commentButton.IsEffectivelyEnabled);
+        Assert.Equal("999+", host.Expanded.Get<TextBlock>("CommentCountLabel").Text);
+
+        // 点击播放页评论按钮拉起底部评论 Sheet
+        host.Click(commentButton);
+        var sheet = Assert.Single(host.View.GetVisualDescendants().OfType<MobileSongCommentsSheet>());
+        var orderTabs = sheet.Get<VelaSegmentedControl>("OrderTabs");
+        Assert.Equal(3, orderTabs.Items.Count);
+
+        // 验证展示模型解析（引用拆分、歌手说/热评、楼层展开、删除按钮权限、图片预览与回复输入状态）
+        var (body, quoteAuthor, quoteContent) = CommentItemViewModel.SplitQuote("同意！//@前排:前奏绝了", allowQuote: true);
+        Assert.Equal("同意！", body);
+        Assert.Equal("前排", quoteAuthor);
+        Assert.Equal("前奏绝了", quoteContent);
+
+        comments.IsLoading = false;
+        comments.HasLoadedOnce = true;
+        comments.IsLoggedIn = true;
+        comments.StarComments.Clear();
+        comments.Comments.Clear();
+        var starItem = new CommentItemViewModel(
+            new KuGou.Net.Abstractions.Models.MusicCommentItem
+            {
+                Id = 1,
+                CommentIdText = "1",
+                UserId = 99,
+                UserName = "官方歌手",
+                Content = "感谢大家支持",
+                IsStar = true
+            },
+            "sp-1",
+            currentUserId: 6688);
+        var ownHotItem = new CommentItemViewModel(
+            new KuGou.Net.Abstractions.Models.MusicCommentItem
+            {
+                Id = 2,
+                CommentIdText = "2",
+                UserId = 6688,
+                UserName = "测试本人",
+                Content = "单曲循环一整天",
+                LikeCount = 12500,
+                ReplyNum = 1,
+                IsHot = true,
+                Images = [new KuGou.Net.Abstractions.Models.CommentImage { Url = "https://imge.kugou.com/demo.jpg", Width = 200, Height = 200 }]
+            },
+            "sp-1",
+            currentUserId: 6688);
+        ownHotItem.Replies.Add(new CommentItemViewModel(
+            new KuGou.Net.Abstractions.Models.MusicCommentItem
+            {
+                Id = 3,
+                CommentIdText = "3",
+                Tid = "2",
+                Pid = "2",
+                UserId = 777,
+                UserName = "楼层网友",
+                Content = "我也喜欢//@测试本人:单曲循环一整天",
+                IsReply = true
+            },
+            "sp-1",
+            currentUserId: 6688,
+            isFloorReply: true,
+            rootParent: ownHotItem));
+        ownHotItem.IsRepliesExpanded = true;
+
+        comments.StarComments.Add(starItem);
+        comments.Comments.Add(ownHotItem);
+        comments.HasStarComments = true;
+        comments.HasComments = true;
+        host.Layout();
+
+        Assert.True(comments.ShowList);
+        Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "歌手说");
+        Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "单曲循环一整天");
+        Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "1.2万" || t.Text == "1.3万");
+        Assert.Contains(sheet.GetVisualDescendants().OfType<Button>(), b => b.Command == comments.DeleteCommentCommand && b.IsEffectivelyVisible);
+
+        // 点击图片缩略图打开全屏预览并可关闭
+        var imgBtn = Assert.Single(sheet.GetVisualDescendants().OfType<Button>(), b => b.Command == comments.OpenImagePreviewCommand);
+        host.Click(imgBtn);
+        Assert.True(comments.HasPreviewImage);
+        comments.CloseImagePreviewCommand.Execute(null);
+        host.Layout();
+        Assert.False(comments.HasPreviewImage);
+
+        // 点击回复切换底部输入栏回复态，取消回复恢复默认态
+        comments.BeginReplyCommand.Execute(ownHotItem);
+        host.Layout();
+        Assert.True(comments.IsReplying);
+        Assert.Equal("回复 @测试本人", comments.ReplyBannerText);
+        comments.CancelReplyCommand.Execute(null);
+        host.Layout();
+        Assert.False(comments.IsReplying);
+
+        host.CloseActions();
+
+        // 歌曲操作菜单对在线歌曲显示「查看评论」，对本地音频禁用评论按钮并隐藏菜单项
+        host.View.Shell.ShowSongActionsCommand.Execute(onlineSong);
+        host.Layout();
+        Assert.Contains(host.Actions.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "查看评论");
+        host.CloseActions();
+
+        var localSong = new SongItem { Name = "本地无损", Singer = "本地歌手", LocalFilePath = "/music/local.flac" };
+        host.Player.CurrentPlayingSong = localSong;
+        host.Layout();
+        Assert.False(comments.CanViewComments);
+        Assert.False(commentButton.IsEffectivelyEnabled);
+        host.View.Shell.ShowSongActionsCommand.Execute(localSong);
+        host.Layout();
+        Assert.DoesNotContain(host.Actions.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "查看评论");
+        host.CloseActions();
+
         host.AssertClean();
     }
 

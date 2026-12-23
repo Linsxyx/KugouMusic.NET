@@ -1,0 +1,300 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:asyncImageLoader="using:AsyncImageLoader"
+             xmlns:player="using:KaMusic.Mobile.Controls.Player"
+             xmlns:v="using:Vela.Avalonia.Controls"
+             xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
+             x:Class="KaMusic.Mobile.Views.Player.MobileSongCommentsSheet"
+             x:Name="CommentsSheet"
+             x:DataType="vm:SongCommentViewModel">
+  <UserControl.Styles>
+    <Style Selector="v|VelaSegmentedControl">
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="ItemsPanel">
+        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="v|VelaSegmentedItem">
+      <Setter Property="MinHeight" Value="36" />
+      <Setter Property="Padding" Value="4,0" />
+    </Style>
+    <Style Selector="Button.cmt-action">
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
+      <Setter Property="Margin" Value="2,6,0,2" />
+    </Style>
+  </UserControl.Styles>
+
+  <UserControl.Resources>
+    <DataTemplate x:Key="FloorReplyTemplate" x:DataType="vm:CommentItemViewModel">
+      <Border Padding="0,8" BorderBrush="{DynamicResource VelaBorderSubtleBrush}" BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="28,*" ColumnSpacing="8">
+          <Grid Width="28" Height="28" VerticalAlignment="Top">
+            <v:VelaAvatar Width="28" Height="28" DisplayName="{Binding UserName}" Tone="Accent"
+                          Source="{Binding #ReplyAvatarImg.Source}" />
+            <Image x:Name="ReplyAvatarImg" IsVisible="False" asyncImageLoader:ImageLoader.Source="{Binding UserPic}" />
+          </Grid>
+          <StackPanel Grid.Column="1" Spacing="4">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBlock Text="{Binding UserName}" FontSize="13" FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
+                          IsVisible="{Binding HasLikes}">
+                <PathIcon Width="11" Height="11" Data="{x:Static player:PlayerIcons.ThumbsUp}"
+                          Foreground="{DynamicResource VelaTextMutedBrush}" />
+                <TextBlock Text="{Binding LikeCountText}" FontSize="11" FontFeatures="+tnum"
+                           Foreground="{DynamicResource VelaTextMutedBrush}" />
+              </StackPanel>
+            </Grid>
+
+            <Border IsVisible="{Binding HasQuote}" CornerRadius="8" Padding="8,5"
+                    Background="{DynamicResource VelaSurfaceBrush}">
+              <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource VelaTextSecondaryBrush}">
+                <Run Text="@" /><Run Text="{Binding QuotedAuthor}" FontWeight="SemiBold" /><Run Text=": " /><Run Text="{Binding QuotedContent}" />
+              </TextBlock>
+            </Border>
+
+            <TextBlock Text="{Binding BodyText}" IsVisible="{Binding HasBodyText}"
+                       FontSize="13" LineHeight="19" TextWrapping="Wrap" />
+
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+              <TextBlock Text="{Binding MetaText}" FontSize="11" VerticalAlignment="Center"
+                         Foreground="{DynamicResource VelaTextMutedBrush}" TextTrimming="CharacterEllipsis" />
+              <Button Grid.Column="1" Classes="ghost cmt-action" Content="回复"
+                      Command="{Binding #CommentsSheet.((vm:SongCommentViewModel)DataContext).BeginReplyCommand}"
+                      CommandParameter="{Binding}" />
+              <Button Grid.Column="2" Classes="ghost cmt-action" Content="删除"
+                      Foreground="{DynamicResource VelaDangerBrush}"
+                      IsVisible="{Binding CanDelete}"
+                      Command="{Binding #CommentsSheet.((vm:SongCommentViewModel)DataContext).DeleteCommentCommand}"
+                      CommandParameter="{Binding}" />
+            </Grid>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+
+    <DataTemplate x:Key="CommentRowTemplate" x:DataType="vm:CommentItemViewModel">
+      <Border Padding="4,12" BorderBrush="{DynamicResource VelaBorderSubtleBrush}" BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="36,*" ColumnSpacing="10">
+          <Grid Width="36" Height="36" VerticalAlignment="Top">
+            <v:VelaAvatar Width="36" Height="36" DisplayName="{Binding UserName}" Tone="Accent"
+                          Source="{Binding #AvatarImg.Source}" />
+            <Image x:Name="AvatarImg" IsVisible="False" asyncImageLoader:ImageLoader.Source="{Binding UserPic}" />
+          </Grid>
+
+          <StackPanel Grid.Column="1" Spacing="5">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <TextBlock Text="{Binding UserName}" FontSize="14" FontWeight="SemiBold"
+                           TextTrimming="CharacterEllipsis" MaxWidth="180" VerticalAlignment="Center" />
+                <v:VelaBadge Tone="Accent" Size="Small" IsPill="True" VerticalAlignment="Center"
+                             Content="{Binding BadgeText}" IsVisible="{Binding ShowBadge}" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"
+                          IsVisible="{Binding HasLikes}">
+                <PathIcon Width="13" Height="13" Data="{x:Static player:PlayerIcons.ThumbsUp}"
+                          Foreground="{DynamicResource VelaTextMutedBrush}" />
+                <TextBlock Text="{Binding LikeCountText}" FontSize="12" FontFeatures="+tnum"
+                           Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+              </StackPanel>
+            </Grid>
+
+            <TextBlock Text="{Binding MetaText}" FontSize="11"
+                       Foreground="{DynamicResource VelaTextMutedBrush}"
+                       IsVisible="{Binding MetaText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+            <Border IsVisible="{Binding HasQuote}" CornerRadius="8" Padding="8,6"
+                    Background="{DynamicResource VelaSurfaceMutedBrush}">
+              <TextBlock FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource VelaTextSecondaryBrush}">
+                <Run Text="@" /><Run Text="{Binding QuotedAuthor}" FontWeight="SemiBold" /><Run Text=": " /><Run Text="{Binding QuotedContent}" />
+              </TextBlock>
+            </Border>
+
+            <TextBlock Text="{Binding BodyText}" IsVisible="{Binding HasBodyText}"
+                       FontSize="14" LineHeight="21" TextWrapping="Wrap" />
+
+            <ItemsControl ItemsSource="{Binding Images}" IsVisible="{Binding HasImages}" Margin="0,2,0,0">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:CommentImageItem">
+                  <Button Classes="ghost" Padding="0" Margin="0,0,6,6" MinWidth="0" MinHeight="0"
+                          AutomationProperties.Name="预览评论图片"
+                          Command="{Binding #CommentsSheet.((vm:SongCommentViewModel)DataContext).OpenImagePreviewCommand}"
+                          CommandParameter="{Binding}">
+                    <Border Width="88" Height="88" CornerRadius="10" ClipToBounds="True"
+                            Background="{DynamicResource VelaSurfaceMutedBrush}">
+                      <Image asyncImageLoader:ImageLoader.Source="{Binding Url}" Stretch="UniformToFill" />
+                    </Border>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <WrapPanel Orientation="Horizontal" Margin="-8,0,0,0">
+              <Button Classes="ghost cmt-action" Content="回复"
+                      Command="{Binding #CommentsSheet.((vm:SongCommentViewModel)DataContext).BeginReplyCommand}"
+                      CommandParameter="{Binding}" />
+              <Button Classes="ghost cmt-action"
+                      Foreground="{DynamicResource VelaAccentBrush}"
+                      Content="{Binding ExpandRepliesLabel}"
+                      IsVisible="{Binding HasReplies}"
+                      Command="{Binding #CommentsSheet.((vm:SongCommentViewModel)DataContext).ToggleRepliesCommand}"
+                      CommandParameter="{Binding}" />
+              <Button Classes="ghost cmt-action" Content="删除"
+                      Foreground="{DynamicResource VelaDangerBrush}"
+                      IsVisible="{Binding CanDelete}"
+                      Command="{Binding #CommentsSheet.((vm:SongCommentViewModel)DataContext).DeleteCommentCommand}"
+                      CommandParameter="{Binding}" />
+            </WrapPanel>
+
+            <!-- 展开的楼层回复 -->
+            <Border IsVisible="{Binding ShowRepliesPanel}" CornerRadius="12" Padding="10,4"
+                    Background="{DynamicResource VelaSurfaceMutedBrush}">
+              <StackPanel Spacing="4">
+                <ItemsControl ItemsSource="{Binding Replies}" ItemTemplate="{StaticResource FloorReplyTemplate}" />
+                <v:VelaSkeleton Height="36" IsLoading="{Binding IsLoadingReplies}" IsVisible="{Binding IsLoadingReplies}" />
+                <Button Classes="ghost cmt-action" HorizontalAlignment="Left"
+                        Foreground="{DynamicResource VelaAccentBrush}"
+                        Content="加载更多回复"
+                        IsVisible="{Binding HasMoreReplies}"
+                        IsEnabled="{Binding !IsLoadingReplies}"
+                        Command="{Binding #CommentsSheet.((vm:SongCommentViewModel)DataContext).LoadMoreRepliesCommand}"
+                        CommandParameter="{Binding}" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <Panel>
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16,4,16,8" RowSpacing="8">
+      <!-- 顶部标题栏 -->
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <StackPanel Spacing="2" Margin="4,0">
+          <TextBlock x:Name="CommentsHeader" Text="{Binding HeaderTitle}" FontSize="20" FontWeight="Bold" />
+          <TextBlock Classes="caption" TextTrimming="CharacterEllipsis"
+                     IsVisible="{Binding SongTitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Run Text="{Binding SongTitle}" /><Run Text=" · " /><Run Text="{Binding SongSinger}" />
+          </TextBlock>
+        </StackPanel>
+        <Button Grid.Column="1" Classes="ghost" MinHeight="40" Padding="12,0" Content="刷新"
+                IsVisible="{Binding CanViewComments}" IsEnabled="{Binding !IsLoading}"
+                Command="{Binding RefreshCommand}" />
+      </Grid>
+
+      <!-- 三排序切换：全部 / 热度 / 最新 -->
+      <v:VelaSegmentedControl Grid.Row="1" x:Name="OrderTabs"
+                              IsVisible="{Binding CanViewComments}"
+                              SelectedIndex="{Binding SelectedOrderIndex, Mode=TwoWay}">
+        <x:String>全部</x:String>
+        <x:String>热度</x:String>
+        <x:String>最新</x:String>
+      </v:VelaSegmentedControl>
+
+      <!-- 主内容区 -->
+      <Grid Grid.Row="2">
+        <v:VelaEmptyState VerticalAlignment="Center" IsVisible="{Binding ShowUnsupported}"
+                          Icon="{x:Static player:PlayerIcons.Comment}"
+                          Title="当前歌曲暂不支持评论"
+                          Description="本地音频、云盘及 Jellyfin 曲目没有酷狗评论区。" />
+
+        <StackPanel Spacing="12" IsVisible="{Binding ShowLoading}">
+          <v:VelaSkeleton IsLoading="{Binding ShowLoading}" Height="76" />
+          <v:VelaSkeleton IsLoading="{Binding ShowLoading}" Height="76" />
+          <v:VelaSkeleton IsLoading="{Binding ShowLoading}" Height="76" />
+        </StackPanel>
+
+        <v:VelaEmptyState VerticalAlignment="Center" IsVisible="{Binding ShowError}"
+                          Icon="{StaticResource VelaIconAlertCircle}"
+                          Title="评论加载失败" Description="{Binding ErrorMessage}">
+          <Button Classes="secondary" Content="重试" MinHeight="44" Command="{Binding RefreshCommand}" />
+        </v:VelaEmptyState>
+
+        <v:VelaEmptyState VerticalAlignment="Center" IsVisible="{Binding ShowEmpty}"
+                          Icon="{x:Static player:PlayerIcons.Comment}"
+                          Title="还没有评论" Description="来抢个沙发，写下第一条评论吧。" />
+
+        <v:VelaPullToRefresh x:Name="CommentsRefresh" IsVisible="{Binding ShowList}"
+                             IsRefreshing="{Binding IsLoading, Mode=OneWay}">
+          <ScrollViewer x:Name="CommentsScroll" HorizontalScrollBarVisibility="Disabled"
+                        VerticalScrollBarVisibility="Auto" ScrollChanged="OnCommentsScrollChanged">
+            <StackPanel Spacing="4" Margin="0,0,0,12">
+              <StackPanel IsVisible="{Binding HasStarComments}" Spacing="4">
+                <TextBlock Classes="section" Text="歌手说" />
+                <ItemsControl ItemsSource="{Binding StarComments}" ItemTemplate="{StaticResource CommentRowTemplate}" />
+                <TextBlock Classes="section" Text="全部评论" IsVisible="{Binding HasComments}" />
+              </StackPanel>
+
+              <ItemsControl x:Name="CommentsList" ItemsSource="{Binding Comments}"
+                            ItemTemplate="{StaticResource CommentRowTemplate}" />
+
+              <Button Classes="ghost" HorizontalAlignment="Stretch" MinHeight="44"
+                      Content="加载更多评论"
+                      IsVisible="{Binding HasMore}" IsEnabled="{Binding !IsLoadingMore}"
+                      Command="{Binding LoadMoreCommand}" />
+              <TextBlock Classes="caption" HorizontalAlignment="Center" Margin="0,6"
+                         Text="正在加载更多评论…" IsVisible="{Binding IsLoadingMore}" />
+              <TextBlock Classes="caption" HorizontalAlignment="Center" Margin="0,8"
+                         Text="已经到底啦" IsVisible="{Binding ShowEndOfList}" />
+            </StackPanel>
+          </ScrollViewer>
+        </v:VelaPullToRefresh>
+      </Grid>
+
+      <!-- 底部发评 / 回复输入栏 -->
+      <Border Grid.Row="3" IsVisible="{Binding CanViewComments}"
+              BorderBrush="{DynamicResource VelaBorderSubtleBrush}" BorderThickness="0,1,0,0"
+              Padding="0,8,0,0">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsReplying}" Margin="4,0">
+            <TextBlock Text="{Binding ReplyBannerText}" FontSize="12" FontWeight="SemiBold"
+                       Foreground="{DynamicResource VelaAccentBrush}" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis" />
+            <Button Grid.Column="1" Classes="ghost cmt-action" Content="取消回复"
+                    Command="{Binding CancelReplyCommand}" />
+          </Grid>
+
+          <!-- 已登录输入框 -->
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding IsLoggedIn}">
+            <TextBox x:Name="DraftBox" Text="{Binding DraftText, Mode=TwoWay}"
+                     PlaceholderText="{Binding ComposerPlaceholder}"
+                     MaxLength="200" MinHeight="42" VerticalContentAlignment="Center"
+                     KeyDown="OnDraftBoxKeyDown" />
+            <Button Grid.Column="1" Classes="primary" MinHeight="42" Padding="16,0"
+                    Content="发送" IsEnabled="{Binding CanSubmit}"
+                    Command="{Binding SubmitCommentCommand}" />
+          </Grid>
+
+          <!-- 未登录提示条 -->
+          <Button Classes="secondary" HorizontalAlignment="Stretch" MinHeight="42"
+                  IsVisible="{Binding !IsLoggedIn}"
+                  Content="登录酷狗账号后发表评论或回复"
+                  Command="{Binding RequestLoginCommand}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- 评论附图全屏预览遮罩 -->
+    <Grid IsVisible="{Binding HasPreviewImage}" Background="#E6000000">
+      <Button Classes="ghost" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="16"
+              Command="{Binding CloseImagePreviewCommand}" AutomationProperties.Name="关闭图片预览">
+        <Image asyncImageLoader:ImageLoader.Source="{Binding PreviewImageUrl}" Stretch="Uniform" />
+      </Button>
+      <Button Classes="secondary" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="16"
+              MinHeight="40" Padding="14,0" Content="关闭"
+              Command="{Binding CloseImagePreviewCommand}" />
+    </Grid>
+  </Panel>
+</UserControl>

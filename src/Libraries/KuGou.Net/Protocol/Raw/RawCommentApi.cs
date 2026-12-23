@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Transport;
@@ -7,6 +10,92 @@ namespace KuGou.Net.Protocol.Raw;
 
 public class RawCommentApi(IKgTransport transport)
 {
+    public const string SongCommentCode = "fc4be23b4e972707f36b8a828a93ba8a";
+    public const string PlaylistCommentCode = "ca53b96fe5a1d9c22d71c8f522ef7c4f";
+    public const string AlbumCommentCode = "94f1792ced1df89aa68a7939eaf2efca";
+    private const string CommentServiceHost = "m.comment.service.kugou.com";
+    private const string CommentRankBaseUrl = "http://m.comment.service.kugou.com";
+
+    /// <summary>歌曲新版主评论列表（对应 EchoMusic /commentmain/v1/cmtlist，返回全部评论、热评与歌手说）。</summary>
+    public Task<JsonElement> GetMusicMainCommentsAsync(
+        string mixSongId,
+        string? hash = null,
+        int page = 1,
+        int pageSize = 20,
+        string? userId = null,
+        string? token = null,
+        int showClassify = 1,
+        int showHotwordList = 1,
+        string code = SongCommentCode)
+    {
+        var parameters = new Dictionary<string, string>
+        {
+            ["code"] = string.IsNullOrWhiteSpace(code) ? SongCommentCode : code,
+            ["mixsongid"] = mixSongId,
+            ["tag"] = "5",
+            ["p"] = Math.Max(1, page).ToString(CultureInfo.InvariantCulture),
+            ["pagesize"] = Math.Clamp(pageSize, 1, 50).ToString(CultureInfo.InvariantCulture),
+            ["ver"] = "10",
+            ["reply_version"] = "3",
+            ["hidden_cmt"] = "1",
+            ["ret_images"] = "1",
+            ["ret_relativity_label"] = "1",
+            ["ret_cmt_card_media_info"] = "1",
+            ["show_star_cmts"] = "1",
+            ["show_diversion"] = "1",
+            ["empty_local_cache"] = "1",
+            ["page_source"] = "1",
+            ["area_code"] = "1",
+            ["config_version"] = "1",
+            ["is_show_hot_word"] = showHotwordList.ToString(CultureInfo.InvariantCulture),
+            ["show_classify"] = showClassify.ToString(CultureInfo.InvariantCulture),
+            ["show_subject"] = "1",
+            ["gitversion"] = "d7fd3be",
+            ["fakem"] = "47f1cb11c3d74985969f48b7100013916b04"
+        };
+
+        if (!string.IsNullOrWhiteSpace(hash))
+            parameters["extdata"] = hash.Trim();
+        if (!string.IsNullOrWhiteSpace(token))
+            parameters["clienttoken"] = token.Trim();
+        if (!string.IsNullOrWhiteSpace(userId) && userId != "0")
+            parameters["kugouid"] = userId.Trim();
+
+        return transport.SendAsync(new KgRequest
+        {
+            Method = HttpMethod.Get,
+            Path = "/commentmain/v1/cmtlist",
+            Params = parameters,
+            SignatureType = SignatureType.Default
+        });
+    }
+
+    /// <summary>歌曲评论点赞排行（热度）。</summary>
+    public Task<JsonElement> GetMusicTopLikedCommentsAsync(
+        string mixSongId,
+        string? hash = null,
+        int page = 1,
+        int pageSize = 20,
+        string? userId = null,
+        string? token = null,
+        string code = SongCommentCode)
+    {
+        return SendMusicCommentRankAsync("/r/v1/rank/topliked", mixSongId, hash, page, pageSize, userId, token, code);
+    }
+
+    /// <summary>歌曲最新评论（时间排序）。</summary>
+    public Task<JsonElement> GetMusicNewestCommentsAsync(
+        string mixSongId,
+        string? hash = null,
+        int page = 1,
+        int pageSize = 20,
+        string? userId = null,
+        string? token = null,
+        string code = SongCommentCode)
+    {
+        return SendMusicCommentRankAsync("/r/v1/rank/newest", mixSongId, hash, page, pageSize, userId, token, code);
+    }
+
     public Task<JsonElement> GetMusicCommentsAsync(string mixSongId, int page = 1, int pageSize = 30,
         int showClassify = 1, int showHotwordList = 1)
     {
@@ -14,12 +103,12 @@ public class RawCommentApi(IKgTransport transport)
         {
             ["mixsongid"] = mixSongId,
             ["need_show_image"] = "1",
-            ["p"] = page.ToString(),
-            ["pagesize"] = pageSize.ToString(),
-            ["show_classify"] = showClassify.ToString(),
-            ["show_hotword_list"] = showHotwordList.ToString(),
+            ["p"] = page.ToString(CultureInfo.InvariantCulture),
+            ["pagesize"] = pageSize.ToString(CultureInfo.InvariantCulture),
+            ["show_classify"] = showClassify.ToString(CultureInfo.InvariantCulture),
+            ["show_hotword_list"] = showHotwordList.ToString(CultureInfo.InvariantCulture),
             ["extdata"] = "0",
-            ["code"] = "fc4be23b4e972707f36b8a828a93ba8a"
+            ["code"] = SongCommentCode
         });
     }
 
@@ -30,11 +119,11 @@ public class RawCommentApi(IKgTransport transport)
         {
             ["childrenid"] = id,
             ["need_show_image"] = "1",
-            ["p"] = page.ToString(),
-            ["pagesize"] = pageSize.ToString(),
-            ["show_classify"] = showClassify.ToString(),
-            ["show_hotword_list"] = showHotwordList.ToString(),
-            ["code"] = "ca53b96fe5a1d9c22d71c8f522ef7c4f",
+            ["p"] = page.ToString(CultureInfo.InvariantCulture),
+            ["pagesize"] = pageSize.ToString(CultureInfo.InvariantCulture),
+            ["show_classify"] = showClassify.ToString(CultureInfo.InvariantCulture),
+            ["show_hotword_list"] = showHotwordList.ToString(CultureInfo.InvariantCulture),
+            ["code"] = PlaylistCommentCode,
             ["content_type"] = "0",
             ["tag"] = "5"
         });
@@ -47,11 +136,11 @@ public class RawCommentApi(IKgTransport transport)
         {
             ["childrenid"] = id,
             ["need_show_image"] = "1",
-            ["p"] = page.ToString(),
-            ["pagesize"] = pageSize.ToString(),
-            ["show_classify"] = showClassify.ToString(),
-            ["show_hotword_list"] = showHotwordList.ToString(),
-            ["code"] = "94f1792ced1df89aa68a7939eaf2efca"
+            ["p"] = page.ToString(CultureInfo.InvariantCulture),
+            ["pagesize"] = pageSize.ToString(CultureInfo.InvariantCulture),
+            ["show_classify"] = showClassify.ToString(CultureInfo.InvariantCulture),
+            ["show_hotword_list"] = showHotwordList.ToString(CultureInfo.InvariantCulture),
+            ["code"] = AlbumCommentCode
         });
     }
 
@@ -62,13 +151,13 @@ public class RawCommentApi(IKgTransport transport)
             ["appid"] = KuGouConfig.OfficialAppId,
             ["clientver"] = KuGouConfig.OfficialClientVer,
             ["r"] = "comments/getcommentsnum",
-            ["code"] = "fc4be23b4e972707f36b8a828a93ba8a"
+            ["code"] = SongCommentCode
         };
 
         if (!string.IsNullOrWhiteSpace(hash))
-            parameters["hash"] = hash;
+            parameters["hash"] = hash.Trim();
         else if (!string.IsNullOrWhiteSpace(specialId))
-            parameters["childrenid"] = specialId;
+            parameters["childrenid"] = specialId.Trim();
 
         return transport.SendAsync(new KgRequest
         {
@@ -91,31 +180,27 @@ public class RawCommentApi(IKgTransport transport)
         int showHotwordList = 1,
         string? code = null)
     {
-        const string songCode = "fc4be23b4e972707f36b8a828a93ba8a";
-        const string playlistCode = "ca53b96fe5a1d9c22d71c8f522ef7c4f";
-        const string albumCode = "94f1792ced1df89aa68a7939eaf2efca";
-
         var normalizedType = resourceType.ToLowerInvariant();
         var resolvedCode = !string.IsNullOrWhiteSpace(code)
             ? code
             : normalizedType switch
             {
-                "playlist" => playlistCode,
-                "album" => albumCode,
-                _ => songCode
+                "playlist" => PlaylistCommentCode,
+                "album" => AlbumCommentCode,
+                _ => SongCommentCode
             };
 
         var useServiceEndpoint = normalizedType is "playlist" or "album" ||
-                                 resolvedCode is playlistCode or albumCode;
+                                 resolvedCode is PlaylistCommentCode or AlbumCommentCode;
 
         var parameters = new Dictionary<string, string>
         {
             ["childrenid"] = specialId ?? "",
             ["need_show_image"] = "1",
-            ["p"] = page.ToString(),
-            ["pagesize"] = pageSize.ToString(),
-            ["show_classify"] = showClassify.ToString(),
-            ["show_hotword_list"] = showHotwordList.ToString(),
+            ["p"] = Math.Max(1, page).ToString(CultureInfo.InvariantCulture),
+            ["pagesize"] = Math.Clamp(pageSize, 1, 50).ToString(CultureInfo.InvariantCulture),
+            ["show_classify"] = showClassify.ToString(CultureInfo.InvariantCulture),
+            ["show_hotword_list"] = showHotwordList.ToString(CultureInfo.InvariantCulture),
             ["code"] = resolvedCode,
             ["tid"] = tid
         };
@@ -132,6 +217,173 @@ public class RawCommentApi(IKgTransport transport)
         });
     }
 
+    /// <summary>发送歌曲评论（commentsv3/add，严格对齐 EchoMusic _comment.js 签名与 JSON 体）。</summary>
+    public Task<JsonElement> SendMusicCommentAsync(
+        string specialId,
+        string content,
+        string? mixSongId,
+        string? name,
+        string userId,
+        string token,
+        string mid,
+        string dfid,
+        string uuid,
+        string code = SongCommentCode,
+        long? clientTime = null)
+    {
+        var ct = (clientTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(CultureInfo.InvariantCulture);
+        var resolvedMid = mid ?? "";
+        var rawBody = BuildSendCommentPayload(content, mixSongId);
+        var key = KgSigner.CalcParamsKey($"{ct}{resolvedMid}{rawBody}");
+
+        var query = new Dictionary<string, string>
+        {
+            ["r"] = "commentsv3/add",
+            ["code"] = string.IsNullOrWhiteSpace(code) ? SongCommentCode : code,
+            ["childrenid"] = specialId,
+            ["kugouid"] = userId,
+            ["ver"] = "6",
+            ["clienttoken"] = token,
+            ["appid"] = KuGouConfig.AppId,
+            ["clientver"] = KuGouConfig.ClientVer,
+            ["mid"] = resolvedMid,
+            ["clienttime"] = ct,
+            ["key"] = key,
+            ["uuid"] = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid,
+            ["dfid"] = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid
+        };
+
+        if (!string.IsNullOrWhiteSpace(name))
+            query["childrenname"] = name.Trim();
+
+        return transport.SendAsync(new KgRequest
+        {
+            Method = HttpMethod.Post,
+            Path = "/index.php",
+            Params = query,
+            RawBody = rawBody,
+            ContentType = "application/json; charset=UTF-8",
+            SpecificRouter = CommentServiceHost,
+            ClearDefaultParams = true,
+            NotSignature = true,
+            SignatureType = SignatureType.None
+        });
+    }
+
+    /// <summary>发送楼层回复（commentsv2/reply，支持回复主评与楼中楼引用 //@user:content）。</summary>
+    public Task<JsonElement> SendFloorReplyAsync(
+        string specialId,
+        string tid,
+        string content,
+        string? pid,
+        string? replyUserName,
+        string? replyContent,
+        string? name,
+        string userId,
+        string token,
+        string mid,
+        string dfid,
+        string uuid,
+        string code = SongCommentCode,
+        long? clientTime = null)
+    {
+        var ct = (clientTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(CultureInfo.InvariantCulture);
+        var resolvedMid = mid ?? "";
+        var resolvedPid = string.IsNullOrWhiteSpace(pid) ? "0" : pid.Trim();
+        var isTopLevel = resolvedPid == "0" ? "1" : "0";
+        var finalContent = content;
+        if (!string.IsNullOrWhiteSpace(replyUserName) &&
+            !string.IsNullOrWhiteSpace(replyContent) &&
+            !finalContent.Contains("//@", StringComparison.Ordinal))
+        {
+            finalContent = $"{finalContent}//@{replyUserName.Trim()}:{replyContent.Trim()}";
+        }
+
+        var query = new Dictionary<string, string>
+        {
+            ["r"] = "commentsv2/reply",
+            ["code"] = string.IsNullOrWhiteSpace(code) ? SongCommentCode : code,
+            ["childrenid"] = specialId,
+            ["kugouid"] = userId,
+            ["ver"] = "6",
+            ["clienttoken"] = token,
+            ["appid"] = KuGouConfig.AppId,
+            ["clientver"] = KuGouConfig.ClientVer,
+            ["mid"] = resolvedMid,
+            ["clienttime"] = ct,
+            ["key"] = KgSigner.CalcParamsKey($"{ct}{resolvedMid}"),
+            ["uuid"] = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid,
+            ["dfid"] = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid,
+            ["content"] = finalContent,
+            ["tid"] = tid,
+            ["is_t"] = isTopLevel,
+            ["pid"] = resolvedPid
+        };
+
+        if (!string.IsNullOrWhiteSpace(name))
+            query["childrenname"] = name.Trim();
+
+        return transport.SendAsync(new KgRequest
+        {
+            Method = HttpMethod.Post,
+            Path = "/index.php",
+            Params = query,
+            SpecificRouter = CommentServiceHost,
+            ClearDefaultParams = true,
+            NotSignature = true,
+            SignatureType = SignatureType.None
+        });
+    }
+
+    /// <summary>删除本人评论或楼层回复（commentsv2/delcomment）。</summary>
+    public Task<JsonElement> DeleteCommentAsync(
+        string specialId,
+        string commentId,
+        string? tid,
+        string userId,
+        string token,
+        string mid,
+        string dfid,
+        string uuid,
+        string code = SongCommentCode,
+        long? clientTime = null)
+    {
+        var ct = (clientTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(CultureInfo.InvariantCulture);
+        var resolvedMid = mid ?? "";
+
+        var query = new Dictionary<string, string>
+        {
+            ["r"] = "commentsv2/delcomment",
+            ["code"] = string.IsNullOrWhiteSpace(code) ? SongCommentCode : code,
+            ["childrenid"] = specialId,
+            ["cid"] = commentId,
+            ["kugouid"] = userId,
+            ["ver"] = "6",
+            ["clienttoken"] = token,
+            ["appid"] = KuGouConfig.AppId,
+            ["clientver"] = KuGouConfig.ClientVer,
+            ["mid"] = resolvedMid,
+            ["clienttime"] = ct,
+            ["key"] = KgSigner.CalcParamsKey($"{ct}{resolvedMid}"),
+            ["uuid"] = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid,
+            ["dfid"] = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid
+        };
+
+        if (!string.IsNullOrWhiteSpace(tid))
+            query["tid"] = tid.Trim();
+
+        return transport.SendAsync(new KgRequest
+        {
+            Method = HttpMethod.Get,
+            Path = "/index.php",
+            Params = query,
+            SpecificRouter = CommentServiceHost,
+            ClearDefaultParams = true,
+            NotSignature = true,
+            SignatureType = SignatureType.None
+        });
+    }
+
     public Task<JsonElement> GetMusicCommentClassifyAsync(string mixSongId, string typeId, int page = 1,
         int pageSize = 30, int sort = 1)
     {
@@ -143,11 +395,11 @@ public class RawCommentApi(IKgTransport transport)
             {
                 ["mixsongid"] = mixSongId,
                 ["need_show_image"] = "1",
-                ["page"] = page.ToString(),
-                ["pagesize"] = pageSize.ToString(),
+                ["page"] = page.ToString(CultureInfo.InvariantCulture),
+                ["pagesize"] = pageSize.ToString(CultureInfo.InvariantCulture),
                 ["type_id"] = typeId,
                 ["extdata"] = "0",
-                ["code"] = "fc4be23b4e972707f36b8a828a93ba8a",
+                ["code"] = SongCommentCode,
                 ["sort_method"] = sort == 2 ? "2" : "1"
             }),
             SignatureType = SignatureType.OfficialAndroid
@@ -165,13 +417,58 @@ public class RawCommentApi(IKgTransport transport)
             {
                 ["mixsongid"] = mixSongId,
                 ["need_show_image"] = "1",
-                ["p"] = page.ToString(),
-                ["pagesize"] = pageSize.ToString(),
+                ["p"] = page.ToString(CultureInfo.InvariantCulture),
+                ["pagesize"] = pageSize.ToString(CultureInfo.InvariantCulture),
                 ["hot_word"] = hotWord,
                 ["extdata"] = "0",
-                ["code"] = "fc4be23b4e972707f36b8a828a93ba8a"
+                ["code"] = SongCommentCode
             }),
             SignatureType = SignatureType.OfficialAndroid
+        });
+    }
+
+    private Task<JsonElement> SendMusicCommentRankAsync(
+        string path,
+        string mixSongId,
+        string? hash,
+        int page,
+        int pageSize,
+        string? userId,
+        string? token,
+        string code)
+    {
+        var parameters = new Dictionary<string, string>
+        {
+            ["ver"] = "10",
+            ["code"] = string.IsNullOrWhiteSpace(code) ? SongCommentCode : code,
+            ["mixsongid"] = mixSongId,
+            ["p"] = Math.Max(1, page).ToString(CultureInfo.InvariantCulture),
+            ["pagesize"] = Math.Clamp(pageSize, 1, 50).ToString(CultureInfo.InvariantCulture),
+            ["ret_relativity_label"] = "1",
+            ["ret_images"] = "1",
+            ["hidden_cmt"] = "1",
+            ["reply_version"] = "3"
+        };
+
+        if (!string.IsNullOrWhiteSpace(hash))
+        {
+            var trimmedHash = hash.Trim();
+            parameters["extdata"] = trimmedHash;
+            parameters["schash"] = trimmedHash;
+        }
+
+        if (!string.IsNullOrWhiteSpace(token))
+            parameters["clienttoken"] = token.Trim();
+        if (!string.IsNullOrWhiteSpace(userId) && userId != "0")
+            parameters["kugouid"] = userId.Trim();
+
+        return transport.SendAsync(new KgRequest
+        {
+            Method = HttpMethod.Get,
+            BaseUrl = CommentRankBaseUrl,
+            Path = path,
+            Params = parameters,
+            SignatureType = SignatureType.Default
         });
     }
 
@@ -191,5 +488,27 @@ public class RawCommentApi(IKgTransport transport)
         parameters["appid"] = KuGouConfig.OfficialAppId;
         parameters["clientver"] = KuGouConfig.OfficialClientVer;
         return parameters;
+    }
+
+    private static string BuildSendCommentPayload(string content, string? mixSongId)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+               {
+                   Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+               }))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("data");
+            writer.WriteString("content", content);
+            if (!string.IsNullOrWhiteSpace(mixSongId))
+                writer.WriteString("album_audio_id", mixSongId.Trim());
+            writer.WriteStartArray("images");
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(stream.ToArray());
     }
 }

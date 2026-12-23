@@ -23,8 +23,8 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         IMobilePlatformServices platform, MobileNavigationService navigation,
         MobileToastManager toasts, MobileDialogManager dialogs, MobileActionSheetService sheets,
         MobileSongInteractionService interactions, PlayerViewModel player, NowPlayingViewModel nowPlaying,
-        DiscoverViewModel discover, DailyRecommendViewModel daily, MyPlaylistsViewModel library,
-        MobileProfileViewModel profile, SearchViewModel search, RankViewModel rank,
+        SongCommentViewModel comments, DiscoverViewModel discover, DailyRecommendViewModel daily,
+        MyPlaylistsViewModel library, MobileProfileViewModel profile, SearchViewModel search, RankViewModel rank,
         IMessenger messenger, ILoginInitializationService login, IAudioMatchDialogService audioMatch)
     {
         Platform = platform;
@@ -38,6 +38,7 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         player.SetSeamlessTransitionEnabled(false);
         Player = player;
         NowPlaying = nowPlaying;
+        Comments = comments;
         Discover = discover;
         DailyRecommend = daily;
         Library = library;
@@ -52,6 +53,7 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         Navigation.CurrentPageChanged += OnPageChanged;
         Player.PropertyChanged += OnPlayerChanged;
         NowPlaying.PropertyChanged += OnNowPlayingChanged;
+        Comments.LoginRequested += OnCommentsLoginRequested;
         messenger.Register<MobileShellViewModel, AuthStateChangedEvent>(this,
             static (shell, message) => _ = shell.UpdateAccountAsync(message.IsLoggedIn));
     }
@@ -64,6 +66,7 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     public MobileSongInteractionService SongInteractions { get; }
     public PlayerViewModel Player { get; }
     public NowPlayingViewModel NowPlaying { get; }
+    public SongCommentViewModel Comments { get; }
     public DiscoverViewModel Discover { get; }
     public DailyRecommendViewModel DailyRecommend { get; }
     public MyPlaylistsViewModel Library { get; }
@@ -209,7 +212,16 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     private void OnNowPlayingChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(NowPlaying.IsOpen))
+        {
             OnPropertyChanged(nameof(IsNowPlayingExpanded));
+            Comments.SetPlayerExpanded(NowPlaying.IsOpen);
+        }
+    }
+
+    private void OnCommentsLoginRequested(object? sender, EventArgs e)
+    {
+        ActionSheets.Close();
+        Profile.OpenLoginCommand.Execute(null);
     }
 
     [RelayCommand]
@@ -234,6 +246,18 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     private void OpenQueue() => ActionSheets.ShowSheet(new MobilePlaybackQueueSheet { DataContext = Player },
         new VelaBottomSheetOptions { Detents = [VelaSheetDetent.Fraction(0.7), VelaSheetDetent.Fraction(0.94)] });
 
+    [RelayCommand]
+    private void OpenComments() => OpenCommentsForSong(Player.CurrentPlayingSong);
+
+    public void OpenCommentsForSong(SongItem? song)
+    {
+        Comments.OpenForSong(song ?? Player.CurrentPlayingSong);
+        ActionSheets.ShowSheet(
+            new MobileSongCommentsSheet { DataContext = Comments },
+            new VelaBottomSheetOptions { Detents = [VelaSheetDetent.Fraction(0.78), VelaSheetDetent.Fraction(0.94)] },
+            onClosed: Comments.CloseSheet);
+    }
+
     public void Dispose()
     {
         _accountVersion++;
@@ -241,6 +265,8 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         Navigation.CurrentPageChanged -= OnPageChanged;
         Player.PropertyChanged -= OnPlayerChanged;
         NowPlaying.PropertyChanged -= OnNowPlayingChanged;
+        Comments.LoginRequested -= OnCommentsLoginRequested;
+        Comments.Dispose();
         Profile.History.Deactivate();
         Profile.Login.StopQrPolling();
     }

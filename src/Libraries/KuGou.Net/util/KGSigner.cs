@@ -89,6 +89,21 @@ public static class KgSigner
         return KgUtils.Md5(raw);
     }
 
+    /// <summary>
+    ///     参数密钥签名（对应 KuGouMusicApi 的 signParamsKey）：MD5(appid + salt + clientver + data)。
+    /// </summary>
+    public static string CalcParamsKey(
+        string data,
+        string? appId = null,
+        string? clientVer = null,
+        string? salt = null)
+    {
+        var resolvedAppId = string.IsNullOrWhiteSpace(appId) ? KuGouConfig.AppId : appId;
+        var resolvedVer = string.IsNullOrWhiteSpace(clientVer) ? KuGouConfig.ClientVer : clientVer;
+        var resolvedSalt = string.IsNullOrWhiteSpace(salt) ? KuGouConfig.LiteSalt : salt;
+        return KgUtils.Md5($"{resolvedAppId}{resolvedSalt}{resolvedVer}{data}");
+    }
+
     public static string CalcCloudKey(string hash, int pid)
     {
         const string salt = "ebd1ac3134c880bda6a2194537843caa0162e2e7";

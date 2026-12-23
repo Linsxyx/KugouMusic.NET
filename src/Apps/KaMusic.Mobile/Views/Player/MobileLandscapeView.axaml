@@ -123,12 +123,18 @@
                          TextAlignment="Center" FontWeight="Bold" FontSize="20" />
               <TextBlock Classes="track" Text="{Binding Player.CurrentPlayingSong?.Singer}" TextAlignment="Center" Opacity="0.75" />
             </StackPanel>
-            <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="6" MaxWidth="280">
+            <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*" ColumnSpacing="6" MaxWidth="320">
               <Button x:Name="Speed" Classes="ghost quick" Content="{Binding Player.PlaybackSpeedSelection}" AutomationProperties.Name="播放速度" />
               <Button x:Name="Quality" Grid.Column="1" Classes="ghost quick" Content="音质" IsEnabled="{Binding !Player.IsSwitchingQuality}" />
               <Button Grid.Column="2" Classes="ghost quick" Classes.liked="{Binding Player.IsLiked}"
                       Command="{Binding Player.ToggleLikeCommand}" AutomationProperties.Name="喜欢或取消喜欢">
                 <PathIcon Width="19" Height="18" Data="{Binding Player.IsLiked, Converter={x:Static player:PlayerIcons.Favorite}}" />
+              </Button>
+              <Button x:Name="LandscapeCommentsButton" Grid.Column="3" Classes="ghost quick"
+                      Command="{Binding $parent[views:MobileMainView].Shell.OpenCommentsCommand}"
+                      IsEnabled="{Binding $parent[views:MobileMainView].Shell.Comments.CanViewComments}"
+                      AutomationProperties.Name="歌曲评论">
+                <PathIcon Width="19" Height="18" Data="{x:Static player:PlayerIcons.Comment}" />
               </Button>
             </Grid>
           </Grid>

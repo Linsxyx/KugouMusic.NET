@@ -780,6 +780,102 @@ public sealed class KaMusicCoreDomainTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task CommentProtocol_MainRankFloorSendReplyAndDeleteAlignWithEchoMusic()
+    {
+        var transport = new CommentStubTransport();
+        var session = new KgSessionManager(new CookieContainer());
+        session.Session.UserId = "6688";
+        session.Session.Token = "tok-cmt-6688";
+        session.Session.Dfid = "dfid-cmt";
+        session.Session.Mid = "mid-cmt";
+        session.Session.Uuid = "uuid-cmt";
+
+        var client = new CommentClient(transport, session);
+
+        // 1. 全部评论走新版 /commentmain/v1/cmtlist，解析 star_cmts、weight_list、list、images、childrenid
+        var all = await client.GetMusicCommentsAsync("90088", MusicCommentOrder.All, hash: "HASH88", page: 1, pageSize: 20);
+        Assert.True(all.IsSuccess);
+        Assert.Equal("sp-90088", all.ChildrenId);
+        Assert.Equal(1234, all.Count);
+        Assert.Single(all.StarComments);
+        Assert.True(all.StarComments[0].IsStar);
+        Assert.Single(all.HotComments);
+        Assert.True(all.HotComments[0].IsHot);
+        Assert.Equal("https://imge.kugou.com/cmt/480.jpg", all.HotComments[0].Images![0].Url);
+        Assert.Single(all.Comments);
+        Assert.Equal(88, all.Comments[0].LikeCount);
+
+        var mainReq = transport.Captured.Last(r => r.Path == "/commentmain/v1/cmtlist");
+        Assert.Equal(HttpMethod.Get, mainReq.Method);
+        Assert.Equal("HASH88", mainReq.Params["extdata"]);
+        Assert.Equal("6688", mainReq.Params["kugouid"]);
+
+        // 2. 热度与最新分别走 /r/v1/rank/topliked 与 /r/v1/rank/newest
+        var hot = await client.GetMusicCommentsAsync("90088", MusicCommentOrder.Hot, hash: "HASH88");
+        Assert.Equal("热评第一", Assert.Single(hot.Comments).Content);
+        var hotReq = transport.Captured.Last(r => r.Path == "/r/v1/rank/topliked");
+        Assert.Equal("http://m.comment.service.kugou.com", hotReq.BaseUrl);
+        Assert.Equal("HASH88", hotReq.Params["schash"]);
+
+        var newest = await client.GetMusicCommentsAsync("90088", MusicCommentOrder.New, hash: "HASH88");
+        Assert.Equal("最新第一", Assert.Single(newest.Comments).Content);
+        Assert.Contains(transport.Captured, r => r.Path == "/r/v1/rank/newest");
+
+        // 3. 发送主评论：省略 special_id 时自动反查解析，校验 signParamsKey 签名与 RawBody
+        var tooLong = await client.SendMusicCommentAsync("90088", new string('评', 201));
+        Assert.False(tooLong.Accepted);
+        Assert.Contains("200", tooLong.ErrorMessage);
+
+        var sendRes = await client.SendMusicCommentAsync("90088", "好听循环！");
+        Assert.True(sendRes.Accepted);
+        Assert.Equal("c-new-1", sendRes.CommentId);
+        var addReq = transport.Captured.Last(r => r.Params.TryGetValue("r", out var rVal) && rVal == "commentsv3/add");
+        Assert.Equal("m.comment.service.kugou.com", addReq.SpecificRouter);
+        Assert.True(addReq.ClearDefaultParams);
+        Assert.True(addReq.NotSignature);
+        Assert.Equal("sp-90088", addReq.Params["childrenid"]);
+        Assert.Equal(
+            KgSigner.CalcParamsKey($"{addReq.Params["clienttime"]}mid-cmt{addReq.RawBody}"),
+            addReq.Params["key"]);
+
+        // 4. 楼层二级回复：拼接 //@被回复人:原内容，is_t=0，key=CalcParamsKey(ct+mid)
+        var replyRes = await client.SendFloorReplyAsync(
+            specialId: "sp-90088",
+            tid: "7001",
+            content: "深有同感",
+            pid: "7002",
+            replyUserName: "路人甲",
+            replyContent: "前奏太顶了",
+            songName: "测试歌");
+        Assert.True(replyRes.Accepted);
+        var replyReq = transport.Captured.Last(r => r.Params.TryGetValue("r", out var rVal) && rVal == "commentsv2/reply");
+        Assert.Equal("0", replyReq.Params["is_t"]);
+        Assert.Equal("7002", replyReq.Params["pid"]);
+        Assert.Equal("深有同感//@路人甲:前奏太顶了", replyReq.Params["content"]);
+        Assert.Equal(
+            KgSigner.CalcParamsKey($"{replyReq.Params["clienttime"]}mid-cmt"),
+            replyReq.Params["key"]);
+
+        // 5. 删除评论：GET commentsv2/delcomment，携带 cid 与可选 tid
+        var delRes = await client.DeleteCommentAsync("7002", specialId: "sp-90088", tid: "7001");
+        Assert.True(delRes.Accepted);
+        var delReq = transport.Captured.Last(r => r.Params.TryGetValue("r", out var rVal) && rVal == "commentsv2/delcomment");
+        Assert.Equal(HttpMethod.Get, delReq.Method);
+        Assert.Equal("7002", delReq.Params["cid"]);
+        Assert.Equal("7001", delReq.Params["tid"]);
+
+        // 6. 评论数容错解析
+        var count = await client.GetSongCommentCountAsync("HASH88");
+        Assert.Equal(5432, count);
+
+        // 7. 未登录拦截写操作
+        session.Session.Token = "";
+        var unauth = await client.SendMusicCommentAsync("90088", "未登录测试", specialId: "sp-90088");
+        Assert.False(unauth.Accepted);
+        Assert.Equal(401, unauth.ErrorCode);
+    }
+
     private static CloudPlayHistoryItem MakeCloudHistoryItem(
         long mixSongId,
         long playedAtSec,
@@ -1342,6 +1438,71 @@ public sealed class KaMusicCoreDomainTests : IDisposable
 
         public Task<byte[]> SendBytesAsync(KgRequest request) =>
             Task.FromResult(Encoding.UTF8.GetBytes("""{"status":1,"errcode":0,"data":{}}"""));
+
+        private static JsonElement Parse(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+    }
+
+    private sealed class CommentStubTransport : IKgTransport
+    {
+        public List<KgRequest> Captured { get; } = [];
+
+        public Task<JsonElement> SendAsync(KgRequest request)
+        {
+            Captured.Add(request);
+
+            if (request.Path == "/commentmain/v1/cmtlist")
+            {
+                return Task.FromResult(Parse("""
+                {
+                  "status": 1,
+                  "err_code": 0,
+                  "childrenid": "sp-90088",
+                  "count": 1234,
+                  "maxPage": 5,
+                  "star_cmts": {
+                    "list": [
+                      {"id": "5001", "user_id": 100, "user_name": "歌手本人", "content": "谢谢大家喜欢", "addtime": "2026-12-23 12:00:00", "like": {"count": 999}}
+                    ]
+                  },
+                  "weight_list": [
+                    {"id": 6001, "user_id": "200", "user_name": "热评侠", "content": "神曲", "images": [{"url": "http://imge.kugou.com/cmt/{size}.jpg", "width": 400, "height": 300}], "like_count": 321, "reply_num": 12}
+                  ],
+                  "list": [
+                    {"id": "7001", "user_id": 6688, "user_name": "我自己", "content": "打卡", "like": {"count": 88}, "location": "上海", "special_child_id": "sp-90088", "special_child_name": "测试歌"}
+                  ]
+                }
+                """));
+            }
+
+            if (request.Path == "/mcomment/v1/cmtlist")
+            {
+                return Task.FromResult(Parse("""
+                {"status":1,"err_code":0,"childrenid":"sp-90088","count":1,"list":[{"id":7001,"special_child_id":"sp-90088","special_child_name":"测试歌","content":"打卡"}]}
+                """));
+            }
+
+            if (request.Path == "/r/v1/rank/topliked")
+                return Task.FromResult(Parse("""{"status":1,"err_code":0,"count":10,"list":[{"id":8001,"user_name":"榜一","content":"热评第一","like_count":500}]}"""));
+
+            if (request.Path == "/r/v1/rank/newest")
+                return Task.FromResult(Parse("""{"status":1,"err_code":0,"count":10,"list":[{"id":8002,"user_name":"沙发","content":"最新第一"}]}"""));
+
+            if (request.Path == "/index.php" && request.Params.TryGetValue("r", out var r))
+            {
+                if (r == "comments/getcommentsnum")
+                    return Task.FromResult(Parse("""{"HASH88": 5432}"""));
+                if (r == "commentsv3/add")
+                    return Task.FromResult(Parse("""{"status": 1, "err_code": 0, "data": {"id": "c-new-1"}}"""));
+                if (r is "commentsv2/reply" or "commentsv2/delcomment")
+                    return Task.FromResult(Parse("""{"status": 1, "err_code": 0}"""));
+            }
+
+            return Task.FromResult(Parse("""{"status": 1, "err_code": 0}"""));
+        }
 
         private static JsonElement Parse(string json)
         {
