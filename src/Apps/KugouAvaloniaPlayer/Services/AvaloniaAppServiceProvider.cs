@@ -87,7 +87,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<PlaybackQueueCacheStore>().To((KaMusicRuntime rt) => rt.QueueCacheStore)
         .Bind<IPlaybackCoordinator>().To((KaMusicRuntime rt) => rt.PlaybackCoordinator)
         .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
-            LyricsService.CreateWithRepository(rt.Lyrics, logger))
+            LyricsService.CreateWithRepository(rt.Lyrics, logger, rt.LyricSelections))
 
         .Bind<IKugouToastManager, KugouToastManager>().As(Singleton).To<KugouToastManager>()
         .Bind<IKugouDialogManager, KugouDialogManager>().As(Singleton).To<KugouDialogManager>()
@@ -116,6 +116,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<ITrackPlaylistSearchDialogService>().As(Singleton).To<TrackPlaylistSearchDialogService>()
         .Bind<ILocalSingerMatchService>().As(Singleton).To<LocalSingerMatchService>()
         .Bind<ILocalLyricMatchService>().As(Singleton).To<LocalLyricMatchService>()
+        .Bind<ILyricSearchDialogService>().As(Singleton).To<LyricSearchDialogService>()
         .Bind<SystemAudioCapture>().As(Singleton).To<SystemAudioCapture>()
         .Bind<IAudioMatchDialogService>().As(Singleton).To<AudioMatchDialogService>()
         .Bind<IGitHubReleaseService>().As(Singleton).To<GitHubReleaseService>()

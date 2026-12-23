@@ -175,6 +175,16 @@ public partial class StandardNowPlayingThemeView : UserControl
             Command = vm.SetLyricDisplayModeCommand,
             CommandParameter = NowPlayingLyricDisplayMode.LyricsWithRomanization
         });
+        if (vm.HasDisplayedSong)
+        {
+            lyricModeItem.Items.Add(new VelaMenuItem { IsSeparator = true });
+            lyricModeItem.Items.Add(new VelaMenuItem
+            {
+                Header = "搜索 / 切换歌词...",
+                Icon = KugouIcons.Search,
+                Command = vm.SearchCurrentSongLyricsCommand
+            });
+        }
         MoreGlassMenu.Items.Add(lyricModeItem);
 
         // 2. 跳转歌手（单歌手直达，多歌手原位子菜单）

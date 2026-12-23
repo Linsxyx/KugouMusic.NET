@@ -60,12 +60,21 @@ public partial class PlayerViewModel
     {
         try
         {
-            if (!string.IsNullOrWhiteSpace(song.TemporaryLyricHash))
-                await _lyricsService.LoadOnlineLyricsAsync(song.TemporaryLyricHash, song.TemporaryLyricName, token);
-            else if (isLocal && !string.IsNullOrWhiteSpace(song.LocalFilePath))
-                await _lyricsService.LoadLocalLyricsAsync(song.LocalFilePath, token);
-            else
-                await _lyricsService.LoadOnlineLyricsAsync(song.Hash, song.Name, token);
+            var loadedFromSaved = false;
+            var savedSelection = await _lyricsService.GetSavedSelectionAsync(song, token);
+            if (savedSelection is not null)
+                loadedFromSaved = await _lyricsService.LoadOnlineCandidateAsync(savedSelection, token);
+
+            // 已保存版本若因 AccessKey 过期或内容为空而加载失败，自动回退默认匹配链路避免卡在无歌词。
+            if (!loadedFromSaved && !token.IsCancellationRequested && loadVersion == _lyricsLoadVersion)
+            {
+                if (!string.IsNullOrWhiteSpace(song.TemporaryLyricHash))
+                    await _lyricsService.LoadOnlineLyricsAsync(song.TemporaryLyricHash, song.TemporaryLyricName, token);
+                else if (isLocal && !string.IsNullOrWhiteSpace(song.LocalFilePath))
+                    await _lyricsService.LoadLocalLyricsAsync(song.LocalFilePath, token);
+                else
+                    await _lyricsService.LoadOnlineLyricsAsync(song.Hash, song.Name, token);
+            }
 
             if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion ||
                 !ReferenceEquals(CurrentPlayingSong, song))
@@ -107,7 +116,8 @@ public partial class PlayerViewModel
 
     public Task ReloadLyricsAsync(SongItem song)
     {
-        if (CurrentPlayingSong is null || CurrentPlayingSong != song)
+        if (CurrentPlayingSong is null ||
+            (!ReferenceEquals(CurrentPlayingSong, song) && !CurrentPlayingSong.ToTrack().HasSameIdentity(song.ToTrack())))
             return Task.CompletedTask;
 
         CurrentPlayingSong.TemporaryLyricHash = song.TemporaryLyricHash;

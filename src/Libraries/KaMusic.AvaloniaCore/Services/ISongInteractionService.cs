@@ -22,6 +22,8 @@ public interface ISongInteractionService
         bool allowAddToPlaylist = true);
 
     Task MatchLocalLyricsAsync(SongItem song);
+
+    Task SearchLyricsAsync(SongItem song);
 }
 
 public sealed class SongInteractionService(
@@ -32,6 +34,7 @@ public sealed class SongInteractionService(
     SearchClient searchClient,
     ILocalSingerMatchService localSingerMatchService,
     ILocalLyricMatchService localLyricMatchService,
+    ILyricSearchDialogService lyricSearchDialogService,
     LyricsService lyricsService,
     IKugouToastManager toastManager) : ISongInteractionService {
     
@@ -140,6 +143,7 @@ public sealed class SongInteractionService(
 
             if (selection.Action == LocalLyricMatchAction.Temporary)
             {
+                lyricsService.ClearSelection(song);
                 song.TemporaryLyricHash = selection.Song.Hash;
                 song.TemporaryLyricName = selection.Song.Name;
                 await playbackCommands.ReloadLyricsAsync(song);
@@ -157,6 +161,7 @@ public sealed class SongInteractionService(
             }
 
             await LyricsService.EmbedLyricsAsync(song.LocalFilePath, lyric);
+            lyricsService.ClearSelection(song);
             song.TemporaryLyricHash = "";
             song.TemporaryLyricName = "";
             await playbackCommands.ReloadLyricsAsync(song);
@@ -172,6 +177,52 @@ public sealed class SongInteractionService(
         catch (Exception ex)
         {
             ShowToast(NotificationType.Error, "歌词匹配失败", ex.Message);
+        }
+    }
+
+    public async Task SearchLyricsAsync(SongItem song)
+    {
+        try
+        {
+            var currentSelection = await lyricsService.GetSavedSelectionAsync(song);
+            var result = await lyricSearchDialogService.SearchAndSelectAsync(song, currentSelection);
+            if (result is null)
+                return;
+
+            if (result.Action == LyricSearchSelectionAction.ResetToDefault)
+            {
+                await lyricsService.ClearSelectionAsync(song);
+                song.TemporaryLyricHash = "";
+                song.TemporaryLyricName = "";
+                await playbackCommands.ReloadLyricsAsync(song);
+                ShowToast(NotificationType.Information, "已恢复默认歌词", "将使用自动匹配的歌词版本");
+                return;
+            }
+
+            if (result.Candidate is not { } candidate)
+                return;
+
+            // 保存前确认该候选确实可下载并解析出有效歌词（复用解析缓存，避免写入失效版本）。
+            var document = await lyricsService.PreviewOnlineCandidateAsync(candidate);
+            if (document.IsEmpty)
+            {
+                ShowToast(NotificationType.Warning, "切换失败", "所选歌词版本内容为空或已失效，请尝试其他版本");
+                return;
+            }
+
+            await lyricsService.SaveSelectionAsync(song, candidate);
+            song.TemporaryLyricHash = "";
+            song.TemporaryLyricName = "";
+            await playbackCommands.ReloadLyricsAsync(song);
+
+            var label = string.IsNullOrWhiteSpace(candidate.Song)
+                ? candidate.FormatLabel
+                : $"{candidate.Song} ({candidate.FormatLabel})";
+            ShowToast(NotificationType.Success, "已切换歌词", $"已记住此曲目的歌词版本：{label}");
+        }
+        catch (Exception ex)
+        {
+            ShowToast(NotificationType.Error, "搜索歌词失败", ex.Message);
         }
     }
 

@@ -19,24 +19,32 @@ namespace KugouAvaloniaPlayer.Services;
 public class LyricsService
 {
     private readonly LyricRepository _repository;
+    private readonly LyricSelectionStore _selectionStore;
     private readonly ILogger<LyricsService> _logger;
     private readonly Lock _loadLock = new();
     private long _loadGeneration;
     private LyricLineViewModel? _currentActiveLine;
 
     public LyricsService(LyricClient lyricClient, ILogger<LyricsService> logger)
-        : this(new LyricRepository(lyricClient, LyricParseCache.Default), logger)
+        : this(new LyricRepository(lyricClient, LyricParseCache.Default), LyricSelectionStore.Default, logger)
     {
     }
 
-    private LyricsService(LyricRepository repository, ILogger<LyricsService> logger)
+    private LyricsService(
+        LyricRepository repository,
+        LyricSelectionStore selectionStore,
+        ILogger<LyricsService> logger)
     {
         _repository = repository;
+        _selectionStore = selectionStore;
         _logger = logger;
     }
 
-    public static LyricsService CreateWithRepository(LyricRepository repository, ILogger<LyricsService> logger) =>
-        new(repository, logger);
+    public static LyricsService CreateWithRepository(
+        LyricRepository repository,
+        ILogger<LyricsService> logger,
+        LyricSelectionStore? selectionStore = null) =>
+        new(repository, selectionStore ?? LyricSelectionStore.Default, logger);
 
     public AvaloniaList<LyricLineViewModel> LyricLines { get; } = new();
     public AvaloniaList<LyricLine> RenderLyricLines { get; } = new();
@@ -90,24 +98,62 @@ public class LyricsService
         return index >= 0 && index < LyricLines.Count ? LyricLines[index] : null;
     }
 
-    public async Task LoadOnlineLyricsAsync(string hash, string name, CancellationToken cancellationToken = default)
-    {
-        var generation = BeginLoad();
-        try
-        {
-            var document = await _repository.LoadOnlineAsync(hash, name, cancellationToken);
-            if (generation != Volatile.Read(ref _loadGeneration) || document.IsEmpty)
-                return;
+    public Task LoadOnlineLyricsAsync(string hash, string name, CancellationToken cancellationToken = default) =>
+        LoadDocumentAsync(
+            token => _repository.LoadOnlineAsync(hash, name, token),
+            "获取在线歌词失败",
+            cancellationToken);
 
-            AddLyricLines(document.Lines, generation, cancellationToken);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "获取在线歌词失败");
-        }
+    public Task<bool> LoadOnlineCandidateAsync(
+        OnlineLyricCandidate candidate,
+        CancellationToken cancellationToken = default) =>
+        LoadDocumentAsync(
+            token => _repository.LoadOnlineCandidateAsync(candidate, token),
+            "按候选加载在线歌词失败",
+            cancellationToken);
+
+    /// <summary>
+    ///     仅加载并解析指定候选歌词用于预览或校验，不影响当前播放歌词集合。
+    /// </summary>
+    public Task<ParsedLyricDocument> PreviewOnlineCandidateAsync(
+        OnlineLyricCandidate candidate,
+        CancellationToken cancellationToken = default) =>
+        _repository.LoadOnlineCandidateAsync(candidate, cancellationToken);
+
+    public Task<IReadOnlyList<OnlineLyricCandidate>> SearchOnlineCandidatesAsync(
+        string? hash,
+        string? songName,
+        string? singerName = null,
+        CancellationToken cancellationToken = default) =>
+        _repository.SearchOnlineCandidatesAsync(hash, songName, singerName, cancellationToken);
+
+    public OnlineLyricCandidate? GetSavedSelection(SongItem song) =>
+        _selectionStore.Load(song.ToTrack().IdentityKey);
+
+    public Task<OnlineLyricCandidate?> GetSavedSelectionAsync(
+        SongItem song,
+        CancellationToken cancellationToken = default)
+    {
+        var key = song.ToTrack().IdentityKey;
+        return Task.Run(() => _selectionStore.Load(key), cancellationToken);
+    }
+
+    public void SaveSelection(SongItem song, OnlineLyricCandidate candidate) =>
+        _selectionStore.Save(song.ToTrack().IdentityKey, candidate);
+
+    public Task SaveSelectionAsync(SongItem song, OnlineLyricCandidate candidate)
+    {
+        var key = song.ToTrack().IdentityKey;
+        return Task.Run(() => _selectionStore.Save(key, candidate));
+    }
+
+    public void ClearSelection(SongItem song) =>
+        _selectionStore.Remove(song.ToTrack().IdentityKey);
+
+    public Task ClearSelectionAsync(SongItem song)
+    {
+        var key = song.ToTrack().IdentityKey;
+        return Task.Run(() => _selectionStore.Remove(key));
     }
 
     public Task<DownloadedOnlineLyric?> DownloadOnlineLyricAsync(string hash, string name) =>
@@ -119,23 +165,35 @@ public class LyricsService
         CancellationToken cancellationToken = default) =>
         LyricRepository.EmbedLyricsAsync(audioFilePath, lyric, cancellationToken);
 
-    public async Task LoadLocalLyricsAsync(string audioFilePath, CancellationToken cancellationToken = default)
+    public Task LoadLocalLyricsAsync(string audioFilePath, CancellationToken cancellationToken = default) =>
+        LoadDocumentAsync(
+            token => _repository.LoadLocalAsync(audioFilePath, token),
+            "加载本地歌词失败",
+            cancellationToken);
+
+    private async Task<bool> LoadDocumentAsync(
+        Func<CancellationToken, Task<ParsedLyricDocument>> loader,
+        string errorMessage,
+        CancellationToken cancellationToken)
     {
         var generation = BeginLoad();
         try
         {
-            var document = await _repository.LoadLocalAsync(audioFilePath, cancellationToken);
+            var document = await loader(cancellationToken);
             if (generation != Volatile.Read(ref _loadGeneration) || document.IsEmpty)
-                return;
+                return false;
 
             AddLyricLines(document.Lines, generation, cancellationToken);
+            return generation == Volatile.Read(ref _loadGeneration);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            return false;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "加载本地歌词失败");
+            _logger.LogError(ex, "{ErrorMessage}", errorMessage);
+            return false;
         }
     }
 
