@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Avalonia.Collections;
@@ -69,6 +70,15 @@ public sealed partial class CommentItemViewModel : ObservableObject
         {
             Images = [];
         }
+
+        Replies.CollectionChanged += OnRepliesCollectionChanged;
+    }
+
+    private void OnRepliesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(HasReplies));
+        OnPropertyChanged(nameof(ShowRepliesPanel));
+        OnPropertyChanged(nameof(ExpandRepliesLabel));
     }
 
     public string CommentId { get; }
@@ -120,6 +130,7 @@ public sealed partial class CommentItemViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ExpandRepliesLabel))]
+    [NotifyPropertyChangedFor(nameof(ShowRepliesPanel))]
     public partial bool IsLoadingReplies { get; set; }
 
     [ObservableProperty]

@@ -8,15 +8,15 @@
              x:Name="CommentsSheet"
              x:DataType="vm:SongCommentViewModel">
   <UserControl.Styles>
-    <Style Selector="v|VelaSegmentedControl">
-      <Setter Property="HorizontalAlignment" Value="Stretch" />
-      <Setter Property="ItemsPanel">
-        <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
-      </Setter>
+    <Style Selector="v|VelaSegmentedControl.order-pill">
+      <Setter Property="HorizontalAlignment" Value="Right" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Padding" Value="2" />
     </Style>
-    <Style Selector="v|VelaSegmentedItem">
-      <Setter Property="MinHeight" Value="36" />
-      <Setter Property="Padding" Value="4,0" />
+    <Style Selector="v|VelaSegmentedControl.order-pill v|VelaSegmentedItem">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Padding" Value="10,0" />
+      <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="Button.cmt-action">
       <Setter Property="Padding" Value="8,4" />
@@ -179,32 +179,28 @@
   </UserControl.Resources>
 
   <Panel>
-    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16,4,16,8" RowSpacing="8">
-      <!-- 顶部标题栏 -->
-      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-        <StackPanel Spacing="2" Margin="4,0">
-          <TextBlock x:Name="CommentsHeader" Text="{Binding HeaderTitle}" FontSize="20" FontWeight="Bold" />
+    <Grid RowDefinitions="Auto,*,Auto" Margin="16,4,16,8" RowSpacing="8">
+      <!-- 顶部标题栏 + 右上角排序小滑块 -->
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+        <StackPanel Spacing="2" Margin="4,0" VerticalAlignment="Center">
+          <TextBlock x:Name="CommentsHeader" Text="{Binding HeaderTitle}" FontSize="19" FontWeight="Bold"
+                     TextTrimming="CharacterEllipsis" />
           <TextBlock Classes="caption" TextTrimming="CharacterEllipsis"
                      IsVisible="{Binding SongTitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
             <Run Text="{Binding SongTitle}" /><Run Text=" · " /><Run Text="{Binding SongSinger}" />
           </TextBlock>
         </StackPanel>
-        <Button Grid.Column="1" Classes="ghost" MinHeight="40" Padding="12,0" Content="刷新"
-                IsVisible="{Binding CanViewComments}" IsEnabled="{Binding !IsLoading}"
-                Command="{Binding RefreshCommand}" />
+        <v:VelaSegmentedControl Grid.Column="1" x:Name="OrderTabs" Classes="order-pill"
+                                IsVisible="{Binding CanViewComments}"
+                                SelectedIndex="{Binding SelectedOrderIndex, Mode=TwoWay}">
+          <x:String>全部</x:String>
+          <x:String>热度</x:String>
+          <x:String>最新</x:String>
+        </v:VelaSegmentedControl>
       </Grid>
 
-      <!-- 三排序切换：全部 / 热度 / 最新 -->
-      <v:VelaSegmentedControl Grid.Row="1" x:Name="OrderTabs"
-                              IsVisible="{Binding CanViewComments}"
-                              SelectedIndex="{Binding SelectedOrderIndex, Mode=TwoWay}">
-        <x:String>全部</x:String>
-        <x:String>热度</x:String>
-        <x:String>最新</x:String>
-      </v:VelaSegmentedControl>
-
       <!-- 主内容区 -->
-      <Grid Grid.Row="2">
+      <Grid Grid.Row="1">
         <v:VelaEmptyState VerticalAlignment="Center" IsVisible="{Binding ShowUnsupported}"
                           Icon="{x:Static player:PlayerIcons.Comment}"
                           Title="当前歌曲暂不支持评论"
@@ -254,7 +250,7 @@
       </Grid>
 
       <!-- 底部发评 / 回复输入栏 -->
-      <Border Grid.Row="3" IsVisible="{Binding CanViewComments}"
+      <Border Grid.Row="2" IsVisible="{Binding CanViewComments}"
               BorderBrush="{DynamicResource VelaBorderSubtleBrush}" BorderThickness="0,1,0,0"
               Padding="0,8,0,0">
         <StackPanel Spacing="6">

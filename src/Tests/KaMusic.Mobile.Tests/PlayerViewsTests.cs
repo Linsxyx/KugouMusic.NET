@@ -1587,6 +1587,20 @@ public sealed class PlayerViewsTests
             },
             "sp-1",
             currentUserId: 6688);
+        comments.StarComments.Add(starItem);
+        comments.Comments.Add(ownHotItem);
+        comments.HasStarComments = true;
+        comments.HasComments = true;
+        host.Layout();
+
+        // 模拟真实首次点击展开：先置 IsRepliesExpanded=true（此时 Replies 为空），随后异步加载中与加载完成都必须立刻通知 ShowRepliesPanel
+        Assert.False(ownHotItem.ShowRepliesPanel);
+        ownHotItem.IsRepliesExpanded = true;
+        Assert.False(ownHotItem.ShowRepliesPanel);
+        ownHotItem.IsLoadingReplies = true;
+        host.Layout();
+        Assert.True(ownHotItem.ShowRepliesPanel);
+
         ownHotItem.Replies.Add(new CommentItemViewModel(
             new KuGou.Net.Abstractions.Models.MusicCommentItem
             {
@@ -1603,13 +1617,11 @@ public sealed class PlayerViewsTests
             currentUserId: 6688,
             isFloorReply: true,
             rootParent: ownHotItem));
-        ownHotItem.IsRepliesExpanded = true;
-
-        comments.StarComments.Add(starItem);
-        comments.Comments.Add(ownHotItem);
-        comments.HasStarComments = true;
-        comments.HasComments = true;
+        ownHotItem.IsLoadingReplies = false;
         host.Layout();
+
+        Assert.True(ownHotItem.ShowRepliesPanel);
+        Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "我也喜欢" && t.IsEffectivelyVisible);
 
         Assert.True(comments.ShowList);
         Assert.Contains(sheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "歌手说");

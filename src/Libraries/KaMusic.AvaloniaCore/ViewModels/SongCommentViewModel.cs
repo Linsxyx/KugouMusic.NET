@@ -556,10 +556,13 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
 
     private async Task LoadFloorRepliesAsync(CommentItemViewModel root, bool reset)
     {
-        var specialId = !string.IsNullOrWhiteSpace(root.SpecialId) ? root.SpecialId : _resolvedSpecialId;
         var tid = !string.IsNullOrWhiteSpace(root.Tid) ? root.Tid : root.CommentId;
-        if (string.IsNullOrWhiteSpace(specialId) || string.IsNullOrWhiteSpace(tid))
+        if (string.IsNullOrWhiteSpace(tid))
+        {
+            if (reset && root.Replies.Count == 0)
+                root.IsRepliesExpanded = false;
             return;
+        }
 
         var generation = _listGeneration;
         var nextPage = reset ? 1 : root.LoadedReplyPage + 1;
@@ -567,6 +570,26 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
 
         try
         {
+            var specialId = !string.IsNullOrWhiteSpace(root.SpecialId) ? root.SpecialId : _resolvedSpecialId;
+            if (string.IsNullOrWhiteSpace(specialId) && !string.IsNullOrWhiteSpace(_resolvedMixSongId))
+            {
+                var lookup = await _commentClient.GetMusicCommentsAsync(_resolvedMixSongId, page: 1, pageSize: 1);
+                if (generation != _listGeneration)
+                    return;
+                if (!string.IsNullOrWhiteSpace(lookup?.ChildrenId))
+                {
+                    _resolvedSpecialId = lookup.ChildrenId;
+                    specialId = lookup.ChildrenId;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(specialId))
+            {
+                if (reset && root.Replies.Count == 0)
+                    root.IsRepliesExpanded = false;
+                return;
+            }
+
             var response = await _commentClient.GetFloorCommentsAsync(
                 specialId,
                 tid,
@@ -611,10 +634,15 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
             var hasMoreByMax = response.MaxPage > 0 && nextPage < response.MaxPage;
             var hasMoreByCount = response.Comments.Count >= FloorPageSize && added.Count > 0;
             root.HasMoreReplies = hasMoreByMax || (response.MaxPage <= 0 && hasMoreByCount);
+
+            if (reset && root.Replies.Count == 0)
+                root.IsRepliesExpanded = false;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "加载楼层回复失败: tid={Tid}, page={Page}", tid, nextPage);
+            if (reset && root.Replies.Count == 0)
+                root.IsRepliesExpanded = false;
             ShowToast(NotificationType.Warning, "加载回复失败", "请稍后重试。");
         }
         finally
