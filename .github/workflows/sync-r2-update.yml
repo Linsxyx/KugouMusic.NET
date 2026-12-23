@@ -1,0 +1,88 @@
+name: Sync Cloudflare R2 Update Source
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'GitHub Release tag to sync (e.g. v5.1.7; leave blank for latest stable release)'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Validate and preview sync plan without modifying R2'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-r2-update-source
+  cancel-in-progress: false
+
+jobs:
+  sync-r2:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.release.draft == false &&
+        github.event.release.prerelease == false &&
+        startsWith(github.event.release.tag_name, 'v')
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout sync script from default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Verify R2 secrets
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        shell: bash
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          missing=()
+          [[ -n "$R2_ACCOUNT_ID" ]] || missing+=(R2_ACCOUNT_ID)
+          [[ -n "$R2_BUCKET" ]] || missing+=(R2_BUCKET)
+          [[ -n "$R2_ACCESS_KEY_ID" ]] || missing+=(R2_ACCESS_KEY_ID)
+          [[ -n "$R2_SECRET_ACCESS_KEY" ]] || missing+=(R2_SECRET_ACCESS_KEY)
+          if [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Missing required repository secret(s): ${missing[*]}"
+            exit 1
+          fi
+
+      - name: Sync Velopack update files to Cloudflare R2
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          args=(
+            --github-repo "${GITHUB_REPOSITORY}"
+            --prefix "desktop"
+            --public-base-url "https://update.kamusic.org/desktop/"
+            --retain-versions 2
+          )
+          if [[ -n "$RELEASE_TAG" ]]; then
+            args+=(--tag "$RELEASE_TAG")
+          fi
+          if [[ "$DRY_RUN" == "true" ]]; then
+            args+=(--dry-run)
+          fi
+          python3 ./.github/scripts/sync-r2-release.py "${args[@]}"

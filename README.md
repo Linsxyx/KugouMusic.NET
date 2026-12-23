@@ -117,7 +117,7 @@ Releases 同步附带由桌面端 Avalonia 改造而来的实验性移动端构�
 
 ### 自动更新
 
-桌面端通过 **Velopack** 提供自动更新能力，并内置 **GitHub Releases + Gitee 镜像双更新源**，自动择优并在单源不可达时自动切换。
+桌面端通过 **Velopack** 提供自动更新能力，并内置 **Cloudflare R2 镜像 + GitHub Releases 双更新源**，自动择优并在单源不可达时自动切换。
 
 - **全部 6 个桌面架构**（Windows `x64`/`arm64`、Linux `x64`/`arm64`、macOS `arm64`/`x64`）只要通过正式安装包（`.msi` / `.exe` / `.AppImage` / `-Setup.pkg`）安装，均支持应用内自动检查、后台下载与重启更新。
 - 通过 Windows 便携包（`.zip`）、macOS 手动压缩包（`.app.zip`）或源码 `dotnet run` 运行时不会自动更新，需手动覆盖升级。
@@ -180,7 +180,7 @@ xattr -dr com.apple.quarantine /Applications/KugouAvaloniaPlayer.app
 - 系统媒体控制集成：Windows SMTC、Linux MPRIS、macOS Now Playing
 - 系统托盘菜单（Linux / macOS 使用原生菜单）、关闭窗口行为可配置（退出 / 最小化到托盘）
 - 可自定义录制的全局快捷键，窗口隐藏后仍可控制播放
-- 双更新源自动更新（GitHub Releases + Gitee）
+- 双更新源自动更新（Cloudflare R2 + GitHub Releases）
 
 ## 为什么它在 Linux 上更值得用
 

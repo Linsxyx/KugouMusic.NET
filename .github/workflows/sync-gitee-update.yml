@@ -1,12 +1,13 @@
-name: Sync Gitee Update Source
+name: Sync Gitee Update Source (Manual Fallback)
 
+# Automated release syncing has migrated to sync-r2-update.yml (Cloudflare R2)
+# because GitHub-hosted US runners frequently time out uploading 30-45 MB files to Gitee.
+# Keep workflow_dispatch only as a manual fallback; prefer running .github/scripts/sync-gitee-release.py locally if needed.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'GitHub Release tag to sync (e.g. v5.1.6; leave blank for latest stable release)'
+        description: 'GitHub Release tag to sync (e.g. v5.1.8; leave blank for latest stable release)'
         required: false
         default: ''
       dry_run:
@@ -24,13 +25,6 @@ concurrency:
 
 jobs:
   sync-gitee:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (
-        github.event.release.draft == false &&
-        github.event.release.prerelease == false &&
-        startsWith(github.event.release.tag_name, 'v')
-      )
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -43,7 +37,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify GITEE_TOKEN secret
-        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+        if: ${{ !inputs.dry_run }}
         shell: bash
         env:
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
@@ -58,8 +52,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
         run: |
           set -euo pipefail
           args=(

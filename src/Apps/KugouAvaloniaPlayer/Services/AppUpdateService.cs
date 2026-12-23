@@ -23,7 +23,7 @@ public sealed class AppUpdateService(
     ILogger<AppUpdateService> logger) : IAppUpdateService
 {
     private const string GitHubRepositoryUrl = "https://github.com/Linsxyx/KugouMusic.NET";
-    private const string GiteeReleaseBaseUrl = "https://gitee.com/Linsxyx/KAMusic/releases/download/v1.0.0/";
+    private const string CloudflareR2ReleaseBaseUrl = "https://update.kamusic.org/desktop/";
     private int _isRestartingForUpdate;
 
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(bool showNoUpdateToast = false)
@@ -37,8 +37,8 @@ public sealed class AppUpdateService(
                     new UpdateManager(new GithubSource(GitHubRepositoryUrl, null, false)),
                     Priority: 0),
                 new UpdateSourceCandidate(
-                    "Gitee",
-                    new UpdateManager(new SimpleWebSource(GiteeReleaseBaseUrl)),
+                    "Cloudflare R2",
+                    new UpdateManager(new SimpleWebSource(CloudflareR2ReleaseBaseUrl)),
                     Priority: 1)
             };
 
