@@ -140,6 +140,45 @@ public sealed class KaMusicCoreTests : IDisposable
     }
 
     [Fact]
+    public async Task LyricRepositoryParsesOnlineLrcAndPlainTextWhenDownloadContentTypeIsNonKrc()
+    {
+        var storage = new CoreStorageContext(Path.Combine(_root, "lrc-data"), Path.Combine(_root, "lrc-cache"));
+        var cache = new LyricParseCache(storage);
+        var transport = new ContentTypeLyricTransport();
+        var repository = new LyricRepository(new LyricClient(transport), cache);
+
+        // 还原酷狗真实响应：候选无 fmt、/download 回显 fmt="krc" 但 contenttype=1 且内容为明文 LRC。
+        var lrcFirst = await repository.LoadOnlineAsync("LRC_HASH", "绣归期");
+        var lrcSecond = await repository.LoadOnlineAsync("LRC_HASH", "绣归期");
+        Assert.Equal(2, lrcFirst.Lines.Count);
+        Assert.Equal("作词：王相如 风别云", lrcFirst.Lines[0].Content);
+        Assert.Equal(3750, lrcFirst.Lines[0].StartTime);
+        Assert.Equal("信来自远方", lrcFirst.Lines[1].Content);
+        Assert.Equal(2, lrcSecond.Lines.Count);
+        Assert.Equal(1, transport.DownloadCounts["LRC_ID"]);
+
+        var downloadedLrc = await repository.DownloadOnlineAsync("LRC_HASH", "绣归期");
+        Assert.NotNull(downloadedLrc);
+        Assert.Equal(".lrc", downloadedLrc.Extension);
+        Assert.Contains("[00:03.75]", downloadedLrc.Content);
+
+        // 无时间轴纯文本歌词（contenttype=2）应回退为 .txt 解析。
+        var plainDoc = await repository.LoadOnlineAsync("TXT_HASH", "纯文本歌");
+        Assert.Equal(2, plainDoc.Lines.Count);
+        Assert.Equal("第一行纯文本", plainDoc.Lines[0].Content);
+        Assert.Equal("第二行纯文本", plainDoc.Lines[1].Content);
+
+        var downloadedPlain = await repository.DownloadOnlineAsync("TXT_HASH", "纯文本歌");
+        Assert.NotNull(downloadedPlain);
+        Assert.Equal(".txt", downloadedPlain.Extension);
+
+        // /v1/search 返回空候选时应回退到携带 lrctxt=1 的 /search 接口。
+        var fallbackDoc = await repository.LoadOnlineAsync("FALLBACK_HASH", "绣归期");
+        Assert.Equal(2, fallbackDoc.Lines.Count);
+        Assert.Equal("1", transport.LastLegacySearchLrctxt);
+    }
+
+    [Fact]
     public void TrackIdentityDisplayTitleAndSongItemBridgeRoundTrip()
     {
         var original = new SongItem
@@ -241,6 +280,59 @@ public sealed class KaMusicCoreTests : IDisposable
             DownloadCount++;
             var content = Convert.ToBase64String(Encoding.UTF8.GetBytes("[00:01.00]Cached Line"));
             return Task.FromResult(JsonSerializer.SerializeToElement(new { content }));
+        }
+    }
+
+    private sealed class ContentTypeLyricTransport : IKgTransport
+    {
+        public Dictionary<string, int> DownloadCounts { get; } = new(StringComparer.Ordinal);
+        public string? LastLegacySearchLrctxt { get; private set; }
+
+        public Task<JsonElement> SendAsync(KgRequest request)
+        {
+            if (request.Path == "/v1/search")
+            {
+                var hash = request.Params["hash"];
+                if (hash == "FALLBACK_HASH")
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new { candidates = Array.Empty<object>() }));
+
+                var id = hash == "TXT_HASH" ? "TXT_ID" : "LRC_ID";
+                var contentType = hash == "TXT_HASH" ? 2 : 1;
+                return Task.FromResult(JsonSerializer.SerializeToElement(new
+                {
+                    candidates = new[] { new { id, accesskey = "KEY1", contenttype = contentType } }
+                }));
+            }
+
+            if (request.Path == "/search")
+            {
+                LastLegacySearchLrctxt = request.Params.GetValueOrDefault("lrctxt");
+                return Task.FromResult(JsonSerializer.SerializeToElement(new
+                {
+                    candidates = new[] { new { id = "FALLBACK_ID", accesskey = "KEY2", contenttype = 1 } }
+                }));
+            }
+
+            var downloadId = request.Params["id"];
+            DownloadCounts[downloadId] = DownloadCounts.GetValueOrDefault(downloadId) + 1;
+            if (downloadId == "TXT_ID")
+            {
+                var plainBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes("第一行纯文本\n第二行纯文本"));
+                return Task.FromResult(JsonSerializer.SerializeToElement(new
+                {
+                    fmt = "krc",
+                    contenttype = 2,
+                    content = plainBase64
+                }));
+            }
+
+            var lrcBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes("[00:03.75]作词：王相如 风别云\n[00:27.60]信来自远方"));
+            return Task.FromResult(JsonSerializer.SerializeToElement(new
+            {
+                fmt = "krc",
+                contenttype = 1,
+                content = lrcBase64
+            }));
         }
     }
 }

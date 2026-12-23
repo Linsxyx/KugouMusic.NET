@@ -42,31 +42,28 @@ public class LyricClient
     {
         var json = await _rawApi.DownloadLyricAsync(id, accessKey, fmt);
 
+        string? rawContent = json.TryGetProperty("content", out var contentElem)
+                             && contentElem.ValueKind == JsonValueKind.String
+            ? contentElem.GetString()
+            : null;
         string? decodedContent = null;
         string? decodedTrans = null;
 
         if (!decode)
             return new LyricResult(
-                json.GetProperty("content").GetString(),
+                rawContent,
                 decodedContent,
                 decodedTrans,
                 json);
 
-        if (json.TryGetProperty("content", out var contentElem)
-            && contentElem.ValueKind == JsonValueKind.String)
+        if (!string.IsNullOrEmpty(rawContent))
         {
-            var base64 = contentElem.GetString();
-            if (!string.IsNullOrEmpty(base64))
-            {
-                var contentType = json.TryGetProperty("contenttype", out var t)
-                    ? t.GetInt32()
-                    : 0;
+            var contentType = TryGetContentType(json);
 
-                decodedContent =
-                    fmt == "lrc" || contentType != 0
-                        ? Encoding.UTF8.GetString(Convert.FromBase64String(base64))
-                        : KgCrypto.DecodeLyrics(base64);
-            }
+            decodedContent =
+                string.Equals(fmt, "lrc", StringComparison.OrdinalIgnoreCase) || contentType != 0
+                    ? Encoding.UTF8.GetString(Convert.FromBase64String(rawContent))
+                    : KgCrypto.DecodeLyrics(rawContent);
         }
 
         if (json.TryGetProperty("trans", out var transElem)
@@ -75,9 +72,22 @@ public class LyricClient
                 Convert.FromBase64String(transElem.GetString()!));
 
         return new LyricResult(
-            json.GetProperty("content").GetString(),
+            rawContent,
             decodedContent,
             decodedTrans,
             json);
+    }
+
+    private static int TryGetContentType(JsonElement json)
+    {
+        if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("contenttype", out var value))
+            return 0;
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt32(out var number) => number,
+            JsonValueKind.String when int.TryParse(value.GetString(), out var number) => number,
+            _ => 0
+        };
     }
 }
