@@ -92,21 +92,21 @@ public sealed class DeferredPageLoadTests : IDisposable
         var player = _app.EnsureRootInitialized().ShellViewModel.Player;
         var cache = new PlaybackQueueCacheService(NullLogger<PlaybackQueueCacheService>.Instance);
         var tempDir = Directory.CreateTempSubdirectory();
-        var audioFile = Path.Combine(tempDir.FullName, "restored.mp3");
-        var lyricFile = Path.Combine(tempDir.FullName, "restored.lrc");
-        File.WriteAllText(audioFile, "stub");
-        File.WriteAllText(lyricFile, "[00:00.00]启动恢复的首句歌词\n[00:05.00]第二句歌词");
-
-        var restoredSong = new SongItem
-        {
-            Name = "恢复曲目",
-            Singer = "测试歌手",
-            LocalFilePath = audioFile
-        };
-        cache.Save([restoredSong], restoredSong);
-
         try
         {
+            var audioFile = Path.Combine(tempDir.FullName, "restored.mp3");
+            var lyricFile = Path.Combine(tempDir.FullName, "restored.lrc");
+            File.WriteAllText(audioFile, "stub");
+            File.WriteAllText(lyricFile, "[00:00.00]启动恢复的首句歌词\n[00:05.00]第二句歌词");
+
+            var restoredSong = new SongItem
+            {
+                Name = "恢复曲目",
+                Singer = "测试歌手",
+                LocalFilePath = audioFile
+            };
+            cache.Save([restoredSong], restoredSong);
+
             await player.RestoreCachedPlaybackQueueAsync();
 
             var deadline = Environment.TickCount64 + 3000;

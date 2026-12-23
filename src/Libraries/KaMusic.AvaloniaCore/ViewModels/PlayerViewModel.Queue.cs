@@ -519,6 +519,7 @@ public partial class PlayerViewModel
         IsBuffering = false;
         if (!preserveLyrics)
             CancelAndDisposeLyricsLoadCancellation();
+        var hadDelayedVisualSwitch = _isDelayingVisualSwitch;
         CancelAndDisposeDelayedVisualSwitchCancellation();
         ResetTransitionPipeline(true);
         ClearPendingSeeks();
@@ -534,6 +535,8 @@ public partial class PlayerViewModel
         if (preserveLyrics)
         {
             SyncCurrentLyricFromPosition(0);
+            if (hadDelayedVisualSwitch)
+                CompleteNowPlayingLyricsTransition();
         }
         else
         {
