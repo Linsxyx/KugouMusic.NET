@@ -38,6 +38,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     private PlaybackPauseReason _lastPauseReason;
     private PlaybackPreparation? _preparation;
     private CancellationTokenSource? _artworkLoad;
+    private IDisposable? _pendingWidgetArtworkFallbackTimer;
     private Bitmap? _artwork;
     private long _duration;
     private long _position;
@@ -516,6 +517,8 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     private void CancelArtworkLoad()
     {
+        _pendingWidgetArtworkFallbackTimer?.Dispose();
+        _pendingWidgetArtworkFallbackTimer = null;
         _artworkLoad?.Cancel();
         _artworkLoad?.Dispose();
         _artworkLoad = null;
@@ -524,33 +527,57 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     private async Task ReloadArtworkAsync()
     {
         CancelArtworkLoad();
-        ReplaceArtwork(null);
         var source = Song?.Cover;
-        if (string.IsNullOrWhiteSpace(source))
+        var hasCoverSource = !string.IsNullOrWhiteSpace(source);
+        ReplaceArtwork(null, deferWidgetClear: hasCoverSource);
+        if (!hasCoverSource)
             return;
 
+        var pendingSong = Song;
         _artworkLoad = new CancellationTokenSource();
         var token = _artworkLoad.Token;
+        // Avoid flashing the idle disc on every track switch when cached artwork resolves within milliseconds.
+        _pendingWidgetArtworkFallbackTimer = DispatcherTimer.RunOnce(() =>
+        {
+            if (!token.IsCancellationRequested && _session != null && ReferenceEquals(Song, pendingSong) && _artwork == null)
+                AndroidMusicWidgetUpdater.RefreshFromSession(this);
+        }, TimeSpan.FromMilliseconds(250));
+
         try
         {
-            var bitmap = await AndroidArtwork.LoadAsync(source, token);
+            var bitmap = await AndroidArtwork.LoadAsync(source!, token);
             if (token.IsCancellationRequested || _session == null || Song?.Cover != source)
             {
                 bitmap?.Dispose();
                 return;
             }
             if (bitmap != null)
+            {
                 ReplaceArtwork(bitmap);
+            }
+            else
+            {
+                _pendingWidgetArtworkFallbackTimer?.Dispose();
+                _pendingWidgetArtworkFallbackTimer = null;
+                AndroidMusicWidgetUpdater.RefreshFromSession(this);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Log.Warning(ex, "Cannot load media artwork");
+            if (!token.IsCancellationRequested && _session != null && ReferenceEquals(Song, pendingSong))
+                AndroidMusicWidgetUpdater.RefreshFromSession(this);
         }
     }
 
-    private void ReplaceArtwork(Bitmap? bitmap)
+    private void ReplaceArtwork(Bitmap? bitmap, bool deferWidgetClear = false)
     {
+        if (bitmap != null)
+        {
+            _pendingWidgetArtworkFallbackTimer?.Dispose();
+            _pendingWidgetArtworkFallbackTimer = null;
+        }
         // Keep the old native handle alive until both consumers have been updated.
         using var previous = _artwork;
         _artwork = bitmap;
@@ -562,7 +589,8 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         }
         PublishMetadata();
         AndroidMediaPlaybackService.Refresh(this);
-        AndroidMusicWidgetUpdater.RefreshFromSession(this);
+        if (!deferWidgetClear)
+            AndroidMusicWidgetUpdater.RefreshFromSession(this);
     }
 
     private void PublishMetadata()
@@ -716,12 +744,89 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     internal void ExecuteFromWidget(Command command)
     {
+        // Explicit user taps on the home-screen widget are user-initiated playback controls
+        // and should bypass the passive route-disconnect guard applied to implicit system play requests.
         if (command == Command.PlayPause && _player is IPlaybackCommands commands && !IsPreparingPlayback && !_inTrackTransition)
         {
             commands.TogglePlayPause();
             return;
         }
         Execute(command);
+    }
+
+    /// <summary>
+    /// Executes a playback trigger dispatched from a cold-started widget FGS and returns whether
+    /// playback is actively playing, preparing, or transitioning so the service never stalls on a
+    /// permanently stuck warmup notification when playback cannot start.
+    /// </summary>
+    internal async Task<bool> ExecuteWidgetColdStartAsync(Command command)
+    {
+        if (_player is not IPlaybackCommands commands)
+            return false;
+
+        try
+        {
+            if (command == Command.PlayPause && (_player.IsPlayingAudio || IsPreparingPlayback))
+            {
+                Execute(Command.Pause);
+                return Playing || IsPreparingPlayback;
+            }
+
+            switch (command)
+            {
+                case Command.PlayPause:
+                case Command.Play:
+                {
+                    if (_player.IsPlayingAudio)
+                        return true;
+
+                    var song = Song ?? _player.CurrentPlayingSong;
+                    if (song == null)
+                        return false;
+
+                    BeginTrackTransition();
+                    try
+                    {
+                        await _player.ResumeOrStartPlaybackAsync(PlaybackTriggerSource.User);
+                    }
+                    finally
+                    {
+                        if (!Playing && !IsPreparingPlayback && _inTrackTransition)
+                            CancelTrackTransition();
+                    }
+                    return Playing || IsPreparingPlayback;
+                }
+                case Command.Next:
+                case Command.Previous:
+                {
+                    _pendingExternalTrackCommands++;
+                    BeginTrackTransition();
+                    try
+                    {
+                        if (command == Command.Next)
+                            await commands.PlayNextAsync();
+                        else
+                            await commands.PlayPreviousAsync();
+                    }
+                    finally
+                    {
+                        if (--_pendingExternalTrackCommands == 0 && !Playing && !IsPreparingPlayback && _inTrackTransition)
+                            CancelTrackTransition();
+                    }
+                    return Playing || IsPreparingPlayback;
+                }
+                default:
+                    ExecuteFromWidget(command);
+                    return Playing || IsPreparingPlayback || _inTrackTransition;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Widget cold-start command {Command} failed", command);
+            if (!Playing && !IsPreparingPlayback && _inTrackTransition)
+                CancelTrackTransition();
+            return false;
+        }
     }
 
     internal async void Execute(Command command, long position = 0)

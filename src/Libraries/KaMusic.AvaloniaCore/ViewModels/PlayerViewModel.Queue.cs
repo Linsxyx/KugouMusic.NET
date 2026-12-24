@@ -276,6 +276,28 @@ public partial class PlayerViewModel
             _ = PlaySongAsync(CurrentPlayingSong, preservePersonalFmSession: IsPersonalFmSessionActive, triggerSource: source);
     }
 
+    public async Task<bool> ResumeOrStartPlaybackAsync(PlaybackTriggerSource source = PlaybackTriggerSource.User)
+    {
+        if (Volatile.Read(ref _disposeState) != 0 || !_playbackGuard.CanStartPlayback(source) ||
+            CurrentPlayingSong == null)
+            return false;
+
+        if (IsPlayingAudio)
+            return true;
+
+        if (!_player.IsStopped || _resumeLoadedOutputTrack)
+        {
+            if (_systemMediaSessionService.TryPrepareForPlaybackSync() && TryStartPreparedPlayback(source))
+                return true;
+
+            if (await _systemMediaSessionService.PrepareForPlaybackAsync() && TryStartPreparedPlayback(source))
+                return true;
+        }
+
+        await PlaySongAsync(CurrentPlayingSong, preservePersonalFmSession: IsPersonalFmSessionActive, triggerSource: source);
+        return IsPlayingAudio;
+    }
+
     private void CancelPendingResume()
     {
         var cts = Interlocked.Exchange(ref _resumeCancellation, null);

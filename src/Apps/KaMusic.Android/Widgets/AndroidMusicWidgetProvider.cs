@@ -2,7 +2,9 @@ using Android.App;
 using Android.Appwidget;
 using Android.Content;
 using Android.OS;
+using Avalonia.Threading;
 using KaMusic.Android.Services;
+using KaMusic.Mobile;
 using Serilog;
 using Command = KaMusic.Android.Services.AndroidSystemMediaSessionService.Command;
 
@@ -45,31 +47,65 @@ public sealed class AndroidMusicWidgetProvider : AppWidgetProvider
     public override void OnEnabled(Context? context)
     {
         base.OnEnabled(context);
+        AndroidMusicWidgetUpdater.SetHasActiveWidgets(true);
         if (context != null)
             AndroidMusicWidgetUpdater.RefreshAllFromStoreOrSession(context);
     }
 
+    public override void OnDeleted(Context? context, int[]? appWidgetIds)
+    {
+        base.OnDeleted(context, appWidgetIds);
+        if (context != null)
+            AndroidMusicWidgetUpdater.SyncActiveWidgetsFromSystem(context);
+    }
+
+    public override void OnDisabled(Context? context)
+    {
+        base.OnDisabled(context);
+        AndroidMusicWidgetUpdater.SetHasActiveWidgets(false);
+    }
+}
+
+/// <summary>
+/// Non-exported receiver for widget button PendingIntents so external apps cannot
+/// forge widget playback broadcasts or trigger foreground services.
+/// </summary>
+[BroadcastReceiver(
+    Name = "com.kamusic.android.AndroidMusicWidgetActionReceiver",
+    Exported = false)]
+public sealed class AndroidMusicWidgetActionReceiver : BroadcastReceiver
+{
     public override void OnReceive(Context? context, Intent? intent)
     {
-        base.OnReceive(context, intent);
         if (context == null || intent?.Action is not { } action)
             return;
 
-        if (!TryMapAction(action, out var command))
+        if (!TryMapAction(action, out var widgetAction, out var command))
             return;
 
         var session = AndroidSystemMediaSessionService.Current;
-        var isPlaybackTrigger = command is Command.PlayPause or Command.Play or Command.Next or Command.Previous;
+        var shouldStartFgs = AndroidMusicWidgetLogic.ShouldUseForegroundServiceForAction(
+            hasSession: session != null,
+            hasSong: session?.Song != null,
+            isPlaying: session?.Playing == true,
+            isForegroundServiceActive: AndroidMediaPlaybackService.IsForegroundActive,
+            isForegroundHostActive: AndroidPlatformServices.Instance.CurrentActivity != null,
+            action: widgetAction);
 
-        // Already running in foreground or pausing/toggling while active: execute directly in-process.
-        if (session != null && (!isPlaybackTrigger || (session.Song != null && (session.Playing || AndroidMediaPlaybackService.IsForegroundActive))))
+        if (!shouldStartFgs)
         {
-            session.ExecuteFromWidget(command);
+            if (session != null)
+            {
+                session.ExecuteFromWidget(command);
+                return;
+            }
+
+            HandleColdNonPlaybackAction(context, widgetAction);
             return;
         }
 
-        // Cold start, background resume, or empty queue: promote FGS synchronously inside the
-        // AppWidget click exemption so Android 12+/15+ permits background playback without opening MainActivity.
+        // Cold start, background resume, or empty queue playback trigger: promote FGS synchronously
+        // inside the AppWidget click exemption so Android 12+/15+ permits background playback.
         try
         {
             AndroidMediaPlaybackService.StartForWidgetCommand(context, command);
@@ -84,29 +120,107 @@ public sealed class AndroidMusicWidgetProvider : AppWidgetProvider
             session.ExecuteFromWidget(command);
     }
 
-    private static bool TryMapAction(string action, out Command command)
+    private void HandleColdNonPlaybackAction(Context context, WidgetActionKind action)
+    {
+        var appContext = context.ApplicationContext ?? context;
+        if (action == WidgetActionKind.ToggleFloatingLyric)
+        {
+            AndroidFloatingLyricService.Instance.ToggleFromSystemMedia();
+            var updated = WidgetStateStore.UpdateFloatingLyric(appContext, AndroidFloatingLyricService.Instance.IsEnabled);
+            AndroidMusicWidgetUpdater.RefreshFromStoredSnapshot(appContext, updated);
+            return;
+        }
+
+        if (Avalonia.Application.Current is not MobileApp mobileApp)
+            return;
+
+        var pending = GoAsync();
+        if (pending == null)
+            return;
+
+        _ = ExecuteColdNonPlaybackAsync(appContext, mobileApp, action, pending);
+    }
+
+    private static async Task ExecuteColdNonPlaybackAsync(
+        Context context,
+        MobileApp mobileApp,
+        WidgetActionKind action,
+        PendingResult pending)
+    {
+        try
+        {
+            switch (action)
+            {
+                case WidgetActionKind.CyclePlayMode:
+                {
+                    var playMode = await Dispatcher.UIThread.InvokeAsync(mobileApp.CyclePlayModeHeadlessAsync);
+                    if (AndroidSystemMediaSessionService.Current is { } activeSession)
+                    {
+                        AndroidMusicWidgetUpdater.RefreshFromSession(activeSession);
+                    }
+                    else
+                    {
+                        var updated = WidgetStateStore.UpdatePlayMode(context, playMode);
+                        AndroidMusicWidgetUpdater.RefreshFromStoredSnapshot(context, updated);
+                    }
+                    break;
+                }
+                case WidgetActionKind.ToggleFavorite:
+                {
+                    var liked = await Dispatcher.UIThread.InvokeAsync(mobileApp.ToggleFavoriteHeadlessAsync);
+                    if (AndroidSystemMediaSessionService.Current is { } activeSession)
+                    {
+                        AndroidMusicWidgetUpdater.RefreshFromSession(activeSession);
+                    }
+                    else if (liked.HasValue)
+                    {
+                        var updated = WidgetStateStore.UpdateFavorite(context, liked.Value);
+                        AndroidMusicWidgetUpdater.RefreshFromStoredSnapshot(context, updated);
+                    }
+                    break;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Cold non-playback widget action {Action} failed", action);
+        }
+        finally
+        {
+            pending.Finish();
+        }
+    }
+
+    private static bool TryMapAction(string action, out WidgetActionKind widgetAction, out Command command)
     {
         switch (action)
         {
-            case ActionPlayPause:
+            case AndroidMusicWidgetProvider.ActionPlayPause:
+                widgetAction = WidgetActionKind.PlayPause;
                 command = Command.PlayPause;
                 return true;
-            case ActionPrevious:
+            case AndroidMusicWidgetProvider.ActionPrevious:
+                widgetAction = WidgetActionKind.Previous;
                 command = Command.Previous;
                 return true;
-            case ActionNext:
+            case AndroidMusicWidgetProvider.ActionNext:
+                widgetAction = WidgetActionKind.Next;
                 command = Command.Next;
                 return true;
-            case ActionToggleFavorite:
+            case AndroidMusicWidgetProvider.ActionToggleFavorite:
+                widgetAction = WidgetActionKind.ToggleFavorite;
                 command = Command.ToggleFavorite;
                 return true;
-            case ActionCyclePlayMode:
+            case AndroidMusicWidgetProvider.ActionCyclePlayMode:
+                widgetAction = WidgetActionKind.CyclePlayMode;
                 command = Command.CyclePlayMode;
                 return true;
-            case ActionToggleLyric:
+            case AndroidMusicWidgetProvider.ActionToggleLyric:
+                widgetAction = WidgetActionKind.ToggleFloatingLyric;
                 command = Command.ToggleFloatingLyric;
                 return true;
             default:
+                widgetAction = WidgetActionKind.None;
                 command = default;
                 return false;
         }

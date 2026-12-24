@@ -35,8 +35,12 @@ public interface IMobilePlatformServices
     bool IsFloatingLyricsTranslationVisible => true;
     float FloatingLyricsFontSizeSp => 20f;
     bool IsScreenInteractive => true;
+    bool IsForegroundHostActive => true;
+    bool IsHomeScreenWidgetActive => false;
     event Action? FloatingLyricsStateChanged { add { } remove { } }
     event Action<bool>? ScreenInteractiveChanged { add { } remove { } }
+    event Action? HomeScreenWidgetStateChanged { add { } remove { } }
+    void OnAppBackgroundStateChanged(bool isInBackground) { }
     bool SetFloatingLyricsEnabled(bool enabled) => false;
     void SetFloatingLyricsLocked(bool locked) { }
     void SetFloatingLyricsTranslationVisible(bool visible) { }

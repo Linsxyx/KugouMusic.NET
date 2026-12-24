@@ -53,6 +53,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private bool _isAppInBackground;
     private bool _isScreenInteractive = true;
     private bool _hasActiveFloatingLyrics;
+    private bool _hasBackgroundLineLyricConsumer;
     private double _lastKnownPositionSeconds;
     private CancellationTokenSource? _queueCacheSaveCancellation;
     // 在途请求仍会在 finally 释放信号量，不能与 WaitAsync/Release 并发 Dispose。

@@ -40,6 +40,15 @@ public sealed partial class MobileProfileViewModel(
         .Select(row => row.Song)
         .ToArray();
 
+    internal async Task<SongItem[]> GetRecentSongsAsync(int maxCount = 12)
+    {
+        var loaded = GetRecentSongs();
+        if (loaded.Length > 0)
+            return loaded;
+
+        return await History.LoadRecentPlayableSongsAsync(maxCount);
+    }
+
     internal HistoryArtistRow[] GetTopArtistsPreview() => History.VisibleTopArtists
         .Take(3)
         .ToArray();

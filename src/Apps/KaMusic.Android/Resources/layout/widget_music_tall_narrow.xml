@@ -12,7 +12,7 @@
       android:layout_height="match_parent"
       android:background="@drawable/widget_bg_clip_glass"
       android:clipToOutline="true"
-      android:scaleType="centerCrop"
+      android:scaleType="fitXY"
       android:visibility="gone"
       android:contentDescription="@null" />
 
@@ -72,7 +72,6 @@
         android:shadowColor="#80000000"
         android:shadowDy="1"
         android:shadowRadius="3"
-        android:singleLine="true"
         android:text="@string/widget_empty_title"
         android:textColor="#FFFFFFFF"
         android:textSize="14sp" />
@@ -89,7 +88,6 @@
         android:shadowColor="#73000000"
         android:shadowDy="1"
         android:shadowRadius="2"
-        android:singleLine="true"
         android:text="@string/widget_empty_subtitle"
         android:textColor="#C2FFFFFF"
         android:textSize="11.5sp" />

@@ -12,7 +12,7 @@
       android:layout_height="match_parent"
       android:background="@drawable/widget_bg_clip_bar"
       android:clipToOutline="true"
-      android:scaleType="centerCrop"
+      android:scaleType="fitXY"
       android:visibility="gone"
       android:contentDescription="@null" />
 
@@ -29,13 +29,13 @@
       android:orientation="horizontal"
       android:paddingStart="12dp"
       android:paddingEnd="12dp"
-      android:paddingTop="8dp"
-      android:paddingBottom="8dp">
+      android:paddingTop="4dp"
+      android:paddingBottom="4dp">
 
     <ImageView
         android:id="@+id/widget_cover"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="46dp"
+        android:layout_height="46dp"
         android:scaleType="fitCenter"
         android:src="@drawable/widget_idle_disc"
         android:contentDescription="@string/widget_music_label" />
@@ -65,27 +65,26 @@
             android:shadowColor="#80000000"
             android:shadowDy="1"
             android:shadowRadius="2"
-            android:singleLine="true"
             android:text="@string/widget_empty_title"
             android:textColor="#FFFFFFFF"
             android:textSize="13.5sp" />
 
         <ImageButton
             android:id="@+id/widget_btn_favorite"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
             android:layout_marginStart="6dp"
             android:background="@drawable/widget_btn_ripple"
             android:contentDescription="@string/widget_action_favorite"
-            android:padding="5dp"
+            android:padding="4dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_favorite_outline" />
       </LinearLayout>
 
       <LinearLayout
           android:layout_width="match_parent"
-          android:layout_height="34dp"
-          android:layout_marginTop="2dp"
+          android:layout_height="30dp"
+          android:layout_marginTop="0dp"
           android:gravity="center_vertical"
           android:orientation="horizontal">
 

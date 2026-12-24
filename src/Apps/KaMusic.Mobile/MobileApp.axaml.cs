@@ -137,7 +137,8 @@ public partial class MobileApp : Application
             return await Dispatcher.UIThread.InvokeAsync(EnsureHeadlessPlaybackReadyAsync);
 
         var root = EnsureRootInitialized();
-        EnsurePlaybackCoreInitialized(root);
+        EnsureHeadlessBackgroundState();
+        EnsurePlaybackCoreInitialized(root, headless: true);
         await root.ShellViewModel.EnsurePlaybackReadyAsync();
         return root.ShellViewModel.Player.DisplayedPlayingSong != null;
     }
@@ -148,7 +149,8 @@ public partial class MobileApp : Application
             return await Dispatcher.UIThread.InvokeAsync(TryStartWidgetFallbackPlaybackAsync);
 
         var root = EnsureRootInitialized();
-        EnsurePlaybackCoreInitialized(root);
+        EnsureHeadlessBackgroundState();
+        EnsurePlaybackCoreInitialized(root, headless: true);
         var shell = root.ShellViewModel;
         await shell.EnsurePlaybackReadyAsync();
 
@@ -158,12 +160,13 @@ public partial class MobileApp : Application
         try
         {
             if (shell.DailyRecommend.Songs.Count == 0)
-                await shell.DailyRecommend.LoadContentAsync();
+                await shell.EnsureDailyRecommendLoadedAsync();
 
             if (shell.DailyRecommend.Songs.Count > 0)
             {
                 await shell.Player.PlaySongAsync(shell.DailyRecommend.Songs[0], shell.DailyRecommend.Songs);
-                return shell.Player.DisplayedPlayingSong != null;
+                if (shell.Player.IsPlayingAudio)
+                    return true;
             }
         }
         catch (Exception ex)
@@ -173,11 +176,12 @@ public partial class MobileApp : Application
 
         try
         {
-            var recent = shell.Profile.GetRecentSongs();
+            var recent = await shell.Profile.GetRecentSongsAsync();
             if (recent.Length > 0)
             {
                 await shell.Player.PlaySongAsync(recent[0], recent);
-                return shell.Player.DisplayedPlayingSong != null;
+                if (shell.Player.IsPlayingAudio)
+                    return true;
             }
         }
         catch (Exception ex)
@@ -188,7 +192,48 @@ public partial class MobileApp : Application
         return false;
     }
 
-    private void EnsurePlaybackCoreInitialized(MobileAppRoot root)
+    public async Task<int> CyclePlayModeHeadlessAsync()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return await Dispatcher.UIThread.InvokeAsync(CyclePlayModeHeadlessAsync);
+
+        var root = EnsureRootInitialized();
+        EnsureHeadlessBackgroundState();
+        var shell = root.ShellViewModel;
+        await shell.EnsurePlaybackReadyAsync();
+        shell.Player.CyclePlayModeCommand.Execute(null);
+        return shell.Player.IsRepeatOneMode ? 2 : shell.Player.IsShuffleMode ? 1 : 0;
+    }
+
+    public async Task<bool?> ToggleFavoriteHeadlessAsync()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+            return await Dispatcher.UIThread.InvokeAsync(ToggleFavoriteHeadlessAsync);
+
+        var root = EnsureRootInitialized();
+        EnsureHeadlessBackgroundState();
+        var shell = root.ShellViewModel;
+        await shell.EnsurePlaybackReadyAsync();
+        if (shell.Player.CurrentPlayingSong is not { } song || string.IsNullOrWhiteSpace(song.Hash))
+            return null;
+
+        await shell.EnsureAccountInitializedAsync();
+        if (shell.Player.ToggleLikeCommand.CanExecute(null))
+            await shell.Player.ToggleLikeCommand.ExecuteAsync(null);
+        return shell.Player.IsLiked;
+    }
+
+    private void EnsureHeadlessBackgroundState()
+    {
+        if (_platform.IsForegroundHostActive || _isAppInBackground)
+            return;
+
+        _isAppInBackground = true;
+        SyncBackgroundExecutionState();
+        _platform.OnAppBackgroundStateChanged(true);
+    }
+
+    private void EnsurePlaybackCoreInitialized(MobileAppRoot root, bool headless = false)
     {
         if (_playbackCoreInitialized)
             return;
@@ -210,9 +255,17 @@ public partial class MobileApp : Application
             root.ShellViewModel.ToastManager.CreateToast().WithTitle("音频初始化失败，播放可能受限")
                 .Dismiss().After(TimeSpan.FromSeconds(4)).Queue();
         }
-        Log.Information("移动端主视图加载 {ViewMs} ms，音频及媒体会话初始化 {AudioMs} ms",
-            Stopwatch.GetElapsedTime(_startupTimestamp, start).TotalMilliseconds,
-            Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        if (headless)
+        {
+            Log.Information("移动端后台小组件音频及媒体会话初始化 {AudioMs} ms",
+                Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+        else
+        {
+            Log.Information("移动端主视图加载 {ViewMs} ms，音频及媒体会话初始化 {AudioMs} ms",
+                Stopwatch.GetElapsedTime(_startupTimestamp, start).TotalMilliseconds,
+                Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
     }
 
     internal void OnMainViewAttached(MobileShellViewModel shell)
@@ -271,6 +324,7 @@ public partial class MobileApp : Application
         _isScreenInteractive = _platform.IsScreenInteractive;
         _platform.ScreenInteractiveChanged += OnScreenInteractiveChanged;
         _platform.FloatingLyricsStateChanged += OnFloatingLyricsStateChanged;
+        _platform.HomeScreenWidgetStateChanged += OnHomeScreenWidgetStateChanged;
     }
 
     private void DetachPlatformLifecycle()
@@ -281,6 +335,7 @@ public partial class MobileApp : Application
         _platformLifecycleHooked = false;
         _platform.ScreenInteractiveChanged -= OnScreenInteractiveChanged;
         _platform.FloatingLyricsStateChanged -= OnFloatingLyricsStateChanged;
+        _platform.HomeScreenWidgetStateChanged -= OnHomeScreenWidgetStateChanged;
     }
 
     private void OnLifetimeActivated(object? sender, ActivatedEventArgs e)
@@ -321,6 +376,17 @@ public partial class MobileApp : Application
         SyncBackgroundExecutionState();
     }
 
+    private void OnHomeScreenWidgetStateChanged()
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(OnHomeScreenWidgetStateChanged);
+            return;
+        }
+
+        SyncBackgroundExecutionState();
+    }
+
     public void SetPlatformBackgroundState(bool isInBackground)
     {
         if (!Dispatcher.UIThread.CheckAccess())
@@ -334,6 +400,7 @@ public partial class MobileApp : Application
 
         _isAppInBackground = isInBackground;
         SyncBackgroundExecutionState();
+        _platform.OnAppBackgroundStateChanged(isInBackground);
         if (isInBackground)
             OnMemoryTrimRequested(MemoryTrimSeverity.UiHidden);
     }
@@ -360,7 +427,8 @@ public partial class MobileApp : Application
         _owned?.Value.ShellViewModel.Player.SetBackgroundExecutionState(
             isInBackground: _isAppInBackground,
             isScreenInteractive: _isScreenInteractive,
-            hasActiveFloatingLyrics: _platform.IsFloatingLyricsOverlayActive);
+            hasActiveFloatingLyrics: _platform.IsFloatingLyricsOverlayActive,
+            hasBackgroundLineLyricConsumer: _platform.IsHomeScreenWidgetActive);
     }
 
     public void Shutdown()
@@ -379,6 +447,7 @@ public partial class MobileApp : Application
         _owned?.Dispose();
         _owned = null;
         _startupScheduled = false;
+        _playbackCoreInitialized = false;
         _provider?.Dispose();
         _provider = null;
         if (_audioStarted)

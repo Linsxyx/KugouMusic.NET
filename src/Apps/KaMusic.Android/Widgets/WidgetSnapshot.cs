@@ -15,6 +15,9 @@ internal sealed record WidgetSnapshot(
     long DurationMs,
     string CoverKey)
 {
+    internal const string DefaultEmptyTitle = "KaMusic";
+    internal const string DefaultEmptySubtitle = "点击播放开始听歌";
+
     internal static WidgetSnapshot Empty { get; } = new(
         Title: string.Empty,
         Artist: string.Empty,
@@ -30,49 +33,33 @@ internal sealed record WidgetSnapshot(
         DurationMs: 0,
         CoverKey: string.Empty);
 
-    internal string DisplayTitleLine
+    internal string GetDisplayTitleLine(string emptyTitle = DefaultEmptyTitle)
     {
-        get
-        {
-            if (!HasSong || string.IsNullOrWhiteSpace(Title))
-                return "KaMusic";
-            return string.IsNullOrWhiteSpace(Artist)
-                ? Title
-                : $"{Title} - {Artist}";
-        }
+        if (!HasSong || string.IsNullOrWhiteSpace(Title))
+            return emptyTitle;
+        return string.IsNullOrWhiteSpace(Artist)
+            ? Title
+            : $"{Title} - {Artist}";
     }
 
-    internal string DisplayCompactTitle =>
-        !HasSong || string.IsNullOrWhiteSpace(Title) ? "KaMusic" : Title;
+    internal string GetDisplayCompactTitle(string emptyTitle = DefaultEmptyTitle) =>
+        !HasSong || string.IsNullOrWhiteSpace(Title) ? emptyTitle : Title;
 
-    internal string DisplaySubtitle
+    internal string GetDisplaySubtitle(
+        string emptySubtitle = DefaultEmptySubtitle,
+        string emptyTitle = DefaultEmptyTitle)
     {
-        get
-        {
-            if (!HasSong)
-                return "点击播放开始听歌";
-            if (!string.IsNullOrWhiteSpace(LyricLine))
-                return LyricLine;
-            if (!string.IsNullOrWhiteSpace(Artist) && !string.IsNullOrWhiteSpace(Album))
-                return $"{Artist} · {Album}";
-            if (!string.IsNullOrWhiteSpace(Artist))
-                return Artist;
-            if (!string.IsNullOrWhiteSpace(Album))
-                return Album;
-            return "KaMusic";
-        }
-    }
-
-    internal string DisplayCompactSubtitle
-    {
-        get
-        {
-            if (!HasSong)
-                return "点击播放";
-            if (!string.IsNullOrWhiteSpace(Artist))
-                return Artist;
-            return !string.IsNullOrWhiteSpace(LyricLine) ? LyricLine : "KaMusic";
-        }
+        if (!HasSong)
+            return emptySubtitle;
+        if (!string.IsNullOrWhiteSpace(LyricLine))
+            return LyricLine;
+        if (!string.IsNullOrWhiteSpace(Artist) && !string.IsNullOrWhiteSpace(Album))
+            return $"{Artist} · {Album}";
+        if (!string.IsNullOrWhiteSpace(Artist))
+            return Artist;
+        if (!string.IsNullOrWhiteSpace(Album))
+            return Album;
+        return emptyTitle;
     }
 
     internal int ProgressPermille
@@ -84,6 +71,8 @@ internal sealed record WidgetSnapshot(
             return (int)Math.Clamp(PositionMs * 1000L / DurationMs, 0L, 1000L);
         }
     }
+
+    internal long PositionSeconds => PositionMs > 0 ? PositionMs / 1000L : 0L;
 
     internal static string FormatTime(long ms)
     {

@@ -31,6 +31,7 @@ public sealed class AndroidMediaPlaybackService : MediaBrowserService
     private static AndroidMediaPlaybackService? _foreground;
     internal static bool IsForegroundActive => _foreground != null;
     private PowerManager.WakeLock? _wakeLock;
+    private int _coldStartGeneration;
 
     public override void OnCreate()
     {
@@ -117,7 +118,7 @@ public sealed class AndroidMediaPlaybackService : MediaBrowserService
                 using var notif = activeSession is { Song: not null }
                     ? BuildNotification(activeSession)
                     : BuildWarmupNotification();
-                StartForeground(NotificationId, notif);
+                PromoteForeground(notif);
             }
             catch (Exception ex) when (ex is Java.Lang.IllegalStateException or Java.Lang.SecurityException)
             {
@@ -126,7 +127,9 @@ public sealed class AndroidMediaPlaybackService : MediaBrowserService
                 return StartCommandResult.NotSticky;
             }
             _foreground = this;
-            _ = HandleWidgetCommandAsync(coldCommand);
+            AcquireWakeLock();
+            var generation = ++_coldStartGeneration;
+            _ = HandleWidgetCommandAsync(coldCommand, generation);
             return StartCommandResult.NotSticky;
         }
 
@@ -144,7 +147,7 @@ public sealed class AndroidMediaPlaybackService : MediaBrowserService
         try
         {
             using var notification = BuildNotification(session);
-            StartForeground(NotificationId, notification);
+            PromoteForeground(notification);
         }
         catch (Exception ex) when (ex is Java.Lang.IllegalStateException or Java.Lang.SecurityException)
         {
@@ -188,6 +191,14 @@ public sealed class AndroidMediaPlaybackService : MediaBrowserService
     {
         _foreground?.Finish(StopForegroundFlags.Remove);
         Notifications.Cancel(NotificationId);
+    }
+
+    private void PromoteForeground(Notification notification)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(29))
+            StartForeground(NotificationId, notification, ForegroundService.TypeMediaPlayback);
+        else
+            StartForeground(NotificationId, notification);
     }
 
     private void Finish(StopForegroundFlags flags)
@@ -234,58 +245,72 @@ public sealed class AndroidMediaPlaybackService : MediaBrowserService
         return PendingIntent.GetActivity(App, 0, launch, IntentFlags)!;
     }
 
-    private async Task HandleWidgetCommandAsync(Command command)
+    private async Task HandleWidgetCommandAsync(Command command, int generation)
     {
         try
         {
             if (Avalonia.Application.Current is not MobileApp mobileApp)
             {
-                Finish(StopForegroundFlags.Remove);
+                FinishIfCurrentColdStart(generation);
                 return;
             }
 
             var hasSong = await Dispatcher.UIThread.InvokeAsync(() => mobileApp.EnsureHeadlessPlaybackReadyAsync());
+            if (!IsCurrentColdStart(generation))
+                return;
+
             var session = AndroidSystemMediaSessionService.Current;
             if (session == null)
             {
-                Finish(StopForegroundFlags.Remove);
+                FinishIfCurrentColdStart(generation);
                 return;
             }
 
             AttachSessionToken(session);
+            if (hasSong)
+            {
+                // Replace the generic warmup notification with the restored track immediately.
+                using var restoredNotif = BuildNotification(session);
+                Notifications.Notify(NotificationId, restoredNotif);
+            }
 
             var isPlaybackTrigger = command is Command.PlayPause or Command.Play or Command.Next or Command.Previous;
             if (!hasSong && isPlaybackTrigger)
             {
-                // Empty queue: silently start Daily Recommendations / recent track right in background
-                // without ever jumping into MainActivity.
+                // Empty queue: silently start Daily Recommendations / recent local history in background.
                 var startedFallback = await Dispatcher.UIThread.InvokeAsync(() => mobileApp.TryStartWidgetFallbackPlaybackAsync());
-                if (!startedFallback)
-                {
-                    if (!session.Playing && !session.IsPreparingPlayback && !session.IsInTrackTransition)
-                        Finish(StopForegroundFlags.Remove);
-                    AndroidMusicWidgetUpdater.RefreshFromSession(session);
-                }
+                if (!IsCurrentColdStart(generation))
+                    return;
+
+                if (!startedFallback && !session.Playing && !session.IsPreparingPlayback && !session.IsInTrackTransition)
+                    FinishIfCurrentColdStart(generation);
+
+                AndroidMusicWidgetUpdater.RefreshFromSession(session);
                 return;
             }
 
-            await Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                session.ExecuteFromWidget(command);
-                AndroidMusicWidgetUpdater.RefreshFromSession(session);
-            });
+            var started = await Dispatcher.UIThread.InvokeAsync(() => session.ExecuteWidgetColdStartAsync(command));
+            if (!IsCurrentColdStart(generation))
+                return;
 
-            if (!isPlaybackTrigger)
-            {
-                if (!session.Playing && !session.IsPreparingPlayback && !session.IsInTrackTransition)
-                    Finish(StopForegroundFlags.Remove);
-            }
+            AndroidMusicWidgetUpdater.RefreshFromSession(session);
+            if (!started && !session.Playing && !session.IsPreparingPlayback && !session.IsInTrackTransition)
+                FinishIfCurrentColdStart(generation);
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "Headless widget playback failed for {Command}", command);
-            Finish(StopForegroundFlags.Remove);
+            FinishIfCurrentColdStart(generation);
         }
+    }
+
+    private bool IsCurrentColdStart(int generation) =>
+        generation == _coldStartGeneration && ReferenceEquals(_foreground, this);
+
+    private void FinishIfCurrentColdStart(int generation)
+    {
+        if (IsCurrentColdStart(generation))
+            Finish(StopForegroundFlags.Remove);
     }
 
     private static Notification BuildWarmupNotification()

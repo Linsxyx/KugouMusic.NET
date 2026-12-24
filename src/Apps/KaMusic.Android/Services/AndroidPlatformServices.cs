@@ -50,12 +50,20 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     public bool IsFloatingLyricsTranslationVisible => AndroidFloatingLyricService.Instance.ShowTranslation;
     public float FloatingLyricsFontSizeSp => AndroidFloatingLyricService.Instance.FontSizeSp;
     public bool IsScreenInteractive => _isScreenInteractive;
+    public bool IsForegroundHostActive => _activity != null;
+    public bool IsHomeScreenWidgetActive => AndroidMusicWidgetUpdater.HasActiveWidgets(Application.Context);
     public event Action? FloatingLyricsStateChanged
     {
         add => AndroidFloatingLyricService.Instance.StateChanged += value;
         remove => AndroidFloatingLyricService.Instance.StateChanged -= value;
     }
     public event Action<bool>? ScreenInteractiveChanged;
+    public event Action? HomeScreenWidgetStateChanged;
+
+    internal void NotifyHomeScreenWidgetStateChanged() => HomeScreenWidgetStateChanged?.Invoke();
+
+    public void OnAppBackgroundStateChanged(bool isInBackground) =>
+        AndroidMusicWidgetUpdater.SetAppInBackground(isInBackground);
 
     internal void UpdateScreenInteractive(bool interactive)
     {

@@ -25,6 +25,7 @@ internal static class WidgetStateStore
 
     private static readonly object CoverFileLock = new();
     private static string? _lastSavedCoverKey;
+    private static long _coverWriteVersion;
 
     internal static WidgetSnapshot Load(Context context)
     {
@@ -34,9 +35,17 @@ internal static class WidgetStateStore
             if (prefs == null)
                 return WidgetSnapshot.Empty;
 
+            var playMode = prefs.GetInt(KeyPlayMode, 0);
+            var floatingLyric = prefs.GetBoolean(KeyFloatingLyric, false);
             var hasSong = prefs.GetBoolean(KeyHasSong, false);
             if (!hasSong)
-                return WidgetSnapshot.Empty;
+            {
+                return WidgetSnapshot.Empty with
+                {
+                    PlayMode = playMode,
+                    IsFloatingLyricEnabled = floatingLyric
+                };
+            }
 
             return new WidgetSnapshot(
                 Title: prefs.GetString(KeyTitle, string.Empty) ?? string.Empty,
@@ -47,8 +56,8 @@ internal static class WidgetStateStore
                 IsPlaying: false,
                 IsLiked: prefs.GetBoolean(KeyIsLiked, false),
                 CanFavorite: prefs.GetBoolean(KeyCanFavorite, false),
-                PlayMode: prefs.GetInt(KeyPlayMode, 0),
-                IsFloatingLyricEnabled: prefs.GetBoolean(KeyFloatingLyric, false),
+                PlayMode: playMode,
+                IsFloatingLyricEnabled: floatingLyric,
                 PositionMs: prefs.GetLong(KeyPositionMs, 0),
                 DurationMs: prefs.GetLong(KeyDurationMs, 0),
                 CoverKey: prefs.GetString(KeyCoverKey, string.Empty) ?? string.Empty);
@@ -88,58 +97,121 @@ internal static class WidgetStateStore
         }
     }
 
+    internal static WidgetSnapshot UpdatePlayMode(Context context, int playMode)
+    {
+        var updated = Load(context) with { PlayMode = playMode };
+        Save(context, updated);
+        return updated;
+    }
+
+    internal static WidgetSnapshot UpdateFloatingLyric(Context context, bool enabled)
+    {
+        var updated = Load(context) with { IsFloatingLyricEnabled = enabled };
+        Save(context, updated);
+        return updated;
+    }
+
+    internal static WidgetSnapshot UpdateFavorite(Context context, bool isLiked)
+    {
+        var updated = Load(context) with { IsLiked = isLiked };
+        Save(context, updated);
+        return updated;
+    }
+
     internal static void SaveCoverAsync(Context context, string coverKey, Bitmap? artwork)
     {
         if (string.IsNullOrWhiteSpace(coverKey) || artwork == null || artwork.IsRecycled)
             return;
-        if (string.Equals(_lastSavedCoverKey, coverKey, StringComparison.Ordinal))
-            return;
 
-        Bitmap? copy;
-        try
+        lock (CoverFileLock)
         {
-            var width = artwork.Width;
-            var height = artwork.Height;
-            if (width <= 0 || height <= 0)
+            if (string.Equals(_lastSavedCoverKey, coverKey, StringComparison.Ordinal))
                 return;
-            var scale = Math.Min(1f, (float)CachedCoverSize / Math.Max(width, height));
-            var targetW = Math.Max(1, (int)Math.Round(width * scale));
-            var targetH = Math.Max(1, (int)Math.Round(height * scale));
-            copy = Bitmap.CreateScaledBitmap(artwork, targetW, targetH, true);
-        }
-        catch (Exception ex)
-        {
-            Log.Debug(ex, "Failed to scale widget cover cache");
-            return;
         }
 
-        if (copy == null)
+        Bitmap? ownedCopy = CreateOwnedScaledCopy(artwork, CachedCoverSize);
+        if (ownedCopy == null)
             return;
 
-        _lastSavedCoverKey = coverKey;
+        var version = Interlocked.Increment(ref _coverWriteVersion);
         var path = GetCoverPath(context);
         _ = Task.Run(() =>
         {
-            using (copy)
+            using (ownedCopy)
             {
+                if (Volatile.Read(ref _coverWriteVersion) != version)
+                    return;
+
+                var tempPath = path + ".tmp";
                 try
                 {
                     lock (CoverFileLock)
                     {
-                        var tempPath = path + ".tmp";
+                        if (Volatile.Read(ref _coverWriteVersion) != version)
+                            return;
+
                         using (var stream = File.Create(tempPath))
                         {
-                            copy.Compress(Bitmap.CompressFormat.Png!, 90, stream);
+                            ownedCopy.Compress(Bitmap.CompressFormat.Png!, 90, stream);
                         }
                         File.Move(tempPath, path, overwrite: true);
+                        _lastSavedCoverKey = coverKey;
                     }
                 }
                 catch (Exception ex)
                 {
+                    try
+                    {
+                        if (File.Exists(tempPath))
+                            File.Delete(tempPath);
+                    }
+                    catch
+                    {
+                        // Best-effort cleanup of partial temporary cover file.
+                    }
                     Log.Debug(ex, "Failed to write widget cover cache");
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// Creates an independent scaled Bitmap copy safe to pass across threads and dispose.
+    /// Guards against Android's Bitmap.CreateScaledBitmap returning the source instance
+    /// when target dimensions match source dimensions.
+    /// </summary>
+    internal static Bitmap? CreateOwnedScaledCopy(Bitmap? source, int maxDimension)
+    {
+        if (source == null || source.IsRecycled)
+            return null;
+
+        try
+        {
+            var width = source.Width;
+            var height = source.Height;
+            if (width <= 0 || height <= 0)
+                return null;
+
+            var scale = Math.Min(1f, (float)maxDimension / Math.Max(width, height));
+            var targetW = Math.Max(1, (int)Math.Round(width * scale));
+            var targetH = Math.Max(1, (int)Math.Round(height * scale));
+            if (targetW == width && targetH == height)
+                return source.Copy(Bitmap.Config.Argb8888!, isMutable: false);
+
+            var scaled = Bitmap.CreateScaledBitmap(source, targetW, targetH, true);
+            if (scaled == null)
+                return null;
+
+            if (ReferenceEquals(scaled, source))
+                return source.Copy(Bitmap.Config.Argb8888!, isMutable: false);
+
+            return scaled;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "Failed to copy widget cover bitmap");
+            return null;
+        }
     }
 
     internal static Bitmap? LoadCachedCover(Context context)
@@ -163,12 +235,13 @@ internal static class WidgetStateStore
 
     internal static void ClearCover(Context context)
     {
-        _lastSavedCoverKey = null;
+        Interlocked.Increment(ref _coverWriteVersion);
         try
         {
             var path = GetCoverPath(context);
             lock (CoverFileLock)
             {
+                _lastSavedCoverKey = null;
                 if (File.Exists(path))
                     File.Delete(path);
             }

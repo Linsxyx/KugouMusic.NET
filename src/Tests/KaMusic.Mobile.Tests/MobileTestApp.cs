@@ -11,9 +11,11 @@ namespace KaMusic.Mobile.Tests;
 
 public sealed class MobileTestApp : MobileApp
 {
+    internal static TestPlatform DefaultPlatform { get; } = new();
+
     public static AppBuilder BuildAvaloniaApp()
     {
-        ConfigurePlatform(new TestPlatform());
+        ConfigurePlatform(DefaultPlatform);
         return AppBuilder.Configure<MobileTestApp>()
             .UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });

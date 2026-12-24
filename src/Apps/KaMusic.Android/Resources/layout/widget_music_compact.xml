@@ -12,7 +12,7 @@
       android:layout_height="match_parent"
       android:background="@drawable/widget_bg_clip_bar"
       android:clipToOutline="true"
-      android:scaleType="centerCrop"
+      android:scaleType="fitXY"
       android:visibility="gone"
       android:contentDescription="@null" />
 
