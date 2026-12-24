@@ -9,7 +9,8 @@ public readonly record struct AutoCrossfadeCommit<TTrack>(
     TTrack Track,
     bool IsLocal,
     string? Source,
-    TransitionProfile Profile) where TTrack : class;
+    TransitionProfile Profile,
+    bool NormalizationReady = false) where TTrack : class;
 
 /// <summary>
 ///     无缝过渡管线控制器：统一管理尾部声学遥测、下一首预加载、后台响度均衡、过渡分析与自动 Crossfade 触发。
@@ -398,6 +399,7 @@ public class SeamlessTransitionController<TTrack> : IDisposable where TTrack : c
         var committedTrack = _preparedNextTrack;
         var committedIsLocal = _preparedNextIsLocal;
         var committedSource = _preparedNextSource;
+        var committedNormalizationReady = _preparedNormalizationReady;
 
         _autoTransitionStarted = true;
         _activeTransitionProfile = profile;
@@ -410,7 +412,12 @@ public class SeamlessTransitionController<TTrack> : IDisposable where TTrack : c
         _preparedNextIsLocal = false;
         SetPreparedNextTrack(null);
 
-        commit = new AutoCrossfadeCommit<TTrack>(committedTrack, committedIsLocal, committedSource, profile);
+        commit = new AutoCrossfadeCommit<TTrack>(
+            committedTrack,
+            committedIsLocal,
+            committedSource,
+            profile,
+            committedNormalizationReady);
         return true;
     }
 

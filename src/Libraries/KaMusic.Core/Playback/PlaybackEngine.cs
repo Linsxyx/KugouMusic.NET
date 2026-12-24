@@ -996,6 +996,22 @@ public sealed class PlaybackEngine : IDisposable
             _totalDurationSeconds = commit.Track.Track.DurationSeconds > 0
                 ? commit.Track.Track.DurationSeconds
                 : _player.GetDuration().TotalSeconds;
+            if (_audioEffects.IsVolumeNormalizationEnabled && !commit.NormalizationReady && !_player.IsActiveLiveStream)
+            {
+                var activeSource = _player.ActiveSource ?? commit.Source;
+                if (!string.IsNullOrWhiteSpace(activeSource))
+                {
+                    if (_audioEffects.TryGetCachedNormalizationGain(activeSource, commit.IsLocal, out var cachedGain))
+                        _player.SetActiveNormalizationGain(cachedGain);
+                    else
+                        _ = ApplyActiveNormalizationInBackgroundAsync(
+                            requestVersion,
+                            activeSource,
+                            commit.IsLocal,
+                            commit.Track.Track.DurationSeconds,
+                            loadCts.Token);
+                }
+            }
             NotifyTrackStarted(commit.Track);
             AutoCrossfadeCompleted?.Invoke(previous, commit.Track);
         }

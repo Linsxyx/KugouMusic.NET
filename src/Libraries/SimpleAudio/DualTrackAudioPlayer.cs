@@ -15,7 +15,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
     private SimpleAudioPlayer? _fadingDeck;
     private SimpleAudioPlayer _standbyDeck;
 
-    private AudioProcessingProfile _profile = AudioProcessingProfile.Default;
+    private volatile AudioProcessingProfile _profile = AudioProcessingProfile.Default;
     private Task? _crossfadeTask;
     private float _crossfadeProgress;
     private float _deckANormalizationGain = 1.0f;
@@ -550,7 +550,9 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     private float GetStoredNormalizationGain(SimpleAudioPlayer deck)
     {
-        return ReferenceEquals(deck, _deckA) ? _deckANormalizationGain : _deckBNormalizationGain;
+        return ReferenceEquals(deck, _deckA)
+            ? Volatile.Read(ref _deckANormalizationGain)
+            : Volatile.Read(ref _deckBNormalizationGain);
     }
 
     private void SetStoredNormalizationGain(SimpleAudioPlayer deck, float gain)
@@ -561,11 +563,11 @@ public sealed class DualTrackAudioPlayer : IDisposable
             TrackVolumeNormalizer.MaxNormalizationGain);
         if (ReferenceEquals(deck, _deckA))
         {
-            _deckANormalizationGain = clamped;
+            Volatile.Write(ref _deckANormalizationGain, clamped);
         }
         else
         {
-            _deckBNormalizationGain = clamped;
+            Volatile.Write(ref _deckBNormalizationGain, clamped);
         }
     }
 

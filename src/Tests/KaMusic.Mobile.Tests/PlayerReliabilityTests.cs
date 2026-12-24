@@ -126,6 +126,57 @@ public sealed class PlayerReliabilityTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task AutoCrossfadeBeforePreparedNormalizationCompletes_StillAppliesNormalizationToActiveTrack()
+    {
+        var loudWave = CreateLoudWave(durationSeconds: 2, amplitude: 0.8f);
+        var firstUri = $"test-vm-norm://first-{Guid.NewGuid():N}.wav";
+        var nextUri = $"test-vm-norm://next-{Guid.NewGuid():N}.wav";
+        var enteredAnalysis = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowAnalysis = new ManualResetEventSlim(false);
+        SimpleAudioPlayer.CustomSourceOpener = source =>
+            string.Equals(source, nextUri, StringComparison.Ordinal)
+                ? new GatedWaveStream(loudWave, enteredAnalysis, allowAnalysis)
+                : null;
+
+        try
+        {
+            _resolver.ResolveForSong = song => ReferenceEquals(song, _next)
+                ? PlaybackSourceResult.Local(nextUri)
+                : PlaybackSourceResult.Local(firstUri);
+            _vm.MusicVolume = 0.8f;
+            _vm.SetVolumeNormalizationEnabled(true);
+            _vm.SetSeamlessTransitionEnabled(true);
+            _vm.SetPreserveOutro(false);
+
+            await _vm.PlaySongAsync(_song);
+            await EnsurePreparedNextTrackAsync(_vm, PlayVersion(_vm), CancellationToken.None);
+            await enteredAnalysis.Task.WaitAsync(Timeout);
+            Assert.True(_audio.Player.HasPreparedTrack);
+
+            // Commit auto-crossfade while the next track's loudness analysis is still blocked.
+            TryStartAutoCrossfade(_vm, 2, 18);
+            Assert.Same(_next, _vm.CurrentPlayingSong);
+            Assert.Equal(1.0f, _audio.Player.ActiveNormalizationGain, precision: 3);
+
+            allowAnalysis.Set();
+
+            var deadline = DateTime.UtcNow + Timeout;
+            while (DateTime.UtcNow < deadline && _audio.Player.ActiveNormalizationGain >= 0.7f)
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(25);
+            }
+
+            Assert.InRange(_audio.Player.ActiveNormalizationGain, 0.1f, 0.7f);
+        }
+        finally
+        {
+            allowAnalysis.Set();
+            SimpleAudioPlayer.CustomSourceOpener = null;
+        }
+    }
+
+    [AvaloniaFact]
     public async Task RemovingAnotherSongDoesNotCancelSingleRepeat()
     {
         await _vm.PlaySongAsync(_song);
@@ -834,6 +885,55 @@ public sealed class PlayerReliabilityTests : IDisposable
             {
                 Content = new ByteArrayContent(Wave) { Headers = { ContentLength = Wave.Length + 1 } }
             };
+        }
+    }
+
+    private static byte[] CreateLoudWave(int durationSeconds, float amplitude)
+    {
+        const int sampleRate = 22050;
+        const short channels = 2;
+        var frames = sampleRate * durationSeconds;
+        var bytes = frames * channels * sizeof(short);
+        using var stream = new MemoryStream(44 + bytes);
+        using var writer = new BinaryWriter(stream);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + bytes);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write(channels);
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * channels * sizeof(short));
+        writer.Write((short)(channels * sizeof(short)));
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(bytes);
+        for (var i = 0; i < frames; i++)
+        {
+            var sample = (short)(short.MaxValue * amplitude * Math.Sin(2 * Math.PI * 440.0 * i / sampleRate));
+            writer.Write(sample);
+            writer.Write(sample);
+        }
+
+        return stream.ToArray();
+    }
+
+    private sealed class GatedWaveStream(
+        byte[] data,
+        TaskCompletionSource enteredAnalysis,
+        ManualResetEventSlim allowAnalysis) : MemoryStream(data, writable: false)
+    {
+        private int _gated;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (Position >= 4096 && Interlocked.Exchange(ref _gated, 1) == 0)
+            {
+                enteredAnalysis.TrySetResult();
+                allowAnalysis.Wait(TimeSpan.FromSeconds(10));
+            }
+
+            return base.Read(buffer, offset, count);
         }
     }
 

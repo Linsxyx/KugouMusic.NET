@@ -675,8 +675,11 @@ public partial class SimpleAudioPlayer : IDisposable
 
     public void SetVolume(float volume)
     {
-        UserVolume = Math.Clamp(volume, 0f, 1f);
-        UpdateActualVolume();
+        lock (_state.EffectsGate)
+        {
+            UserVolume = Math.Clamp(volume, 0f, 1f);
+            UpdateActualVolumeLocked();
+        }
     }
 
     public float GetVolume()
@@ -691,11 +694,14 @@ public partial class SimpleAudioPlayer : IDisposable
 
     public void SetNormalizationGain(float gain)
     {
-        VolumeNormalizationGain = Math.Clamp(
-            gain,
-            TrackVolumeNormalizer.MinNormalizationGain,
-            TrackVolumeNormalizer.MaxNormalizationGain);
-        UpdateActualVolume();
+        lock (_state.EffectsGate)
+        {
+            VolumeNormalizationGain = Math.Clamp(
+                gain,
+                TrackVolumeNormalizer.MinNormalizationGain,
+                TrackVolumeNormalizer.MaxNormalizationGain);
+            UpdateActualVolumeLocked();
+        }
     }
 
     public void SetPlaybackSpeed(float speed)
@@ -781,19 +787,24 @@ public partial class SimpleAudioPlayer : IDisposable
     {
         lock (_state.EffectsGate)
         {
-            var stream = Stream;
-            if (stream != 0)
-            {
-                var hasSpatialFx = StereoWidth > 0.001f || ReverbAmount > 0.001f || ChorusMix > 0.001f || EchoMix > 0.001f;
-                var toneHeadroom = TransitionToneDepth > 0.001f ? 0.9f : 1.0f;
-                var headroom = hasSpatialFx || CurrentEq.Any(g => g > 3f) ? 0.8f : 1.0f;
-                var actualVolume = (float)Math.Pow(UserVolume, 2) * VolumeNormalizationGain * headroom * toneHeadroom *
-                                   Math.Clamp(TransitionGain, 0f, 1.25f);
-                // The composite gain can exceed 1.0 (normalization x transition x user volume). Digital
-                // amplification past full scale clips at the DAC, and the volume attribute applies after
-                // the output limiter, so clamp it to 1.0 to keep the limiter effective.
-                Bass.ChannelSetAttribute(stream, ChannelAttribute.Volume, Math.Clamp(actualVolume, 0f, 1f));
-            }
+            UpdateActualVolumeLocked();
+        }
+    }
+
+    private void UpdateActualVolumeLocked()
+    {
+        var stream = Stream;
+        if (stream != 0)
+        {
+            var hasSpatialFx = StereoWidth > 0.001f || ReverbAmount > 0.001f || ChorusMix > 0.001f || EchoMix > 0.001f;
+            var toneHeadroom = TransitionToneDepth > 0.001f ? 0.9f : 1.0f;
+            var headroom = hasSpatialFx || CurrentEq.Any(g => g > 3f) ? 0.8f : 1.0f;
+            var actualVolume = (float)Math.Pow(UserVolume, 2) * VolumeNormalizationGain * headroom * toneHeadroom *
+                               Math.Clamp(TransitionGain, 0f, 1.25f);
+            // The composite gain can exceed 1.0 (normalization x transition x user volume). Digital
+            // amplification past full scale clips at the DAC, and the volume attribute applies after
+            // the output limiter, so clamp it to 1.0 to keep the limiter effective.
+            Bass.ChannelSetAttribute(stream, ChannelAttribute.Volume, Math.Clamp(actualVolume, 0f, 1f));
         }
     }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using KaMusic.Core.Contracts;
 using KaMusic.Core.Playback;
 using Microsoft.Extensions.Logging;
 using SimpleAudio;
@@ -163,6 +164,29 @@ public partial class PlayerViewModel
             _player.SetPosition(position);
             SetCurrentPositionSilently(_player.GetPosition().TotalSeconds);
             ResetTailTelemetry();
+
+            if (_audioEffectsService.IsVolumeNormalizationEnabled && currentSong != null)
+            {
+                var activeSource = _player.ActiveSource;
+                if (!string.IsNullOrWhiteSpace(activeSource))
+                {
+                    var isLocal = !string.IsNullOrWhiteSpace(currentSong.LocalFilePath) &&
+                                  LocalMediaAccess.Exists(currentSong.LocalFilePath);
+                    if (_audioEffectsService.TryGetCachedNormalizationGain(activeSource, isLocal, out var cachedGain))
+                    {
+                        _player.SetActiveNormalizationGain(cachedGain);
+                    }
+                    else
+                    {
+                        _ = ApplyActiveNormalizationInBackgroundAsync(
+                            playVersion,
+                            activeSource,
+                            isLocal,
+                            currentSong.DurationSeconds,
+                            cancellationToken);
+                    }
+                }
+            }
         }
 
         _resumeLoadedOutputTrack = !wasPlaying;

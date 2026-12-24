@@ -602,6 +602,105 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task PlaybackAudioEffectsController_ToggleNormalization_AppliesCachedGainSynchronously()
+    {
+        SimpleAudioPlayer.Initialize(0);
+        var path = Path.Combine(_root, $"norm-toggle-{Guid.NewGuid():N}.wav");
+        File.WriteAllBytes(path, CreateLoudWave(durationSeconds: 2, amplitude: 0.8f));
+
+        var expectedGain = await TrackVolumeNormalizer.EstimateGainAsync(path, isLocal: true, durationSeconds: 2);
+        Assert.InRange(expectedGain, 0.1f, 0.7f);
+
+        using var coordinator = new InMemoryWavePlaybackCoordinator();
+        var effects = new PlaybackAudioEffectsController(coordinator);
+        coordinator.Player.SetVolume(0.8f);
+        Assert.True(coordinator.Player.Load(path), coordinator.Player.LastErrorDetail);
+
+        var track = new Track { Hash = "LOCAL_NORM", Name = "Loud", LocalFilePath = path, DurationSeconds = 2 };
+
+        var enableTask = effects.EnableVolumeNormalizationAsync(track);
+        Assert.True(enableTask.IsCompletedSuccessfully);
+        Assert.Equal(expectedGain, coordinator.Player.ActiveNormalizationGain, precision: 3);
+        Assert.Equal(0.8f * 0.8f * expectedGain, coordinator.Player.GetVolume(), precision: 3);
+
+        effects.DisableVolumeNormalization();
+        Assert.Equal(0.8f * 0.8f, coordinator.Player.GetVolume(), precision: 3);
+
+        var reEnableTask = effects.EnableVolumeNormalizationAsync(track);
+        Assert.True(reEnableTask.IsCompletedSuccessfully);
+        Assert.Equal(expectedGain, coordinator.Player.ActiveNormalizationGain, precision: 3);
+        Assert.Equal(0.8f * 0.8f * expectedGain, coordinator.Player.GetVolume(), precision: 3);
+    }
+
+    [Fact]
+    public async Task PlaybackEngine_AutoCrossfadeBeforePreparedNormalizationCompletes_StillAppliesGain()
+    {
+        SimpleAudioPlayer.Initialize(0);
+        var storage = new CoreStorageContext(
+            Path.Combine(_root, "engine-norm", "data"),
+            Path.Combine(_root, "engine-norm", "cache"));
+        var loudWave = CreateLoudWave(durationSeconds: 2, amplitude: 0.8f);
+        var nextUri = $"test-engine-norm://next-{Guid.NewGuid():N}.wav";
+        var enteredAnalysis = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var allowAnalysis = new ManualResetEventSlim(false);
+        SimpleAudioPlayer.CustomSourceOpener = source =>
+            string.Equals(source, nextUri, StringComparison.Ordinal)
+                ? new GatedWaveStream(loudWave, enteredAnalysis, allowAnalysis)
+                : null;
+
+        using var audioCoordinator = new InMemoryWavePlaybackCoordinator();
+        var resolver = new StubLocalRecoveryService(new Dictionary<string, string>
+        {
+            ["H1"] = "test-engine-norm://first.wav",
+            ["H2"] = nextUri
+        });
+
+        try
+        {
+            using var engine = new PlaybackEngine(
+                audioCoordinator,
+                resolver,
+                queueCacheStore: null,
+                historyService: null,
+                personalFm: null,
+                transitionAnalysisService: new StaticTransitionAnalysisService());
+            engine.SetVolume(0.8f);
+            engine.AudioEffects.Initialize(true);
+            engine.SetSeamlessTransitionEnabled(true);
+            engine.SetPreserveOutro(false);
+
+            var t1 = new Track { Hash = "H1", Name = "First", Singer = "Artist", DurationSeconds = 12 };
+            var t2 = new Track { Hash = "H2", Name = "Second", Singer = "Artist", DurationSeconds = 12 };
+
+            Assert.True(await engine.PlayAsync(t1, [t1, t2]));
+
+            // Seek into the preload window so Tick prepares Track 2 and starts background loudness analysis.
+            engine.Player.SetPosition(TimeSpan.FromSeconds(5));
+            engine.Tick(runWatchdog: false);
+            await enteredAnalysis.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(engine.Player.HasPreparedTrack);
+
+            // Trigger auto-crossfade BEFORE Track 2's loudness measurement finishes.
+            engine.Player.SetPosition(TimeSpan.FromSeconds(9.5));
+            engine.Tick(runWatchdog: false);
+            Assert.Equal("H2", engine.CurrentTrack?.Hash);
+            Assert.Equal(1.0f, engine.Player.ActiveNormalizationGain, precision: 3);
+
+            // Now let Track 2's loudness analysis complete; the newly active track must receive its measured gain.
+            allowAnalysis.Set();
+            Assert.True(
+                SpinWait.SpinUntil(() => engine.Player.ActiveNormalizationGain < 0.7f, TimeSpan.FromSeconds(5)),
+                $"Expected active normalization gain < 0.7f, actual={engine.Player.ActiveNormalizationGain}");
+        }
+        finally
+        {
+            allowAnalysis.Set();
+            SimpleAudioPlayer.CustomSourceOpener = null;
+            storage.CloseAllPools();
+        }
+    }
+
     public void Dispose()
     {
         try
@@ -676,6 +775,75 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
             stream.SetLength(44 + bytes);
             return stream.ToArray();
         }
+    }
+
+    private static byte[] CreateLoudWave(int durationSeconds, float amplitude)
+    {
+        const int sampleRate = 22050;
+        const short channels = 2;
+        var frames = sampleRate * durationSeconds;
+        var bytes = frames * channels * sizeof(short);
+        using var stream = new MemoryStream(44 + bytes);
+        using var writer = new BinaryWriter(stream);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + bytes);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write(channels);
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * channels * sizeof(short));
+        writer.Write((short)(channels * sizeof(short)));
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(bytes);
+        for (var i = 0; i < frames; i++)
+        {
+            var sample = (short)(short.MaxValue * amplitude * Math.Sin(2 * Math.PI * 440.0 * i / sampleRate));
+            writer.Write(sample);
+            writer.Write(sample);
+        }
+
+        return stream.ToArray();
+    }
+
+    private sealed class GatedWaveStream(
+        byte[] data,
+        TaskCompletionSource enteredAnalysis,
+        ManualResetEventSlim allowAnalysis) : MemoryStream(data, writable: false)
+    {
+        private int _gated;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (Position >= 4096 && Interlocked.Exchange(ref _gated, 1) == 0)
+            {
+                enteredAnalysis.TrySetResult();
+                allowAnalysis.Wait(TimeSpan.FromSeconds(10));
+            }
+
+            return base.Read(buffer, offset, count);
+        }
+    }
+
+    private sealed class StubLocalRecoveryService(IReadOnlyDictionary<string, string> sources) : ITrackSourceRecoveryService
+    {
+        public Task<PlaybackSourceResult> ResolveWithRecoveryAsync(
+            Track track,
+            string quality,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(sources.TryGetValue(track.Hash, out var source)
+                ? PlaybackSourceResult.Local(source)
+                : PlaybackSourceResult.Failed(PlaybackSourceFailureReason.Unavailable, PlaybackSourceOrigin.LocalFile));
+    }
+
+    private sealed class StaticTransitionAnalysisService : ITransitionAnalysisService
+    {
+        public Task<TransitionProfile> AnalyzeAsync(
+            PreparedTrack current,
+            PreparedTrack next,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(TransitionProfile.Default);
     }
 
     private sealed class StubHttpClientFactory : IHttpClientFactory

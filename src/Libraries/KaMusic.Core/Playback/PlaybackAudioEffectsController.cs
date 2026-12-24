@@ -14,6 +14,9 @@ public sealed class PlaybackAudioEffectsController(
 {
     private readonly DualTrackAudioPlayer _player = playbackCoordinator.Player;
     private readonly ILogger<PlaybackAudioEffectsController> _logger = logger ?? NullLogger<PlaybackAudioEffectsController>.Instance;
+    private readonly Lock _refreshGate = new();
+    private CancellationTokenSource? _refreshCancellation;
+    private int _refreshVersion;
     private bool _isVolumeNormalizationEnabled;
 
     public bool IsVolumeNormalizationEnabled => _isVolumeNormalizationEnabled;
@@ -21,6 +24,8 @@ public sealed class PlaybackAudioEffectsController(
     public void Initialize(bool volumeNormalizationEnabled)
     {
         _isVolumeNormalizationEnabled = volumeNormalizationEnabled;
+        Interlocked.Increment(ref _refreshVersion);
+        CancelRefreshCancellation();
         _player.SetVolumeNormalizationEnabled(volumeNormalizationEnabled);
     }
 
@@ -34,18 +39,19 @@ public sealed class PlaybackAudioEffectsController(
                 .WithSurround(surround));
     }
 
-    public async Task EnableVolumeNormalizationAsync(Track? currentTrack)
+    public Task EnableVolumeNormalizationAsync(Track? currentTrack)
     {
         _isVolumeNormalizationEnabled = true;
         _player.SetVolumeNormalizationEnabled(true);
-        await RefreshCurrentTrackNormalizationAsync(currentTrack);
+        return RefreshCurrentTrackNormalizationAsync(currentTrack);
     }
 
     public void DisableVolumeNormalization()
     {
         _isVolumeNormalizationEnabled = false;
+        Interlocked.Increment(ref _refreshVersion);
+        CancelRefreshCancellation();
         _player.SetVolumeNormalizationEnabled(false);
-        _player.SetActiveNormalizationGain(1.0f);
     }
 
     public bool TryGetCachedNormalizationGain(string source, bool isLocal, out float gain)
@@ -57,27 +63,114 @@ public sealed class PlaybackAudioEffectsController(
         return TrackVolumeNormalizer.TryGetCachedGain(source, isLocal, out gain);
     }
 
-    public async Task RefreshCurrentTrackNormalizationAsync(Track? currentTrack)
+    public Task RefreshCurrentTrackNormalizationAsync(Track? currentTrack)
     {
         var source = _player.ActiveSource;
         if (!_isVolumeNormalizationEnabled || _player.IsActiveLiveStream || currentTrack == null || string.IsNullOrWhiteSpace(source))
-            return;
+            return Task.CompletedTask;
 
+        var isLocal = !string.IsNullOrWhiteSpace(currentTrack.LocalFilePath) &&
+                      LocalMediaAccess.Exists(currentTrack.LocalFilePath);
+        if (TryGetCachedNormalizationGain(source, isLocal, out var cachedGain))
+        {
+            _player.SetActiveNormalizationGain(cachedGain);
+            return Task.CompletedTask;
+        }
+
+        var refreshVersion = Interlocked.Increment(ref _refreshVersion);
+        var cts = ReplaceRefreshCancellation();
+        var token = cts.Token;
+        return RefreshCurrentTrackNormalizationCoreAsync(
+            refreshVersion,
+            source,
+            isLocal,
+            currentTrack.DurationSeconds,
+            cts,
+            token);
+    }
+
+    private async Task RefreshCurrentTrackNormalizationCoreAsync(
+        int refreshVersion,
+        string source,
+        bool isLocal,
+        double durationSeconds,
+        CancellationTokenSource cts,
+        CancellationToken cancellationToken)
+    {
         try
         {
-            var isLocal = !string.IsNullOrWhiteSpace(currentTrack.LocalFilePath) &&
-                          LocalMediaAccess.Exists(currentTrack.LocalFilePath);
             var gain = await ResolveNormalizationGainAsync(
                 source,
                 isLocal,
-                currentTrack.DurationSeconds,
-                CancellationToken.None);
-            if (_isVolumeNormalizationEnabled && string.Equals(source, _player.ActiveSource, StringComparison.Ordinal))
+                durationSeconds,
+                cancellationToken);
+            if (refreshVersion == Volatile.Read(ref _refreshVersion) &&
+                !cancellationToken.IsCancellationRequested &&
+                _isVolumeNormalizationEnabled &&
+                string.Equals(source, _player.ActiveSource, StringComparison.Ordinal))
                 _player.SetActiveNormalizationGain(gain);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "刷新当前歌曲音量平衡失败");
+        }
+        finally
+        {
+            ReleaseRefreshCancellation(cts);
+        }
+    }
+
+    private CancellationTokenSource ReplaceRefreshCancellation()
+    {
+        CancellationTokenSource? previous;
+        var next = new CancellationTokenSource();
+        lock (_refreshGate)
+        {
+            previous = _refreshCancellation;
+            _refreshCancellation = next;
+        }
+
+        CancelSafely(previous);
+        return next;
+    }
+
+    private void CancelRefreshCancellation()
+    {
+        CancellationTokenSource? previous;
+        lock (_refreshGate)
+        {
+            previous = _refreshCancellation;
+            _refreshCancellation = null;
+        }
+
+        CancelSafely(previous);
+    }
+
+    private void ReleaseRefreshCancellation(CancellationTokenSource cts)
+    {
+        lock (_refreshGate)
+        {
+            if (ReferenceEquals(_refreshCancellation, cts))
+                _refreshCancellation = null;
+        }
+
+        cts.Dispose();
+    }
+
+    private static void CancelSafely(CancellationTokenSource? cts)
+    {
+        if (cts == null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 

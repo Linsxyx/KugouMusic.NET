@@ -103,6 +103,28 @@ public partial class PlayerViewModel
         TotalDurationSeconds = CurrentPlayingSong.DurationSeconds > 0
             ? CurrentPlayingSong.DurationSeconds
             : _player.GetDuration().TotalSeconds;
+        if (_audioEffectsService.IsVolumeNormalizationEnabled && !commit.NormalizationReady && !_player.IsActiveLiveStream)
+        {
+            var activeSource = _player.ActiveSource ?? commit.Source;
+            if (!string.IsNullOrWhiteSpace(activeSource))
+            {
+                if (_audioEffectsService.TryGetCachedNormalizationGain(activeSource, commit.IsLocal, out var cachedGain))
+                {
+                    _player.SetActiveNormalizationGain(cachedGain);
+                }
+                else
+                {
+                    var loadCts = Volatile.Read(ref _loadCancellation);
+                    var loadToken = loadCts != null ? loadCts.Token : CancellationToken.None;
+                    _ = ApplyActiveNormalizationInBackgroundAsync(
+                        Volatile.Read(ref _playRequestVersion),
+                        activeSource,
+                        commit.IsLocal,
+                        CurrentPlayingSong.DurationSeconds,
+                        loadToken);
+                }
+            }
+        }
         _historyService.OnTrackStarted(CurrentPlayingSong);
         BeginDelayedVisualSwitch(CurrentPlayingSong, commit.IsLocal);
     }

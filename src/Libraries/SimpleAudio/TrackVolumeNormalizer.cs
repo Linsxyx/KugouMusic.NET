@@ -15,7 +15,8 @@ public static class TrackVolumeNormalizer
     private const int MeasurementReadBufferLength = 16 * 1024;
     private const int MaxGainCacheEntries = 128;
     private static readonly float MaxTruePeakLinear = MathF.Pow(10f, TargetTruePeakDbtp / 20f);
-    private static readonly ConcurrentDictionary<string, Lazy<Task<float>>> GainCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, float> CompletedGains = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, InflightEstimate> InflightEstimates = new(StringComparer.OrdinalIgnoreCase);
 
     public static bool TryGetCachedGain(string source, bool isLocal, out float gain)
     {
@@ -32,15 +33,19 @@ public static class TrackVolumeNormalizer
 
         var cacheKey = PersistentAudioAnalysisCache.GetNormalizationGainMemoryKey(source, isLocal)
                        ?? source;
-        if (GainCache.TryGetValue(cacheKey, out var lazy) &&
-            lazy.IsValueCreated &&
-            lazy.Value.IsCompletedSuccessfully)
+        if (CompletedGains.TryGetValue(cacheKey, out var cached))
         {
-            gain = lazy.Value.Result;
+            gain = cached;
             return true;
         }
 
-        return PersistentAudioAnalysisCache.TryLoadNormalizationGain(source, isLocal, out gain);
+        if (PersistentAudioAnalysisCache.TryLoadNormalizationGain(source, isLocal, out gain))
+        {
+            CacheCompletedGain(cacheKey, gain);
+            return true;
+        }
+
+        return false;
     }
 
     public static Task<float> EstimateGainAsync(
@@ -54,6 +59,11 @@ public static class TrackVolumeNormalizer
             return Task.FromResult(1.0f);
         }
 
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<float>(cancellationToken);
+        }
+
         if (!isLocal && RemoteAudioCache.IsKnownLiveStream(source))
         {
             return Task.FromResult(1.0f);
@@ -61,32 +71,109 @@ public static class TrackVolumeNormalizer
 
         var cacheKey = PersistentAudioAnalysisCache.GetNormalizationGainMemoryKey(source, isLocal)
                        ?? source;
-        if (GainCache.Count > MaxGainCacheEntries)
+        if (CompletedGains.TryGetValue(cacheKey, out var cached))
         {
-            GainCache.Clear();
+            return Task.FromResult(cached);
         }
 
-        var lazy = GainCache.GetOrAdd(cacheKey, _ => new Lazy<Task<float>>(
-            () => EstimateGainInternalAsync(source, isLocal, durationSeconds, cancellationToken),
-            LazyThreadSafetyMode.ExecutionAndPublication));
+        if (PersistentAudioAnalysisCache.TryLoadNormalizationGain(source, isLocal, out var diskCached))
+        {
+            CacheCompletedGain(cacheKey, diskCached);
+            return Task.FromResult(diskCached);
+        }
 
-        return ResolveAsync(cacheKey, lazy);
+        while (true)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<float>(cancellationToken);
+            }
+
+            if (CompletedGains.TryGetValue(cacheKey, out cached))
+            {
+                return Task.FromResult(cached);
+            }
+
+            var candidate = new InflightEstimate();
+            var estimate = InflightEstimates.GetOrAdd(cacheKey, candidate);
+            if (!estimate.TryJoin(
+                    workToken => RunEstimateAndCleanupAsync(cacheKey, estimate, source, isLocal, durationSeconds, workToken),
+                    out var task))
+            {
+                InflightEstimates.TryRemove(new KeyValuePair<string, InflightEstimate>(cacheKey, estimate));
+                continue;
+            }
+
+            return WaitForEstimateAsync(cacheKey, estimate, task, cancellationToken);
+        }
     }
 
-    private static async Task<float> ResolveAsync(string cacheKey, Lazy<Task<float>> lazy)
+    private static async Task<float> WaitForEstimateAsync(
+        string cacheKey,
+        InflightEstimate estimate,
+        Task<float?> task,
+        CancellationToken cancellationToken)
     {
+        var callerCanceled = false;
         try
         {
-            return await lazy.Value.ConfigureAwait(false);
+            var measured = await task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return measured ?? 1.0f;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            callerCanceled = true;
+            throw;
         }
         catch
         {
-            GainCache.TryRemove(cacheKey, out _);
             return 1.0f;
+        }
+        finally
+        {
+            if (estimate.Leave(callerCanceled))
+            {
+                InflightEstimates.TryRemove(new KeyValuePair<string, InflightEstimate>(cacheKey, estimate));
+            }
         }
     }
 
-    private static async Task<float> EstimateGainInternalAsync(
+    private static async Task<float?> RunEstimateAndCleanupAsync(
+        string cacheKey,
+        InflightEstimate estimate,
+        string source,
+        bool isLocal,
+        double durationSeconds,
+        CancellationToken workToken)
+    {
+        try
+        {
+            var measured = await EstimateGainInternalAsync(source, isLocal, durationSeconds, workToken)
+                .ConfigureAwait(false);
+            if (measured is { } gain)
+            {
+                CacheCompletedGain(cacheKey, gain);
+            }
+
+            return measured;
+        }
+        finally
+        {
+            InflightEstimates.TryRemove(new KeyValuePair<string, InflightEstimate>(cacheKey, estimate));
+        }
+    }
+
+    private static void CacheCompletedGain(string cacheKey, float gain)
+    {
+        if (CompletedGains.Count >= MaxGainCacheEntries && !CompletedGains.ContainsKey(cacheKey))
+        {
+            CompletedGains.Clear();
+        }
+
+        CompletedGains[cacheKey] = gain;
+    }
+
+    private static async Task<float?> EstimateGainInternalAsync(
         string source,
         bool isLocal,
         double durationSeconds,
@@ -95,7 +182,7 @@ public static class TrackVolumeNormalizer
         cancellationToken.ThrowIfCancellationRequested();
         if (!isLocal && RemoteAudioCache.IsKnownLiveStream(source))
         {
-            return 1.0f;
+            return null;
         }
 
         if (PersistentAudioAnalysisCache.TryLoadNormalizationGain(source, isLocal, out var cachedGain))
@@ -112,14 +199,14 @@ public static class TrackVolumeNormalizer
                 .ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(resolved) || !File.Exists(resolved))
             {
-                return 1.0f;
+                return null;
             }
 
             effectiveSource = resolved;
             effectiveIsLocal = true;
         }
 
-        return await Task.Run(() =>
+        return await Task.Run<float?>(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -129,7 +216,7 @@ public static class TrackVolumeNormalizer
                 BassFlags.Decode | BassFlags.Float | BassFlags.Prescan);
             if (!opened.IsSuccess)
             {
-                return 1.0f;
+                return null;
             }
 
             var handle = opened.Handle;
@@ -149,15 +236,18 @@ public static class TrackVolumeNormalizer
 
                 if (loudHandle == 0)
                 {
-                    return 1.0f;
+                    return null;
                 }
 
-                DrainDecodeStream(handle, cancellationToken);
+                if (DrainDecodeStream(handle, cancellationToken) <= 0)
+                {
+                    return null;
+                }
 
                 var integratedLufs = 0f;
                 if (!BassLoud.GetLevel(loudHandle, BassFlags.BassLoudnessIntegrated, ref integratedLufs))
                 {
-                    return 1.0f;
+                    return null;
                 }
 
                 var gain = CalculateGainFromLufs(integratedLufs);
@@ -203,9 +293,10 @@ public static class TrackVolumeNormalizer
         return Math.Clamp(Math.Min(gain, maxSafeGain), 0f, MaxNormalizationGain);
     }
 
-    private static void DrainDecodeStream(int handle, CancellationToken cancellationToken)
+    private static long DrainDecodeStream(int handle, CancellationToken cancellationToken)
     {
         var buffer = ArrayPool<float>.Shared.Rent(MeasurementReadBufferLength);
+        long totalBytesRead = 0;
         try
         {
             while (true)
@@ -216,7 +307,11 @@ public static class TrackVolumeNormalizer
                 {
                     break;
                 }
+
+                totalBytesRead += bytesRead;
             }
+
+            return totalBytesRead;
         }
         finally
         {
@@ -228,5 +323,116 @@ public static class TrackVolumeNormalizer
     {
         var length = Bass.ChannelGetLength(handle);
         return length <= 0 ? 0 : Bass.ChannelBytes2Seconds(handle, length);
+    }
+
+    private sealed class InflightEstimate
+    {
+        private readonly Lock _gate = new();
+        private CancellationTokenSource? _cts;
+        private Task<float?>? _task;
+        private int _waiters;
+        private bool _cancelRequested;
+        private bool _cancelling;
+        private bool _completed;
+
+        public bool TryJoin(Func<CancellationToken, Task<float?>> factory, out Task<float?> task)
+        {
+            lock (_gate)
+            {
+                if (_cancelRequested || _completed)
+                {
+                    task = null!;
+                    return false;
+                }
+
+                _waiters++;
+                if (_task == null)
+                {
+                    _cts = new CancellationTokenSource();
+                    _task = RunAsync(factory, _cts);
+                }
+
+                task = _task;
+                return true;
+            }
+        }
+
+        public bool Leave(bool callerCanceled)
+        {
+            CancellationTokenSource? ctsToCancel = null;
+            lock (_gate)
+            {
+                if (_waiters > 0)
+                {
+                    _waiters--;
+                }
+
+                if (callerCanceled && _waiters == 0 && !_completed && !_cancelRequested)
+                {
+                    _cancelRequested = true;
+                    if (_cts != null)
+                    {
+                        _cancelling = true;
+                        ctsToCancel = _cts;
+                    }
+                }
+            }
+
+            if (ctsToCancel == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                ctsToCancel.Cancel();
+            }
+            finally
+            {
+                var disposeNow = false;
+                lock (_gate)
+                {
+                    _cancelling = false;
+                    if (_completed && ReferenceEquals(_cts, ctsToCancel))
+                    {
+                        _cts = null;
+                        disposeNow = true;
+                    }
+                }
+
+                if (disposeNow)
+                {
+                    ctsToCancel.Dispose();
+                }
+            }
+
+            return true;
+        }
+
+        private async Task<float?> RunAsync(Func<CancellationToken, Task<float?>> factory, CancellationTokenSource cts)
+        {
+            try
+            {
+                return await factory(cts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                var disposeNow = false;
+                lock (_gate)
+                {
+                    _completed = true;
+                    if (!_cancelling && ReferenceEquals(_cts, cts))
+                    {
+                        _cts = null;
+                        disposeNow = true;
+                    }
+                }
+
+                if (disposeNow)
+                {
+                    cts.Dispose();
+                }
+            }
+        }
     }
 }
