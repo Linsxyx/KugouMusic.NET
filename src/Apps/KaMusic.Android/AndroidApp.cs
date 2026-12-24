@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Android;
 using Avalonia.Controls;
 using KaMusic.Android.Services;
+using KaMusic.Android.Widgets;
 using KaMusic.Mobile;
 using KaMusic.Mobile.Views;
 using KugouAvaloniaPlayer.Services;
@@ -41,18 +42,24 @@ public sealed class AndroidApp(IntPtr handle, JniHandleOwnership ownership)
     {
         base.OnTrimMemory(level);
         if (MapTrimMemorySeverity(level) is { } severity)
+        {
+            if (severity >= MemoryTrimSeverity.Moderate)
+                AndroidMusicWidgetUpdater.ClearRenderCache();
             (Avalonia.Application.Current as MobileApp)?.OnMemoryTrimRequested(severity);
+        }
     }
 
     public override void OnLowMemory()
     {
         base.OnLowMemory();
+        AndroidMusicWidgetUpdater.ClearRenderCache();
         (Avalonia.Application.Current as MobileApp)?.OnMemoryTrimRequested(MemoryTrimSeverity.Critical);
     }
 
     public override void OnTerminate()
     {
         UnregisterScreenStateReceiver();
+        AndroidMusicWidgetUpdater.ClearRenderCache();
         (Avalonia.Application.Current as MobileApp)?.Shutdown();
         base.OnTerminate();
     }

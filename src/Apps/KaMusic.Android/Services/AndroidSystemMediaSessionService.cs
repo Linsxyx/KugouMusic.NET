@@ -10,6 +10,7 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using KugouAvaloniaPlayer.ViewModels;
 using Serilog;
+using KaMusic.Android.Widgets;
 using KaMusic.Core.Playback;
 
 namespace KaMusic.Android.Services;
@@ -37,6 +38,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     private PlaybackPauseReason _lastPauseReason;
     private PlaybackPreparation? _preparation;
     private CancellationTokenSource? _artworkLoad;
+    private IDisposable? _pendingWidgetArtworkFallbackTimer;
     private Bitmap? _artwork;
     private long _duration;
     private long _position;
@@ -64,6 +66,10 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         : Resource.Drawable.ic_notification_lyric_off;
     internal Bitmap? Artwork => _artwork is { Handle: not 0, IsRecycled: false } ? _artwork : null;
     internal bool Playing { get; private set; }
+    internal int PlayModeIndex => _player == null ? 0 : _player.IsRepeatOneMode ? 2 : _player.IsShuffleMode ? 1 : 0;
+    internal string CurrentLyricText => _player?.CurrentLyricLine?.Content?.Trim() ?? string.Empty;
+    internal long PositionMs => _position;
+    internal long DurationMs => _duration;
     internal bool IsPreparingPlayback => _preparation != null;
     internal bool IsInTrackTransition => _inTrackTransition;
     internal bool HasNotification => _hasNotification;
@@ -98,9 +104,11 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         AndroidPlatformServices.Instance.AttachMediaSession(Token);
         AndroidFloatingLyricService.Instance.StateChanged += OnFloatingLyricStateChanged;
         AndroidFloatingLyricService.Instance.AttachSession(_player);
+        _player.PropertyChanged += OnPlayerPropertyChanged;
         _ = UpdateSongAsync(_player.DisplayedPlayingSong);
         UpdateTimeline(_player.CurrentPositionSeconds, _player.TotalDurationSeconds);
         UpdatePlaybackState(_player.IsPlayingAudio);
+        AndroidMusicWidgetUpdater.RefreshFromSession(this);
     }
 
     private static void ConfigureMediaButtonReceiver(MediaSession session)
@@ -460,6 +468,24 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
         PublishState();
         AndroidMediaPlaybackService.Refresh(this);
+        AndroidMusicWidgetUpdater.RefreshFromSession(this);
+    }
+
+    private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(PlayerViewModel.CurrentPlayMode) or nameof(PlayerViewModel.CurrentLyricLine)))
+            return;
+
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnPlayerPropertyChanged(sender, e));
+            return;
+        }
+        if (_session == null)
+            return;
+
+        var isLyricOnly = e.PropertyName == nameof(PlayerViewModel.CurrentLyricLine);
+        AndroidMusicWidgetUpdater.RefreshFromSession(this, persistState: !isLyricOnly, isTimelineOnly: isLyricOnly);
     }
 
     public void UpdateFavoriteState(bool isLiked)
@@ -475,6 +501,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         IsLiked = isLiked;
         PublishState();
         AndroidMediaPlaybackService.Refresh(this);
+        AndroidMusicWidgetUpdater.RefreshFromSession(this);
     }
 
     private void OnSongChanged(object? sender, PropertyChangedEventArgs e)
@@ -490,6 +517,8 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     private void CancelArtworkLoad()
     {
+        _pendingWidgetArtworkFallbackTimer?.Dispose();
+        _pendingWidgetArtworkFallbackTimer = null;
         _artworkLoad?.Cancel();
         _artworkLoad?.Dispose();
         _artworkLoad = null;
@@ -498,33 +527,57 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
     private async Task ReloadArtworkAsync()
     {
         CancelArtworkLoad();
-        ReplaceArtwork(null);
         var source = Song?.Cover;
-        if (string.IsNullOrWhiteSpace(source))
+        var hasCoverSource = !string.IsNullOrWhiteSpace(source);
+        ReplaceArtwork(null, deferWidgetClear: hasCoverSource);
+        if (!hasCoverSource)
             return;
 
+        var pendingSong = Song;
         _artworkLoad = new CancellationTokenSource();
         var token = _artworkLoad.Token;
+        // Avoid flashing the idle disc on every track switch when cached artwork resolves within milliseconds.
+        _pendingWidgetArtworkFallbackTimer = DispatcherTimer.RunOnce(() =>
+        {
+            if (!token.IsCancellationRequested && _session != null && ReferenceEquals(Song, pendingSong) && _artwork == null)
+                AndroidMusicWidgetUpdater.RefreshFromSession(this);
+        }, TimeSpan.FromMilliseconds(250));
+
         try
         {
-            var bitmap = await AndroidArtwork.LoadAsync(source, token);
+            var bitmap = await AndroidArtwork.LoadAsync(source!, token);
             if (token.IsCancellationRequested || _session == null || Song?.Cover != source)
             {
                 bitmap?.Dispose();
                 return;
             }
             if (bitmap != null)
+            {
                 ReplaceArtwork(bitmap);
+            }
+            else
+            {
+                _pendingWidgetArtworkFallbackTimer?.Dispose();
+                _pendingWidgetArtworkFallbackTimer = null;
+                AndroidMusicWidgetUpdater.RefreshFromSession(this);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Log.Warning(ex, "Cannot load media artwork");
+            if (!token.IsCancellationRequested && _session != null && ReferenceEquals(Song, pendingSong))
+                AndroidMusicWidgetUpdater.RefreshFromSession(this);
         }
     }
 
-    private void ReplaceArtwork(Bitmap? bitmap)
+    private void ReplaceArtwork(Bitmap? bitmap, bool deferWidgetClear = false)
     {
+        if (bitmap != null)
+        {
+            _pendingWidgetArtworkFallbackTimer?.Dispose();
+            _pendingWidgetArtworkFallbackTimer = null;
+        }
         // Keep the old native handle alive until both consumers have been updated.
         using var previous = _artwork;
         _artwork = bitmap;
@@ -536,6 +589,8 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         }
         PublishMetadata();
         AndroidMediaPlaybackService.Refresh(this);
+        if (!deferWidgetClear)
+            AndroidMusicWidgetUpdater.RefreshFromSession(this);
     }
 
     private void PublishMetadata()
@@ -580,12 +635,14 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
             AndroidFloatingLyricService.Instance.OnSessionActive();
             PublishState();
             AndroidMediaPlaybackService.Start(this);
+            AndroidMusicWidgetUpdater.RefreshFromSession(this);
         }
         else
         {
             if (IsPreparingPlayback)
             {
                 DetachPreparedOrForeground(keepFocusForTransient: _lastPauseReason == PlaybackPauseReason.AudioFocusTransient);
+                AndroidMusicWidgetUpdater.RefreshFromSession(this);
                 return;
             }
             var keepForTrackSwitch = AndroidMediaButtonLogic.ShouldKeepAudioFocusOnPause(
@@ -599,12 +656,14 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
                 BeginTrackTransition();
                 PublishState();
                 AndroidMediaPlaybackService.Pause(this, keepForeground: true);
+                AndroidMusicWidgetUpdater.RefreshFromSession(this);
                 return;
             }
             CancelTrackTransition();
             _focus?.Release(keepForTransientFocus: _lastPauseReason == PlaybackPauseReason.AudioFocusTransient);
             PublishState();
             AndroidMediaPlaybackService.Pause(this, keepForeground: false);
+            AndroidMusicWidgetUpdater.RefreshFromSession(this);
         }
     }
 
@@ -650,6 +709,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         if (elapsed > 5000 || Math.Abs(expected - _position) > 350 ||
             _speed != (Playing ? _player?.PlaybackSpeed : 0) || !Playing)
             PublishState();
+        AndroidMusicWidgetUpdater.RefreshFromSession(this, persistState: false, isTimelineOnly: true);
     }
 
     private static long Milliseconds(double seconds) => double.IsFinite(seconds) && seconds > 0 ? (long)(seconds * 1000) : 0;
@@ -680,7 +740,94 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
 
     internal void Pause() => Execute(Command.Pause);
 
-    internal enum Command { Play, Pause, PlayPause, Previous, Next, Stop, Seek, FastForward, Rewind, ToggleFavorite, ToggleFloatingLyric }
+    internal enum Command { Play, Pause, PlayPause, Previous, Next, Stop, Seek, FastForward, Rewind, ToggleFavorite, ToggleFloatingLyric, CyclePlayMode }
+
+    internal void ExecuteFromWidget(Command command)
+    {
+        // Explicit user taps on the home-screen widget are user-initiated playback controls
+        // and should bypass the passive route-disconnect guard applied to implicit system play requests.
+        if (command == Command.PlayPause && _player is IPlaybackCommands commands && !IsPreparingPlayback && !_inTrackTransition)
+        {
+            commands.TogglePlayPause();
+            return;
+        }
+        Execute(command);
+    }
+
+    /// <summary>
+    /// Executes a playback trigger dispatched from a cold-started widget FGS and returns whether
+    /// playback is actively playing, preparing, or transitioning so the service never stalls on a
+    /// permanently stuck warmup notification when playback cannot start.
+    /// </summary>
+    internal async Task<bool> ExecuteWidgetColdStartAsync(Command command)
+    {
+        if (_player is not IPlaybackCommands commands)
+            return false;
+
+        try
+        {
+            if (command == Command.PlayPause && (_player.IsPlayingAudio || IsPreparingPlayback))
+            {
+                Execute(Command.Pause);
+                return Playing || IsPreparingPlayback;
+            }
+
+            switch (command)
+            {
+                case Command.PlayPause:
+                case Command.Play:
+                {
+                    if (_player.IsPlayingAudio)
+                        return true;
+
+                    var song = Song ?? _player.CurrentPlayingSong;
+                    if (song == null)
+                        return false;
+
+                    BeginTrackTransition();
+                    try
+                    {
+                        await _player.ResumeOrStartPlaybackAsync(PlaybackTriggerSource.User);
+                    }
+                    finally
+                    {
+                        if (!Playing && !IsPreparingPlayback && _inTrackTransition)
+                            CancelTrackTransition();
+                    }
+                    return Playing || IsPreparingPlayback;
+                }
+                case Command.Next:
+                case Command.Previous:
+                {
+                    _pendingExternalTrackCommands++;
+                    BeginTrackTransition();
+                    try
+                    {
+                        if (command == Command.Next)
+                            await commands.PlayNextAsync();
+                        else
+                            await commands.PlayPreviousAsync();
+                    }
+                    finally
+                    {
+                        if (--_pendingExternalTrackCommands == 0 && !Playing && !IsPreparingPlayback && _inTrackTransition)
+                            CancelTrackTransition();
+                    }
+                    return Playing || IsPreparingPlayback;
+                }
+                default:
+                    ExecuteFromWidget(command);
+                    return Playing || IsPreparingPlayback || _inTrackTransition;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Widget cold-start command {Command} failed", command);
+            if (!Playing && !IsPreparingPlayback && _inTrackTransition)
+                CancelTrackTransition();
+            return false;
+        }
+    }
 
     internal async void Execute(Command command, long position = 0)
     {
@@ -742,6 +889,9 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
                 case Command.ToggleFloatingLyric:
                     AndroidFloatingLyricService.Instance.ToggleFromSystemMedia();
                     break;
+                case Command.CyclePlayMode:
+                    _player.CyclePlayModeCommand.Execute(null);
+                    break;
                 case Command.Seek:
                     _player.SeekToLyricLineCommand.Execute(TimeSpan.FromMilliseconds(Math.Clamp(position, 0, _duration)));
                     break;
@@ -780,6 +930,7 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         PublishState();
         AndroidMediaPlaybackService.Stop();
         AndroidFloatingLyricService.Instance.OnSessionStopped();
+        AndroidMusicWidgetUpdater.RefreshFromSession(this);
     }
 
     public void Shutdown()
@@ -790,6 +941,8 @@ internal sealed class AndroidSystemMediaSessionService : ISystemMediaSessionServ
         AndroidPlatformServices.Instance.AttachMediaSession(null);
         AndroidFloatingLyricService.Instance.StateChanged -= OnFloatingLyricStateChanged;
         AndroidFloatingLyricService.Instance.DetachSession();
+        if (_player != null)
+            _player.PropertyChanged -= OnPlayerPropertyChanged;
         if (_dynamicMediaButtonReceiver != null)
         {
             try { Application.Context.UnregisterReceiver(_dynamicMediaButtonReceiver); }

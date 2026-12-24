@@ -144,7 +144,8 @@ public partial class PlayerViewModel
     public void SetBackgroundExecutionState(
         bool isInBackground,
         bool isScreenInteractive = true,
-        bool hasActiveFloatingLyrics = false)
+        bool hasActiveFloatingLyrics = false,
+        bool hasBackgroundLineLyricConsumer = false)
     {
         if (Volatile.Read(ref _disposeState) != 0)
             return;
@@ -155,6 +156,7 @@ public partial class PlayerViewModel
         _isAppInBackground = isInBackground;
         _isScreenInteractive = isScreenInteractive;
         _hasActiveFloatingLyrics = hasActiveFloatingLyrics;
+        _hasBackgroundLineLyricConsumer = hasBackgroundLineLyricConsumer;
 
         var nowSuspended = IsBackgroundSuspended;
         var nextPolicy = ResolveCurrentPlaybackTickPolicy();
@@ -228,7 +230,8 @@ public partial class PlayerViewModel
             _hasActiveFloatingLyrics,
             isWordLevel,
             needsTransitionPreload,
-            needsTransitionSamples);
+            needsTransitionSamples,
+            _hasBackgroundLineLyricConsumer);
     }
 
     private void ApplyPlaybackTimerInterval(TimeSpan interval)

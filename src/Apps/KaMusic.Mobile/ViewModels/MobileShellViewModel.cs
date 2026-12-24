@@ -95,6 +95,10 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
         set => NowPlaying.IsOpen = value;
     }
 
+    private Task? _restorePlaybackTask;
+    private Task? _initializeAccountTask;
+    private Task? _dailyRecommendLoadTask;
+
     internal async Task InitializeAsync()
     {
         try
@@ -108,15 +112,90 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
             // The local session already provides the cache key. A slow profile request
             // must not hold up the cached queue or the home page.
             await Task.WhenAll(
-                RestorePlaybackAsync(),
-                InitializeAccountAsync(),
-                DailyRecommend.LoadContentAsync(),
+                EnsureRestorePlaybackAsync(),
+                EnsureInitializeAccountAsync(),
+                EnsureDailyRecommendLoadedAsync(),
                 Discover.LoadContentAsync(),
                 CheckForUpdatesOnStartupAsync());
         }
         catch (Exception error)
         {
             Log.Error(error, "移动端初始化失败");
+        }
+    }
+
+    internal async Task EnsurePlaybackReadyAsync()
+    {
+        if (Platform.IsHeadlessTest)
+            return;
+
+        // Account and remote favorite sync can be slow or offline; run them without
+        // blocking local cached queue restoration for widget cold-start playback.
+        _ = EnsureInitializeAccountSafeAsync();
+        await EnsureRestorePlaybackAsync();
+    }
+
+    internal async Task EnsureAccountInitializedAsync()
+    {
+        if (Platform.IsHeadlessTest)
+            return;
+
+        await EnsureInitializeAccountAsync();
+    }
+
+    internal Task EnsureDailyRecommendLoadedAsync() =>
+        EnsureSingleFlightAsync(
+            () => _dailyRecommendLoadTask,
+            task => _dailyRecommendLoadTask = task,
+            DailyRecommend.LoadContentAsync);
+
+    private Task EnsureRestorePlaybackAsync() =>
+        EnsureSingleFlightAsync(
+            () => _restorePlaybackTask,
+            task => _restorePlaybackTask = task,
+            RestorePlaybackAsync);
+
+    private Task EnsureInitializeAccountAsync() =>
+        EnsureSingleFlightAsync(
+            () => _initializeAccountTask,
+            task => _initializeAccountTask = task,
+            InitializeAccountAsync);
+
+    private async Task EnsureInitializeAccountSafeAsync()
+    {
+        try
+        {
+            await EnsureInitializeAccountAsync();
+        }
+        catch (Exception error)
+        {
+            Log.Warning(error, "后台初始化账户信息失败");
+        }
+    }
+
+    private static Task EnsureSingleFlightAsync(Func<Task?> getSlot, Action<Task?> setSlot, Func<Task> factory)
+    {
+        var existing = getSlot();
+        if (existing is { IsFaulted: false, IsCanceled: false })
+            return existing;
+
+        Task? created = null;
+        created = RunAsync();
+        setSlot(created);
+        return created;
+
+        async Task RunAsync()
+        {
+            try
+            {
+                await factory();
+            }
+            catch
+            {
+                if (ReferenceEquals(getSlot(), created))
+                    setSlot(null);
+                throw;
+            }
         }
     }
 

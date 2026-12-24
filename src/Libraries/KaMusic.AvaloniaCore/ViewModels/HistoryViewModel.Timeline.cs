@@ -150,6 +150,45 @@ public partial class HistoryViewModel
         HasMoreTimeline = hasMore;
     }
 
+    /// <summary>直接查询本机听歌记录中可播放的最近曲目（供未激活历史页的无界面冷启动场景使用）。</summary>
+    public async Task<SongItem[]> LoadRecentPlayableSongsAsync(int maxCount = 12)
+    {
+        if (maxCount <= 0)
+            return [];
+
+        var range = ListeningRange.Create(ListeningRangeKind.All, Today);
+        var page = await _historyService.GetTimelinePageAsync(range, cursor: null, pageSize: Math.Max(maxCount * 3, 24));
+        if (page.Items.Count == 0)
+            return [];
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<SongItem>(Math.Min(maxCount, page.Items.Count));
+        foreach (var entry in page.Items)
+        {
+            var song = ListeningTrackMapper.ToSongItem(entry.Song);
+            if (string.IsNullOrWhiteSpace(song.Hash) &&
+                string.IsNullOrWhiteSpace(song.LocalFilePath) &&
+                string.IsNullOrWhiteSpace(song.RemoteUrl))
+                continue;
+
+            var key = !string.IsNullOrWhiteSpace(entry.Song.SongKey)
+                ? entry.Song.SongKey
+                : !string.IsNullOrWhiteSpace(song.Hash)
+                    ? song.Hash
+                    : song.LocalFilePath ?? song.RemoteUrl ?? song.DisplayTitle;
+            if (!seen.Add(key))
+                continue;
+
+            if (string.IsNullOrWhiteSpace(song.Cover))
+                song.Cover = DefaultSongCover;
+            result.Add(song);
+            if (result.Count >= maxCount)
+                break;
+        }
+
+        return result.ToArray();
+    }
+
     private string BuildDayCaption(DateOnly day, HistorySourceFilter filter)
     {
         if (day == DateOnly.MinValue)

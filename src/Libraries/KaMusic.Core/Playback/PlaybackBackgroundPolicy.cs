@@ -31,7 +31,8 @@ public static class PlaybackBackgroundPolicy
         bool hasFloatingLyricOverlay,
         bool isCurrentLyricWordLevel,
         bool needsTransitionPreload,
-        bool needsTransitionSampling)
+        bool needsTransitionSampling,
+        bool hasBackgroundLineLyricConsumer = false)
     {
         if (!isAppInBackground && isScreenInteractive)
         {
@@ -43,6 +44,7 @@ public static class PlaybackBackgroundPolicy
         }
 
         var floatingLyricVisible = isScreenInteractive && hasFloatingLyricOverlay;
+        var lineLyricConsumerVisible = isScreenInteractive && hasBackgroundLineLyricConsumer;
         var interval = BackgroundIdleInterval;
 
         if (floatingLyricVisible)
@@ -61,6 +63,6 @@ public static class PlaybackBackgroundPolicy
             interval,
             SuppressUiPositionUpdates: true,
             SuppressVisualizer: true,
-            SyncLyrics: floatingLyricVisible);
+            SyncLyrics: floatingLyricVisible || lineLyricConsumerVisible);
     }
 }
