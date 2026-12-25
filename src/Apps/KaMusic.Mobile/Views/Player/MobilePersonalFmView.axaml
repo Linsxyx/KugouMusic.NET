@@ -450,7 +450,7 @@
                       <Button x:Name="FmPlayPauseButton" Classes="primary crate-play"
                               Command="{Binding PlayPersonalFmCommand}" AutomationProperties.Name="播放或暂停私人 FM">
                         <PathIcon Data="{Binding IsFmPlaying, Converter={x:Static player:PlayerIcons.PlayPause}}" Width="17" Height="19"
-                                  Foreground="{DynamicResource VelaAccentForegroundBrush}" />
+                                  Foreground="{DynamicResource VelaBackgroundBrush}" />
                       </Button>
                       <Button x:Name="FmNextButton" Classes="ghost crate-orb"
                               Command="{Binding Player.PlayNextCommand}" AutomationProperties.Name="下一首私人 FM">
@@ -473,7 +473,7 @@
                   </Button>
                   <Button Classes="primary crate-play" Click="OnCenterSleeveClick" AutomationProperties.Name="播放选中曲目">
                     <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="17" Height="19" Margin="2,0,0,0"
-                              Foreground="{DynamicResource VelaAccentForegroundBrush}" />
+                              Foreground="{DynamicResource VelaBackgroundBrush}" />
                   </Button>
                   <Button Classes="ghost crate-orb" Click="OnNextCrateTrack" AutomationProperties.Name="下一首频道歌曲">
                     <PathIcon Data="{x:Static player:PlayerIcons.Next}" Width="17" Height="17" />
@@ -580,7 +580,7 @@
                       <Button Grid.Column="3" Classes="primary player-icon" AutomationProperties.Name="播放当前频道"
                               Command="{Binding PlayActiveTopCardCommand}">
                         <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="16" Height="18" Margin="2,0,0,0"
-                                  Foreground="{DynamicResource VelaAccentForegroundBrush}" />
+                                  Foreground="{DynamicResource VelaBackgroundBrush}" />
                       </Button>
                     </Grid>
                   </Grid>

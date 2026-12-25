@@ -28,6 +28,23 @@
         <GradientStop Color="#F54573" Offset="0.65" />
         <GradientStop Color="#DB356A" Offset="1" />
       </LinearGradientBrush>
+      <ControlTheme x:Key="{x:Type AdornerLayer}" TargetType="AdornerLayer">
+        <Setter Property="DefaultFocusAdorner">
+          <FocusAdornerTemplate>
+            <Border BorderThickness="2"
+                    BorderBrush="{DynamicResource VelaAccentBrush}"
+                    CornerRadius="10"
+                    Margin="-3"
+                    Padding="1"
+                    IsHitTestVisible="False">
+              <Border BorderThickness="1"
+                      BorderBrush="{DynamicResource VelaBackgroundBrush}"
+                      CornerRadius="8"
+                      IsHitTestVisible="False" />
+            </Border>
+          </FocusAdornerTemplate>
+        </Setter>
+      </ControlTheme>
     </ResourceDictionary>
   </Styles.Resources>
   <!-- The front layer slides over a still-visible page during interactive navigation. -->
@@ -77,5 +94,17 @@
   <Style Selector="Button.touch-min">
     <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
     <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+  </Style>
+  <Style Selector="Button.primary PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource VelaBackgroundBrush}" />
+  </Style>
+  <Style Selector="ListBoxItem:focus-visible /template/ Border#PART_Row">
+    <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+  </Style>
+  <Style Selector="v|VelaDialogHost /template/ Grid > Grid">
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
+  </Style>
+  <Style Selector="v|VelaDrawerHost /template/ Grid > Grid">
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
   </Style>
 </Styles>

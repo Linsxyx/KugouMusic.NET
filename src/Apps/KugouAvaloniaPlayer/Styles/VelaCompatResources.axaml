@@ -11,6 +11,25 @@
             <CornerRadius x:Key="KaRadiusCompact">10</CornerRadius>
             <CornerRadius x:Key="KaRadiusCard">16</CornerRadius>
 
+            <!-- Global keyboard focus indicator (:focus-visible only, never shown on pointer click) -->
+            <ControlTheme x:Key="{x:Type AdornerLayer}" TargetType="AdornerLayer">
+                <Setter Property="DefaultFocusAdorner">
+                    <FocusAdornerTemplate>
+                        <Border BorderThickness="2"
+                                BorderBrush="{DynamicResource VelaAccentBrush}"
+                                CornerRadius="10"
+                                Margin="-3"
+                                Padding="1"
+                                IsHitTestVisible="False">
+                            <Border BorderThickness="1"
+                                    BorderBrush="{DynamicResource VelaBackgroundBrush}"
+                                    CornerRadius="8"
+                                    IsHitTestVisible="False" />
+                        </Border>
+                    </FocusAdornerTemplate>
+                </Setter>
+            </ControlTheme>
+
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="KugouIconBrush" Color="#FF0B0B0B" />
@@ -353,5 +372,25 @@
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowResting}" />
         <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+
+    <!-- Crisp accent :focus-visible refinements for list rows and navigation items -->
+    <Style Selector="ListBoxItem:focus-visible /template/ Border#PART_Row">
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+    </Style>
+    <Style Selector="vela|VelaNavItem:focus-visible /template/ Border#PART_RowBorder">
+        <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+        <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+
+    <!-- Focus traps on Vela modal/drawer/palette active overlay layers -->
+    <Style Selector="vela|VelaDialogHost /template/ Grid > Grid">
+        <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
+    </Style>
+    <Style Selector="vela|VelaDrawerHost /template/ Grid > Grid">
+        <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
+    </Style>
+    <Style Selector="vela|VelaCommandPalette /template/ Grid > Grid">
+        <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
     </Style>
 </Styles>

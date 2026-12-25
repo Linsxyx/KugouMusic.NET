@@ -32,7 +32,7 @@
           <Button Classes="primary" MinHeight="44" Padding="12,8" CornerRadius="22" HorizontalAlignment="Stretch"
                   Command="{Binding #Tracks.PlayAllCommand}" IsEnabled="{Binding !!#Rows.ItemCount}" AutomationProperties.Name="播放全部">
             <StackPanel Orientation="Horizontal" Spacing="7">
-              <PathIcon Width="13" Height="14" Foreground="{DynamicResource VelaAccentForegroundBrush}" Data="M1 1L13 8L1 15Z" />
+              <PathIcon Width="13" Height="14" Foreground="{DynamicResource VelaBackgroundBrush}" Data="M1 1L13 8L1 15Z" />
               <TextBlock Text="播放全部" FontWeight="SemiBold" />
             </StackPanel>
           </Button>

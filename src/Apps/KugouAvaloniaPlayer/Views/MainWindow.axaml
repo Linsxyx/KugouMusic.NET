@@ -225,6 +225,17 @@
             <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
+
+        <!-- Prevent Tab navigation from escaping into obscured chrome while NowPlaying or SearchPalette overlay is active -->
+        <Style Selector="Grid#MainGrid.now-playing-open vela|VelaNavigationView#AppNav">
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+        </Style>
+        <Style Selector="Grid#MainGrid.now-playing-open localControls|BottomPlaybackControl">
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+        </Style>
+        <Style Selector="Grid#MainGrid.search-open">
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
+        </Style>
     </localControls:KugouWindow.Styles>
 
     <!-- 缩放挂在不裁剪的 Panel 上：Avalonia 计算有效视口时，会先按变换元素自身的 ClipToBounds
@@ -291,7 +302,9 @@
                 </vela:VelaCommandPalette.ResultsContent>
 
             <vela:VelaDrawerHost x:Name="DrawerHost">
-            <Grid Name="MainGrid">
+            <Grid Name="MainGrid"
+                  Classes.now-playing-open="{Binding NowPlaying.IsOpen}"
+                  Classes.search-open="{Binding Search.IsOpen}">
 
                 <vela:VelaNavigationView x:Name="AppNav"
                                          DisplayMode="Left"

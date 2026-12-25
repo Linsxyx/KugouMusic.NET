@@ -10,11 +10,6 @@
       <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
     </Setter>
   </Style>
-  <Style Selector="Button.primary">
-    <Setter Property="Background" Value="{DynamicResource VelaAccentBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource VelaAccentForegroundBrush}" />
-  </Style>
   <Style Selector="Button.touch">
     <Setter Property="MinHeight" Value="44" />
     <Setter Property="CornerRadius" Value="22" />

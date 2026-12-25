@@ -22,6 +22,7 @@
         <Style Selector="Panel#MiniPlayer.hidden">
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
         </Style>
         <Style Selector="vela|VelaLiquidGlass#LiquidGlassSurface">
             <Setter Property="EnableRefraction" Value="True" />
@@ -42,6 +43,7 @@
         <Style Selector="Button.QueueDependent.empty">
             <Setter Property="Opacity" Value="0" />
             <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="IsTabStop" Value="False" />
         </Style>
     </UserControl.Styles>
 

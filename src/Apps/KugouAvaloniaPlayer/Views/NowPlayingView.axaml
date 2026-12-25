@@ -9,11 +9,14 @@
              x:Class="KugouAvaloniaPlayer.Views.NowPlayingView"
              x:DataType="vm:NowPlayingViewModel"
              Focusable="True"
-             FocusAdorner="{x:Null}">
+             IsTabStop="False"
+             FocusAdorner="{x:Null}"
+             KeyboardNavigation.TabNavigation="Cycle">
 
     <UserControl.Styles>
         <Style Selector="Grid#Root">
             <Setter Property="IsHitTestVisible" Value="False" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
             <Setter Property="Opacity" Value="0" />
             <Setter Property="Transitions">
                 <Transitions>
@@ -23,6 +26,7 @@
         </Style>
         <Style Selector="Grid#Root.open">
             <Setter Property="IsHitTestVisible" Value="True" />
+            <Setter Property="KeyboardNavigation.TabNavigation" Value="Cycle" />
             <Setter Property="Opacity" Value="1" />
         </Style>
         <Style Selector="Grid#NowPlayingForeground">
@@ -53,6 +57,21 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusAdorner">
+                <FocusAdornerTemplate>
+                    <Border BorderThickness="2"
+                            BorderBrush="{DynamicResource VelaAccentBrush}"
+                            CornerRadius="999"
+                            Margin="-3"
+                            Padding="1"
+                            IsHitTestVisible="False">
+                        <Border BorderThickness="1"
+                                BorderBrush="{DynamicResource VelaBackgroundBrush}"
+                                CornerRadius="999"
+                                IsHitTestVisible="False" />
+                    </Border>
+                </FocusAdornerTemplate>
+            </Setter>
             <Setter Property="RenderTransformOrigin" Value="50%,50%" />
             <Setter Property="RenderTransform" Value="scale(1)" />
             <Setter Property="Transitions">
