@@ -68,10 +68,6 @@
         <Setter Property="RenderTransform" Value="scale(1.01)" />
     </Style>
 
-    <Style Selector="Border.SongListItemShell:pressed">
-        <Setter Property="RenderTransform" Value="scale(0.985)" />
-    </Style>
-
     <Style Selector="Button.SongActionButton">
         <Setter Property="Width" Value="30" />
         <Setter Property="Height" Value="30" />

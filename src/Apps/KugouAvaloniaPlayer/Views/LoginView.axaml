@@ -108,7 +108,7 @@
                                             CornerRadius="{StaticResource VelaRadiusPill}"
                                             ClipToBounds="True"
                                             Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Avatar}"
+                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Avatar, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                                Stretch="UniformToFill" />
                                     </Border>
                                     <StackPanel Grid.Column="1"

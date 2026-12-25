@@ -22,8 +22,26 @@ using KugouAvaloniaPlayer.Services.GlobalShortcutService;
 using SimpleAudio;
 using KaMusic.Core.Recommendations;
 using KaMusic.Core.History;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer.ViewModels;
+
+public sealed partial class DesktopAccentOption : ObservableObject
+{
+    public DesktopAccentOption(VelaAccent accent, string name)
+    {
+        Accent = accent;
+        Name = name;
+        Swatch = new SolidColorBrush(VelaAccentPalettes.Get(accent, isDark: false).Accent);
+    }
+
+    public VelaAccent Accent { get; }
+    public string Name { get; }
+    public IBrush Swatch { get; }
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+}
 
 public partial class SettingViewModel : PageViewModelBase
 {
@@ -115,6 +133,9 @@ public partial class SettingViewModel : PageViewModelBase
 
     [ObservableProperty]
     public partial int BottomPlaybackBarMaterialIndex { get; set; }
+
+    [ObservableProperty]
+    public partial DesktopAccentOption SelectedAppAccent { get; set; } = null!;
 
     [ObservableProperty] public partial Color DesktopLyricColor { get; set; } = Colors.White;
     [ObservableProperty] public partial string DesktopSelectedLyricColorMode { get; set; } = LyricColorModeDefault;
@@ -304,6 +325,8 @@ public partial class SettingViewModel : PageViewModelBase
             AutoCheckUpdate = SettingsManager.Settings.AutoCheckUpdate;
             SelectedAppFontFamily = AppFontService.FormatGlobalFontSelection(LyricFontFamilyOptions);
             SelectedUiScaleOption = UiScale.FindOption(SettingsManager.Settings.UiScale);
+            SelectedAppAccent = FindAppAccentOption(App.ResolveSavedAccent());
+            SyncAppAccentSelection();
 #if KUGOU_LINUX
             LinuxUseFullWindowDecorations = SettingsManager.Settings.LinuxUseFullWindowDecorations;
 #endif
@@ -419,6 +442,15 @@ public partial class SettingViewModel : PageViewModelBase
     public string[] AppFontFamilyOptions { get; }
 
     public UiScaleOption[] UiScaleOptions => UiScale.Options;
+    public DesktopAccentOption[] AppAccentOptions { get; } =
+    [
+        new(VelaAccent.Violet, "紫罗兰"),
+        new(VelaAccent.Blue, "海蓝"),
+        new(VelaAccent.Green, "薄荷绿"),
+        new(VelaAccent.Amber, "琥珀"),
+        new(VelaAccent.Orange, "橙色"),
+        new(VelaAccent.Coral, "珊瑚红")
+    ];
     public AudioChannelModeOption[] AudioChannelModeOptions => AudioChannelModeOption.Options;
     public GlobalShortcutItemViewModel[] ShortcutItems { get; }
     public ObservableCollection<ReleaseNoteItemViewModel> RecentReleaseNotes { get; } = [];
@@ -469,6 +501,44 @@ public partial class SettingViewModel : PageViewModelBase
             SettingsManager.Save();
             OnPropertyChanged();
         }
+    }
+
+    [RelayCommand]
+    private void SelectAppAccent(DesktopAccentOption? option)
+    {
+        if (option is not null)
+            SelectedAppAccent = option;
+    }
+
+    partial void OnSelectedAppAccentChanged(DesktopAccentOption value)
+    {
+        if (value is null)
+            return;
+
+        SyncAppAccentSelection();
+        if (_isApplyingSettingsSnapshot)
+            return;
+
+        SettingsManager.Settings.AppAccent = value.Accent.ToString();
+        SettingsManager.Save();
+        App.ApplyAccent(value.Accent);
+    }
+
+    private DesktopAccentOption FindAppAccentOption(VelaAccent accent)
+    {
+        foreach (var option in AppAccentOptions)
+        {
+            if (option.Accent == accent)
+                return option;
+        }
+
+        return AppAccentOptions[1]; // Default Blue
+    }
+
+    private void SyncAppAccentSelection()
+    {
+        foreach (var option in AppAccentOptions)
+            option.IsSelected = ReferenceEquals(option, SelectedAppAccent);
     }
 
 #if KUGOU_LINUX
@@ -1278,6 +1348,8 @@ public partial class SettingViewModel : PageViewModelBase
             AutoCheckUpdate = SettingsManager.Settings.AutoCheckUpdate;
             SelectedAppFontFamily = AppFontService.FormatGlobalFontSelection(LyricFontFamilyOptions);
             SelectedUiScaleOption = UiScale.FindOption(SettingsManager.Settings.UiScale);
+            SelectedAppAccent = FindAppAccentOption(App.ResolveSavedAccent());
+            SyncAppAccentSelection();
             UseCustomBackgroundImage = SettingsManager.Settings.UseCustomBackgroundImage;
             CustomBackgroundImagePath = SettingsManager.Settings.CustomBackgroundImagePath;
             CustomBackgroundImageOpacity = Math.Clamp(SettingsManager.Settings.CustomBackgroundImageOpacity, 0.1, 1.0);
@@ -1360,6 +1432,7 @@ public partial class SettingViewModel : PageViewModelBase
         _mainWindowService.ApplyLinuxWindowDecorations(LinuxUseFullWindowDecorations);
 #endif
         _mainWindowService.ApplyUiScale();
+        App.ApplyAccent(SelectedAppAccent.Accent);
         NotifyUiPreferencesChanged();
         OnPropertyChanged(nameof(IsDarkMode));
     }

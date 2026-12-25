@@ -49,12 +49,12 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                         <ComboBox.SelectionBoxItemTemplate>
-                            <DataTemplate>
+                            <DataTemplate x:DataType="simpleAudio:AudioOutputDevice">
                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                             </DataTemplate>
                         </ComboBox.SelectionBoxItemTemplate>
                     </ComboBox>
-                    <Button Classes="Basic" Cursor="Hand" Command="{Binding RefreshOutputDevicesCommand}" ToolTip.Tip="刷新输出设备列表">
+                    <Button Classes="Basic" Cursor="Hand" Command="{Binding RefreshOutputDevicesCommand}" ToolTip.Tip="刷新输出设备列表" AutomationProperties.Name="刷新输出设备列表">
                         <PathIcon Data="{x:Static kc:KugouIcons.Refresh}" Width="16" Height="16" />
                     </Button>
                 </StackPanel>
@@ -89,7 +89,7 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                     <ComboBox.SelectionBoxItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate x:DataType="x:String">
                             <TextBlock Text="{Binding ., Converter={StaticResource PlaybackQualityDisplayConverter}}" TextWrapping="Wrap" />
                         </DataTemplate>
                     </ComboBox.SelectionBoxItemTemplate>

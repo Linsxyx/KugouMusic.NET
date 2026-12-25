@@ -53,7 +53,7 @@
                             <Image Width="48"
                                    Height="48"
                                    Stretch="UniformToFill"
-                                   asyncImageLoader:ImageLoader.Source="{Binding Cover}" />
+                                   asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}" />
                         </Border>
 
                         <StackPanel Grid.Column="1"

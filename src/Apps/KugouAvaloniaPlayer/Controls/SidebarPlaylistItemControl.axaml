@@ -41,7 +41,7 @@
                         ClipToBounds="True"
                         VerticalAlignment="Center"
                         Background="{DynamicResource VelaSurfaceMutedBrush}">
-                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                            behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                            Stretch="UniformToFill" />
                 </Border>

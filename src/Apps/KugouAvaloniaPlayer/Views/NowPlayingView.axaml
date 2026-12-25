@@ -85,11 +85,42 @@
         <Style Selector="Button.NowPlayingWinBtn /template/ Border#PART_StateLayer">
             <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="Button.NowPlayingWinBtn:pointerover">
+        <Style Selector="Button.NowPlayingWinBtn:pointerover,
+                         Button.NowPlayingWinBtn.snap-hover">
             <Setter Property="Background" Value="#24FFFFFF" />
         </Style>
         <Style Selector="Button.NowPlayingWinBtn.Close:pointerover">
             <Setter Property="Background" Value="{DynamicResource VelaDangerBrush}" />
+        </Style>
+
+        <!-- High-contrast charcoal ink pills when Koma theme uses PaperWhite ("纸白版画") mode -->
+        <Style Selector="Grid#NowPlayingForeground.paper-light vela|VelaGlassCard.NowPlayingChromeGlass">
+            <Setter Property="TintLevel" Value="HighContrast" />
+            <Setter Property="CardShadow" Value="0 6 20 0 #30000000" />
+        </Style>
+        <Style Selector="Grid#NowPlayingForeground.paper-light vela|VelaGlassCard.NowPlayingChromeGlass /template/ Border#PART_BlurBackdrop">
+            <Setter Property="Background" Value="#DC14171F" />
+        </Style>
+        <Style Selector="controls|NowPlayingThemePicker.paper-light vela|VelaGlassMenu">
+            <Setter Property="TintLevel" Value="HighContrast" />
+        </Style>
+        <Style Selector="controls|NowPlayingThemePicker.paper-light vela|VelaGlassMenu /template/ Border#PART_BlurBackdrop">
+            <Setter Property="Background" Value="#DC14171F" />
+        </Style>
+
+        <!-- Keep NowPlaying theme Flyouts transparent so their inner VelaGlassCard does not get a double box -->
+        <Style Selector="FlyoutPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="ClipToBounds" Value="False" />
+        </Style>
+        <Style Selector="FlyoutPresenter /template/ Border">
+            <Setter Property="BoxShadow" Value="0 0 0 0 Transparent" />
         </Style>
 
         <Style Selector="Border#TitleBarDragRegion">
@@ -240,11 +271,6 @@
                    IsVisible="{Binding IsExternalLatentBackdropActive}" />
         </controls:NativeResolutionHost>
         <Grid x:Name="ThemeContentHost" />
-        <TextBlock Text="{Binding #FoliaBackground.LastError}"
-                   Foreground="#FFFFD4C4" Background="#E0201010"
-                   MaxWidth="720" TextWrapping="Wrap" Margin="24,80,24,24"
-                   HorizontalAlignment="Center" VerticalAlignment="Top"
-                   IsVisible="{Binding IsExternalLatentBackdropActive}" IsHitTestVisible="False" />
 
         <Border x:Name="TitleBarDragRegion"
                 Classes.immersive="{Binding IsImmersiveModeEnabled}"
@@ -263,13 +289,16 @@
                           ColumnDefinitions="Auto,*"
                           Margin="0,10,0,0">
                         <!-- 38x38 GPU 毛玻璃收起按钮，与右侧 VelaGlassMenu 主题选择器同高对齐 -->
-                        <Button Command="{Binding CloseCommand}"
+                        <Button x:Name="CloseNowPlayingButton"
+                                Command="{Binding CloseCommand}"
                                 Classes="NowPlayingHudCircle"
                                 ToolTip.Tip="收起播放页"
+                                AutomationProperties.Name="收起播放页"
                                 HorizontalAlignment="Left"
                                 VerticalAlignment="Top"
                                 chrome:WindowDecorationProperties.ElementRole="User">
-                            <vela:VelaGlassCard Width="38"
+                            <vela:VelaGlassCard Classes="NowPlayingChromeGlass"
+                                                Width="38"
                                                 Height="38"
                                                 CornerRadius="19"
                                                 Padding="0"
@@ -287,6 +316,7 @@
 
                         <!-- 右上角毛玻璃窗口控制胶囊 -->
                         <vela:VelaGlassCard Grid.Column="1"
+                                            Classes="NowPlayingChromeGlass"
                                             CornerRadius="18"
                                             Height="36"
                                             Padding="0"
@@ -304,17 +334,22 @@
                                             Spacing="2"
                                             VerticalAlignment="Center"
                                             chrome:WindowDecorationProperties.ElementRole="User">
-                                    <Button Classes="NowPlayingWinBtn"
+                                    <Button x:Name="NowPlayingFullScreenButton"
+                                            Classes="NowPlayingWinBtn"
                                             ToolTip.Tip="全屏"
+                                            AutomationProperties.Name="切换全屏"
                                             Command="{Binding RequestWindowToggleFullScreenCommand}"
                                             chrome:WindowDecorationProperties.ElementRole="User">
-                                        <PathIcon Data="{x:Static kc:KugouIcons.WindowFullScreen}"
+                                        <PathIcon x:Name="NowPlayingFullScreenIcon"
+                                                  Data="{x:Static kc:KugouIcons.WindowFullScreen}"
                                                   Foreground="White"
                                                   Width="12"
                                                   Height="12" />
                                     </Button>
-                                    <Button Classes="NowPlayingWinBtn"
+                                    <Button x:Name="NowPlayingMinimizeButton"
+                                            Classes="NowPlayingWinBtn"
                                             ToolTip.Tip="最小化"
+                                            AutomationProperties.Name="最小化窗口"
                                             Command="{Binding RequestWindowMinimizeCommand}"
                                             chrome:WindowDecorationProperties.ElementRole="User">
                                         <PathIcon Data="{x:Static kc:KugouIcons.WindowMinimize}"
@@ -322,17 +357,22 @@
                                                   Width="12"
                                                   Height="12" />
                                     </Button>
-                                    <Button Classes="NowPlayingWinBtn"
+                                    <Button x:Name="NowPlayingMaximizeButton"
+                                            Classes="NowPlayingWinBtn"
                                             ToolTip.Tip="最大化"
+                                            AutomationProperties.Name="最大化窗口"
                                             Command="{Binding RequestWindowToggleMaximizeCommand}"
                                             chrome:WindowDecorationProperties.ElementRole="User">
-                                        <PathIcon Data="{x:Static kc:KugouIcons.WindowMaximize}"
+                                        <PathIcon x:Name="NowPlayingMaximizeIcon"
+                                                  Data="{x:Static kc:KugouIcons.WindowMaximize}"
                                                   Foreground="White"
                                                   Width="12"
                                                   Height="12" />
                                     </Button>
-                                    <Button Classes="NowPlayingWinBtn Close"
+                                    <Button x:Name="NowPlayingCloseWindowButton"
+                                            Classes="NowPlayingWinBtn Close"
                                             ToolTip.Tip="关闭"
+                                            AutomationProperties.Name="关闭窗口"
                                             Command="{Binding RequestWindowCloseCommand}"
                                             chrome:WindowDecorationProperties.ElementRole="User">
                                         <PathIcon Data="{x:Static kc:KugouIcons.WindowClose}"

@@ -25,6 +25,10 @@
             ShowAddLoadedSongsToQueueButton="True"
             ShowBackButton="False"
             LoadingText="正在读取云盘歌曲..."
-            LoadingMoreText="正在加载更多云盘歌曲..." />
+            LoadingMoreText="正在加载更多云盘歌曲..."
+            EmptyTitle="云盘暂无歌曲"
+            EmptyDescription="登录后可在此查看和播放你上传到音乐云盘的曲目。"
+            RetryCommand="{Binding LoadCloudCommand}"
+            RetryButtonText="刷新云盘" />
     </Grid>
 </UserControl>

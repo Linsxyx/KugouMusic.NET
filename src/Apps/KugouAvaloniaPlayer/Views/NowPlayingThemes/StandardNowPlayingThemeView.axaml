@@ -441,8 +441,7 @@
                                     PointerWheelChanged="VolumeButton_OnPointerWheelChanged">
                                 <Button.Flyout>
                                     <Flyout Placement="TopEdgeAlignedRight"
-                                            VerticalOffset="-8"
-                                            FlyoutPresenterTheme="{StaticResource TransparentFlyoutPresenterTheme}">
+                                            VerticalOffset="-8">
                                         <ThemeVariantScope RequestedThemeVariant="Dark">
                                             <vela:VelaGlassCard Width="236"
                                                                 CornerRadius="18"

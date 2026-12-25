@@ -13,9 +13,7 @@
     </Application.DataTemplates>
 
     <Application.Styles>
-        <!-- EQ band editors still use Fluent's NumericUpDown and ButtonSpinner templates. -->
-        <FluentTheme />
-        <vela:VelaTheme Accent="Blue" />
+        <vela:VelaTheme SurfaceProfile="Ambient" Accent="Blue" />
         <velaGlass:VelaGlassTheme />
         <StyleInclude Source="avares://KugouAvaloniaPlayer/Styles/VelaCompatResources.axaml" />
         <Style Selector=":is(TemplatedControl)">
@@ -36,7 +34,6 @@
 
     <Application.Resources>
         <FontFamily x:Key="AppDefaultFontFamily">$Default</FontFamily>
-        <FontFamily x:Key="ContentControlThemeFontFamily">$Default</FontFamily>
         <converters:SecondsToMinutesSecondsConverter x:Key="SecondsToTimeConverter" />
         <converters:CountdownTextConverter x:Key="CountdownTextConverter" />
         <converters:CountdownEnabledConverter x:Key="CountdownEnabledConverter" />
@@ -48,6 +45,7 @@
         <converters:NowPlayingBackgroundSourceConverter x:Key="NowPlayingBackgroundSourceConverter" />
         <converters:WordLiftTransformConverter x:Key="WordLiftTransformConverter" />
         <converters:RemoteImageSourceConverter x:Key="RemoteImageSourceConverter" />
+        <converters:CoverThumbnailConverter x:Key="CoverThumbnailConverter" />
         <x:Boolean x:Key="KugouHeroBackgroundImageVisible">True</x:Boolean>
         <SolidColorBrush x:Key="KugouCustomBackgroundBrush" Color="Transparent" />
     </Application.Resources>

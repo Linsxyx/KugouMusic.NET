@@ -3,6 +3,26 @@
              xmlns:vela="using:Vela.Avalonia.Controls"
              x:Class="KugouAvaloniaPlayer.Controls.HoldToClearButton"
              Focusable="True" Cursor="Hand" HorizontalAlignment="Left" VerticalAlignment="Center">
+    <UserControl.Styles>
+        <Style Selector="UserControl.compact Border#Shell">
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="CornerRadius" Value="9" />
+        </Style>
+        <Style Selector="UserControl.compact StackPanel">
+            <Setter Property="Margin" Value="10,0" />
+            <Setter Property="Spacing" Value="6" />
+        </Style>
+        <Style Selector="UserControl.compact PathIcon">
+            <Setter Property="Width" Value="13" />
+            <Setter Property="Height" Value="13" />
+        </Style>
+        <Style Selector="UserControl.compact TextBlock">
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="UserControl:disabled Border#Shell">
+            <Setter Property="Opacity" Value="0.45" />
+        </Style>
+    </UserControl.Styles>
     <Border x:Name="Shell" MinHeight="40" CornerRadius="12" ClipToBounds="True"
             Background="{DynamicResource VelaDangerSubtleBrush}"
             BorderBrush="{DynamicResource VelaDangerMutedBrush}" BorderThickness="1">

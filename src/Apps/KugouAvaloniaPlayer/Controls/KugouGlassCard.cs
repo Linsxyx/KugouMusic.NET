@@ -10,16 +10,13 @@ namespace KugouAvaloniaPlayer.Controls;
 
 /// <summary>
 /// VelaGlassCard-backed glass card with SukiUI GlassCard interaction/compatibility properties
-/// (IsInteractive, IsOpaque, IsAnimated, Command, CommandParameter).
+/// (IsInteractive, IsOpaque, Command, CommandParameter).
 /// Defaults to lightweight translucent glass without per-card heavy 80px backdrop blur.
 /// </summary>
 public class KugouGlassCard : VelaGlassCard
 {
     public static readonly StyledProperty<bool> IsInteractiveProperty =
         AvaloniaProperty.Register<KugouGlassCard, bool>(nameof(IsInteractive));
-
-    public static readonly StyledProperty<bool> IsAnimatedProperty =
-        AvaloniaProperty.Register<KugouGlassCard, bool>(nameof(IsAnimated));
 
     public static readonly StyledProperty<bool> IsOpaqueProperty =
         AvaloniaProperty.Register<KugouGlassCard, bool>(nameof(IsOpaque));
@@ -52,12 +49,6 @@ public class KugouGlassCard : VelaGlassCard
     {
         get => GetValue(IsInteractiveProperty);
         set => SetValue(IsInteractiveProperty, value);
-    }
-
-    public bool IsAnimated
-    {
-        get => GetValue(IsAnimatedProperty);
-        set => SetValue(IsAnimatedProperty, value);
     }
 
     public bool IsOpaque

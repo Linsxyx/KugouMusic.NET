@@ -96,21 +96,8 @@
             <Setter Property="FontWeight" Value="SemiBold" />
         </Style>
 
-        <Style Selector="Button.QueueClearButton">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusSm}" />
-            <Setter Property="Padding" Value="8,5" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
-        </Style>
-        <Style Selector="Button.QueueAction /template/ Border#PART_StateLayer,
-                         Button.QueueClearButton /template/ Border#PART_StateLayer">
+        <Style Selector="Button.QueueAction /template/ Border#PART_StateLayer">
             <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="Button.QueueClearButton:pointerover">
-            <Setter Property="Background" Value="{DynamicResource VelaDangerSubtleBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource VelaDangerBrush}" />
         </Style>
     </UserControl.Styles>
 
@@ -132,22 +119,15 @@
                                 VerticalAlignment="Center" />
             </StackPanel>
 
-            <Button Grid.Column="1"
-                    Classes="QueueClearButton"
-                    Command="{Binding Player.ClearQueueCommand}"
-                    ToolTip.Tip="清空播放队列"
-                    VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                    <PathIcon Data="{x:Static kc:KugouIcons.Trash}"
-                              Width="13"
-                              Height="13"
-                              Foreground="{Binding $parent[Button].Foreground}"
-                              VerticalAlignment="Center" />
-                    <TextBlock Text="清空"
-                               FontSize="12"
-                               VerticalAlignment="Center" />
-                </StackPanel>
-            </Button>
+            <kc:HoldToClearButton Grid.Column="1"
+                                  x:Name="ClearQueueHoldButton"
+                                  Classes="compact"
+                                  Label="长按清空"
+                                  IsEnabled="{Binding Player.HasDisplayPlaybackQueue}"
+                                  ToolTip.Tip="长按清空播放队列（支持撤回）"
+                                  AutomationProperties.Name="长按清空播放队列"
+                                  Confirmed="ClearQueueHoldButton_OnConfirmed"
+                                  VerticalAlignment="Center" />
         </Grid>
 
         <!-- 虚拟化队列列表 + 拖拽重排浮层 -->
@@ -227,6 +207,7 @@
                                             Margin="8,0,0,0">
                                     <Button Classes="QueueAction"
                                             ToolTip.Tip="播放"
+                                            AutomationProperties.Name="播放此曲"
                                             Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).Player.PlaySongCommand}"
                                             CommandParameter="{Binding .}">
                                         <PathIcon Data="{x:Static kc:KugouIcons.Play}"
@@ -236,6 +217,7 @@
                                     </Button>
                                     <Button Classes="QueueAction Danger"
                                             ToolTip.Tip="移除"
+                                            AutomationProperties.Name="从队列移除"
                                             Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).Player.RemoveFromQueueCommand}"
                                             CommandParameter="{Binding .}">
                                         <PathIcon Data="{x:Static kc:KugouIcons.WindowClose}"

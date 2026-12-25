@@ -205,7 +205,7 @@
                                                     BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
                                                     BorderThickness="1"
                                                     Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                                        behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                                                        Stretch="UniformToFill" />
                                             </Border>
@@ -280,7 +280,7 @@
                                                                 BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
                                                                 BorderThickness="1"
                                                                 Background="{DynamicResource VelaSurfaceBrush}">
-                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding PlaylistCover}"
+                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding PlaylistCover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                                                    Stretch="UniformToFill" />
                                                         </Border>
 

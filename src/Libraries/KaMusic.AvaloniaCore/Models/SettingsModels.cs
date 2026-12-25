@@ -209,9 +209,11 @@ public class AppSettings
     public const string ThemeDefault = "Default";
     public const string ThemeDark = "Dark";
     public const string ThemeLight = "Light";
+    public const string DefaultAppAccent = "Blue";
 
     public CloseBehavior CloseBehavior { get; set; } = CloseBehavior.MinimizeToTray;
     public string AppTheme { get; set; } = ThemeDefault;
+    public string AppAccent { get; set; } = DefaultAppAccent;
     public string GlobalFontFamily { get; set; } = string.Empty;
     /// <summary>主界面缩放，0 表示按屏幕自动。</summary>
     public double UiScale { get; set; }

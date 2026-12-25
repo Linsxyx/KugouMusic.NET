@@ -3,19 +3,25 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using ZLinq;
+using AsyncImageLoader;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.VisualTree;
+using AvaloniaLyrics;
+using AvaloniaSilkEffects;
+using KaMusic.Core.Playback;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using KugouAvaloniaPlayer.Controls;
 using Vela.Avalonia.Controls;
+using Vela.Avalonia.Motion;
 using Size = Avalonia.Size;
 
 namespace KugouAvaloniaPlayer.Views;
@@ -25,6 +31,9 @@ public partial class MainWindow : KugouWindow
     private PixelPoint? _lastNormalPosition;
     private Size? _lastNormalSize;
     private bool _isDialogOpen;
+    private bool _hasOpened;
+    private bool _isClosed;
+    private bool _isBackgroundSuspended;
     private readonly double _baseMinWidth;
     private readonly double _baseMinHeight;
     private double _appliedUiScale = 1;
@@ -77,7 +86,7 @@ public partial class MainWindow : KugouWindow
             if (!_isDialogOpen &&
                 !SearchPalette.IsPaletteOpen &&
                 vm.NowPlaying.IsOpen &&
-                !IsTextInputFocused() &&
+                !IsInteractiveInputFocused(FocusManager?.GetFocusedElement(), e.Key) &&
                 vm.NowPlaying.ToggleImmersiveModeCommand.CanExecute(null))
             {
                 vm.NowPlaying.ToggleImmersiveModeCommand.Execute(null);
@@ -88,7 +97,16 @@ public partial class MainWindow : KugouWindow
         }
 
         if (e.Key != Key.Escape)
+        {
+            if (!_isDialogOpen &&
+                !SearchPalette.IsPaletteOpen &&
+                !IsInteractiveInputFocused(FocusManager?.GetFocusedElement(), e.Key))
+            {
+                e.Handled = TryHandlePlaybackShortcut(vm, e.Key);
+            }
+
             return;
+        }
 
         if (_isDialogOpen)
         {
@@ -141,9 +159,110 @@ public partial class MainWindow : KugouWindow
         }
     }
 
-    private bool IsTextInputFocused()
+    private const double ShortcutSeekStepSeconds = 5.0;
+    private const float ShortcutVolumeStep = 0.05f;
+
+    private static bool TryHandlePlaybackShortcut(MainWindowViewModel vm, Key key)
     {
-        return FocusManager?.GetFocusedElement() is TextBox;
+        switch (key)
+        {
+            case Key.Space:
+                if (vm.Player.TogglePlayPauseCommand.CanExecute(null))
+                {
+                    vm.Player.TogglePlayPauseCommand.Execute(null);
+                    return true;
+                }
+                return false;
+
+            case Key.Left:
+            case Key.Right:
+                if (!vm.Player.HasDisplayPlaybackQueue && vm.Player.CurrentPlayingSong is null)
+                    return false;
+                if (vm.Player.TotalDurationSeconds <= 0)
+                    return false;
+
+                var delta = key == Key.Right ? ShortcutSeekStepSeconds : -ShortcutSeekStepSeconds;
+                var target = Math.Clamp(vm.Player.CurrentPositionSeconds + delta, 0, vm.Player.TotalDurationSeconds);
+                vm.Player.SeekToLyricLineCommand.Execute(TimeSpan.FromSeconds(target));
+                return true;
+
+            case Key.Up:
+                vm.Player.MusicVolume = Math.Clamp(vm.Player.MusicVolume + ShortcutVolumeStep, 0f, 1f);
+                return true;
+
+            case Key.Down:
+                vm.Player.MusicVolume = Math.Clamp(vm.Player.MusicVolume - ShortcutVolumeStep, 0f, 1f);
+                return true;
+
+            case Key.M:
+                vm.Player.ToggleMute();
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    internal static bool IsInteractiveInputFocused(IInputElement? focused, Key key)
+    {
+        if (focused is null)
+            return false;
+
+        if (IsDirectInteractiveControl(focused, key))
+            return true;
+
+        if (focused is Visual visual)
+        {
+            for (var current = visual.GetVisualParent(); current is not null && current is not Window; current = current.GetVisualParent())
+            {
+                if (IsDirectInteractiveControl(current, key))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsDirectInteractiveControl(object control, Key key)
+    {
+        if (control is TextBox
+            or VelaScrubInput
+            or ComboBox
+            or VelaComboBox
+            or ComboBoxItem
+            or VelaColorPicker
+            or Slider
+            or VelaElasticSlider
+            or RangeBase
+            or VelaSegmentedControl
+            or VelaSegmentedItem
+            or ToggleSwitch
+            or CheckBox
+            or RadioButton
+            or HoldToClearButton
+            or MenuBase
+            or MenuItem
+            or DatePicker
+            or TimePicker
+            or AutoCompleteBox
+            or NumericUpDown)
+        {
+            return true;
+        }
+
+        if (control is Control styledControl && styledControl.Classes.Contains("Keycap"))
+            return true;
+
+        if (key == Key.Space && control is Button)
+            return true;
+
+        if (key is Key.Left or Key.Right or Key.Up or Key.Down &&
+            control is ListBoxItem or ListBox or ScrollBar or TreeViewItem or TabItem)
+        {
+            return true;
+        }
+
+        return false;
     }
 
     private void ApplyLinuxSystemWindowDecorationsFallback()
@@ -222,6 +341,9 @@ public partial class MainWindow : KugouWindow
 
     protected override void OnClosed(EventArgs e)
     {
+        _isClosed = true;
+        ApplyBackgroundSuspensionState(shouldSuspend: false, DataContext as MainWindowViewModel);
+
         if (DataContext is MainWindowViewModel vm)
             UnsubscribeDialogEvents(vm);
 
@@ -245,6 +367,9 @@ public partial class MainWindow : KugouWindow
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
+        _hasOpened = true;
+        CaptureNormalBounds();
+        UpdateBackgroundSuspensionState();
         ApplyUiScale();
 #if KUGOU_WINDOWS
         InitializeTaskbarThumbnailToolbar();
@@ -277,6 +402,44 @@ public partial class MainWindow : KugouWindow
 
         if (change.Property == BoundsProperty || change.Property == WindowStateProperty)
             CaptureNormalBounds();
+
+        if (change.Property == WindowStateProperty ||
+            change.Property == IsVisibleProperty ||
+            change.Property == DataContextProperty)
+        {
+            UpdateBackgroundSuspensionState();
+        }
+    }
+
+    private void UpdateBackgroundSuspensionState()
+    {
+        if (_isClosed)
+            return;
+
+        var shouldSuspend = !IsVisible || WindowState == WindowState.Minimized;
+        ApplyBackgroundSuspensionState(shouldSuspend, DataContext as MainWindowViewModel);
+    }
+
+    private void ApplyBackgroundSuspensionState(bool shouldSuspend, MainWindowViewModel? vm)
+    {
+        var enteredBackground = shouldSuspend && !_isBackgroundSuspended;
+        _isBackgroundSuspended = shouldSuspend;
+
+        VelaAppLifecycle.SetBackgroundSuspended(shouldSuspend);
+        SilkEffectControl.SetApplicationBackgrounded(shouldSuspend);
+
+        var hasFloatingLyrics = vm?.IsDesktopLyricEnabled == true;
+        var hasTaskbarLyrics = SettingsManager.Settings.EnableTaskbarLyrics;
+        LyricRenderingState.SetBackgroundSuspended(shouldSuspend && !hasFloatingLyrics);
+
+        vm?.Player.SetBackgroundExecutionState(
+            isInBackground: shouldSuspend,
+            isScreenInteractive: true,
+            hasActiveFloatingLyrics: hasFloatingLyrics,
+            hasBackgroundLineLyricConsumer: hasTaskbarLyrics);
+
+        if (enteredBackground && ImageLoader.AsyncImageLoader is BoundedDiskCachedWebImageLoader imageLoader)
+            imageLoader.TrimMemory(MemoryTrimSeverity.UiHidden);
     }
 
     private VelaContextMenu? _newPlaylistMenu;
@@ -366,6 +529,10 @@ public partial class MainWindow : KugouWindow
             sender is MainWindowViewModel vm)
         {
             SyncSelectedNavItem(vm.SelectedMenuPage);
+        }
+        else if (e.PropertyName == nameof(MainWindowViewModel.IsDesktopLyricEnabled))
+        {
+            UpdateBackgroundSuspensionState();
         }
     }
 
@@ -475,28 +642,45 @@ public partial class MainWindow : KugouWindow
 
     private void CaptureNormalBounds()
     {
+        if (!_hasOpened || _isClosed || !IsVisible || WindowState != WindowState.Normal)
+            return;
+
         var position = Position;
         var size = ClientSize;
-        if (WindowState != WindowState.Normal
-            || position is { X: 0, Y: 0 }
-            || !IsValidSize(size.Width, size.Height))
+        if (!IsValidSize(size.Width, size.Height))
+            return;
+
+        if (Screens.All.Count > 0 && !IsVisibleOnAnyScreen(position))
             return;
 
         _lastNormalPosition = position;
         _lastNormalSize = size;
     }
 
-    private void StoreBounds(MainWindowStateSettings settings, PixelPoint position, Size size)
+    internal static bool TryStoreBounds(
+        MainWindowStateSettings settings,
+        PixelPoint position,
+        Size size,
+        double minWidth,
+        double minHeight)
     {
-        // Ignore transient origin coordinates and invalid layout sizes, preserving the saved bounds.
-        if (position is { X: 0, Y: 0 } || !IsValidSize(size.Width, size.Height))
-            return;
+        if (!IsValidSize(size.Width, size.Height))
+            return false;
 
-        settings.Width = Math.Max(size.Width, MinWidth);
-        settings.Height = Math.Max(size.Height, MinHeight);
+        settings.Width = Math.Max(size.Width, minWidth);
+        settings.Height = Math.Max(size.Height, minHeight);
         settings.X = position.X;
         settings.Y = position.Y;
         settings.HasValue = true;
+        return true;
+    }
+
+    private void StoreBounds(MainWindowStateSettings settings, PixelPoint position, Size size)
+    {
+        if (!_hasOpened)
+            return;
+
+        TryStoreBounds(settings, position, size, MinWidth, MinHeight);
     }
 
     private static bool IsValidSize(double width, double height)

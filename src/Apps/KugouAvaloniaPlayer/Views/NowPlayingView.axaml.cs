@@ -3,14 +3,20 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using AvaloniaSilkEffects;
+using KugouAvaloniaPlayer.Controls;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using KugouAvaloniaPlayer.Views.NowPlayingThemes;
+using Serilog;
+using Vela.Avalonia.Controls;
 
 namespace KugouAvaloniaPlayer.Views;
 
@@ -28,6 +34,10 @@ public partial class NowPlayingView : UserControl
     private NowPlayingThemePreset? _loadedThemePreset;
     private Size _lastSharedBackgroundSize;
     private Point _lastSharedBackgroundOffset;
+    private Window? _hostWindow;
+    private IDisposable? _snapLayoutAttachment;
+    private string? _lastLoggedFoliaError;
+    private bool _isAttached;
 
     private const double Epsilon = 1e-6; 
 
@@ -38,14 +48,21 @@ public partial class NowPlayingView : UserControl
         InitializePerformanceDiagnostics();
         DataContextChanged += OnDataContextChanged;
         BackgroundSourceImage.PropertyChanged += OnBackgroundSourceImagePropertyChanged;
+        FoliaBackground.PropertyChanged += OnFoliaBackgroundPropertyChanged;
+        FoliaBackground.InitializationFailed += OnFoliaBackgroundInitializationFailed;
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _isAttached = true;
         _cachedMainGrid = FindMainGridAncestor();
+        AttachHostWindow();
+        ThemeSettingsStore.OptionChanged += OnThemeOptionChanged;
         HookViewModel();
         SynchronizeThemeContent(immediate: true);
+        UpdateKomaChromeContrast();
+        UpdateVisualizerConsumerState();
         LayoutUpdated += OnLayoutUpdated;
         UpdateSharedBackgroundFrame();
         _performanceTimer?.Start();
@@ -53,10 +70,14 @@ public partial class NowPlayingView : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _isAttached = false;
         _performanceTimer?.Stop();
+        ThemeSettingsStore.OptionChanged -= OnThemeOptionChanged;
+        DetachHostWindow();
         CancelPendingThemeUnload();
         CancelPendingBackgroundBlur();
         ClearCachedBackground();
+        SetVisualizerInactiveFor(_nowPlayingViewModel);
         UnhookViewModel();
         ClearThemeContent();
         LayoutUpdated -= OnLayoutUpdated;
@@ -128,10 +149,13 @@ public partial class NowPlayingView : UserControl
     private void OnDataContextChanged(object? sender, EventArgs e)
     {
         CancelPendingThemeUnload();
+        SetVisualizerInactiveFor(_nowPlayingViewModel);
         UnhookViewModel();
         ClearThemeContent();
         HookViewModel();
         SynchronizeThemeContent();
+        UpdateKomaChromeContrast();
+        UpdateVisualizerConsumerState();
     }
 
     private void HookViewModel()
@@ -169,6 +193,8 @@ public partial class NowPlayingView : UserControl
             }
 
             SynchronizeThemeContent();
+            UpdateKomaChromeContrast();
+            UpdateVisualizerConsumerState();
             return;
         }
 
@@ -179,9 +205,137 @@ public partial class NowPlayingView : UserControl
             return;
         }
 
-        if (e.PropertyName == nameof(NowPlayingViewModel.SelectedThemePreset) &&
-            _nowPlayingViewModel?.IsOpen == true)
-            LoadThemeContent();
+        if (e.PropertyName == nameof(NowPlayingViewModel.SelectedThemePreset))
+        {
+            if (_nowPlayingViewModel?.IsOpen == true)
+                LoadThemeContent();
+            UpdateKomaChromeContrast();
+        }
+    }
+
+    private void AttachHostWindow()
+    {
+        var window = TopLevel.GetTopLevel(this) as Window;
+        if (ReferenceEquals(_hostWindow, window))
+        {
+            SyncHostWindowChromeState();
+            return;
+        }
+
+        DetachHostWindow();
+        _hostWindow = window;
+        if (_hostWindow is null)
+            return;
+
+        _hostWindow.PropertyChanged += OnHostWindowPropertyChanged;
+        if (OperatingSystem.IsWindows())
+            _snapLayoutAttachment = VelaWindow.AttachWindowsSnapLayout(_hostWindow, NowPlayingMaximizeButton);
+        SyncHostWindowChromeState();
+    }
+
+    private void DetachHostWindow()
+    {
+        _snapLayoutAttachment?.Dispose();
+        _snapLayoutAttachment = null;
+
+        if (_hostWindow is not null)
+        {
+            _hostWindow.PropertyChanged -= OnHostWindowPropertyChanged;
+            _hostWindow = null;
+        }
+    }
+
+    private void OnHostWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty || e.Property == IsVisibleProperty)
+        {
+            SyncHostWindowChromeState();
+            UpdateVisualizerConsumerState();
+        }
+    }
+
+    private void SyncHostWindowChromeState()
+    {
+        var state = _hostWindow?.WindowState ?? WindowState.Normal;
+        var isFullScreen = state == WindowState.FullScreen;
+        var isMaximized = state == WindowState.Maximized;
+
+        NowPlayingMaximizeButton.IsVisible = !isFullScreen;
+        NowPlayingMaximizeIcon.Data = isMaximized
+            ? KugouIcons.WindowRestore
+            : KugouIcons.WindowMaximize;
+        ToolTip.SetTip(NowPlayingMaximizeButton, isMaximized ? "还原" : "最大化");
+        AutomationProperties.SetName(NowPlayingMaximizeButton, isMaximized ? "还原窗口" : "最大化窗口");
+
+        NowPlayingFullScreenIcon.Data = isFullScreen
+            ? KugouIcons.WindowFullScreenOff
+            : KugouIcons.WindowFullScreen;
+        ToolTip.SetTip(NowPlayingFullScreenButton, isFullScreen ? "退出全屏" : "全屏");
+        AutomationProperties.SetName(NowPlayingFullScreenButton, isFullScreen ? "退出全屏" : "切换全屏");
+    }
+
+    private void UpdateVisualizerConsumerState()
+    {
+        var vm = _nowPlayingViewModel;
+        if (vm is null)
+            return;
+
+        var windowActive = _hostWindow is null ||
+                           (_hostWindow.IsVisible && _hostWindow.WindowState != WindowState.Minimized);
+        var isActive = _isAttached && vm.IsOpen && windowActive;
+        vm.Player.SetVisualizerConsumerActive(isActive);
+    }
+
+    private static void SetVisualizerInactiveFor(NowPlayingViewModel? viewModel)
+    {
+        viewModel?.Player.SetVisualizerConsumerActive(false);
+    }
+
+    private void OnThemeOptionChanged(string themeId, string key)
+    {
+        if (!string.Equals(themeId, KomaPlayback.KomaThemeId, StringComparison.Ordinal) ||
+            !string.Equals(key, KomaPlayback.KomaColorModeKey, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            UpdateKomaChromeContrast();
+        else
+            Dispatcher.UIThread.Post(UpdateKomaChromeContrast);
+    }
+
+    private void UpdateKomaChromeContrast()
+    {
+        var isKomaPaperWhite = _nowPlayingViewModel is { IsOpen: true, SelectedThemePreset: NowPlayingThemePreset.Koma } &&
+                               ThemeSettingsStore.GetInt(KomaPlayback.KomaThemeId, KomaPlayback.KomaColorModeKey, 0, 0, 1) == 0;
+        NowPlayingForeground.Classes.Set("paper-light", isKomaPaperWhite);
+        ThemePicker.Classes.Set("paper-light", isKomaPaperWhite);
+    }
+
+    private void OnFoliaBackgroundPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != SilkEffectControl.LastErrorProperty)
+            return;
+
+        LogFoliaError(e.NewValue as string);
+    }
+
+    private void OnFoliaBackgroundInitializationFailed(object? sender, EffectInitializationFailedEventArgs e)
+    {
+        LogFoliaError(e.Message);
+    }
+
+    private void LogFoliaError(string? error)
+    {
+        if (string.IsNullOrWhiteSpace(error) ||
+            string.Equals(_lastLoggedFoliaError, error, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastLoggedFoliaError = error;
+        Log.Warning("NowPlaying Folia/Latent 背景渲染异常: {Error}", error);
     }
 
     private void OnBackgroundSourceImagePropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)

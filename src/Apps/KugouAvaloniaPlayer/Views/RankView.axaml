@@ -81,7 +81,7 @@
                                                             CornerRadius="{StaticResource VelaRadiusItem}"
                                                             ClipToBounds="True"
                                                             Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=264}"
                                                                behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                                                                Stretch="UniformToFill" />
                                                     </Border>
@@ -114,6 +114,8 @@
             LoadMoreCommand="{Binding LoadMoreCommand}"
             BackCommand="{Binding GoBackCommand}"
             IsLoadingMore="{Binding IsLoadingMore}"
-            LoadingMoreText="正在加载歌曲..." />
+            LoadingMoreText="正在加载歌曲..."
+            EmptyTitle="榜单暂无歌曲"
+            EmptyDescription="当前榜单暂时没有可显示的曲目，可稍后再试。" />
     </Grid>
 </UserControl>

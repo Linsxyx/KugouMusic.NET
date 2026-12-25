@@ -172,8 +172,7 @@
                     ToolTip.Tip="Fume 设置">
                 <Button.Flyout>
                     <Flyout Placement="TopEdgeAlignedRight"
-                            VerticalOffset="-10"
-                            FlyoutPresenterTheme="{StaticResource TransparentFlyoutPresenterTheme}">
+                            VerticalOffset="-10">
                         <ThemeVariantScope RequestedThemeVariant="Dark">
                             <vela:VelaGlassCard Width="344"
                                                 MaxHeight="640"

@@ -23,6 +23,8 @@
             ShowAddLoadedSongsToQueueButton="True"
             HeroDropdownLabel="排序"
             HeroDropdownItems="{Binding SortOptions}"
-            HeroDropdownSelectedItem="{Binding CurrentSortText, Mode=TwoWay}" />
+            HeroDropdownSelectedItem="{Binding CurrentSortText, Mode=TwoWay}"
+            EmptyTitle="歌单里还没有歌曲"
+            EmptyDescription="可以从发现页、搜索或本地音乐将喜欢的曲目添加到此歌单。" />
     </Grid>
 </UserControl>

@@ -123,8 +123,7 @@
                     ToolTip.Tip="绘光 设置">
                 <Button.Flyout>
                     <Flyout Placement="TopEdgeAlignedRight"
-                            VerticalOffset="-10"
-                            FlyoutPresenterTheme="{StaticResource TransparentFlyoutPresenterTheme}">
+                            VerticalOffset="-10">
                         <ThemeVariantScope RequestedThemeVariant="Dark">
                             <vela:VelaGlassCard Width="304"
                                                 CornerRadius="20"

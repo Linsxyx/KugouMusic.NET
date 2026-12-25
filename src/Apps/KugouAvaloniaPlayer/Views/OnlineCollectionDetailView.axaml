@@ -24,6 +24,8 @@
             HeroActionCommand="{Binding CollectCommand}"
             HeroActionText="{Binding CollectTooltip}"
             HeroActionIconData="{x:Static kc:KugouIcons.Star}"
-            HeroActionIsVisible="{Binding CanCollect}" />
+            HeroActionIsVisible="{Binding CanCollect}"
+            EmptyTitle="暂无曲目"
+            EmptyDescription="当前歌单或专辑暂时没有可展示的歌曲。" />
     </Grid>
 </UserControl>

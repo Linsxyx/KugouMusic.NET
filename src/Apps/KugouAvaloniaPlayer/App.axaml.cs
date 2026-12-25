@@ -19,6 +19,8 @@ using KugouAvaloniaPlayer.Views;
 using Serilog;
 using Serilog.Extensions.Logging;
 using SimpleAudio;
+using Vela.Avalonia;
+using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer;
 
@@ -64,6 +66,7 @@ public partial class App : Application
             _loggerFactory = new SerilogLoggerFactory(Log.Logger, true);
 
             ApplySavedTheme();
+            ApplySavedAccent();
             AppFontService.ApplyGlobalFont(this);
             _serviceProvider = new AvaloniaAppServiceProvider();
             var ownedRoot = _serviceProvider.CreateRoot(
@@ -223,6 +226,40 @@ public partial class App : Application
         };
 
         RequestedThemeVariant = theme;
+    }
+
+    public static VelaAccent ResolveSavedAccent(string? configured = null)
+    {
+        var raw = configured ?? SettingsManager.Settings.AppAccent;
+        if (Enum.TryParse<VelaAccent>(raw, ignoreCase: true, out var parsed) &&
+            parsed is VelaAccent.Violet or VelaAccent.Blue or VelaAccent.Green
+                or VelaAccent.Amber or VelaAccent.Orange or VelaAccent.Coral)
+        {
+            return parsed;
+        }
+
+        return VelaAccent.Blue;
+    }
+
+    public static void ApplyAccent(VelaAccent accent, Application? application = null)
+    {
+        var target = application ?? Current;
+        if (target is null)
+            return;
+
+        foreach (var style in target.Styles)
+        {
+            if (style is VelaTheme velaTheme)
+            {
+                velaTheme.Accent = accent;
+                break;
+            }
+        }
+    }
+
+    private void ApplySavedAccent()
+    {
+        ApplyAccent(ResolveSavedAccent(), this);
     }
 
     private void ConfigureImageLoader()

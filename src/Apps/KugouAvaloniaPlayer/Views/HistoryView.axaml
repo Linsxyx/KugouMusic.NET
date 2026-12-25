@@ -583,7 +583,7 @@
                                                                     CornerRadius="{StaticResource KaRadiusSm}"
                                                                     ClipToBounds="True"
                                                                     Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Song.Cover}"
+                                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Song.Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                                                        Stretch="UniformToFill" />
                                                             </Border>
                                                             <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">
@@ -640,7 +640,7 @@
                                                                     ClipToBounds="True"
                                                                     Background="{DynamicResource VelaSurfaceMutedBrush}">
                                                                 <Panel>
-                                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                                                            IsVisible="{Binding HasCover}"
                                                                            Stretch="UniformToFill" />
                                                                     <PathIcon Width="16" Height="16"
@@ -727,7 +727,7 @@
                                                                 ClipToBounds="True"
                                                                 Background="{DynamicResource VelaSurfaceMutedBrush}">
                                                             <Panel>
-                                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                                                        IsVisible="{Binding HasCover}"
                                                                        Stretch="UniformToFill" />
                                                                 <PathIcon Width="16" Height="16"

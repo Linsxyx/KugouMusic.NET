@@ -36,6 +36,13 @@
                     <SolidColorBrush x:Key="CollectionHeroCustomSegmentTrackBrush" Color="#52FFFFFF" />
                     <SolidColorBrush x:Key="CollectionHeroCustomSegmentActiveBrush" Color="#B0FFFFFF" />
                     <SolidColorBrush x:Key="CollectionHeroCustomSegmentActiveBorderBrush" Color="#220F172A" />
+                    <Color x:Key="CollectionHeroClearScrimStart">#B3FFFFFF</Color>
+                    <Color x:Key="CollectionHeroClearScrimMid">#7AFFFFFF</Color>
+                    <Color x:Key="CollectionHeroClearScrimEnd">#1CFFFFFF</Color>
+                    <Color x:Key="CollectionHeroMistScrimStart">#C4FFFFFF</Color>
+                    <Color x:Key="CollectionHeroMistScrimMid">#8EFFFFFF</Color>
+                    <Color x:Key="CollectionHeroMistScrimEnd">#2AFFFFFF</Color>
+                    <SolidColorBrush x:Key="CollectionHeroCustomScrimBorderBrush" Color="#1F0F172A" />
                 </ResourceDictionary>
 
                 <ResourceDictionary x:Key="Dark">
@@ -61,6 +68,13 @@
                     <SolidColorBrush x:Key="CollectionHeroCustomSegmentTrackBrush" Color="#381D162C" />
                     <SolidColorBrush x:Key="CollectionHeroCustomSegmentActiveBrush" Color="#2EFFFFFF" />
                     <SolidColorBrush x:Key="CollectionHeroCustomSegmentActiveBorderBrush" Color="#42FFFFFF" />
+                    <Color x:Key="CollectionHeroClearScrimStart">#BA141022</Color>
+                    <Color x:Key="CollectionHeroClearScrimMid">#80141022</Color>
+                    <Color x:Key="CollectionHeroClearScrimEnd">#24141022</Color>
+                    <Color x:Key="CollectionHeroMistScrimStart">#CC161126</Color>
+                    <Color x:Key="CollectionHeroMistScrimMid">#94161126</Color>
+                    <Color x:Key="CollectionHeroMistScrimEnd">#32161126</Color>
+                    <SolidColorBrush x:Key="CollectionHeroCustomScrimBorderBrush" Color="#26FFFFFF" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
@@ -78,6 +92,33 @@
             <Setter Property="Background" Value="{DynamicResource KugouGlassFrostedHeroSurfaceBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
             <Setter Property="CardShadow" Value="{DynamicResource VelaShadowResting}" />
+        </Style>
+
+        <!-- Readable soft gradient scrim behind Hero text in Clear & Mist custom wallpaper modes -->
+        <Style Selector="Border.CollectionHeroCustomScrim">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-clear Border.CollectionHeroCustomScrim">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroCustomScrimBorderBrush}" />
+            <Setter Property="Background">
+                <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                    <GradientStop Color="{DynamicResource CollectionHeroClearScrimStart}" Offset="0" />
+                    <GradientStop Color="{DynamicResource CollectionHeroClearScrimMid}" Offset="0.58" />
+                    <GradientStop Color="{DynamicResource CollectionHeroClearScrimEnd}" Offset="1" />
+                </LinearGradientBrush>
+            </Setter>
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg.custom-bg-mist Border.CollectionHeroCustomScrim">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CollectionHeroCustomScrimBorderBrush}" />
+            <Setter Property="Background">
+                <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+                    <GradientStop Color="{DynamicResource CollectionHeroMistScrimStart}" Offset="0" />
+                    <GradientStop Color="{DynamicResource CollectionHeroMistScrimMid}" Offset="0.62" />
+                    <GradientStop Color="{DynamicResource CollectionHeroMistScrimEnd}" Offset="1" />
+                </LinearGradientBrush>
+            </Setter>
         </Style>
 
         <Style Selector="TextBlock.CollectionHeroTitle">
@@ -306,11 +347,17 @@
                 </Border>
             </Border>
 
-            <!-- 自定义背景（磨砂档）横幅玻璃背板；通透/轻雾档保持开放展示壁纸主体 -->
+            <!-- 自定义背景（磨砂档）横幅玻璃背板 -->
             <kc:KugouGlassCard Classes="CollectionHeroGlass"
                                CornerRadius="20"
                                Padding="0"
                                IsHitTestVisible="False" />
+
+            <!-- 自定义背景（通透/轻雾档）轻渐变可读性遮罩，保留壁纸主体的同时确保标题与操作区清晰 -->
+            <Border Classes="CollectionHeroCustomScrim"
+                    CornerRadius="20"
+                    BorderThickness="1"
+                    IsHitTestVisible="False" />
 
             <Grid ColumnDefinitions="Auto,*"
                   Margin="24,22">
@@ -327,7 +374,7 @@
                             CornerRadius="18"
                             ClipToBounds="True"
                             BorderThickness="1">
-                        <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.Cover}"
+                        <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=288}"
                                behaviors:ImageRenderOptions.InterpolationSource="{Binding #Root.Cover}"
                                Width="144"
                                Height="144"
@@ -366,7 +413,8 @@
                                 IsVisible="{Binding #Root.ShowBackButton}"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Top"
-                                ToolTip.Tip="返回">
+                                ToolTip.Tip="返回"
+                                AutomationProperties.Name="返回">
                             <PathIcon Data="{x:Static kc:KugouIcons.ChevronLeft}"
                                       Foreground="{Binding $parent[Button].Foreground}"
                                       Width="18"
@@ -414,6 +462,7 @@
                                     Command="{Binding #Root.HeroActionCommand}"
                                     IsVisible="{Binding #Root.HasHeroAction}"
                                     ToolTip.Tip="{Binding #Root.HeroActionText}"
+                                    AutomationProperties.Name="{Binding #Root.HeroActionText}"
                                     ToolTip.ServiceEnabled="{Binding #Root.HasHeroActionText}"
                                     ToolTip.Placement="Top"
                                     ToolTip.VerticalOffset="-4">
@@ -435,6 +484,7 @@
                                     Command="{Binding #Root.OpenBatchActionsCommand}"
                                     IsVisible="{Binding #Root.ShowAddLoadedSongsToQueueButton}"
                                     ToolTip.Tip="批量操作"
+                                    AutomationProperties.Name="批量操作"
                                     ToolTip.Placement="Top"
                                     ToolTip.VerticalOffset="-4">
                                 <kc:KugouIcon Path="/Assets/FormatList.svg"
@@ -472,85 +522,193 @@
                            Padding="14,10,14,0"
                            CornerRadius="{StaticResource KaRadiusCard}"
                            IsVisible="{Binding #Root.ShowSongList}">
-            <Grid>
-                <ListBox x:Name="SongList"
-                         Classes="SongList"
-                         assist:VelaListAssist.Variant="Plain"
-                         assist:VelaListAssist.ShowSelectionIndicator="False"
-                         assist:VelaListAssist.ShowDividers="False"
-                         ItemsSource="{Binding #Root.Songs}"
-                         behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding #Root.LoadMoreCommand}"
-                         Padding="{Binding #Root.ListPadding}">
-                    <assist:VelaListAssist.Header>
-                        <Border BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
-                                BorderThickness="0,0,0,1"
-                                Padding="0,0,0,8">
-                            <Grid ColumnDefinitions="56, *, 160, 76, 88">
-                                <TextBlock Grid.Column="1" Classes="TableHeading" Text="歌曲" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="2" Classes="TableHeading" Text="专辑" VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="3" Classes="TableHeading" Text="时长" VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="4"
-                                            Orientation="Horizontal"
-                                            Spacing="4"
-                                            HorizontalAlignment="Right"
-                                            VerticalAlignment="Center">
-                                    <TextBlock Classes="TableHeading"
-                                               Text="操作"
-                                               VerticalAlignment="Center" />
-                                    <Button Classes="ghost md LocatePlayingButton"
-                                            Command="{Binding #Root.ScrollToPlayingSongCommand}"
-                                            ToolTip.Tip="定位当前播放">
-                                        <kc:KugouIcon Path="/Assets/TargetIcon.svg"
-                                                      Foreground="{Binding $parent[Button].Foreground}"
-                                                      Width="16"
-                                                      Height="16" />
-                                    </Button>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </assist:VelaListAssist.Header>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="vm:SongItem">
-                            <localControls:SongListItemControl
-                                PlayCommand="{Binding #Root.PlaySongCommand}"
-                                AddToNextCommand="{Binding #Root.AddToNextCommand}"
-                                ShowPlaylistDialogCommand="{Binding #Root.ShowPlaylistDialogCommand}"
-                                ViewSingerCommand="{Binding #Root.ViewSingerCommand}"
-                                RemoveFromPlaylistCommand="{Binding #Root.RemoveSongCommand}"
-                                SetLocalCoverCommand="{Binding #Root.SetLocalSongCoverCommand}"
-                                MatchLocalLyricsCommand="{Binding #Root.MatchLocalLyricsCommand}"
-                                SearchLocalPlaylistsCommand="{Binding #Root.SearchLocalPlaylistsCommand}" />
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
-
-                <StackPanel VerticalAlignment="Center"
-                            HorizontalAlignment="Center"
-                            Margin="0,36,0,76"
-                            IsHitTestVisible="False"
-                            IsVisible="{Binding #Root.ShowCenterLoading}"
-                            Spacing="10">
-                    <kc:KugouLoading Width="40"
-                                     Height="40"
-                                     HorizontalAlignment="Center" />
-                    <TextBlock Text="{Binding #Root.ActiveCenterLoadingText}"
-                               HorizontalAlignment="Center"
-                               Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                </StackPanel>
-
-                <Border Classes="LoadingMorePill"
-                        IsVisible="{Binding #Root.ShowBottomLoadingMore}">
-                    <StackPanel Orientation="Horizontal"
-                                Spacing="10">
-                        <kc:KugouLoading Width="18"
-                                         Height="18"
-                                         VerticalAlignment="Center" />
-                        <TextBlock Text="{Binding #Root.LoadingMoreText}"
+            <Grid RowDefinitions="Auto,*">
+                <!-- Inline Error + Retry Banner when existing songs are already shown -->
+                <Border Grid.Row="0"
+                        IsVisible="{Binding #Root.ShowInlineErrorBanner}"
+                        Margin="6,2,6,10"
+                        Padding="12,8"
+                        CornerRadius="{StaticResource KaRadiusCompact}"
+                        Background="{DynamicResource VelaDangerSubtleBrush}"
+                        BorderBrush="{DynamicResource VelaDangerMutedBrush}"
+                        BorderThickness="1">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <PathIcon Grid.Column="0"
+                                  Width="15"
+                                  Height="15"
+                                  Data="{DynamicResource VelaIconAlertCircle}"
+                                  Foreground="{DynamicResource VelaDangerBrush}"
+                                  VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding #Root.ErrorMessage}"
                                    FontSize="{StaticResource VelaTextXs}"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                    </StackPanel>
+                                   Foreground="{DynamicResource VelaForegroundBrush}"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center" />
+                        <Button Grid.Column="2"
+                                Classes="secondary sm"
+                                Content="{Binding #Root.RetryButtonText}"
+                                Command="{Binding #Root.RetryCommand}"
+                                IsVisible="{Binding #Root.HasRetryCommand}"
+                                VerticalAlignment="Center" />
+                    </Grid>
                 </Border>
+
+                <Panel Grid.Row="1">
+                    <ListBox x:Name="SongList"
+                             Classes="SongList"
+                             IsVisible="{Binding #Root.ShowSongListItems}"
+                             assist:VelaListAssist.Variant="Plain"
+                             assist:VelaListAssist.ShowSelectionIndicator="False"
+                             assist:VelaListAssist.ShowDividers="False"
+                             ItemsSource="{Binding #Root.Songs}"
+                             behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding #Root.LoadMoreCommand}"
+                             Padding="{Binding #Root.ListPadding}">
+                        <assist:VelaListAssist.Header>
+                            <Border BorderBrush="{DynamicResource VelaBorderSubtleBrush}"
+                                    BorderThickness="0,0,0,1"
+                                    Padding="0,0,0,8">
+                                <Grid ColumnDefinitions="56, *, 160, 76, 88">
+                                    <TextBlock Grid.Column="1" Classes="TableHeading" Text="歌曲" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="2" Classes="TableHeading" Text="专辑" VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="3" Classes="TableHeading" Text="时长" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="4"
+                                                Orientation="Horizontal"
+                                                Spacing="4"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center">
+                                        <TextBlock Classes="TableHeading"
+                                                   Text="操作"
+                                                   VerticalAlignment="Center" />
+                                        <Button Classes="ghost md LocatePlayingButton"
+                                                Command="{Binding #Root.ScrollToPlayingSongCommand}"
+                                                ToolTip.Tip="定位当前播放"
+                                                AutomationProperties.Name="定位当前播放歌曲">
+                                            <kc:KugouIcon Path="/Assets/TargetIcon.svg"
+                                                          Foreground="{Binding $parent[Button].Foreground}"
+                                                          Width="16"
+                                                          Height="16" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </assist:VelaListAssist.Header>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="vm:SongItem">
+                                <localControls:SongListItemControl
+                                    PlayCommand="{Binding #Root.PlaySongCommand}"
+                                    AddToNextCommand="{Binding #Root.AddToNextCommand}"
+                                    ShowPlaylistDialogCommand="{Binding #Root.ShowPlaylistDialogCommand}"
+                                    ViewSingerCommand="{Binding #Root.ViewSingerCommand}"
+                                    RemoveFromPlaylistCommand="{Binding #Root.RemoveSongCommand}"
+                                    SetLocalCoverCommand="{Binding #Root.SetLocalSongCoverCommand}"
+                                    MatchLocalLyricsCommand="{Binding #Root.MatchLocalLyricsCommand}"
+                                    SearchLocalPlaylistsCommand="{Binding #Root.SearchLocalPlaylistsCommand}" />
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!-- VelaSkeleton initial loading placeholder -->
+                    <StackPanel x:Name="SkeletonLoadingPanel"
+                                IsVisible="{Binding #Root.ShowCenterLoading}"
+                                IsHitTestVisible="False"
+                                Margin="6,8,6,80"
+                                Spacing="10">
+                        <TextBlock Text="{Binding #Root.ActiveCenterLoadingText}"
+                                   FontSize="{StaticResource VelaTextXs}"
+                                   Foreground="{DynamicResource VelaTextMutedBrush}"
+                                   Margin="12,0,0,4" />
+                        <Grid ColumnDefinitions="56, *, 160, 76, 88" Margin="12,4">
+                            <vela:VelaSkeleton Width="44" Height="44" CornerRadius="8" HorizontalAlignment="Left" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6" Margin="0,0,24,0">
+                                <vela:VelaSkeleton Height="14" Width="210" CornerRadius="5" HorizontalAlignment="Left" />
+                                <vela:VelaSkeleton Height="11" Width="128" CornerRadius="4" HorizontalAlignment="Left" />
+                            </StackPanel>
+                            <vela:VelaSkeleton Grid.Column="2" Height="12" Width="110" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <vela:VelaSkeleton Grid.Column="3" Height="12" Width="38" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56, *, 160, 76, 88" Margin="12,4">
+                            <vela:VelaSkeleton Width="44" Height="44" CornerRadius="8" HorizontalAlignment="Left" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6" Margin="0,0,24,0">
+                                <vela:VelaSkeleton Height="14" Width="184" CornerRadius="5" HorizontalAlignment="Left" />
+                                <vela:VelaSkeleton Height="11" Width="108" CornerRadius="4" HorizontalAlignment="Left" />
+                            </StackPanel>
+                            <vela:VelaSkeleton Grid.Column="2" Height="12" Width="96" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <vela:VelaSkeleton Grid.Column="3" Height="12" Width="38" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56, *, 160, 76, 88" Margin="12,4">
+                            <vela:VelaSkeleton Width="44" Height="44" CornerRadius="8" HorizontalAlignment="Left" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6" Margin="0,0,24,0">
+                                <vela:VelaSkeleton Height="14" Width="236" CornerRadius="5" HorizontalAlignment="Left" />
+                                <vela:VelaSkeleton Height="11" Width="140" CornerRadius="4" HorizontalAlignment="Left" />
+                            </StackPanel>
+                            <vela:VelaSkeleton Grid.Column="2" Height="12" Width="122" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <vela:VelaSkeleton Grid.Column="3" Height="12" Width="38" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56, *, 160, 76, 88" Margin="12,4">
+                            <vela:VelaSkeleton Width="44" Height="44" CornerRadius="8" HorizontalAlignment="Left" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6" Margin="0,0,24,0">
+                                <vela:VelaSkeleton Height="14" Width="168" CornerRadius="5" HorizontalAlignment="Left" />
+                                <vela:VelaSkeleton Height="11" Width="96" CornerRadius="4" HorizontalAlignment="Left" />
+                            </StackPanel>
+                            <vela:VelaSkeleton Grid.Column="2" Height="12" Width="88" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <vela:VelaSkeleton Grid.Column="3" Height="12" Width="38" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Grid>
+                        <Grid ColumnDefinitions="56, *, 160, 76, 88" Margin="12,4">
+                            <vela:VelaSkeleton Width="44" Height="44" CornerRadius="8" HorizontalAlignment="Left" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6" Margin="0,0,24,0">
+                                <vela:VelaSkeleton Height="14" Width="204" CornerRadius="5" HorizontalAlignment="Left" />
+                                <vela:VelaSkeleton Height="11" Width="116" CornerRadius="4" HorizontalAlignment="Left" />
+                            </StackPanel>
+                            <vela:VelaSkeleton Grid.Column="2" Height="12" Width="104" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                            <vela:VelaSkeleton Grid.Column="3" Height="12" Width="38" CornerRadius="4" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Full-panel Error + Retry State when empty -->
+                    <vela:VelaEmptyState x:Name="ErrorStateView"
+                                         Classes="SurfaceTransparent"
+                                         IsVisible="{Binding #Root.ShowErrorState}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,12,0,72"
+                                         Icon="{DynamicResource VelaIconAlertCircle}"
+                                         Title="加载失败"
+                                         Description="{Binding #Root.ErrorMessage}">
+                        <Button Classes="primary sm"
+                                Content="{Binding #Root.RetryButtonText}"
+                                Command="{Binding #Root.RetryCommand}"
+                                IsVisible="{Binding #Root.HasRetryCommand}" />
+                    </vela:VelaEmptyState>
+
+                    <!-- Full-panel VelaEmptyState when no songs and not loading/errored -->
+                    <vela:VelaEmptyState x:Name="EmptyStateView"
+                                         Classes="SurfaceTransparent"
+                                         IsVisible="{Binding #Root.ShowEmptyState}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,12,0,72"
+                                         Icon="{Binding #Root.EmptyIcon}"
+                                         Title="{Binding #Root.EmptyTitle}"
+                                         Description="{Binding #Root.EmptyDescription}">
+                        <Button Classes="secondary sm"
+                                Content="{Binding #Root.RetryButtonText}"
+                                Command="{Binding #Root.RetryCommand}"
+                                IsVisible="{Binding #Root.HasRetryCommand}" />
+                    </vela:VelaEmptyState>
+
+                    <Border Classes="LoadingMorePill"
+                            IsVisible="{Binding #Root.ShowBottomLoadingMore}">
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="10">
+                            <kc:KugouLoading Width="18"
+                                             Height="18"
+                                             VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding #Root.LoadingMoreText}"
+                                       FontSize="{StaticResource VelaTextXs}"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                        </StackPanel>
+                    </Border>
+                </Panel>
             </Grid>
         </kc:KugouGlassCard>
     </Grid>

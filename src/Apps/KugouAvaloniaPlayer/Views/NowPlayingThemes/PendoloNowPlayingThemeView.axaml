@@ -104,8 +104,7 @@
                     ToolTip.Tip="Pendolo 设置">
                 <Button.Flyout>
                     <Flyout Placement="TopEdgeAlignedRight"
-                            VerticalOffset="-10"
-                            FlyoutPresenterTheme="{StaticResource TransparentFlyoutPresenterTheme}">
+                            VerticalOffset="-10">
                         <ThemeVariantScope RequestedThemeVariant="Dark">
                             <vela:VelaGlassCard Width="336"
                                                 CornerRadius="20"

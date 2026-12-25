@@ -96,6 +96,8 @@
                             Classes="Basic"
                             Padding="0"
                             Cursor="Hand"
+                            ToolTip.Tip="打开播放页"
+                            AutomationProperties.Name="打开播放页"
                             IsVisible="{Binding Player.HasDisplayPlaybackQueue}"
                             VerticalAlignment="Center">
                         <Grid ColumnDefinitions="Auto, Auto">
@@ -147,6 +149,8 @@
                                 Command="{Binding Player.ToggleLikeCommand}"
                                 Classes="Basic QueueDependent"
                                 Classes.empty="{Binding !Player.HasDisplayPlaybackQueue}"
+                                ToolTip.Tip="喜欢或取消喜欢当前歌曲"
+                                AutomationProperties.Name="喜欢或取消喜欢当前歌曲"
                                 Width="32"
                                 Height="32"
                                 VerticalAlignment="Center">
@@ -165,12 +169,16 @@
                         <Button Cursor="Hand"
                                 Command="{Binding Player.PlayPreviousCommand}"
                                 Classes="Basic"
+                                ToolTip.Tip="上一首"
+                                AutomationProperties.Name="上一首"
                                 Width="32" Height="32">
                             <kc:KugouIcon Classes="ThemeSvgIcon" Path="/Assets/backward.svg" Width="16" Height="16" />
                         </Button>
                         <Button Cursor="Hand"
                                 Command="{Binding Player.TogglePlayPauseCommand}"
                                 Classes="Basic"
+                                ToolTip.Tip="播放或暂停"
+                                AutomationProperties.Name="播放或暂停"
                                 Width="40"
                                 Height="40">
                             <Panel>
@@ -187,12 +195,16 @@
                         <Button Cursor="Hand"
                                 Command="{Binding Player.PlayNextCommand}"
                                 Classes="Basic"
+                                ToolTip.Tip="下一首"
+                                AutomationProperties.Name="下一首"
                                 Width="32" Height="32">
                             <kc:KugouIcon Classes="ThemeSvgIcon" Path="/Assets/next-svgrepo-com.svg" Width="16" Height="16" />
                         </Button>
                         <Button Cursor="Hand"
                                 Command="{Binding Player.CyclePlayModeCommand}"
                                 Classes="Basic"
+                                ToolTip.Tip="{Binding Player.CurrentPlayModeDisplayText}"
+                                AutomationProperties.Name="切换播放模式"
                                 Width="32" Height="32"
                                 VerticalAlignment="Center">
                             <Panel>
@@ -275,6 +287,8 @@
                             Padding="8,0"
                             MinWidth="68"
                             Height="32"
+                            ToolTip.Tip="播放倍速"
+                            AutomationProperties.Name="播放倍速"
                             Click="PlaybackSpeedButton_OnClick">
                         <StackPanel Orientation="Horizontal"
                                     Spacing="4"
@@ -293,6 +307,7 @@
                        ItemsSource="{Binding Player.QualityOptions}"
                        SelectedItem="{Binding Player.QualitySelection}"
                        IsEnabled="{Binding Player.IsSwitchingQuality, Converter={x:Static BoolConverters.Not}}"
+                       AutomationProperties.Name="播放音质"
                        VerticalAlignment="Center">
                         <ComboBox.ItemTemplate>
                             <DataTemplate DataType="x:String">
@@ -302,7 +317,7 @@
                             </DataTemplate>
                         </ComboBox.ItemTemplate>
                         <ComboBox.SelectionBoxItemTemplate>
-                            <DataTemplate>
+                            <DataTemplate x:DataType="x:String">
                                 <TextBlock
                                     Text="{Binding ., Converter={StaticResource PlaybackQualityDisplayConverter}}" />
                             </DataTemplate>
@@ -314,6 +329,7 @@
                             Cursor="Hand"
                             Classes="Basic"
                             ToolTip.Tip="播放列表"
+                            AutomationProperties.Name="打开播放队列"
                             Width="32" Height="32"
                             Click="QueueButton_OnClick">
                         <kc:KugouIcon Classes="ThemeSvgIcon" Path="/Assets/PlayList.svg" Width="18" Height="18" />
@@ -324,6 +340,7 @@
                             Command="{Binding ToggleDesktopLyricCommand}"
                             Classes="Basic"
                             ToolTip.Tip="桌面歌词"
+                            AutomationProperties.Name="切换桌面歌词"
                             Width="32" Height="32">
                         <kc:KugouIcon Classes="ThemeSvgIcon"
                              Path="/Assets/DesktopLyric2.svg"

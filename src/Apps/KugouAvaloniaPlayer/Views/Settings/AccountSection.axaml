@@ -4,7 +4,7 @@
         <localControls:SettingsCard>
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="18" Margin="18">
                 <Border Width="72" Height="72" CornerRadius="{StaticResource VelaRadiusPill}" ClipToBounds="True" Background="{DynamicResource VelaSurfaceMutedBrush}" BorderThickness="2" BorderBrush="{DynamicResource VelaBorderBrush}">
-                    <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar}" Stretch="UniformToFill" />
+                    <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=144}" Stretch="UniformToFill" />
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
                     <TextBlock Text="{Binding UserName}" FontSize="{StaticResource VelaTextLg}" FontWeight="SemiBold" TextWrapping="Wrap" />

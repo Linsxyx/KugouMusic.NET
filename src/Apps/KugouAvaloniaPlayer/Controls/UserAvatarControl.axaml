@@ -25,7 +25,7 @@
                         CornerRadius="{StaticResource VelaRadiusPill}"
                         ClipToBounds="True"
                         Background="{DynamicResource VelaSurfaceMutedBrush}">
-                    <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar}"
+                    <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=128}"
                                          Stretch="UniformToFill" />
                 </Border>
                 <TextBlock Text="{Binding UserName}"

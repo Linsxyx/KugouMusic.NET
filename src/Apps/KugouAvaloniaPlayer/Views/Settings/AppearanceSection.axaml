@@ -1,5 +1,29 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:vela="using:Vela.Avalonia.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:vm="using:KugouAvaloniaPlayer.ViewModels" xmlns:localControls="using:KugouAvaloniaPlayer.Controls" xmlns:models="using:KugouAvaloniaPlayer.Models" xmlns:services="using:KugouAvaloniaPlayer.Services" x:Class="KugouAvaloniaPlayer.Views.Settings.AppearanceSection" x:Name="UserRoot" x:DataType="vm:SettingViewModel">
+    <UserControl.Styles>
+        <Style Selector="Button.AccentSwatchButton">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="3" />
+            <Setter Property="CornerRadius" Value="15" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.AccentSwatchButton /template/ Border#PART_StateLayer">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Button.AccentSwatchButton:pointerover">
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaBorderStrongBrush}" />
+        </Style>
+        <Style Selector="Button.AccentSwatchButton.selected">
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaForegroundBrush}" />
+        </Style>
+    </UserControl.Styles>
     <StackPanel>
         <TextBlock Classes="GroupHeader" Text="主题与字体" />
         <localControls:SettingsCard>
@@ -22,6 +46,44 @@
                     <TextBlock Classes="RowHint" Text="切换应用的明暗配色。" />
                 </StackPanel>
                 <ToggleSwitch Grid.Column="1" Classes="Gorgeous" IsChecked="{Binding IsDarkMode, Mode=TwoWay}" />
+            </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="主题强调色" />
+                    <TextBlock Classes="RowHint" Text="切换按钮、选中态与高亮元素的配色方案。" />
+                </StackPanel>
+                <ItemsControl Grid.Column="1"
+                              ItemsSource="{Binding AppAccentOptions}"
+                              VerticalAlignment="Center">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="vm:DesktopAccentOption">
+                            <Button Classes="AccentSwatchButton"
+                                    Classes.selected="{Binding IsSelected}"
+                                    ToolTip.Tip="{Binding Name}"
+                                    AutomationProperties.Name="{Binding Name}"
+                                    Command="{Binding #UserRoot.((vm:SettingViewModel)DataContext).SelectAppAccentCommand}"
+                                    CommandParameter="{Binding .}">
+                                <Border Width="20"
+                                        Height="20"
+                                        CornerRadius="10"
+                                        Background="{Binding Swatch}">
+                                    <Border Width="6"
+                                            Height="6"
+                                            CornerRadius="3"
+                                            Background="White"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center"
+                                            IsVisible="{Binding IsSelected}" />
+                                </Border>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </localControls:SettingsRow>
             <localControls:SettingsRow ColumnDefinitions="*,Auto">
                 <StackPanel>
@@ -114,7 +176,7 @@
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                     <ComboBox.SelectionBoxItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate x:DataType="models:NowPlayingBackgroundSource">
                             <TextBlock Text="{Binding Converter={StaticResource NowPlayingBackgroundSourceConverter}}" TextWrapping="Wrap" />
                         </DataTemplate>
                     </ComboBox.SelectionBoxItemTemplate>

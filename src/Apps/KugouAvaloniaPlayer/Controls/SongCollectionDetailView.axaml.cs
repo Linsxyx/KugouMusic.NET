@@ -142,6 +142,39 @@ public partial class SongCollectionDetailView : UserControl
     public static readonly StyledProperty<string> ActiveCenterLoadingTextProperty =
         AvaloniaProperty.Register<SongCollectionDetailView, string>(nameof(ActiveCenterLoadingText), "正在加载...");
 
+    public static readonly StyledProperty<string> EmptyTitleProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, string>(nameof(EmptyTitle), "暂无歌曲");
+
+    public static readonly StyledProperty<string> EmptyDescriptionProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, string>(nameof(EmptyDescription), "当前列表还没有可播放的曲目。");
+
+    public static readonly StyledProperty<Geometry?> EmptyIconProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, Geometry?>(nameof(EmptyIcon), KugouIcons.NavMusic);
+
+    public static readonly StyledProperty<string?> ErrorMessageProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, string?>(nameof(ErrorMessage));
+
+    public static readonly StyledProperty<ICommand?> RetryCommandProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, ICommand?>(nameof(RetryCommand));
+
+    public static readonly StyledProperty<string> RetryButtonTextProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, string>(nameof(RetryButtonText), "重试");
+
+    public static readonly StyledProperty<bool> ShowEmptyStateProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, bool>(nameof(ShowEmptyState));
+
+    public static readonly StyledProperty<bool> ShowErrorStateProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, bool>(nameof(ShowErrorState));
+
+    public static readonly StyledProperty<bool> ShowInlineErrorBannerProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, bool>(nameof(ShowInlineErrorBanner));
+
+    public static readonly StyledProperty<bool> ShowSongListItemsProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, bool>(nameof(ShowSongListItems));
+
+    public static readonly StyledProperty<bool> HasRetryCommandProperty =
+        AvaloniaProperty.Register<SongCollectionDetailView, bool>(nameof(HasRetryCommand));
+
     public static readonly StyledProperty<ICommand?> HeroActionCommandProperty =
         AvaloniaProperty.Register<SongCollectionDetailView, ICommand?>(nameof(HeroActionCommand));
 
@@ -430,6 +463,72 @@ public partial class SongCollectionDetailView : UserControl
         private set => SetValue(ActiveCenterLoadingTextProperty, value);
     }
 
+    public string EmptyTitle
+    {
+        get => GetValue(EmptyTitleProperty);
+        set => SetValue(EmptyTitleProperty, value);
+    }
+
+    public string EmptyDescription
+    {
+        get => GetValue(EmptyDescriptionProperty);
+        set => SetValue(EmptyDescriptionProperty, value);
+    }
+
+    public Geometry? EmptyIcon
+    {
+        get => GetValue(EmptyIconProperty);
+        set => SetValue(EmptyIconProperty, value);
+    }
+
+    public string? ErrorMessage
+    {
+        get => GetValue(ErrorMessageProperty);
+        set => SetValue(ErrorMessageProperty, value);
+    }
+
+    public ICommand? RetryCommand
+    {
+        get => GetValue(RetryCommandProperty);
+        set => SetValue(RetryCommandProperty, value);
+    }
+
+    public string RetryButtonText
+    {
+        get => GetValue(RetryButtonTextProperty);
+        set => SetValue(RetryButtonTextProperty, value);
+    }
+
+    public bool ShowEmptyState
+    {
+        get => GetValue(ShowEmptyStateProperty);
+        private set => SetValue(ShowEmptyStateProperty, value);
+    }
+
+    public bool ShowErrorState
+    {
+        get => GetValue(ShowErrorStateProperty);
+        private set => SetValue(ShowErrorStateProperty, value);
+    }
+
+    public bool ShowInlineErrorBanner
+    {
+        get => GetValue(ShowInlineErrorBannerProperty);
+        private set => SetValue(ShowInlineErrorBannerProperty, value);
+    }
+
+    public bool ShowSongListItems
+    {
+        get => GetValue(ShowSongListItemsProperty);
+        private set => SetValue(ShowSongListItemsProperty, value);
+    }
+
+    public bool HasRetryCommand
+    {
+        get => GetValue(HasRetryCommandProperty);
+        private set => SetValue(HasRetryCommandProperty, value);
+    }
+
     public ICommand? HeroActionCommand
     {
         get => GetValue(HeroActionCommandProperty);
@@ -543,7 +642,9 @@ public partial class SongCollectionDetailView : UserControl
         if (change.Property == IsLoadingProperty ||
             change.Property == IsLoadingMoreProperty ||
             change.Property == LoadingTextProperty ||
-            change.Property == LoadingMoreTextProperty)
+            change.Property == LoadingMoreTextProperty ||
+            change.Property == ErrorMessageProperty ||
+            change.Property == RetryCommandProperty)
             UpdateLoadingIndicators();
 
         if (change.Property == SongsProperty)
@@ -833,10 +934,16 @@ public partial class SongCollectionDetailView : UserControl
             var isLoading = IsLoading;
             var isLoadingMore = IsLoadingMore;
             var hasSongs = HasAnySongs(Songs);
+            var hasError = !string.IsNullOrWhiteSpace(ErrorMessage);
 
             ShowCenterLoading = isLoading || (isLoadingMore && !hasSongs);
             ShowBottomLoadingMore = !isLoading && isLoadingMore && hasSongs;
             ActiveCenterLoadingText = isLoading ? LoadingText : LoadingMoreText;
+            ShowErrorState = !isLoading && !isLoadingMore && !hasSongs && hasError;
+            ShowInlineErrorBanner = !isLoading && hasSongs && hasError;
+            ShowEmptyState = !isLoading && !isLoadingMore && !hasSongs && !hasError;
+            ShowSongListItems = hasSongs;
+            HasRetryCommand = RetryCommand is not null;
         }
 
         if (Dispatcher.UIThread.CheckAccess())

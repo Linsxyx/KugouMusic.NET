@@ -29,7 +29,7 @@
                     <!-- 封面图 -->
                     <Border CornerRadius="{StaticResource VelaRadiusItem}" ClipToBounds="True"
                             Background="{DynamicResource VelaSurfaceMutedBrush}">
-                        <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.Cover}"
+                        <Image asyncImageLoader:ImageLoader.Source="{Binding #Root.Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=336}"
                                              behaviors:ImageRenderOptions.InterpolationSource="{Binding #Root.Cover}"
                                              Width="168"
                                              Height="168"

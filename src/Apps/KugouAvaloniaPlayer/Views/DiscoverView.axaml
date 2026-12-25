@@ -545,7 +545,7 @@
                                                 Background="{DynamicResource VelaSurfaceMutedBrush}">
                                             <Panel>
                                                 <!-- Atmospheric blurred backdrop -->
-                                                <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard?.Cover}"
+                                                <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard?.Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=256}"
                                                        Stretch="UniformToFill"
                                                        Margin="-80"
                                                        IsHitTestVisible="False">
@@ -593,7 +593,7 @@
                                                                 BorderBrush="#40FFFFFF"
                                                                 BorderThickness="1"
                                                                 Background="#26FFFFFF">
-                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard?.Cover}"
+                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding ActiveTopCard?.Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=320}"
                                                                    behaviors:ImageRenderOptions.InterpolationSource="{Binding ActiveTopCard?.Cover}"
                                                                    Stretch="UniformToFill" />
                                                         </Border>
@@ -653,7 +653,7 @@
                                                                                     CornerRadius="6"
                                                                                     ClipToBounds="True"
                                                                                     Background="#24FFFFFF">
-                                                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                                                                        behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                                                                                        Stretch="UniformToFill" />
                                                                             </Border>
@@ -757,7 +757,7 @@
                                                                         ClipToBounds="True"
                                                                         VerticalAlignment="Center"
                                                                         Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                    <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                                                            behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                                                                            Stretch="UniformToFill" />
                                                                 </Border>
@@ -922,7 +922,7 @@
                                                                         BorderThickness="1"
                                                                         Background="{DynamicResource VelaSurfaceMutedBrush}">
                                                                     <Panel>
-                                                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                                        <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=320}"
                                                                                behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                                                                                Stretch="UniformToFill" />
 
@@ -1095,7 +1095,7 @@
                                                                 BorderBrush="{DynamicResource VelaGlassCardOuterHairlineBrush}"
                                                                 BorderThickness="1"
                                                                 Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding Cover}"
+                                                            <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=256}"
                                                                    behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                                                                    Stretch="UniformToFill" />
                                                         </Border>

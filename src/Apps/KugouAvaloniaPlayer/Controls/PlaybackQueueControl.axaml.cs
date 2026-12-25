@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -24,6 +25,7 @@ public partial class PlaybackQueueControl : UserControl
     private const double MaxAutoScrollStep = 14.0;
 
     private VelaContextMenu? _queueItemMenu;
+    private IKugouToast? _clearQueueUndoToast;
     private readonly DispatcherTimer _autoScrollTimer;
 
     private ListBoxItem? _pendingItemContainer;
@@ -67,6 +69,66 @@ public partial class PlaybackQueueControl : UserControl
     public ICommand ShowPlaylistDialogCommand { get; }
 
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        ClearQueueHoldButton.Reset();
+    }
+
+    private void ClearQueueHoldButton_OnConfirmed(object? sender, EventArgs e)
+    {
+        ExecuteSafeClearQueue();
+    }
+
+    internal bool ExecuteSafeClearQueue()
+    {
+        if (ViewModel is not { } vm)
+        {
+            ClearQueueHoldButton.Reset();
+            return false;
+        }
+
+        var snapshot = vm.Player.CaptureClearQueueUndoSnapshot();
+        if (snapshot is null || snapshot.IsEmpty)
+        {
+            ClearQueueHoldButton.Reset();
+            return false;
+        }
+
+        var resumeOnUndo = vm.Player.IsPlayingAudio;
+        vm.Player.ClearQueue();
+
+        _clearQueueUndoToast?.Dismiss();
+        _clearQueueUndoToast = vm.ToastManager.CreateToast()
+            .OfType(NotificationType.Information)
+            .WithTitle("已清空播放队列")
+            .WithContent($"已移除 {snapshot.ItemCount} 首歌曲")
+            .WithActionButton("撤回", toast => _ = RestoreClearedQueueAsync(vm, snapshot, resumeOnUndo), dismissOnClick: true)
+            .Dismiss().After(TimeSpan.FromSeconds(6))
+            .Queue();
+
+        DispatcherTimer.RunOnce(() => ClearQueueHoldButton.Reset(), TimeSpan.FromMilliseconds(1200));
+        return true;
+    }
+
+    private async Task RestoreClearedQueueAsync(
+        MainWindowViewModel vm,
+        PlaybackQueueUndoSnapshot snapshot,
+        bool resumePlayback)
+    {
+        var restored = await vm.Player.RestoreQueueSnapshotAsync(snapshot, resumePlayback: resumePlayback);
+        ClearQueueHoldButton.Reset();
+        if (restored)
+        {
+            vm.ToastManager.CreateToast()
+                .OfType(NotificationType.Success)
+                .WithTitle("已恢复播放队列")
+                .WithContent($"已还原 {snapshot.ItemCount} 首歌曲")
+                .Dismiss().After(TimeSpan.FromSeconds(3))
+                .Queue();
+        }
+    }
 
     private void AddToNext(SongItem? song)
     {

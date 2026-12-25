@@ -306,7 +306,7 @@
                                          TopBarHeight="48"
                                          TopBarBackground="Transparent"
                                          IsBottomBarVisible="False"
-                                         PageCacheMode="None"
+                                         PageCacheMode="KeepAlive"
                                          PageTransitionMode="CompositorFade"
                                          Content="{Binding ActivePage}">
                     <vela:VelaNavigationView.PageTemplate>
@@ -364,7 +364,7 @@
                                         CornerRadius="{StaticResource VelaRadiusPill}"
                                         ClipToBounds="True"
                                         Background="{DynamicResource VelaSurfaceMutedBrush}">
-                                    <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar}"
+                                    <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                            Stretch="UniformToFill" />
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
@@ -390,6 +390,7 @@
                                     Padding="0"
                                     CornerRadius="{StaticResource VelaRadiusPill}"
                                     ToolTip.Tip="点击登录"
+                                    AutomationProperties.Name="登录账号"
                                     Command="{Binding ShowLoginDialogCommand}"
                                     IsVisible="{Binding !IsLoggedIn}">
                                 <PathIcon Width="15" Height="15"
@@ -403,7 +404,7 @@
                                     ToolTip.Tip="{Binding UserName}"
                                     Background="{DynamicResource VelaSurfaceMutedBrush}"
                                     IsVisible="{Binding IsLoggedIn}">
-                                <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar}"
+                                <Image asyncImageLoader:ImageLoader.Source="{Binding UserAvatar, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
                                        Stretch="UniformToFill" />
                             </Border>
                         </Panel>
@@ -428,6 +429,7 @@
                                             Width="30"
                                             Height="30"
                                             ToolTip.Tip="展开/折叠导航栏"
+                                            AutomationProperties.Name="展开或折叠导航栏"
                                             Click="OnSidebarToggleClick"
                                             chrome:WindowDecorationProperties.ElementRole="User">
                                         <PathIcon Width="15"
@@ -443,6 +445,7 @@
                                             Width="30"
                                             Height="30"
                                             ToolTip.Tip="听歌识曲"
+                                            AutomationProperties.Name="听歌识曲"
                                             Command="{Binding OpenAudioMatchCommand}"
                                             chrome:WindowDecorationProperties.ElementRole="User">
                                         <PathIcon Width="15"
@@ -466,6 +469,7 @@
                                         Command="{Binding OpenSearchCommand}"
                                         VerticalAlignment="Center"
                                         ToolTip.Tip="打开悬浮搜索"
+                                        AutomationProperties.Name="打开搜索"
                                         chrome:WindowDecorationProperties.ElementRole="User">
                                     <Grid ColumnDefinitions="Auto,*,Auto"
                                           ColumnSpacing="8"
@@ -507,6 +511,7 @@
                                         <Button Classes="WindowControlsButton"
                                                 Command="{Binding NavigateToUserCommand}"
                                                 ToolTip.Tip="设置"
+                                                AutomationProperties.Name="打开设置"
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                             <localControls:KugouIcon Classes="ThemeSvgIcon"
                                                  Path="/Assets/gear-svgrepo-com.svg"
@@ -517,6 +522,7 @@
                                         <Button Classes="WindowControlsButton"
                                                 Command="{Binding RequestWindowToggleFullScreenCommand}"
                                                 ToolTip.Tip="全屏"
+                                                AutomationProperties.Name="切换全屏"
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                             <PathIcon Name="FullScreenIcon"
                                                       Width="12"
@@ -525,6 +531,7 @@
                                         <Button Classes="WindowControlsButton"
                                                 Command="{Binding RequestWindowMinimizeCommand}"
                                                 ToolTip.Tip="最小化"
+                                                AutomationProperties.Name="最小化窗口"
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                             <PathIcon Data="{x:Static localControls:KugouIcons.WindowMinimize}"
                                                       Width="12"
@@ -534,6 +541,7 @@
                                                 Classes="WindowControlsButton"
                                                 Command="{Binding RequestWindowToggleMaximizeCommand}"
                                                 ToolTip.Tip="最大化/还原"
+                                                AutomationProperties.Name="最大化或还原窗口"
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                             <PathIcon Name="MaximizeIcon"
                                                       Width="12"
@@ -542,6 +550,7 @@
                                         <Button Classes="WindowControlsButton Close"
                                                 Command="{Binding RequestWindowCloseCommand}"
                                                 ToolTip.Tip="关闭"
+                                                AutomationProperties.Name="关闭窗口"
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                             <PathIcon Data="{x:Static localControls:KugouIcons.WindowClose}"
                                                       Width="12"
@@ -564,7 +573,8 @@
                                 CommandParameter="{Binding QuickLikePlaylist}"
                                 Cursor="Hand"
                                 IsVisible="{Binding QuickLikePlaylist, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                ToolTip.Tip="我喜欢">
+                                ToolTip.Tip="我喜欢"
+                                AutomationProperties.Name="我喜欢的音乐">
                             <localControls:KugouIcon Path="/Assets/Favorite.svg"
                                                      Classes="ThemeSvgIcon"
                                                      Width="18"
