@@ -1,196 +1,283 @@
 using System;
 using System.Collections.Generic;
-using ZLinq;
+using System.Collections.Specialized;
 using Avalonia.Collections;
 using KaMusic.Core.Playback;
 using KugouAvaloniaPlayer.ViewModels;
+using ZLinq;
 
 namespace KugouAvaloniaPlayer.Services;
 
-public class PlaybackQueueManager
+/// <summary>
+///     <see cref="KaMusic.Core.Playback.PlaybackQueue" /> 与 UI <see cref="AvaloniaList{T}" /> 的薄双向视图投影：
+///     核心队列顺序、随机、单曲循环与快照均以 <see cref="KaMusic.Core.Playback.PlaybackQueue" /> 为单一事实源，
+///     本类仅维护 <see cref="PlaybackQueueEntry.Id" /> ↔ <see cref="SongItem" /> 的槽位对象映射与增量列表同步。
+/// </summary>
+public class PlaybackQueueManager : IDisposable
 {
-    private const int MaxQueueSize = 1000;
-    private readonly Random _random;
-    private int _currentIndex = -1;
+    private readonly KaMusic.Core.Playback.PlaybackQueue _coreQueue;
+    private readonly Dictionary<Guid, SongItem> _entryToSong = new();
+    private readonly Dictionary<SongItem, Guid> _songToEntry = new(ReferenceEqualityComparer.Instance);
+    private PlaybackEngine? _engine;
+    private bool _isSyncingFromCore;
+    private bool _isPushingToCore;
+    private bool _disposed;
 
     public PlaybackQueueManager()
-        : this(null)
+        : this(new KaMusic.Core.Playback.PlaybackQueue())
     {
     }
 
     internal PlaybackQueueManager(Random? random)
+        : this(new KaMusic.Core.Playback.PlaybackQueue(random))
     {
-        _random = random ?? new Random();
     }
+
+    public PlaybackQueueManager(KaMusic.Core.Playback.PlaybackQueue coreQueue)
+    {
+        _coreQueue = coreQueue ?? throw new ArgumentNullException(nameof(coreQueue));
+        _coreQueue.Changed += OnCoreQueueChanged;
+        PlaybackQueue.CollectionChanged += OnAvaloniaQueueCollectionChanged;
+        RebuildProjection();
+    }
+
+    internal KaMusic.Core.Playback.PlaybackQueue CoreQueue => _coreQueue;
 
     public AvaloniaList<SongItem> PlaybackQueue { get; } = new();
     public List<SongItem> OriginalQueue { get; } = new();
 
-    public int CurrentIndex => _currentIndex;
+    public int CurrentIndex => _coreQueue.CurrentIndex;
     public SongItem? CurrentSong =>
-        _currentIndex >= 0 && _currentIndex < PlaybackQueue.Count ? PlaybackQueue[_currentIndex] : null;
+        _coreQueue.CurrentEntry is { } entry ? ResolveSong(entry) : null;
 
-    public bool IsRepeatOneMode { get; private set; }
-    public bool IsShuffleMode { get; private set; }
+    public bool IsRepeatOneMode => _coreQueue.IsRepeatOneMode;
+    public bool IsShuffleMode => _coreQueue.IsShuffleMode;
+
+    internal void BindEngine(PlaybackEngine engine) => _engine = engine;
+
+    internal void UnbindEngine() => _engine = null;
+
+    /// <summary>
+    ///     获取或创建 <see cref="SongItem" /> 对应的队列槽位条目（同一对象引用复用同一 <see cref="Guid" />）。
+    /// </summary>
+    public PlaybackQueueEntry GetOrCreateEntry(SongItem song)
+    {
+        ArgumentNullException.ThrowIfNull(song);
+        if (_songToEntry.TryGetValue(song, out var id))
+            return new PlaybackQueueEntry(id, song.ToTrack());
+
+        var entry = PlaybackQueueEntry.Create(song.ToTrack());
+        RegisterMapping(entry.Id, song);
+        return entry;
+    }
+
+    /// <summary>
+    ///     优先按对象引用解析队列中已有槽位条目，再退回值等价匹配。
+    /// </summary>
+    public PlaybackQueueEntry? TryFindExistingEntry(SongItem? song)
+    {
+        if (song is null)
+            return null;
+
+        if (_songToEntry.TryGetValue(song, out var id))
+        {
+            var idx = _coreQueue.IndexOfEntry(id);
+            if (idx >= 0)
+                return _coreQueue.Entries[idx];
+        }
+
+        var fallbackIdx = FindPreferredIndex(PlaybackQueue, song);
+        if (fallbackIdx >= 0 && fallbackIdx < _coreQueue.Count)
+            return _coreQueue.Entries[fallbackIdx];
+
+        return null;
+    }
+
+    /// <summary>
+    ///     为整批上下文歌曲构建槽位条目列表（同引用自动克隆保证槽位独立），并返回选中曲目对应的条目。
+    /// </summary>
+    public IReadOnlyList<PlaybackQueueEntry> BuildEntriesForContext(
+        IList<SongItem> context,
+        SongItem selectedSong,
+        out PlaybackQueueEntry selectedEntry)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(selectedSong);
+
+        var list = context as IReadOnlyList<SongItem> ?? [.. context];
+        var normalized = EnsureUniqueInstances(list);
+        var anchorIdx = FindPreferredIndex(normalized, selectedSong);
+        var entries = new List<PlaybackQueueEntry>(normalized.Count);
+        PlaybackQueueEntry? anchor = null;
+
+        for (var i = 0; i < normalized.Count; i++)
+        {
+            var item = normalized[i];
+            var entry = GetOrCreateEntry(item);
+            entries.Add(entry);
+            if (i == anchorIdx)
+                anchor = entry;
+        }
+
+        selectedEntry = anchor ?? GetOrCreateEntry(selectedSong);
+        return entries;
+    }
+
+    /// <summary>
+    ///     为追加至队尾的曲目列表构建独立槽位条目（若引用已存在于队列中则自动克隆独立实例）。
+    /// </summary>
+    public IReadOnlyList<PlaybackQueueEntry> BuildEntriesForAppend(IReadOnlyList<SongItem> songs)
+    {
+        if (songs.Count == 0)
+            return [];
+
+        var existing = new HashSet<SongItem>(PlaybackQueue, ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < OriginalQueue.Count; i++)
+            existing.Add(OriginalQueue[i]);
+
+        var entries = new List<PlaybackQueueEntry>(songs.Count);
+        for (var i = 0; i < songs.Count; i++)
+        {
+            var song = songs[i];
+            var uniqueSong = existing.Add(song) ? song : song.Clone();
+            existing.Add(uniqueSong);
+            var entry = PlaybackQueueEntry.Create(uniqueSong.ToTrack());
+            RegisterMapping(entry.Id, uniqueSong);
+            entries.Add(entry);
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    ///     将核心 <see cref="PlaybackQueueEntry" /> 投影回稳定引用的 UI <see cref="SongItem" />。
+    /// </summary>
+    public SongItem ResolveSong(PlaybackQueueEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (_entryToSong.TryGetValue(entry.Id, out var existing))
+        {
+            if (entry.Track.AlbumAudioId > 0 && existing.AlbumAudioId <= 0)
+                existing.AlbumAudioId = entry.Track.AlbumAudioId;
+            return existing;
+        }
+
+        var created = SongItem.FromTrack(entry.Track);
+        RegisterMapping(entry.Id, created);
+        return created;
+    }
+
+    public IReadOnlyDictionary<Guid, SongItem> CaptureSongMap()
+    {
+        var map = new Dictionary<Guid, SongItem>(_entryToSong.Count);
+        foreach (var entry in _coreQueue.Entries)
+        {
+            if (_entryToSong.TryGetValue(entry.Id, out var song))
+                map[entry.Id] = song;
+        }
+
+        foreach (var entry in _coreQueue.OriginalEntries)
+        {
+            if (!map.ContainsKey(entry.Id) && _entryToSong.TryGetValue(entry.Id, out var song))
+                map[entry.Id] = song;
+        }
+
+        return map;
+    }
+
+    public void RegisterSongMap(IReadOnlyDictionary<Guid, SongItem>? map)
+    {
+        if (map is null || map.Count == 0)
+            return;
+
+        foreach (var (id, song) in map)
+            RegisterMapping(id, song);
+    }
 
     /// <summary>
     ///     初始化或替换播放队列；当 contextList 为空或就是当前队列时仅更新当前槽位指针。
     /// </summary>
     public void SetupQueue(SongItem song, IList<SongItem>? contextList)
     {
+        ArgumentNullException.ThrowIfNull(song);
+
         if (ReferenceEquals(contextList, PlaybackQueue))
             contextList = null;
 
         if (contextList is { Count: > 0 })
         {
-            OriginalQueue.Clear();
-            PlaybackQueue.Clear();
-            _currentIndex = -1;
-
-            var finalList = EnsureUniqueInstances(TakeWindowAround(contextList, song, MaxQueueSize));
-            var anchorIndex = FindPreferredIndex(finalList, song);
-            var anchor = anchorIndex >= 0 ? finalList[anchorIndex] : song;
-
-            OriginalQueue.AddRange(finalList);
-
-            if (IsShuffleMode)
-            {
-                var shuffleList = new List<SongItem>(finalList.Count);
-                for (var i = 0; i < finalList.Count; i++)
-                {
-                    if (i == anchorIndex)
-                        continue;
-                    shuffleList.Add(finalList[i]);
-                }
-
-                ShuffleInPlace(shuffleList);
-
-                PlaybackQueue.Add(anchor);
-                PlaybackQueue.AddRange(shuffleList);
-                _currentIndex = 0;
-            }
-            else
-            {
-                PlaybackQueue.AddRange(finalList);
-                _currentIndex = anchorIndex >= 0 ? anchorIndex : 0;
-            }
+            var entries = BuildEntriesForContext(contextList, song, out var selectedEntry);
+            _coreQueue.SetupEntries(selectedEntry, entries);
+            return;
         }
-        else if (PlaybackQueue.Count == 0)
-        {
-            OriginalQueue.Add(song);
-            PlaybackQueue.Add(song);
-            _currentIndex = 0;
-        }
-        else
-        {
-            var idx = FindPreferredIndex(PlaybackQueue, song);
-            if (idx >= 0)
-                _currentIndex = idx;
-        }
+
+        var existing = TryFindExistingEntry(song) ?? GetOrCreateEntry(song);
+        _coreQueue.SetupEntries(existing, null);
     }
 
-    public bool SelectIndex(int index)
-    {
-        if (index < 0 || index >= PlaybackQueue.Count)
-            return false;
-
-        _currentIndex = index;
-        return true;
-    }
+    public bool SelectIndex(int index) => _coreQueue.SelectIndex(index);
 
     public bool SelectSong(SongItem? song)
     {
         if (song is null || PlaybackQueue.Count == 0)
             return false;
 
-        var idx = FindPreferredIndex(PlaybackQueue, song);
-        if (idx < 0)
-            return false;
-
-        _currentIndex = idx;
-        return true;
+        var entry = TryFindExistingEntry(song);
+        return entry != null && _coreQueue.SelectEntry(entry.Id);
     }
 
     public SongItem? GetNext(SongItem? currentPlaying)
     {
-        if (PlaybackQueue.Count == 0) return null;
-        var idx = ResolveCurrentIndex(currentPlaying);
-        var nextIdx = (idx + 1) % PlaybackQueue.Count;
-        return PlaybackQueue[nextIdx];
+        if (_coreQueue.Count == 0)
+            return null;
+
+        SyncCurrentIndexFromHint(currentPlaying);
+        return _coreQueue.GetNextEntry(respectRepeatOne: false) is { } next ? ResolveSong(next) : null;
     }
 
     public SongItem? GetPrevious(SongItem? currentPlaying)
     {
-        if (PlaybackQueue.Count == 0) return null;
-        var idx = ResolveCurrentIndex(currentPlaying);
-        var prevIdx = idx - 1;
-        if (prevIdx < 0) prevIdx = PlaybackQueue.Count - 1;
-        return PlaybackQueue[prevIdx];
+        if (_coreQueue.Count == 0)
+            return null;
+
+        SyncCurrentIndexFromHint(currentPlaying);
+        return _coreQueue.GetPreviousEntry() is { } prev ? ResolveSong(prev) : null;
     }
 
     public void RestoreQueue(IReadOnlyList<SongItem> songs, int currentIndex = -1)
     {
-        OriginalQueue.Clear();
-        PlaybackQueue.Clear();
-        _currentIndex = -1;
-
         if (songs.Count == 0)
+        {
+            _coreQueue.Clear();
             return;
+        }
 
         var normalized = EnsureUniqueInstances(songs);
-        OriginalQueue.AddRange(normalized);
-        PlaybackQueue.AddRange(normalized);
-        _currentIndex = currentIndex >= 0 && currentIndex < PlaybackQueue.Count ? currentIndex : -1;
+        var entries = new List<PlaybackQueueEntry>(normalized.Count);
+        for (var i = 0; i < normalized.Count; i++)
+            entries.Add(GetOrCreateEntry(normalized[i]));
+
+        _coreQueue.RestoreEntries(entries, currentIndex);
     }
 
     public void AddToNext(SongItem song, SongItem? currentPlaying)
     {
-        var currentIndex = ResolveCurrentIndex(currentPlaying);
-        var current = currentIndex >= 0 ? PlaybackQueue[currentIndex] : currentPlaying;
+        ArgumentNullException.ThrowIfNull(song);
+        SyncCurrentIndexFromHint(currentPlaying);
+
+        var current = CurrentSong ?? currentPlaying;
         if (current != null && ReferenceEquals(song, current))
             return;
 
-        var existingPlayIdx = FindReferenceIndex(PlaybackQueue, song);
-        if (existingPlayIdx >= 0)
-            PlaybackQueue.RemoveAt(existingPlayIdx);
-
-        RemoveByReference(OriginalQueue, song);
-
-        var originalIdx = current != null ? FindPreferredIndex(OriginalQueue, current) : -1;
-        if (originalIdx >= 0 && originalIdx < OriginalQueue.Count)
-            OriginalQueue.Insert(originalIdx + 1, song);
-        else
-            OriginalQueue.Add(song);
-
-        var playIdx = current != null ? FindReferenceIndex(PlaybackQueue, current) : -1;
-        if (playIdx >= 0 && playIdx < PlaybackQueue.Count)
-            PlaybackQueue.Insert(playIdx + 1, song);
-        else
-            PlaybackQueue.Add(song);
-
-        _currentIndex = current != null ? FindReferenceIndex(PlaybackQueue, current) : -1;
+        var entry = TryFindExistingEntry(song) ?? GetOrCreateEntry(song);
+        _coreQueue.AddEntryToNext(entry);
     }
 
     public void AddToEnd(IReadOnlyList<SongItem> songs)
     {
-        if (songs.Count == 0)
-            return;
-
-        var existing = new HashSet<SongItem>(PlaybackQueue, ReferenceEqualityComparer.Instance);
-        for (var i = 0; i < OriginalQueue.Count; i++)
-            existing.Add(OriginalQueue[i]);
-
-        var toAdd = new List<SongItem>(songs.Count);
-        for (var i = 0; i < songs.Count; i++)
-        {
-            var song = songs[i];
-            var entry = existing.Add(song) ? song : song.Clone();
-            existing.Add(entry);
-            toAdd.Add(entry);
-        }
-
-        OriginalQueue.AddRange(toAdd);
-        PlaybackQueue.AddRange(toAdd);
+        var entries = BuildEntriesForAppend(songs);
+        if (entries.Count > 0)
+            _coreQueue.AddEntriesToEnd(entries);
     }
 
     /// <summary>
@@ -198,164 +285,290 @@ public class PlaybackQueueManager
     /// </summary>
     public int Remove(SongItem song)
     {
+        ArgumentNullException.ThrowIfNull(song);
         var playIdx = FindPreferredIndex(PlaybackQueue, song);
-        if (playIdx >= 0)
+        if (playIdx >= 0 && playIdx < _coreQueue.Count)
         {
-            var removed = PlaybackQueue[playIdx];
-            PlaybackQueue.RemoveAt(playIdx);
-            if (!RemoveByReference(OriginalQueue, removed))
-                RemoveByValue(OriginalQueue, removed);
-            AdjustCurrentIndexAfterRemove(playIdx);
+            _coreQueue.RemoveAt(playIdx);
             return playIdx;
         }
 
-        if (!RemoveByReference(OriginalQueue, song))
-            RemoveByValue(OriginalQueue, song);
+        if (_songToEntry.TryGetValue(song, out var id))
+            _coreQueue.RemoveEntry(id);
+        else
+            _coreQueue.Remove(song.ToTrack());
 
         return -1;
     }
 
-    public bool Move(int oldIndex, int newIndex)
-    {
-        if (oldIndex < 0 || oldIndex >= PlaybackQueue.Count ||
-            newIndex < 0 || newIndex >= PlaybackQueue.Count ||
-            oldIndex == newIndex)
-        {
-            return false;
-        }
+    public bool Move(int oldIndex, int newIndex) => _coreQueue.Move(oldIndex, newIndex);
 
-        var current = CurrentSong;
-        PlaybackQueue.Move(oldIndex, newIndex);
-
-        if (!IsShuffleMode)
-        {
-            if (OriginalQueue.Count == PlaybackQueue.Count &&
-                oldIndex < OriginalQueue.Count &&
-                newIndex < OriginalQueue.Count)
-            {
-                var item = OriginalQueue[oldIndex];
-                OriginalQueue.RemoveAt(oldIndex);
-                OriginalQueue.Insert(newIndex, item);
-            }
-            else
-            {
-                OriginalQueue.Clear();
-                OriginalQueue.AddRange(PlaybackQueue);
-            }
-        }
-
-        if (current != null)
-            _currentIndex = FindReferenceIndex(PlaybackQueue, current);
-
-        return true;
-    }
-
-    public void Clear()
-    {
-        PlaybackQueue.Clear();
-        OriginalQueue.Clear();
-        _currentIndex = -1;
-    }
+    public void Clear() => _coreQueue.Clear();
 
     public bool ToggleRepeatOne(SongItem? currentSong)
     {
-        IsRepeatOneMode = !IsRepeatOneMode;
-        if (IsRepeatOneMode && IsShuffleMode)
-            SetShuffleMode(false, currentSong);
-
-        return IsRepeatOneMode;
+        SyncCurrentIndexFromHint(currentSong);
+        return _coreQueue.ToggleRepeatOne(currentSong?.ToTrack());
     }
 
     public bool ToggleShuffle(SongItem? currentSong)
     {
-        SetShuffleMode(!IsShuffleMode, currentSong);
-        if (IsShuffleMode)
-            IsRepeatOneMode = false;
-
-        return IsShuffleMode;
+        SyncCurrentIndexFromHint(currentSong);
+        return _coreQueue.ToggleShuffle(currentSong?.ToTrack());
     }
 
-    private void SetShuffleMode(bool value, SongItem? currentSong)
+    public void Dispose()
     {
-        if (IsShuffleMode == value)
+        if (_disposed)
             return;
 
-        IsShuffleMode = value;
-        if (PlaybackQueue.Count == 0)
+        _disposed = true;
+        _engine = null;
+        _coreQueue.Changed -= OnCoreQueueChanged;
+        PlaybackQueue.CollectionChanged -= OnAvaloniaQueueCollectionChanged;
+        GC.SuppressFinalize(this);
+    }
+
+    private void SyncCurrentIndexFromHint(SongItem? currentPlaying)
+    {
+        if (currentPlaying is null)
             return;
 
-        var currentIdx = ResolveCurrentIndex(currentSong);
-        var anchor = currentIdx >= 0 ? PlaybackQueue[currentIdx] : null;
+        var current = CurrentSong;
+        if (current != null && ReferenceEquals(current, currentPlaying))
+            return;
 
-        if (IsShuffleMode)
+        var idx = FindPreferredIndex(PlaybackQueue, currentPlaying);
+        if (idx >= 0)
+            _coreQueue.SelectIndex(idx);
+    }
+
+    private void OnCoreQueueChanged(PlaybackQueueChange e)
+    {
+        if (_isPushingToCore)
+            return;
+
+        switch (e.Kind)
         {
-            var songsToShuffle = new List<SongItem>(PlaybackQueue.Count);
-            for (var i = 0; i < PlaybackQueue.Count; i++)
-            {
-                if (i == currentIdx)
-                    continue;
-                songsToShuffle.Add(PlaybackQueue[i]);
-            }
+            case PlaybackQueueChangeKind.CurrentChanged:
+            case PlaybackQueueChangeKind.ModeChanged:
+                return;
 
-            ShuffleInPlace(songsToShuffle);
+            case PlaybackQueueChangeKind.Update:
+                if (e.ChangedEntries != null)
+                {
+                    foreach (var entry in e.ChangedEntries)
+                        _ = ResolveSong(entry);
+                }
 
-            PlaybackQueue.Clear();
-            if (anchor != null)
-            {
-                PlaybackQueue.Add(anchor);
-                _currentIndex = 0;
-            }
-            else
-            {
-                _currentIndex = -1;
-            }
-
-            PlaybackQueue.AddRange(songsToShuffle);
+                return;
         }
-        else
-        {
-            if (OriginalQueue.Count != PlaybackQueue.Count)
-            {
-                OriginalQueue.Clear();
-                OriginalQueue.AddRange(PlaybackQueue);
-            }
 
-            PlaybackQueue.Clear();
-            PlaybackQueue.AddRange(OriginalQueue);
-            _currentIndex = anchor != null ? FindReferenceIndex(PlaybackQueue, anchor) : -1;
+        _isSyncingFromCore = true;
+        try
+        {
+            SyncOriginalQueueMirror();
+
+            switch (e.Kind)
+            {
+                case PlaybackQueueChangeKind.Move
+                    when e.OldIndex >= 0 && e.OldIndex < PlaybackQueue.Count &&
+                         e.NewIndex >= 0 && e.NewIndex < PlaybackQueue.Count &&
+                         PlaybackQueue.Count == _coreQueue.Count:
+                    PlaybackQueue.Move(e.OldIndex, e.NewIndex);
+                    break;
+
+                case PlaybackQueueChangeKind.Remove
+                    when e.OldIndex >= 0 && e.OldIndex < PlaybackQueue.Count &&
+                         PlaybackQueue.Count == _coreQueue.Count + 1:
+                    PlaybackQueue.RemoveAt(e.OldIndex);
+                    PruneUnusedMappings();
+                    break;
+
+                case PlaybackQueueChangeKind.Add
+                    when e.ChangedEntries is { Count: > 0 } added &&
+                         e.NewIndex >= 0 && e.NewIndex <= PlaybackQueue.Count &&
+                         PlaybackQueue.Count + added.Count == _coreQueue.Count:
+                {
+                    var mapped = new List<SongItem>(added.Count);
+                    for (var i = 0; i < added.Count; i++)
+                        mapped.Add(ResolveSong(added[i]));
+
+                    if (e.NewIndex == PlaybackQueue.Count)
+                        PlaybackQueue.AddRange(mapped);
+                    else if (mapped.Count == 1)
+                        PlaybackQueue.Insert(e.NewIndex, mapped[0]);
+                    else
+                        PlaybackQueue.InsertRange(e.NewIndex, mapped);
+                    break;
+                }
+
+                default:
+                    RebuildAvaloniaListCore();
+                    break;
+            }
+        }
+        finally
+        {
+            _isSyncingFromCore = false;
         }
     }
 
-    private int ResolveCurrentIndex(SongItem? currentPlaying)
+    private void OnAvaloniaQueueCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (_currentIndex >= 0 && _currentIndex < PlaybackQueue.Count &&
-            (currentPlaying == null || ReferenceEquals(PlaybackQueue[_currentIndex], currentPlaying)))
-            return _currentIndex;
+        if (_isSyncingFromCore)
+            return;
 
-        if (currentPlaying != null)
+        // 兼容外部或测试代码直接修改 AvaloniaList<SongItem> 的路径，双向同步回核心 PlaybackQueue。
+        _isPushingToCore = true;
+        try
         {
-            var idx = FindPreferredIndex(PlaybackQueue, currentPlaying);
-            if (idx >= 0)
+            switch (e.Action)
             {
-                _currentIndex = idx;
-                return idx;
+                case NotifyCollectionChangedAction.Add when e.NewItems is { Count: > 0 }:
+                {
+                    var entries = new List<PlaybackQueueEntry>(e.NewItems.Count);
+                    foreach (var raw in e.NewItems)
+                    {
+                        if (raw is SongItem song)
+                            entries.Add(GetOrCreateEntry(song));
+                    }
+
+                    if (entries.Count > 0)
+                    {
+                        if (e.NewStartingIndex < 0 || e.NewStartingIndex == _coreQueue.Count)
+                        {
+                            _coreQueue.AddEntriesToEnd(entries);
+                        }
+                        else
+                        {
+                            for (var i = 0; i < entries.Count; i++)
+                                _coreQueue.InsertEntryAt(e.NewStartingIndex + i, entries[i]);
+                        }
+                    }
+
+                    break;
+                }
+
+                case NotifyCollectionChangedAction.Remove when e.OldStartingIndex >= 0 && e.OldItems is { Count: > 0 }:
+                {
+                    for (var i = 0; i < e.OldItems.Count; i++)
+                    {
+                        if (e.OldStartingIndex < _coreQueue.Count)
+                            _coreQueue.RemoveAt(e.OldStartingIndex);
+                    }
+
+                    break;
+                }
+
+                case NotifyCollectionChangedAction.Move when e.OldStartingIndex >= 0 && e.NewStartingIndex >= 0:
+                    _coreQueue.Move(e.OldStartingIndex, e.NewStartingIndex);
+                    break;
+
+                default:
+                {
+                    var currentId = _coreQueue.CurrentEntry?.Id;
+                    var entries = new List<PlaybackQueueEntry>(PlaybackQueue.Count);
+                    var nextCurrentIndex = -1;
+                    for (var i = 0; i < PlaybackQueue.Count; i++)
+                    {
+                        var entry = GetOrCreateEntry(PlaybackQueue[i]);
+                        entries.Add(entry);
+                        if (currentId.HasValue && entry.Id == currentId.Value)
+                            nextCurrentIndex = i;
+                    }
+
+                    _coreQueue.RestoreEntries(entries, nextCurrentIndex);
+                    break;
+                }
+            }
+
+            SyncOriginalQueueMirror();
+        }
+        finally
+        {
+            _isPushingToCore = false;
+        }
+
+        _engine?.NotifyExternalQueueMutation();
+    }
+
+    private void RebuildProjection()
+    {
+        _isSyncingFromCore = true;
+        try
+        {
+            SyncOriginalQueueMirror();
+            RebuildAvaloniaListCore();
+        }
+        finally
+        {
+            _isSyncingFromCore = false;
+        }
+    }
+
+    private void RebuildAvaloniaListCore()
+    {
+        PlaybackQueue.Clear();
+        if (_coreQueue.Count > 0)
+        {
+            var mapped = new List<SongItem>(_coreQueue.Count);
+            var entries = _coreQueue.Entries;
+            for (var i = 0; i < entries.Count; i++)
+                mapped.Add(ResolveSong(entries[i]));
+            PlaybackQueue.AddRange(mapped);
+        }
+
+        PruneUnusedMappings();
+    }
+
+    private void SyncOriginalQueueMirror()
+    {
+        OriginalQueue.Clear();
+        var origEntries = _coreQueue.OriginalEntries;
+        for (var i = 0; i < origEntries.Count; i++)
+            OriginalQueue.Add(ResolveSong(origEntries[i]));
+    }
+
+    private void RegisterMapping(Guid id, SongItem song)
+    {
+        _entryToSong[id] = song;
+        _songToEntry[song] = id;
+    }
+
+    private void PruneUnusedMappings()
+    {
+        if (_entryToSong.Count <= _coreQueue.Count + _coreQueue.OriginalEntries.Count + 16)
+            return;
+
+        var activeIds = new HashSet<Guid>();
+        foreach (var entry in _coreQueue.Entries)
+            activeIds.Add(entry.Id);
+        foreach (var entry in _coreQueue.OriginalEntries)
+            activeIds.Add(entry.Id);
+
+        List<Guid>? staleIds = null;
+        foreach (var id in _entryToSong.Keys)
+        {
+            if (!activeIds.Contains(id))
+            {
+                staleIds ??= [];
+                staleIds.Add(id);
             }
         }
 
-        return -1;
-    }
-
-    private void AdjustCurrentIndexAfterRemove(int removedIndex)
-    {
-        if (_currentIndex < 0)
+        if (staleIds is null)
             return;
 
-        if (PlaybackQueue.Count == 0)
-            _currentIndex = -1;
-        else if (removedIndex < _currentIndex)
-            _currentIndex--;
-        else if (removedIndex == _currentIndex)
-            _currentIndex = -1;
+        foreach (var id in staleIds)
+        {
+            if (_entryToSong.Remove(id, out var song) &&
+                _songToEntry.TryGetValue(song, out var mappedId) &&
+                mappedId == id)
+            {
+                _songToEntry.Remove(song);
+            }
+        }
     }
 
     private static List<SongItem> EnsureUniqueInstances(IReadOnlyList<SongItem> source)
@@ -370,21 +583,6 @@ public class PlaybackQueueManager
 
         return result;
     }
-
-    private static List<SongItem> TakeWindowAround(
-        IList<SongItem> source,
-        SongItem current,
-        int maxCount)
-    {
-        var list = source as IReadOnlyList<SongItem> ?? source.AsValueEnumerable().ToList();
-        var hasExactRef = FindReferenceIndex(list, current) >= 0;
-        return hasExactRef
-            ? KaMusic.Core.Playback.PlaybackQueue.TakeWindowAround(list, current, maxCount, ReferenceEquals)
-            : KaMusic.Core.Playback.PlaybackQueue.TakeWindowAround(list, current, maxCount, static (a, b) => a == b);
-    }
-
-    private void ShuffleInPlace(List<SongItem> list) =>
-        KaMusic.Core.Playback.PlaybackQueue.ShuffleInPlace(list, _random);
 
     internal static int FindReferenceIndex(IReadOnlyList<SongItem> list, SongItem? target)
     {
@@ -418,25 +616,5 @@ public class PlaybackQueueManager
     {
         var refIdx = FindReferenceIndex(list, target);
         return refIdx >= 0 ? refIdx : FindValueIndex(list, target);
-    }
-
-    private static bool RemoveByReference(List<SongItem> list, SongItem target)
-    {
-        var idx = FindReferenceIndex(list, target);
-        if (idx < 0)
-            return false;
-
-        list.RemoveAt(idx);
-        return true;
-    }
-
-    private static bool RemoveByValue(List<SongItem> list, SongItem target)
-    {
-        var idx = FindValueIndex(list, target);
-        if (idx < 0)
-            return false;
-
-        list.RemoveAt(idx);
-        return true;
     }
 }

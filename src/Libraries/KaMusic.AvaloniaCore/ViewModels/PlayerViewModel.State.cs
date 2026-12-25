@@ -2,143 +2,61 @@ using System;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Controls.Notifications;
+using Avalonia;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
-using KuGou.Net.Abstractions;
-using KugouAvaloniaPlayer.Services;
-using Microsoft.Extensions.Logging;
-using SimpleAudio;
 using KaMusic.Core.Playback;
+using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
+using SimpleAudio;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class PlayerViewModel
 {
-    private enum PlaybackEndState { None, Posted, Advancing }
-    private volatile PlaybackEndState _playbackEnd;
-    private int _pendingTrackChanges;
-
-    private bool IsWatchdogSuppressed =>
-        _playbackEnd != PlaybackEndState.None || Volatile.Read(ref _pendingTrackChanges) != 0 ||
-        IsSwitchingQuality || Volatile.Read(ref _disposeState) != 0;
-
-    // FM 上报、等待播放锁、解析和加载可能嵌套或重叠。最后一个请求退出前不能恢复旧流。
-    private readonly struct TrackChange : IDisposable
-    {
-        private readonly PlayerViewModel _owner;
-        private readonly int _version;
-        public bool IsCurrent => _owner.IsCurrentPlayRequest(_version);
-
-        public TrackChange(PlayerViewModel owner)
-        {
-            _owner = owner;
-            _version = Volatile.Read(ref owner._playRequestVersion);
-            Interlocked.Increment(ref owner._pendingTrackChanges);
-            owner.ResetPlaybackWatchdog();
-        }
-
-        public void Dispose()
-        {
-            if (Interlocked.Decrement(ref _owner._pendingTrackChanges) == 0 &&
-                _owner._playbackEnd == PlaybackEndState.Advancing && Volatile.Read(ref _owner._disposeState) == 0)
-            {
-                // 队列耗尽、FM 无可用曲目或解析终止，旧流已经自然结束。
-                _owner.StopAndReset();
-            }
-        }
-    }
-
     private void OnPlaybackTimerTick(object? sender, EventArgs e)
     {
-        if (_playbackEnd != PlaybackEndState.None)
-            return;
-
-        if (IsDraggingProgress || HasPendingSeek())
+        if (_engine.ShouldSkipTick(IsDraggingProgress))
         {
-            _historyService.ResetListeningPosition();
+            if (IsDraggingProgress || _engine.HasPendingSeek)
+                _engine.ResetListeningPosition();
             return;
         }
 
-        if (!IsWatchdogSuppressed && IsPlayingAudio && !_remoteRecovery.IsActiveLocal &&
-            CurrentPlayingSong != null && _player.IsActiveRemoteUrlExpired)
-        {
-            _ = TryRecoverRemoteSourceAsync(CurrentPlayingSong, Volatile.Read(ref _playRequestVersion),
-                CurrentPlaybackPositionSeconds);
+        var (_, preNeedsPreload, preNeedsSamples) = _engine.EvaluateTransitionWindow();
+        var tickPolicy = ResolvePlaybackTickPolicy(preNeedsPreload, preNeedsSamples);
+        ApplyPlaybackTimerInterval(tickPolicy.Interval);
+
+        var runVisualizer = IsNowPlayingVisualizerEnabled && HasVisualizerConsumer && !tickPolicy.SuppressVisualizer;
+        AudioAnalysisSnapshot? analysisSnapshot = runVisualizer && !_engine.Player.IsStopped
+            ? _engine.Player.GetActiveAnalysisSnapshot()
+            : null;
+
+        var tick = _engine.Tick(analysisSnapshot, runWatchdog: true, isDraggingProgress: IsDraggingProgress);
+        if (!tick.Processed || tick.IsStopped)
             return;
-        }
 
-        if (_player.IsStopped)
-        {
-            HandleStoppedWhilePlayingWatchdog();
-            return;
-        }
+        _lastKnownPositionSeconds = tick.PositionSeconds;
+        IsBuffering = tick.IsBuffering;
 
-        _watchdog.ClearStoppedMarker();
-        IsBuffering = _player.IsStalled;
-
-        var pos = _player.GetPosition();
-        _lastKnownPositionSeconds = pos.TotalSeconds;
-
-        // Transition analysis consumes its telemetry once. A queue change
-        // invalidates the pending profile and enables sampling again.
-        var remainingSec = Math.Max(0, TotalDurationSeconds - pos.TotalSeconds);
-        var (canRunTransition, needsTransitionPreload, needsTransitionSamples) =
-            _transitionController.EvaluateWindow(
-                IsSeamlessTransitionEnabled,
-                IsWatchdogSuppressed,
-                TotalDurationSeconds,
-                remainingSec);
-
-        var tickPolicy = ResolvePlaybackTickPolicy(needsTransitionPreload, needsTransitionSamples);
+        tickPolicy = ResolvePlaybackTickPolicy(tick.NeedsTransitionPreload, tick.NeedsTransitionSamples);
         ApplyPlaybackTimerInterval(tickPolicy.Interval);
 
         if (tickPolicy.SuppressUiPositionUpdates)
-            _systemMediaSessionService.UpdateTimeline(pos.TotalSeconds, TotalDurationSeconds);
+            _systemMediaSessionService.UpdateTimeline(tick.PositionSeconds, TotalDurationSeconds);
         else
-            SetCurrentPositionSilently(pos.TotalSeconds);
+            SetCurrentPositionSilently(tick.PositionSeconds);
 
-        CheckPlaybackStallWatchdog(pos.TotalSeconds);
-        _historyService.Tick(
-            pos.TotalSeconds,
-            PlaybackSpeed,
-            IsPlayingAudio && !_player.IsPaused && !IsBuffering && !IsSwitchingQuality);
-
-        var runVisualizer = IsNowPlayingVisualizerEnabled && !tickPolicy.SuppressVisualizer;
-        if (runVisualizer || needsTransitionSamples)
-        {
-            var analysisSnapshot = _player.GetActiveAnalysisSnapshot();
-            if (IsSeamlessTransitionEnabled)
-                CaptureTailTelemetry(analysisSnapshot);
-            if (runVisualizer)
-                UpdateNowPlayingVisualizer(analysisSnapshot);
-        }
+        if (runVisualizer && analysisSnapshot is { } snapshot)
+            UpdateNowPlayingVisualizer(snapshot);
 
         if (!_isDelayingVisualSwitch && tickPolicy.SyncLyrics)
         {
             var previousLine = CurrentLyricLine;
-            SyncCurrentLyricFromPosition(pos.TotalMilliseconds);
+            SyncCurrentLyricFromPosition(tick.PositionSeconds * 1000);
             if (!ReferenceEquals(previousLine, CurrentLyricLine) && IsBackgroundSuspended)
-                ApplyPlaybackTimerInterval(ResolvePlaybackTickPolicy(needsTransitionPreload, needsTransitionSamples).Interval);
+                ApplyPlaybackTimerInterval(ResolvePlaybackTickPolicy(tick.NeedsTransitionPreload, tick.NeedsTransitionSamples).Interval);
         }
-
-        _transitionController.TryCompleteFinishedCrossfade();
-
-        if (!canRunTransition)
-            return;
-
-        var requestVersion = _playRequestVersion;
-        var currentLoadCts = _loadCancellation;
-        if (currentLoadCts == null || currentLoadCts.IsCancellationRequested)
-            return;
-
-        if (needsTransitionPreload)
-            _ = EnsurePreparedNextTrackAsync(requestVersion, currentLoadCts.Token);
-
-        if (remainingSec <= SeamlessTransitionPlanner.AnalysisWindowSec)
-            _ = EnsureTransitionAnalysisAsync(requestVersion, currentLoadCts.Token);
-
-        TryStartAutoCrossfade(remainingSec, pos.TotalSeconds);
     }
 
     public void SetBackgroundExecutionState(
@@ -170,7 +88,7 @@ public partial class PlayerViewModel
 
         if (!wasSuspended && nowSuspended)
         {
-            _historyService.FlushListening();
+            _engine.FlushListeningHistory();
             return;
         }
 
@@ -185,11 +103,22 @@ public partial class PlayerViewModel
         }
     }
 
+    /// <summary>
+    ///     由桌面/移动端宿主视图显式告知当前是否存在可见频谱消费者，用于最小化或关闭播放页时门控 62.5Hz FFT 计算。
+    /// </summary>
+    public void SetVisualizerConsumerActive(bool isActive)
+    {
+        var wasActive = HasVisualizerConsumer;
+        _explicitVisualizerConsumerActive = isActive;
+        if (wasActive && !isActive && Volatile.Read(ref _disposeState) == 0)
+            ResetVisualizerBars();
+    }
+
     private void SyncForegroundPlaybackState()
     {
         var posSeconds = ReadAuthoritativePositionSeconds();
         _lastKnownPositionSeconds = posSeconds;
-        if (!IsDraggingProgress && !HasPendingSeek())
+        if (!IsDraggingProgress && !_engine.HasPendingSeek)
         {
             SetCurrentPositionSilently(posSeconds);
             if (!_isDelayingVisualSwitch)
@@ -204,20 +133,15 @@ public partial class PlayerViewModel
 
     private double ReadAuthoritativePositionSeconds()
     {
-        if ((!_player.IsStopped && (IsPlayingAudio || _player.IsPaused)) || _resumeLoadedOutputTrack)
-            return _player.GetPosition().TotalSeconds;
+        if ((!_engine.Player.IsStopped && (IsPlayingAudio || _engine.Player.IsPaused)) || _engine.HasLoadedOutputTrackToResume)
+            return _engine.Player.GetPosition().TotalSeconds;
         return _lastKnownPositionSeconds;
     }
 
     private PlaybackTickPolicy ResolveCurrentPlaybackTickPolicy()
     {
-        var remainingSec = Math.Max(0, TotalDurationSeconds - CurrentPlaybackPositionSeconds);
         var (_, needsTransitionPreload, needsTransitionSamples) =
-            _transitionController.EvaluateWindow(
-                IsSeamlessTransitionEnabled,
-                IsWatchdogSuppressed,
-                TotalDurationSeconds,
-                remainingSec);
+            _engine.EvaluateTransitionWindow(CurrentPlaybackPositionSeconds);
         return ResolvePlaybackTickPolicy(needsTransitionPreload, needsTransitionSamples);
     }
 
@@ -240,15 +164,9 @@ public partial class PlayerViewModel
             _playbackTimer.Interval = interval;
     }
 
-    public void BeginProgressDrag()
-    {
-        IsDraggingProgress = true;
-    }
+    public void BeginProgressDrag() => IsDraggingProgress = true;
 
-    public void CancelProgressDrag()
-    {
-        IsDraggingProgress = false;
-    }
+    public void CancelProgressDrag() => IsDraggingProgress = false;
 
     public void CommitProgressDrag(double targetSeconds)
     {
@@ -257,167 +175,15 @@ public partial class PlayerViewModel
 
         IsDraggingProgress = false;
         var clamped = ClampSeekSeconds(targetSeconds);
-        ResetPlaybackWatchdog();
+        _engine.Watchdog.Reset();
         SetCurrentPositionSilently(clamped);
         RequestSeek(clamped);
-    }
-
-    private void ResetPlaybackWatchdog() => _watchdog.Reset();
-
-    private void HandleStoppedWhilePlayingWatchdog()
-    {
-        var decision = _watchdog.EvaluateStoppedWhilePlaying(IsPlayingAudio, IsWatchdogSuppressed);
-        if (decision == WatchdogDecision.TriggerRecovery)
-            TriggerBackgroundPlaybackRecovery("检测到音频意外停止");
-        else if (decision == WatchdogDecision.PauseStopped)
-            PausePlayback(PlaybackPauseReason.SystemStop);
-    }
-
-    private void CheckPlaybackStallWatchdog(double positionSeconds)
-    {
-        if (!IsWatchdogSuppressed && IsPlayingAudio && !_player.IsPaused)
-            _remoteRecovery.ResetAttemptsIfProgressed(positionSeconds);
-
-        var decision = _watchdog.EvaluateProgressStall(
-            positionSeconds,
-            IsPlayingAudio,
-            _player.IsPaused,
-            IsWatchdogSuppressed);
-        if (decision == WatchdogDecision.TriggerRecovery)
-            TriggerBackgroundPlaybackRecovery("检测到音频播放进度持续停滞");
-    }
-
-    private void TriggerBackgroundPlaybackRecovery(string reason)
-    {
-        var playVersion = Volatile.Read(ref _playRequestVersion);
-        var watchdogVersion = _watchdog.Version;
-        if (IsWatchdogSuppressed || !IsPlayingAudio ||
-            Interlocked.CompareExchange(ref _isWatchdogRecovering, 1, 0) != 0)
-        {
-            return;
-        }
-
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                if (IsWatchdogSuppressed || !IsPlayingAudio || _player.IsPaused ||
-                    playVersion != Volatile.Read(ref _playRequestVersion) ||
-                    watchdogVersion != _watchdog.Version)
-                {
-                    return;
-                }
-
-                var failed = _player.IsActiveRemoteSourceFailed;
-                var recovered = !failed && _player.TryRecoverPlayback();
-                _logger.LogWarning("{Reason}，尝试恢复音频输出: recovered={Recovered}", reason, recovered);
-                if (!recovered)
-                {
-                    Dispatcher.UIThread.Post(() =>
-                    {
-                        if (!IsCurrentPlayRequest(playVersion) || watchdogVersion != _watchdog.Version ||
-                            IsWatchdogSuppressed || !IsPlayingAudio || _remoteRecovery.IsActiveLocal ||
-                            CurrentPlayingSong == null || (!failed && _remoteRecovery.ActiveSourceUrl == null))
-                            return;
-
-                        _ = TryRecoverRemoteSourceAsync(CurrentPlayingSong, playVersion, CurrentPlaybackPositionSeconds);
-                    });
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "后台恢复音频输出失败");
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _isWatchdogRecovering, 0);
-            }
-        });
-    }
-
-    private void SetActiveTrack(bool isLocal, string? source, string quality, bool recovering = false) =>
-        _remoteRecovery.SetActiveTrack(isLocal, source, quality, recovering);
-
-    private async Task TryRecoverRemoteSourceAsync(SongItem song, int expectedPlayVersion, double resumePositionSeconds)
-    {
-        bool CanRecover() => IsCurrentPlayRequest(expectedPlayVersion) && IsPlayingAudio &&
-            ReferenceEquals(CurrentPlayingSong, song) && _playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance);
-
-        if (!CanRecover() || _remoteRecovery.IsActiveLocal || _playbackEnd != PlaybackEndState.None ||
-            Volatile.Read(ref _pendingTrackChanges) != 0 || !_remoteRecovery.TryBeginRecovery())
-            return;
-
-        using var change = new TrackChange(this);
-        await _playSongLock.WaitAsync();
-        try
-        {
-            if (!CanRecover())
-                return;
-            if (_remoteRecovery.HasReachedAttemptLimit)
-            {
-                PausePlayback(PlaybackPauseReason.SystemStop);
-                return;
-            }
-
-            _remoteRecovery.RecordAttempt();
-            var expired = _player.IsActiveRemoteUrlExpired;
-            var originalUrl = _remoteRecovery.ActiveSourceUrl;
-            var token = BeginLoad(expectedPlayVersion);
-            IsBuffering = true;
-            _playbackTimer.Stop();
-            ResetTransitionPipeline(true);
-            ClearPendingSeeks();
-            _player.Pause();
-            if (!string.IsNullOrWhiteSpace(originalUrl) && RemoteAudioCache.IsHttpUrl(originalUrl))
-                RemoteAudioCache.Evict(originalUrl);
-
-            foreach (var candidate in _remoteRecovery.BuildQualityCandidates(MusicQuality))
-            {
-                var source = await ResolvePlaybackSourceAsync(song, token, candidate);
-                if (!CanRecover() || token.IsCancellationRequested)
-                    return;
-                if (RemoteSourceRecoveryState.ShouldRejectCandidate(source, expired, originalUrl))
-                    continue;
-
-                var loaded = await _playbackCoordinator.LoadAsync(source.Source!, song.Name, 1.0f,
-                    GetAudioLoadTimeout(source.IsLocal), token);
-                if (!CanRecover() || token.IsCancellationRequested)
-                    return;
-                if (!loaded)
-                    continue;
-
-                ConfigureLoadedTrack(song, source, candidate, expectedPlayVersion, token, resumePositionSeconds, recovering: true);
-                _remoteRecovery.MarkRecoveryPosition(CurrentPositionSeconds);
-                var prepared = await _systemMediaSessionService.PrepareForPlaybackAsync(token);
-                if (!CanRecover() || token.IsCancellationRequested)
-                    return;
-                if (!prepared)
-                    break;
-                TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance);
-                return;
-            }
-
-            PausePlayback(PlaybackPauseReason.SystemStop);
-        }
-        catch (OperationCanceledException) when (!change.IsCurrent)
-        {
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "恢复远程音源失败");
-            if (CanRecover())
-                PausePlayback(PlaybackPauseReason.SystemStop);
-        }
-        finally
-        {
-            _remoteRecovery.EndRecovery();
-            _playSongLock.Release();
-        }
     }
 
     private void SetCurrentPositionSilently(double seconds)
     {
         _lastKnownPositionSeconds = seconds;
+        _engine.SetCurrentPositionForHost(seconds);
         _suppressSeekOnPositionChange = true;
         try
         {
@@ -444,30 +210,8 @@ public partial class PlayerViewModel
     {
         _systemMediaSessionService.UpdateTimeline(targetSeconds, TotalDurationSeconds);
         SyncCurrentLyricFromPosition(targetSeconds * 1000);
-
-        if (_player.IsStopped && !_resumeLoadedOutputTrack)
-            return;
-
-        if (_player.IsCrossfading)
-        {
-            _player.AbortCrossfade();
-            ResetTransitionPipeline(false);
-        }
-
-        ScheduleSeek(TimeSpan.FromSeconds(targetSeconds));
+        _engine.SeekTo(TimeSpan.FromSeconds(targetSeconds));
     }
-
-    private void ScheduleSeek(TimeSpan target)
-    {
-        if (Volatile.Read(ref _disposeState) != 0)
-            return;
-
-        _seekScheduler.Schedule(target);
-    }
-
-    private bool HasPendingSeek() => _seekScheduler.HasPending;
-
-    private void ClearPendingSeeks() => _seekScheduler.Clear();
 
     partial void OnCurrentPositionSecondsChanged(double value)
     {
@@ -493,18 +237,18 @@ public partial class PlayerViewModel
 
     partial void OnMusicVolumeChanged(float value)
     {
-        _player.SetVolume(value);
+        _engine.SetVolume(value);
         if (SettingsManager.Settings.MusicVolume == value)
             return;
 
         SettingsManager.Settings.MusicVolume = value;
-        SettingsManager.Save();
+        SettingsManager.ScheduleSave();
     }
 
     partial void OnPlaybackSpeedChanged(float value)
     {
         var normalized = Math.Clamp(value, 0.5f, 2.0f);
-        _player.SetPlaybackSpeed(normalized);
+        _engine.SetPlaybackSpeed(normalized);
         if (SettingsManager.Settings.PlaybackSpeed != normalized)
         {
             SettingsManager.Settings.PlaybackSpeed = normalized;
@@ -523,23 +267,24 @@ public partial class PlayerViewModel
         _systemMediaSessionService.UpdateTimeline(CurrentPlaybackPositionSeconds, TotalDurationSeconds);
     }
 
-    partial void OnIsLikedChanged(bool value)
-    {
-        _systemMediaSessionService.UpdateFavoriteState(value);
-    }
+    partial void OnIsLikedChanged(bool value) => _systemMediaSessionService.UpdateFavoriteState(value);
 
     partial void OnIsPlayingAudioChanged(bool value)
     {
+        if (!_isSyncingFromEngine)
+            _engine.SyncExternalPlayingState(value);
+
         _systemMediaSessionService.UpdatePlaybackState(value);
     }
 
-    partial void OnTotalDurationSecondsChanged(double value)
-    {
+    partial void OnTotalDurationSecondsChanged(double value) =>
         _systemMediaSessionService.UpdateTimeline(CurrentPlaybackPositionSeconds, value);
-    }
 
     partial void OnMusicQualityChanged(string value)
     {
+        if (!_isSyncingFromEngine)
+            _engine.SetQualityPreference(value);
+
         if (SettingsManager.Settings.MusicQuality != value)
         {
             SettingsManager.Settings.MusicQuality = value;
@@ -552,10 +297,7 @@ public partial class PlayerViewModel
 
     partial void OnQualitySelectionChanged(string value)
     {
-        if (_isSyncingQualitySelection)
-            return;
-
-        if (string.IsNullOrWhiteSpace(value))
+        if (_isSyncingQualitySelection || string.IsNullOrWhiteSpace(value))
             return;
 
         if (string.Equals(value, MusicQuality, StringComparison.OrdinalIgnoreCase))
@@ -603,10 +345,7 @@ public partial class PlayerViewModel
         }
     }
 
-    private void RevertQualitySelectionToCurrentQuality()
-    {
-        SetQualitySelectionSilently(MusicQuality);
-    }
+    private void RevertQualitySelectionToCurrentQuality() => SetQualitySelectionSilently(MusicQuality);
 
     private void SetPlaybackSpeedSelectionSilently(string value)
     {
@@ -649,20 +388,25 @@ public partial class PlayerViewModel
     public async Task LoadLikeListAsync()
     {
         await _favoriteService.LoadLikeListAsync();
-        await Dispatcher.UIThread.Resume();
+        if (Application.Current is not null)
+            await Dispatcher.UIThread.Resume();
         var song = DisplayedPlayingSong ?? CurrentPlayingSong;
         IsLiked = song != null && _favoriteService.IsLiked(song.Hash);
     }
 
     public void ApplyCustomEQ(float[] gains)
     {
-        _audioEffectsService.ApplyCustomEQ(gains);
+        _engine.SetEq(gains);
         OnPropertyChanged(nameof(MusicQuality));
     }
 
     public void UpdateAudioEffects(string preset, bool surround)
     {
-        _audioEffectsService.UpdateAudioEffects(preset, surround);
+        var gains = preset == "自定义"
+            ? SettingsManager.Settings.CustomEqGains
+            : EqualizerPresets.GetGains(preset);
+
+        _engine.AudioEffects.ApplyEqAndSurround(gains, surround);
     }
 
     public void SetSeamlessTransitionEnabled(bool enabled)
@@ -671,14 +415,14 @@ public partial class PlayerViewModel
             return;
 
         IsSeamlessTransitionEnabled = enabled;
-        if (!enabled)
-        {
-            _player.AbortCrossfade();
-            ResetTransitionPipeline(true);
-        }
+        _engine.SetSeamlessTransitionEnabled(enabled);
     }
 
-    public void SetPreserveOutro(bool enabled) => PreserveOutro = enabled;
+    public void SetPreserveOutro(bool enabled)
+    {
+        PreserveOutro = enabled;
+        _engine.SetPreserveOutro(enabled);
+    }
 
     public void SetNowPlayingVisualizerEnabled(bool enabled)
     {
@@ -690,26 +434,12 @@ public partial class PlayerViewModel
             ResetVisualizerBars();
     }
 
-    public void SetVolumeNormalizationEnabled(bool enabled)
-    {
-        if (enabled)
-            _ = _audioEffectsService.SetVolumeNormalizationEnabledAsync(CurrentPlayingSong);
-        else
-            _audioEffectsService.DisableVolumeNormalization();
+    public void SetVolumeNormalizationEnabled(bool enabled) =>
+        _ = _engine.SetVolumeNormalizationEnabledAsync(enabled);
 
-        // A track prepared while normalization was off has no measured gain yet.
-        RefreshPreparedNormalization();
-    }
+    public bool SetOutputDevice(int deviceId) => _engine.SetOutputDevice(deviceId);
 
-    public bool SetOutputDevice(int deviceId)
-    {
-        return _player.SetOutputDevice(deviceId);
-    }
-
-    public void SetChannelMode(AudioChannelMode mode)
-    {
-        _player.SetChannelMode(mode);
-    }
+    public void SetChannelMode(AudioChannelMode mode) => _engine.SetChannelMode(mode);
 
     public async Task<bool> SwitchQualityAsync(string? quality)
     {
@@ -719,121 +449,10 @@ public partial class PlayerViewModel
             return false;
         }
 
-        if (string.Equals(MusicQuality, quality, StringComparison.OrdinalIgnoreCase))
-            return true;
-
-        var currentSong = CurrentPlayingSong;
-        if (currentSong == null)
-        {
-            MusicQuality = quality;
-            return true;
-        }
-
-        var playVersion = Volatile.Read(ref _playRequestVersion);
-        bool IsCurrent() => IsCurrentPlayRequest(playVersion) && ReferenceEquals(currentSong, CurrentPlayingSong) &&
-            _playbackEnd == PlaybackEndState.None;
-
-        await _playSongLock.WaitAsync();
-        var replacingStream = false;
-        try
-        {
-            if (!IsCurrent())
-                return false;
-
-            IsSwitchingQuality = true;
-            ResetPlaybackWatchdog();
-            var token = BeginLoad(playVersion);
-            var sourceInfo = await ResolvePlaybackSourceAsync(currentSong, token, quality);
-            if (!IsCurrent() || token.IsCancellationRequested)
-                return false;
-
-            if (sourceInfo.IsLocal)
-            {
-                MusicQuality = quality;
-                return true;
-            }
-
-            if (!sourceInfo.Success || string.IsNullOrWhiteSpace(sourceInfo.Source))
-            {
-                _toastManager.CreateToast()
-                    .OfType(NotificationType.Warning)
-                    .WithTitle("切换音质失败")
-                    .WithContent(GetQualitySwitchFailureMessage(sourceInfo.FailureReason))
-                    .Dismiss().After(TimeSpan.FromSeconds(3))
-                    .Queue();
-                return false;
-            }
-
-            var wasPlaying = IsPlayingAudio;
-            var resumePosition = CurrentPlaybackPositionSeconds;
-            replacingStream = true;
-            ResetTransitionPipeline(true);
-            _playbackTimer.Stop();
-            _player.Stop();
-
-            var loaded = await _playbackCoordinator.LoadAsync(sourceInfo.Source, currentSong.Name, 1.0f,
-                GetAudioLoadTimeout(sourceInfo.IsLocal), token);
-            if (!IsCurrent() || token.IsCancellationRequested)
-                return false;
-            if (!loaded)
-            {
-                PausePlayback(PlaybackPauseReason.SystemStop);
-                _toastManager.CreateToast()
-                    .OfType(NotificationType.Warning)
-                    .WithTitle("切换音质失败")
-                    .WithContent("新的音频流加载失败。")
-                    .Dismiss().After(TimeSpan.FromSeconds(3))
-                    .Queue();
-                return false;
-            }
-
-            ConfigureLoadedTrack(currentSong, sourceInfo, quality, playVersion, token, resumePosition);
-            if (wasPlaying && IsPlayingAudio)
-            {
-                var prepared = await _systemMediaSessionService.PrepareForPlaybackAsync(token);
-                if (!IsCurrent() || token.IsCancellationRequested || !IsPlayingAudio ||
-                    !_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance))
-                    return false;
-                if (!prepared)
-                {
-                    PausePlayback(PlaybackPauseReason.AudioFocusLoss);
-                    return false;
-                }
-                if (!TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance))
-                    return false;
-            }
-
-            MusicQuality = quality;
-            return true;
-        }
-        catch (OperationCanceledException) when (!IsCurrent())
-        {
-            return false;
-        }
-        catch (Exception ex)
-        {
-            if (!IsCurrent())
-                return false;
-            if (replacingStream)
-                PausePlayback(PlaybackPauseReason.SystemStop);
-            _logger.LogError(ex, "切换音质失败");
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("切换音质失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(3))
-                .Queue();
-            return false;
-        }
-        finally
-        {
-            if (Volatile.Read(ref _disposeState) == 0)
-            {
-                RevertQualitySelectionToCurrentQuality();
-                IsSwitchingQuality = false;
-            }
-            _playSongLock.Release();
-        }
+        var succeeded = await _engine.SwitchQualityAsync(quality);
+        if (!succeeded && Volatile.Read(ref _disposeState) == 0)
+            RevertQualitySelectionToCurrentQuality();
+        return succeeded;
     }
 
     private void SyncCurrentLyricFromPosition(double currentMs, bool preserveExistingText = false)
@@ -852,23 +471,7 @@ public partial class PlayerViewModel
         NextLyricLine = nextLine;
     }
 
-    private static string GetQualitySwitchFailureMessage(PlaybackSourceFailureReason reason)
-    {
-        return reason switch
-        {
-            PlaybackSourceFailureReason.LoginRequired => "登录后才能切换在线播放音质。",
-            PlaybackSourceFailureReason.EmptyUrl => "没有获取到新的播放地址。",
-            _ => "当前音质暂不可用，已保持原音质。"
-        };
-    }
+    private void ResetVisualizerBars() => _visualizerService.Reset();
 
-    private void ResetVisualizerBars()
-    {
-        _visualizerService.Reset();
-    }
-
-    private void UpdateNowPlayingVisualizer(AudioAnalysisSnapshot snapshot)
-    {
-        _visualizerService.Update(snapshot);
-    }
+    private void UpdateNowPlayingVisualizer(AudioAnalysisSnapshot snapshot) => _visualizerService.Update(snapshot);
 }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using KaMusic.Core.Contracts;
 using KaMusic.Mobile.Services;
 using KuGou.Net.Abstractions;
 using KuGou.Net.Clients;
@@ -41,9 +42,9 @@ public sealed class PlayerReliabilityTests : IDisposable
         MobileApp.ConfigurePlatform(new Platform(_session));
         SimpleAudioPlayer.Initialize(0);
         _vm = _app.EnsureRootInitialized().ShellViewModel.Player;
-        _audio = new Coordinator(Playback(_vm).Player);
-        Playback(_vm) = _audio;
-        Source(_vm) = _resolver;
+        _audio = new Coordinator(Playback(_vm.Engine).Player);
+        Playback(_vm.Engine) = _audio;
+        Source(_vm.Engine) = _resolver;
         _vm.SetSeamlessTransitionEnabled(false);
         _vm.SetVolumeNormalizationEnabled(false);
         _vm.MusicQuality = AudioQuality.High;
@@ -140,7 +141,7 @@ public sealed class PlayerReliabilityTests : IDisposable
 
         try
         {
-            _resolver.ResolveForSong = song => ReferenceEquals(song, _next)
+            _resolver.ResolveForTrack = track => track.Hash == _next.Hash
                 ? PlaybackSourceResult.Local(nextUri)
                 : PlaybackSourceResult.Local(firstUri);
             _vm.MusicVolume = 0.8f;
@@ -241,7 +242,7 @@ public sealed class PlayerReliabilityTests : IDisposable
         var s0 = new SongItem { Name = "First", Hash = "h0", DurationSeconds = 20 };
         var s1 = new SongItem { Name = "Broken", Hash = "h1", DurationSeconds = 20 };
         var s2 = new SongItem { Name = "Third", Hash = "h2", DurationSeconds = 20 };
-        _resolver.ResolveForSong = song => song.Hash == "h1" ? Remote(Coordinator.BadUrl) : Remote(OriginalUrl);
+        _resolver.ResolveForTrack = track => track.Hash == "h1" ? Remote(Coordinator.BadUrl) : Remote(OriginalUrl);
 
         await _vm.PlaySongAsync(s0, [s0, s1, s2]);
         Assert.Same(s0, _vm.CurrentPlayingSong);
@@ -523,7 +524,7 @@ public sealed class PlayerReliabilityTests : IDisposable
 
         Assert.Equal(failure == "none" ? [AudioQuality.High] : new[] { AudioQuality.High, AudioQuality.Standard },
             _resolver.Requests.Skip(1).Select(r => r.Quality));
-        Assert.All(_resolver.Requests, request => Assert.Same(_song, request.Song));
+        Assert.All(_resolver.Requests, request => Assert.Equal(_song.Hash, request.Track.Hash));
         Assert.Equal(RenewedUrl, _audio.Loads[^1]);
         Assert.Equal(failure == "load" ? 3 : 2, _audio.Loads.Count);
         Assert.True(_vm.IsPlayingAudio);
@@ -818,20 +819,20 @@ public sealed class PlayerReliabilityTests : IDisposable
         public void Dispose() { }
     }
 
-    private sealed class Resolver : IPlaybackSourceRecoveryService
+    private sealed class Resolver : ITrackSourceRecoveryService
     {
         private TaskCompletionSource<PlaybackSourceResult>? _slow;
         public Func<string, PlaybackSourceResult> Resolve { get; set; } = _ => Remote(OriginalUrl);
-        public Func<SongItem, PlaybackSourceResult>? ResolveForSong { get; set; }
-        public List<(SongItem Song, string Quality, CancellationToken Token)> Requests { get; } = [];
+        public Func<Track, PlaybackSourceResult>? ResolveForTrack { get; set; }
+        public List<(Track Track, string Quality, CancellationToken Token)> Requests { get; } = [];
         public TaskCompletionSource<PlaybackSourceResult> DelayNext() =>
             _slow = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<PlaybackSourceResult> ResolveWithRecoveryAsync(SongItem song, string quality, CancellationToken token)
+        public Task<PlaybackSourceResult> ResolveWithRecoveryAsync(Track track, string quality, CancellationToken token)
         {
-            Requests.Add((song, quality, token));
+            Requests.Add((track, quality, token));
             return Interlocked.Exchange(ref _slow, null)?.Task
-                   ?? Task.FromResult(ResolveForSong?.Invoke(song) ?? Resolve(quality));
+                   ?? Task.FromResult(ResolveForTrack?.Invoke(track) ?? Resolve(quality));
         }
     }
 
@@ -962,34 +963,32 @@ public sealed class PlayerReliabilityTests : IDisposable
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_queueManager")]
     private static extern ref PlaybackQueueManager QueueManager(PlayerViewModel vm);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackCoordinator")]
-    private static extern ref IPlaybackCoordinator Playback(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_coordinator")]
+    private static extern ref IPlaybackCoordinator Playback(PlaybackEngine engine);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_favoriteService")]
     private static extern ref FavoritePlaylistService Favorites(PlayerViewModel vm);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackSourceRecoveryService")]
-    private static extern ref IPlaybackSourceRecoveryService Source(PlayerViewModel vm);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackGuard")]
-    private static extern ref PlaybackGuard Guard(PlayerViewModel vm);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_sourceRecovery")]
+    private static extern ref ITrackSourceRecoveryService Source(PlaybackEngine engine);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_lyricsLoadCancellation")]
     private static extern ref CancellationTokenSource? LyricsCancellation(PlayerViewModel vm);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playSongLock")]
-    private static extern ref SemaphoreSlim PlayLock(PlayerViewModel vm);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playRequestVersion")]
-    private static extern ref int PlayVersion(PlayerViewModel vm);
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern void PausePlayback(PlayerViewModel vm, PlaybackPauseReason reason, bool cancelPendingChange);
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern void OnPlaybackEnded(PlayerViewModel vm);
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern Task EnsurePreparedNextTrackAsync(PlayerViewModel vm, int version, CancellationToken token);
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern void TryStartAutoCrossfade(PlayerViewModel vm, double remainingSec, double positionSec);
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern void TriggerBackgroundPlaybackRecovery(PlayerViewModel vm, string reason);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playLock")]
+    private static extern ref SemaphoreSlim PlayLock(PlaybackEngine engine);
+    private static PlaybackGuard Guard(PlayerViewModel vm) => vm.Guard;
+    private static SemaphoreSlim PlayLock(PlayerViewModel vm) => PlayLock(vm.Engine);
+    private static int PlayVersion(PlayerViewModel vm) => vm.Engine.PlayRequestVersion;
+    private static void PausePlayback(PlayerViewModel vm, PlaybackPauseReason reason, bool cancelPendingChange) =>
+        vm.Engine.Pause(reason, cancelPendingChange);
+    private static void OnPlaybackEnded(PlayerViewModel vm) => vm.Engine.HandlePlaybackEnded();
+    private static Task EnsurePreparedNextTrackAsync(PlayerViewModel vm, int version, CancellationToken token) =>
+        vm.Engine.EnsurePreparedNextAsync(version, token);
+    private static void TryStartAutoCrossfade(PlayerViewModel vm, double remainingSec, double positionSec) =>
+        vm.Engine.TryStartAutoCrossfade(remainingSec, positionSec);
+    private static void TriggerBackgroundPlaybackRecovery(PlayerViewModel vm, string reason) =>
+        vm.Engine.TriggerBackgroundRecovery(reason);
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void OnPlaybackTimerTick(PlayerViewModel vm, object? sender, EventArgs args);
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void SetCurrentPositionSilently(PlayerViewModel vm, double seconds);
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern Task TryRecoverRemoteSourceAsync(PlayerViewModel vm, SongItem song, int version, double seconds);
+    private static Task TryRecoverRemoteSourceAsync(PlayerViewModel vm, SongItem song, int version, double seconds) =>
+        vm.Engine.TryRecoverRemoteSourceAsync(vm.Engine.CurrentEntry ?? PlaybackQueueEntry.Create(song.ToTrack()), version, seconds);
 }

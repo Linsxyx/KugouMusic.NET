@@ -50,7 +50,12 @@ public sealed class StartupSettingsTests : IDisposable
         AppSqliteStore.SaveValue("settings", "app", "{}");
         var shell = _app.EnsureRootInitialized().ShellViewModel;
 
-        AssertSaved(() => shell.Player.MusicVolume = 0.4f);
+        AssertSaved(() =>
+        {
+            shell.Player.MusicVolume = 0.4f;
+            // 音量调节采用防抖异步落盘（SettingsManager.ScheduleSave），退出/测试时显式刷盘验证持久化。
+            SettingsManager.FlushPendingSave();
+        });
         AssertSaved(() => shell.Player.PlaybackSpeed = 1.5f);
         AssertSaved(() => shell.Player.MusicQuality = AudioQuality.High);
         AssertSaved(() => shell.Library.CurrentSortText = "按歌手排序");

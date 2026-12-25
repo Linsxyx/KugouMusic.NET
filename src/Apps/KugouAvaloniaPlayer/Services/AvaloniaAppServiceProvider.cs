@@ -83,9 +83,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<CloudListeningSyncService>().As(Singleton).To((KaMusicRuntime rt, IMessenger messenger) =>
             rt.CloudListeningSync.AttachAuthStateMessenger(messenger))
         .Bind<PlaybackHistoryService>().To((KaMusicRuntime rt) => rt.PlaybackHistory)
-        .Bind<ITrackSourceRecoveryService>().To((KaMusicRuntime rt) => rt.TrackSourceRecovery)
-        .Bind<PlaybackQueueCacheStore>().To((KaMusicRuntime rt) => rt.QueueCacheStore)
-        .Bind<IPlaybackCoordinator>().To((KaMusicRuntime rt) => rt.PlaybackCoordinator)
+        .Bind<PlaybackEngine>().To((KaMusicRuntime rt) => rt.PlaybackEngine)
         .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
             LyricsService.CreateWithRepository(rt.Lyrics, logger))
 
@@ -125,30 +123,26 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<IOnlineCollectionDetailViewModelFactory>().To<OnlineCollectionDetailViewModelFactory>()
         .Bind<IDesktopLyricViewModelFactory>().As(Singleton).To<DesktopLyricViewModelFactory>()
 
-        .Bind<PlaybackQueueManager>().As(Singleton).To<PlaybackQueueManager>()
-        .Bind<PlaybackQueueCacheService>().As(Singleton).To<PlaybackQueueCacheService>()
+        .Bind<PlaybackQueueManager>().As(Singleton).To((PlaybackEngine engine) => new PlaybackQueueManager(engine.Queue))
         .Bind<FavoritePlaylistService>().As(Singleton).To<FavoritePlaylistService>()
         .Bind<PersonalFmUiOptions>().As(Singleton).To(_ => new PersonalFmUiOptions(EnableHeartbeatInMainFm: true))
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
-        .Bind<PlaybackAudioEffectsService>().As(Singleton).To<PlaybackAudioEffectsService>()
         .Bind<PlaybackVisualizerService>().As(Singleton).To<PlaybackVisualizerService>()
-        .Bind<IPlaybackSourceRecoveryService>().As(Singleton).To<PlaybackSourceRecoveryService>()
-        .Bind<ITransitionAnalysisService>().As(Singleton).To<ManagedBassTransitionAnalysisService>()
         .Bind<PlayerViewModel>().As(Singleton).To<PlayerViewModel>()
         .Bind<IPlaybackCommands>().To((PlayerViewModel playerViewModel) => playerViewModel)
 
-        .Bind<LoginViewModel>().To<LoginViewModel>()
+        .Bind<LoginViewModel>().As(Singleton).To<LoginViewModel>()
         .Bind<SearchViewModel>().As(Singleton).To<SearchViewModel>()
-        .Bind<UserCloudViewModel>().To<UserCloudViewModel>()
+        .Bind<UserCloudViewModel>().As(Singleton).To<UserCloudViewModel>()
         .Bind<SettingViewModel>().To<SettingViewModel>()
-        .Bind<NowPlayingViewModel>().To<NowPlayingViewModel>()
+        .Bind<NowPlayingViewModel>().As(Singleton).To<NowPlayingViewModel>()
         .Bind<MainWindowViewModel>().To<MainWindowViewModel>()
-        .Bind<DailyRecommendViewModel>().To<DailyRecommendViewModel>()
-        .Bind<HistoryViewModel>().To<HistoryViewModel>()
-        .Bind<DiscoverViewModel>().To<DiscoverViewModel>()
-        .Bind<LocalMusicLibraryViewModel>().To<LocalMusicLibraryViewModel>()
-        .Bind<MyPlaylistsViewModel>().To<MyPlaylistsViewModel>()
-        .Bind<EqSettingsViewModel>().To<EqSettingsViewModel>()
+        .Bind<DailyRecommendViewModel>().As(Singleton).To<DailyRecommendViewModel>()
+        .Bind<HistoryViewModel>().As(Singleton).To<HistoryViewModel>()
+        .Bind<DiscoverViewModel>().As(Singleton).To<DiscoverViewModel>()
+        .Bind<LocalMusicLibraryViewModel>().As(Singleton).To<LocalMusicLibraryViewModel>()
+        .Bind<MyPlaylistsViewModel>().As(Singleton).To<MyPlaylistsViewModel>()
+        .Bind<EqSettingsViewModel>().As(Singleton).To<EqSettingsViewModel>()
         .Bind<RankViewModel>().As(Singleton).To<RankViewModel>();
 
     internal partial Owned<DesktopAppRoot> CreateRoot(
@@ -166,7 +160,8 @@ public sealed partial class AvaloniaAppServiceProvider
             SessionProtector = sessionProtector,
             LocalMusicScanner = new FileSystemMusicScanner(),
             LoggerFactory = loggerFactory,
-            ClientName = ListeningClients.Desktop
+            ClientName = ListeningClients.Desktop,
+            PlaybackEngineOptions = PlaybackEngineOptions.CreateGuiDefault()
         });
 }
 

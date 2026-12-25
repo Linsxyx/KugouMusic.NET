@@ -77,9 +77,8 @@ public sealed partial class MobileAppServiceProvider
         .Bind<CloudListeningSyncService>().As(Singleton).To((KaMusicRuntime rt, IMessenger messenger) =>
             CoreHistoryExtensions.AttachAuthStateMessenger(rt.CloudListeningSync, messenger))
         .Bind<PlaybackHistoryService>().To((KaMusicRuntime rt) => rt.PlaybackHistory)
-        .Bind<ITrackSourceRecoveryService>().To((KaMusicRuntime rt) => rt.TrackSourceRecovery)
-        .Bind<PlaybackQueueCacheStore>().To((KaMusicRuntime rt) => rt.QueueCacheStore)
         .Bind<IPlaybackCoordinator>().To((KaMusicRuntime rt) => rt.PlaybackCoordinator)
+        .Bind<PlaybackEngine>().To((KaMusicRuntime rt) => rt.PlaybackEngine)
         .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
             LyricsService.CreateWithRepository(rt.Lyrics, logger))
 
@@ -107,15 +106,11 @@ public sealed partial class MobileAppServiceProvider
         .Bind<IDiscoverTagViewModelFactory>().To<DiscoverTagViewModelFactory>()
         .Bind<IOnlineCollectionDetailViewModelFactory>().To<OnlineCollectionDetailViewModelFactory>()
 
-        .Bind<PlaybackQueueManager>().As(Singleton).To<PlaybackQueueManager>()
-        .Bind<PlaybackQueueCacheService>().As(Singleton).To<PlaybackQueueCacheService>()
+        .Bind<PlaybackQueueManager>().As(Singleton).To((PlaybackEngine engine) => new PlaybackQueueManager(engine.Queue))
         .Bind<FavoritePlaylistService>().As(Singleton).To<FavoritePlaylistService>()
         .Bind<PersonalFmUiOptions>().As(Singleton).To(_ => new PersonalFmUiOptions(EnableHeartbeatInMainFm: false))
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
-        .Bind<PlaybackAudioEffectsService>().As(Singleton).To<PlaybackAudioEffectsService>()
         .Bind<PlaybackVisualizerService>().As(Singleton).To<PlaybackVisualizerService>()
-        .Bind<IPlaybackSourceRecoveryService>().As(Singleton).To<PlaybackSourceRecoveryService>()
-        .Bind<ITransitionAnalysisService>().As(Singleton).To<ManagedBassTransitionAnalysisService>()
         .Bind<PlayerViewModel>().As(Singleton).To<PlayerViewModel>()
         .Bind<IPlaybackCommands>().To((PlayerViewModel playerViewModel) => playerViewModel)
 
@@ -157,7 +152,8 @@ public sealed partial class MobileAppServiceProvider
             HttpClientFactory = p.IsHeadlessTest ? new OfflineHttpClientFactory() : null,
             KugouHttpMessageHandler = p.IsHeadlessTest ? new OfflineHandler() : null,
             LoggerFactory = loggerFactory,
-            ClientName = ListeningClients.Mobile
+            ClientName = ListeningClients.Mobile,
+            PlaybackEngineOptions = PlaybackEngineOptions.CreateGuiDefault()
         });
 
     private sealed class OfflineHandler : HttpMessageHandler

@@ -9,7 +9,7 @@ using SimpleAudio;
 namespace KaMusic.Core.Playback;
 
 /// <summary>
-///     <see cref="PlaybackEngine" /> 行为配置：支持桌面/无人值守与 CLI 非阻塞主循环等不同宿主策略。
+///     <see cref="PlaybackEngine" /> 行为配置：支持桌面/移动 GUI 宿主与 CLI 非阻塞主循环等不同策略。
 /// </summary>
 public sealed record PlaybackEngineOptions
 {
@@ -19,23 +19,127 @@ public sealed record PlaybackEngineOptions
     public bool ReplaceQueueIfMissingWithoutContext { get; init; }
     public bool NonBlockingStopAndReset { get; init; }
     public bool SyncPersonalFmIntoQueue { get; init; }
+    public bool AllowSeamlessTransitionInRepeatOne { get; init; }
+    public bool CaptureSynchronizationContext { get; init; }
     public TimeSpan LocalLoadTimeout { get; init; } = TimeSpan.FromSeconds(12);
     public TimeSpan RemoteLoadTimeout { get; init; } = TimeSpan.FromSeconds(60);
     public Func<Track, bool>? RequiresAuth { get; init; }
     public Func<bool>? IsAuthenticated { get; init; }
+
+    /// <summary>
+    ///     桌面与移动端 GUI 宿主的统一默认配置。
+    /// </summary>
+    public static PlaybackEngineOptions CreateGuiDefault() => new()
+    {
+        AutoAdvanceOnFailure = true,
+        RemoveOnFailure = true,
+        SetupQueueBeforeResolve = false,
+        ReplaceQueueIfMissingWithoutContext = false,
+        NonBlockingStopAndReset = false,
+        SyncPersonalFmIntoQueue = true,
+        AllowSeamlessTransitionInRepeatOne = true,
+        CaptureSynchronizationContext = true,
+        LocalLoadTimeout = TimeSpan.FromSeconds(12),
+        RemoteLoadTimeout = TimeSpan.FromSeconds(60)
+    };
+}
+
+/// <summary>
+///     零 UI 依赖的宿主钩子：允许桌面/移动宿主接入系统音频焦点与主线程派发，CLI 可保持为空。
+/// </summary>
+public sealed record PlaybackHostHooks(
+    Func<CancellationToken, Task<bool>>? PrepareForPlaybackAsync = null,
+    Func<bool>? TryPrepareForPlaybackSync = null,
+    Action<Action>? DispatchCallback = null);
+
+public enum PlaybackTrackTransitionKind
+{
+    Play,
+    AutoCrossfade,
+    Restored,
+    MetadataUpdated
+}
+
+public sealed record PlaybackTrackTransition(
+    PlaybackQueueEntry? PreviousEntry,
+    PlaybackQueueEntry? CurrentEntry,
+    PlaybackTrackTransitionKind Kind,
+    bool IsLocal,
+    string? Source = null);
+
+public enum PlaybackDiagnosticSeverity
+{
+    Info,
+    Warning,
+    Error
+}
+
+public enum PlaybackDiagnosticKind
+{
+    LoginRequired,
+    SourceUnavailable,
+    LoadFailed,
+    StartFailed,
+    CircuitBreakerTripped,
+    QueueExhausted,
+    QualitySwitchFailed,
+    PersonalFmUnavailable,
+    OutputRouteRecoveryFailed
+}
+
+public sealed record PlaybackDiagnosticEvent(
+    PlaybackDiagnosticKind Kind,
+    PlaybackDiagnosticSeverity Severity,
+    string Title,
+    string Message,
+    Track? Track = null,
+    PlaybackSourceFailureReason? FailureReason = null);
+
+public readonly record struct PlaybackOutputBackendSwitchResult(bool Changed, string? Error)
+{
+    public static PlaybackOutputBackendSwitchResult Unchanged => new(false, null);
+    public static PlaybackOutputBackendSwitchResult Succeeded => new(true, null);
+    public static PlaybackOutputBackendSwitchResult Failed(string error) => new(false, error);
+}
+
+public sealed record PlaybackOutputRouteChange(
+    bool IsBackendSwitch,
+    int? OutputDeviceId = null);
+
+public readonly record struct PlaybackTickResult(
+    bool Processed,
+    bool IsStopped,
+    bool IsBuffering,
+    double PositionSeconds,
+    double TotalDurationSeconds,
+    bool NeedsTransitionPreload,
+    bool NeedsTransitionSamples,
+    bool AutoCrossfadeTriggered);
+
+/// <summary>
+///     播放引擎队列与播放上下文快照（供安全清空队列后一键撤回恢复）。
+/// </summary>
+public sealed record PlaybackEngineQueueSnapshot(
+    PlaybackQueueSnapshot QueueSnapshot,
+    Guid? CurrentEntryId,
+    double PositionSeconds,
+    bool WasPlaying,
+    bool WasPersonalFmQueue)
+{
+    public bool IsEmpty => QueueSnapshot.IsEmpty;
 }
 
 /// <summary>
 ///     单通道播放引擎（基于 <see cref="Track" /> 与 <see cref="PlaybackQueueEntry" />）：
-///     统一编排队列、音源解析与降档恢复、无缝过渡、串行 Seek、停滞看门狗、听歌历史与私人 FM。
+///     统一编排队列、音源解析与降档恢复、无缝过渡、串行 Seek、停滞看门狗、输出路由切换、听歌历史与私人 FM。
 /// </summary>
 public sealed class PlaybackEngine : IDisposable
 {
     public const int MaxConsecutiveFailures = 5;
 
-    private readonly IPlaybackCoordinator _coordinator;
+    private IPlaybackCoordinator _coordinator;
     private readonly DualTrackAudioPlayer _player;
-    private readonly ITrackSourceRecoveryService _sourceRecovery;
+    private ITrackSourceRecoveryService _sourceRecovery;
     private readonly PlaybackQueue _queue;
     private readonly PlaybackQueueCacheStore? _queueCacheStore;
     private readonly PlaybackHistoryService? _historyService;
@@ -47,10 +151,12 @@ public sealed class PlaybackEngine : IDisposable
     private readonly SeekScheduler _seekScheduler;
     private readonly RemoteSourceRecoveryState _remoteRecovery = new();
     private readonly PlaybackEngineOptions _options;
-    private readonly ILogger<PlaybackEngine> _logger;
+    private ILogger<PlaybackEngine> _logger;
     private readonly SemaphoreSlim _playLock = new(1, 1);
 
+    private PlaybackHostHooks? _hostHooks;
     private CancellationTokenSource? _loadCancellation;
+    private CancellationTokenSource? _resumeCancellation;
     private long _transitionCleanupSequence;
     private int _playRequestVersion;
     private int _consecutiveFailures;
@@ -58,6 +164,7 @@ public sealed class PlaybackEngine : IDisposable
     private int _isWatchdogRecovering;
     private int _disposeState;
     private volatile PlaybackEndState _playbackEnd;
+    private bool _resumeLoadedOutputTrack;
 
     private PlaybackQueueEntry? _currentEntry;
     private bool _isPersonalFmQueue;
@@ -72,7 +179,7 @@ public sealed class PlaybackEngine : IDisposable
     private bool _isSeamlessTransitionEnabled = true;
     private bool _preserveOutro;
 
-    private enum PlaybackEndState { None, Advancing }
+    private enum PlaybackEndState { None, Posted, Advancing }
 
     public PlaybackEngine(
         IPlaybackCoordinator coordinator,
@@ -111,6 +218,7 @@ public sealed class PlaybackEngine : IDisposable
             () => Volatile.Read(ref _playRequestVersion),
             _logger);
 
+        _queue.Changed += OnQueueCoreChanged;
         _transitionController.PreparedNextChanged += OnPreparedNextEntryChanged;
         _player.PlaybackEnded += OnPlaybackEnded;
         if (_personalFm != null)
@@ -119,22 +227,33 @@ public sealed class PlaybackEngine : IDisposable
 
     public event Action<Track?>? TrackChanged;
     public event Action<PlaybackQueueEntry?>? EntryChanged;
+    public event Action<PlaybackTrackTransition>? TrackTransitioned;
     public event Action<PlaybackQueueEntry>? TrackStarted;
     public event Action? TrackCompleted;
     public event Action<bool>? PlaybackStateChanged;
+    public event Action<bool>? PlaybackStopped;
+    public event Action<PlaybackPauseReason>? PauseReasonChanged;
+    public event Action<bool>? BufferingChanged;
+    public event Action<string>? QualityChanged;
+    public event Action<bool>? QualitySwitchingChanged;
     public event Action? QueueChanged;
+    public event Action<PlaybackQueueChange>? QueueChangedDetailed;
     public event Action? PersonalFmStateChanged;
     public event Action<PlaybackQueueEntry>? LoginRequired;
     public event Action<Track, PlaybackSourceFailureReason>? SourceFailure;
     public event Action<Track, string, string>? PlaybackError;
+    public event Action<PlaybackDiagnosticEvent>? Diagnostic;
     public event Action<PlaybackQueueEntry?>? PreparedNextChanged;
     public event Action<PlaybackQueueEntry?, PlaybackQueueEntry>? AutoCrossfadeCompleted;
+    public event Action<PlaybackOutputRouteChange>? OutputRouteChanged;
+    public event Action<double>? PositionAdjusted;
     public event Action? CircuitBreakerTripped;
 
     public DualTrackAudioPlayer Player => _player;
     public PlaybackQueue Queue => _queue;
     public PlaybackGuard Guard => _playbackGuard;
     public PlaybackWatchdog Watchdog => _watchdog;
+    public RemoteSourceRecoveryState RemoteRecovery => _remoteRecovery;
     public PlaybackAudioEffectsController AudioEffects => _audioEffects;
     public PersonalFmEngine? PersonalFm => _personalFm;
 
@@ -144,7 +263,10 @@ public sealed class PlaybackEngine : IDisposable
     public bool IsPlaying => _isPlaying;
     public bool IsBuffering => _isBuffering;
     public bool IsSwitchingQuality => _isSwitchingQuality;
+    public bool IsPendingResume => Volatile.Read(ref _resumeCancellation) != null;
+    public bool HasLoadedOutputTrackToResume => _resumeLoadedOutputTrack;
     public bool HasPendingSeek => _seekScheduler.HasPending;
+    public int PlayRequestVersion => Volatile.Read(ref _playRequestVersion);
     public double CurrentPositionSeconds => _currentPositionSeconds;
     public double TotalDurationSeconds => _totalDurationSeconds;
     public float Volume => _volume;
@@ -156,15 +278,20 @@ public sealed class PlaybackEngine : IDisposable
     public bool IsPersonalFmQueue => _isPersonalFmQueue;
     public bool IsRepeatOneMode => _queue.IsRepeatOneMode;
     public bool IsShuffleMode => _queue.IsShuffleMode;
+    public bool IsAdvancingOrEnded => _playbackEnd != PlaybackEndState.None;
     public IReadOnlyList<Track> DisplayQueue => _personalFm is { IsActive: true } && !_options.SyncPersonalFmIntoQueue
         ? _personalFm.GetQueueTracks()
         : _queue.Items;
+
+    private bool CaptureContext => _options.CaptureSynchronizationContext;
 
     private bool IsWatchdogSuppressed =>
         _playbackEnd != PlaybackEndState.None ||
         Volatile.Read(ref _pendingTrackChanges) != 0 ||
         _isSwitchingQuality ||
         Volatile.Read(ref _disposeState) != 0;
+
+    public void SetHostHooks(PlaybackHostHooks? hooks) => Volatile.Write(ref _hostHooks, hooks);
 
     public Task<bool> PlayAsync(
         Track? track,
@@ -200,11 +327,19 @@ public sealed class PlaybackEngine : IDisposable
         return PlayEntryAsync(PlaybackQueueEntry.Create(track), null, preservePersonalFm, triggerSource);
     }
 
-    public async Task<bool> PlayEntryAsync(
+    public Task<bool> PlayEntryAsync(
         PlaybackQueueEntry? entry,
         IReadOnlyList<PlaybackQueueEntry>? context = null,
         bool preservePersonalFm = false,
-        PlaybackTriggerSource triggerSource = PlaybackTriggerSource.User)
+        PlaybackTriggerSource triggerSource = PlaybackTriggerSource.User) =>
+        PlayEntryCoreAsync(entry, context, preservePersonalFm, triggerSource, startPositionSeconds: null);
+
+    private async Task<bool> PlayEntryCoreAsync(
+        PlaybackQueueEntry? entry,
+        IReadOnlyList<PlaybackQueueEntry>? context,
+        bool preservePersonalFm,
+        PlaybackTriggerSource triggerSource,
+        double? startPositionSeconds)
     {
         if (entry == null || Volatile.Read(ref _disposeState) != 0)
             return false;
@@ -212,6 +347,13 @@ public sealed class PlaybackEngine : IDisposable
         if (IsAuthRequired(entry.Track))
         {
             LoginRequired?.Invoke(entry);
+            EmitDiagnostic(
+                PlaybackDiagnosticKind.LoginRequired,
+                PlaybackDiagnosticSeverity.Warning,
+                "请先登录",
+                "登录后才能播放音乐",
+                entry.Track,
+                PlaybackSourceFailureReason.LoginRequired);
             return false;
         }
 
@@ -227,9 +369,12 @@ public sealed class PlaybackEngine : IDisposable
         using var scope = new TrackChangeScope(this);
 
         if (!preservePersonalFm && _personalFm is { IsActive: true })
+        {
             _personalFm.Clear();
+            _isPersonalFmQueue = false;
+        }
 
-        await _playLock.WaitAsync().ConfigureAwait(false);
+        await _playLock.WaitAsync().ConfigureAwait(CaptureContext);
         try
         {
             if (!IsCurrentPlayRequest(requestVersion))
@@ -239,6 +384,11 @@ public sealed class PlaybackEngine : IDisposable
             {
                 _consecutiveFailures = 0;
                 CircuitBreakerTripped?.Invoke();
+                EmitDiagnostic(
+                    PlaybackDiagnosticKind.CircuitBreakerTripped,
+                    PlaybackDiagnosticSeverity.Error,
+                    "熔断保护",
+                    "连续多次失败，停止播放，建议重新登录");
                 return false;
             }
 
@@ -248,7 +398,7 @@ public sealed class PlaybackEngine : IDisposable
                 activeEntry = ApplyQueueForPlay(entry, context, preservePersonalFm);
                 ResetTransitionPipelineCore(cancelPreparedTrack: false);
                 _transitionController.ResetTailTelemetry();
-                SetCurrentEntry(activeEntry);
+                SetCurrentEntry(activeEntry, PlaybackTrackTransitionKind.Play, activeEntry.Track.IsLocalFile);
                 _seekScheduler.Clear();
 
                 if (_player.IsCrossfading || _player.HasPreparedTrack)
@@ -257,7 +407,7 @@ public sealed class PlaybackEngine : IDisposable
                     {
                         _player.AbortCrossfade();
                         _player.CancelPrepared();
-                    }).ConfigureAwait(false);
+                    }).ConfigureAwait(CaptureContext);
                 }
 
                 if (!IsCurrentPlayRequest(requestVersion))
@@ -266,7 +416,7 @@ public sealed class PlaybackEngine : IDisposable
 
             var token = BeginLoad(requestVersion);
             var quality = _musicQuality;
-            var sourceInfo = await ResolveSourceAsync(activeEntry.Track, quality, token).ConfigureAwait(false);
+            var sourceInfo = await ResolveSourceAsync(activeEntry.Track, quality, token).ConfigureAwait(CaptureContext);
             if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested)
                 return false;
 
@@ -275,9 +425,24 @@ public sealed class PlaybackEngine : IDisposable
                 SourceFailure?.Invoke(activeEntry.Track, sourceInfo.FailureReason);
                 CancelAndDisposeLoadCancellation();
                 if (sourceInfo.FailureReason == PlaybackSourceFailureReason.LoginRequired)
+                {
+                    EmitDiagnostic(
+                        PlaybackDiagnosticKind.LoginRequired,
+                        PlaybackDiagnosticSeverity.Warning,
+                        "请先登录",
+                        "登录后才能播放音乐",
+                        activeEntry.Track,
+                        sourceInfo.FailureReason);
                     return false;
+                }
 
-                HandlePlayFailure(activeEntry, requestVersion, "获取 URL 失败", sourceInfo.FailureReason.ToString());
+                HandlePlayFailure(
+                    activeEntry,
+                    requestVersion,
+                    PlaybackDiagnosticKind.SourceUnavailable,
+                    "获取 URL 失败",
+                    GetPlaybackSourceFailureDetail(sourceInfo.FailureReason),
+                    sourceInfo.FailureReason);
                 return false;
             }
 
@@ -288,29 +453,30 @@ public sealed class PlaybackEngine : IDisposable
                 if (resolvedAlbumAudioId > 0 && activeEntry.Track.AlbumAudioId <= 0)
                 {
                     var updatedTrack = activeEntry.Track with { AlbumAudioId = resolvedAlbumAudioId };
-                    activeEntry = activeEntry with { Track = updatedTrack };
-                    _queue.UpdateEntryTrack(activeEntry.Id, updatedTrack);
+                    activeEntry = _queue.UpdateEntryTrack(activeEntry.Id, updatedTrack) ?? activeEntry with { Track = updatedTrack };
                 }
 
                 ResetTransitionPipelineCore(cancelPreparedTrack: true);
                 _transitionController.ResetTailTelemetry();
-                SetCurrentEntry(activeEntry);
+                SetCurrentEntry(activeEntry, PlaybackTrackTransitionKind.Play, sourceInfo.IsLocal, sourceInfo.Source);
                 StopAndResetCore(switchingTrack: true);
             }
             else if (resolvedAlbumAudioId > 0 && activeEntry.Track.AlbumAudioId <= 0)
             {
                 var updatedTrack = activeEntry.Track with { AlbumAudioId = resolvedAlbumAudioId };
-                activeEntry = activeEntry with { Track = updatedTrack };
-                _queue.UpdateEntryTrack(activeEntry.Id, updatedTrack);
-                SetCurrentEntry(activeEntry);
+                activeEntry = _queue.UpdateEntryTrack(activeEntry.Id, updatedTrack) ?? activeEntry with { Track = updatedTrack };
+                SetCurrentEntry(activeEntry, PlaybackTrackTransitionKind.MetadataUpdated, sourceInfo.IsLocal, sourceInfo.Source);
             }
+
+            if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested)
+                return false;
 
             var loadSuccess = await _coordinator.LoadAsync(
                 sourceInfo.Source,
                 activeEntry.Track.Name,
                 normalizationGain: 1.0f,
                 GetAudioLoadTimeout(sourceInfo.IsLocal),
-                token).ConfigureAwait(false);
+                token).ConfigureAwait(CaptureContext);
 
             if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested)
             {
@@ -321,14 +487,46 @@ public sealed class PlaybackEngine : IDisposable
 
             if (!loadSuccess)
             {
-                HandlePlayFailure(activeEntry, requestVersion, "获取到 URL 但播放失败", _player.LastErrorDetail ?? "加载音频流失败");
+                HandlePlayFailure(
+                    activeEntry,
+                    requestVersion,
+                    PlaybackDiagnosticKind.LoadFailed,
+                    "获取到 URL 但播放失败",
+                    _player.LastErrorDetail ?? "加载音频流失败");
                 return false;
             }
 
-            ConfigureLoadedTrack(activeEntry.Track, sourceInfo, quality, requestVersion, token);
+            ConfigureLoadedTrack(
+                activeEntry.Track,
+                sourceInfo,
+                quality,
+                requestVersion,
+                token,
+                resumePosition: startPositionSeconds);
+
+            var hostHooks = Volatile.Read(ref _hostHooks);
+            if (hostHooks?.PrepareForPlaybackAsync != null)
+            {
+                var prepared = await hostHooks.PrepareForPlaybackAsync(token).ConfigureAwait(CaptureContext);
+                if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested ||
+                    !_playbackGuard.CanStartPlayback(triggerSource))
+                    return false;
+
+                if (!prepared)
+                {
+                    Pause(PlaybackPauseReason.AudioFocusLoss);
+                    return false;
+                }
+            }
+
             if (!TryStartPreparedPlayback(triggerSource))
             {
-                HandlePlayFailure(activeEntry, requestVersion, "音频流启动播放失败", _player.LastErrorDetail ?? "播放器启动输出失败");
+                HandlePlayFailure(
+                    activeEntry,
+                    requestVersion,
+                    PlaybackDiagnosticKind.StartFailed,
+                    "音频流启动播放失败",
+                    _player.LastErrorDetail ?? "播放器启动输出失败");
                 return false;
             }
 
@@ -382,11 +580,11 @@ public sealed class PlaybackEngine : IDisposable
             return false;
 
         using var scope = new TrackChangeScope(this);
-        var request = await _personalFm.StartAsync(tracks, mode, songPoolId, startTrack).ConfigureAwait(false);
+        var request = await _personalFm.StartAsync(tracks, mode, songPoolId, startTrack).ConfigureAwait(CaptureContext);
         if (!scope.IsCurrent || request == null)
             return false;
 
-        return await PlayPersonalFmRequestAsync(request, PlaybackTriggerSource.User).ConfigureAwait(false);
+        return await PlayPersonalFmRequestAsync(request, PlaybackTriggerSource.User).ConfigureAwait(CaptureContext);
     }
 
     public async Task<bool> PlayNextPersonalFmAsync(bool trackFinished = false)
@@ -399,13 +597,22 @@ public sealed class PlaybackEngine : IDisposable
         var result = await _personalFm.PlayNextAsync(
             Math.Max(0, (int)Math.Floor(_currentPositionSeconds)),
             isOverplay,
-            trackFinished).ConfigureAwait(false);
+            trackFinished).ConfigureAwait(CaptureContext);
+        if (!string.IsNullOrWhiteSpace(result.UnavailableMessage))
+        {
+            EmitDiagnostic(
+                PlaybackDiagnosticKind.PersonalFmUnavailable,
+                PlaybackDiagnosticSeverity.Warning,
+                "私人 FM",
+                result.UnavailableMessage);
+        }
+
         if (!scope.IsCurrent || !result.Success || result.PlaybackRequest == null)
             return false;
 
         return await PlayPersonalFmRequestAsync(
             result.PlaybackRequest,
-            trackFinished ? PlaybackTriggerSource.AutoAdvance : PlaybackTriggerSource.User).ConfigureAwait(false);
+            trackFinished ? PlaybackTriggerSource.AutoAdvance : PlaybackTriggerSource.User).ConfigureAwait(CaptureContext);
     }
 
     public async Task<bool> PlayPreviousPersonalFmAsync()
@@ -414,11 +621,11 @@ public sealed class PlaybackEngine : IDisposable
             return false;
 
         using var scope = new TrackChangeScope(this);
-        var request = await _personalFm.PlayPreviousAsync().ConfigureAwait(false);
+        var request = await _personalFm.PlayPreviousAsync().ConfigureAwait(CaptureContext);
         if (!scope.IsCurrent || request == null)
             return false;
 
-        return await PlayPersonalFmRequestAsync(request, PlaybackTriggerSource.User).ConfigureAwait(false);
+        return await PlayPersonalFmRequestAsync(request, PlaybackTriggerSource.User).ConfigureAwait(CaptureContext);
     }
 
     public async Task<bool> DislikeCurrentPersonalFmAsync()
@@ -427,16 +634,48 @@ public sealed class PlaybackEngine : IDisposable
             return false;
 
         using var scope = new TrackChangeScope(this);
-        var result = await _personalFm.DislikeCurrentAsync().ConfigureAwait(false);
+        var result = await _personalFm.DislikeCurrentAsync().ConfigureAwait(CaptureContext);
+        if (!string.IsNullOrWhiteSpace(result.UnavailableMessage))
+        {
+            EmitDiagnostic(
+                PlaybackDiagnosticKind.PersonalFmUnavailable,
+                PlaybackDiagnosticSeverity.Warning,
+                "私人 FM",
+                result.UnavailableMessage);
+        }
+
         if (!scope.IsCurrent || !result.Success || result.PlaybackRequest == null)
             return false;
 
-        return await PlayPersonalFmRequestAsync(result.PlaybackRequest, PlaybackTriggerSource.User).ConfigureAwait(false);
+        return await PlayPersonalFmRequestAsync(result.PlaybackRequest, PlaybackTriggerSource.User).ConfigureAwait(CaptureContext);
+    }
+
+    public async Task<bool> RunWithPersonalFmRequestAsync(
+        Func<Task<(PlaybackQueueEntry Selected, IReadOnlyList<PlaybackQueueEntry> Context)?>> prepareRequest,
+        PlaybackTriggerSource source = PlaybackTriggerSource.User)
+    {
+        ArgumentNullException.ThrowIfNull(prepareRequest);
+        using var scope = new TrackChangeScope(this);
+        var request = await prepareRequest().ConfigureAwait(CaptureContext);
+        if (!scope.IsCurrent || request == null)
+            return false;
+
+        return await PlayEntryAsync(
+            request.Value.Selected,
+            request.Value.Context,
+            preservePersonalFm: true,
+            triggerSource: source).ConfigureAwait(CaptureContext);
+    }
+
+    public void ClearPersonalFmSession()
+    {
+        _personalFm?.Clear();
+        _isPersonalFmQueue = false;
     }
 
     public void TogglePlayPause()
     {
-        if (_isPlaying || _player.IsPlaying)
+        if (_isPlaying || _player.IsPlaying || IsPendingResume)
             Pause(PlaybackPauseReason.User);
         else
             Resume(PlaybackTriggerSource.User);
@@ -461,6 +700,8 @@ public sealed class PlaybackEngine : IDisposable
                 break;
         }
 
+        PauseReasonChanged?.Invoke(reason);
+        CancelPendingResume();
         if (cancelPendingChange && (Volatile.Read(ref _pendingTrackChanges) != 0 || _isSwitchingQuality))
         {
             Interlocked.Increment(ref _playRequestVersion);
@@ -469,7 +710,7 @@ public sealed class PlaybackEngine : IDisposable
 
         _playbackEnd = PlaybackEndState.None;
         _player.Pause();
-        _isBuffering = false;
+        SetBuffering(false);
         SetPlayingState(false);
         _historyService?.FlushListening();
         _watchdog.Reset();
@@ -477,34 +718,84 @@ public sealed class PlaybackEngine : IDisposable
 
     public void Resume(PlaybackTriggerSource source = PlaybackTriggerSource.User)
     {
-        if (Volatile.Read(ref _disposeState) != 0 || !_playbackGuard.CanStartPlayback(source))
+        if (Volatile.Read(ref _disposeState) != 0 || !_playbackGuard.CanStartPlayback(source) || IsPendingResume)
             return;
 
-        if (!_player.IsStopped && TryStartPreparedPlayback(source))
-            return;
-
-        if (_player.TryRecoverPlayback())
+        var hostHooks = Volatile.Read(ref _hostHooks);
+        if (_player.IsStopped && !_resumeLoadedOutputTrack)
         {
-            _playbackGuard.OnPlaybackStarted(source);
-            _watchdog.Reset();
-            _isBuffering = false;
-            SetPlayingState(true);
+            if (hostHooks == null && _player.TryRecoverPlayback())
+            {
+                _playbackGuard.OnPlaybackStarted(source);
+                _watchdog.Reset();
+                SetBuffering(false);
+                SetPlayingState(true);
+                return;
+            }
+
+            if (_currentEntry != null)
+                _ = PlayEntryAsync(_currentEntry, preservePersonalFm: IsPersonalFmActive, triggerSource: source);
             return;
         }
 
-        if (_currentEntry != null)
+        if (hostHooks?.TryPrepareForPlaybackSync != null && !hostHooks.TryPrepareForPlaybackSync())
+        {
+            _ = ResumeAfterPrepareAsync(source);
+            return;
+        }
+
+        if (!TryStartPreparedPlayback(source) && _currentEntry != null)
             _ = PlayEntryAsync(_currentEntry, preservePersonalFm: IsPersonalFmActive, triggerSource: source);
+    }
+
+    public async Task<bool> ResumeOrStartAsync(PlaybackTriggerSource source = PlaybackTriggerSource.User)
+    {
+        if (Volatile.Read(ref _disposeState) != 0 || !_playbackGuard.CanStartPlayback(source) || _currentEntry == null)
+            return false;
+
+        if (_isPlaying)
+            return true;
+
+        var hostHooks = Volatile.Read(ref _hostHooks);
+        if (!_player.IsStopped || _resumeLoadedOutputTrack)
+        {
+            if ((hostHooks?.TryPrepareForPlaybackSync == null || hostHooks.TryPrepareForPlaybackSync()) &&
+                TryStartPreparedPlayback(source))
+                return true;
+
+            if (hostHooks?.PrepareForPlaybackAsync != null &&
+                await hostHooks.PrepareForPlaybackAsync(CancellationToken.None).ConfigureAwait(CaptureContext) &&
+                TryStartPreparedPlayback(source))
+                return true;
+        }
+
+        await PlayEntryAsync(_currentEntry, preservePersonalFm: IsPersonalFmActive, triggerSource: source)
+            .ConfigureAwait(CaptureContext);
+        return _isPlaying;
+    }
+
+    public bool TryResumeOnAudioFocusGain()
+    {
+        if (_playbackGuard.ConsumeResumeOnAudioFocusGain() && !_isPlaying && _currentEntry != null)
+        {
+            Resume(PlaybackTriggerSource.AudioFocusResume);
+            return true;
+        }
+
+        return false;
     }
 
     public void Stop()
     {
         if (_options.NonBlockingStopAndReset)
         {
+            _resumeLoadedOutputTrack = false;
             _playbackGuard.OnStopped();
+            PauseReasonChanged?.Invoke(PlaybackPauseReason.SystemStop);
             Interlocked.Increment(ref _playRequestVersion);
             CancelAndDisposeLoadCancellation();
             _remoteRecovery.SetActiveTrack(false, null, _musicQuality);
-            _isBuffering = false;
+            SetBuffering(false);
             ResetTransitionPipelineCore(cancelPreparedTrack: false);
             _transitionController.ResetTailTelemetry();
             _seekScheduler.Clear();
@@ -514,6 +805,7 @@ public sealed class PlaybackEngine : IDisposable
             _historyService?.OnPlaybackStopped();
             _currentPositionSeconds = 0;
             SetPlayingState(false);
+            PlaybackStopped?.Invoke(false);
             _ = Task.Run(async () =>
             {
                 if (Volatile.Read(ref _disposeState) != 0)
@@ -538,7 +830,7 @@ public sealed class PlaybackEngine : IDisposable
 
     public TimeSpan? SeekToRatio(double ratio)
     {
-        if (Volatile.Read(ref _disposeState) != 0 || _player.IsStopped)
+        if (Volatile.Read(ref _disposeState) != 0 || (_player.IsStopped && !_resumeLoadedOutputTrack))
             return null;
 
         var duration = GetEffectiveDuration();
@@ -552,7 +844,7 @@ public sealed class PlaybackEngine : IDisposable
 
     public TimeSpan? SeekRelative(TimeSpan delta)
     {
-        if (Volatile.Read(ref _disposeState) != 0 || _player.IsStopped)
+        if (Volatile.Read(ref _disposeState) != 0 || (_player.IsStopped && !_resumeLoadedOutputTrack))
             return null;
 
         var playVersion = Volatile.Read(ref _playRequestVersion);
@@ -572,7 +864,7 @@ public sealed class PlaybackEngine : IDisposable
 
     public void SeekTo(TimeSpan target)
     {
-        if (Volatile.Read(ref _disposeState) != 0 || _player.IsStopped)
+        if (Volatile.Read(ref _disposeState) != 0 || (_player.IsStopped && !_resumeLoadedOutputTrack))
             return;
 
         var seconds = ClampSeekSeconds(target.TotalSeconds);
@@ -616,6 +908,169 @@ public sealed class PlaybackEngine : IDisposable
         _player.ApplyProcessingProfile(profile);
     }
 
+    public bool SetOutputDevice(int deviceId)
+    {
+        var changed = _player.SetOutputDevice(deviceId);
+        if (changed)
+            OutputRouteChanged?.Invoke(new PlaybackOutputRouteChange(IsBackendSwitch: false, OutputDeviceId: deviceId));
+        return changed;
+    }
+
+    /// <summary>
+    ///     在播放锁内切换底层音频输出后端（ASIO/WASAPI/CoreAudio），存在活动音轨时重载并恢复当前进度与播放状态；失败时回滚。
+    /// </summary>
+    public async Task<string?> SwitchAudioOutputBackendAsync(
+        Func<PlaybackOutputBackendSwitchResult> applyBackend,
+        Func<string?> rollbackBackend)
+    {
+        ArgumentNullException.ThrowIfNull(applyBackend);
+        ArgumentNullException.ThrowIfNull(rollbackBackend);
+
+        if (Volatile.Read(ref _disposeState) != 0)
+            return "播放器已关闭。";
+
+        using var scope = new TrackChangeScope(this);
+        await _playLock.WaitAsync().ConfigureAwait(CaptureContext);
+        try
+        {
+            if (Volatile.Read(ref _disposeState) != 0)
+                return "播放器已关闭。";
+
+            var playVersion = Volatile.Read(ref _playRequestVersion);
+            var currentEntry = _currentEntry;
+            bool IsCurrent() =>
+                IsCurrentPlayRequest(playVersion) && currentEntry?.Id == _currentEntry?.Id;
+
+            var applyResult = await Task.Run(applyBackend).ConfigureAwait(CaptureContext);
+            if (!string.IsNullOrWhiteSpace(applyResult.Error))
+                return applyResult.Error;
+            if (!applyResult.Changed)
+                return null;
+
+            if (!IsCurrent())
+                return null;
+
+            var source = _player.ActiveSource;
+            if (source == null)
+            {
+                OutputRouteChanged?.Invoke(new PlaybackOutputRouteChange(IsBackendSwitch: true));
+                return null;
+            }
+
+            var wasPlaying = _isPlaying;
+            var normalizationGain = _player.ActiveNormalizationGain;
+            var wasLive = _player.IsActiveLiveStream;
+            var isLocal = !RemoteAudioCache.IsHttpUrl(source);
+            var songName = currentEntry?.Track.Name ?? source;
+            var timeout = GetAudioLoadTimeout(isLocal);
+            var token = BeginLoad(playVersion);
+
+            ResetTransitionPipelineCore(cancelPreparedTrack: true);
+            _seekScheduler.Clear();
+            _player.Pause();
+            var position = _player.GetPosition();
+            _historyService?.ResetListeningPosition();
+
+            var switched = false;
+            string? switchError;
+            try
+            {
+                switched = await _coordinator.LoadAsync(source, songName, normalizationGain, timeout, token)
+                    .ConfigureAwait(CaptureContext);
+                if (!IsCurrent() || token.IsCancellationRequested)
+                {
+                    if (switched)
+                        _player.Stop();
+                    return null;
+                }
+
+                if (switched && await RestoreOutputPlaybackAsync(position, wasLive, wasPlaying, playVersion, currentEntry, token)
+                        .ConfigureAwait(CaptureContext))
+                {
+                    OutputRouteChanged?.Invoke(new PlaybackOutputRouteChange(IsBackendSwitch: true));
+                    return null;
+                }
+
+                switchError = _player.LastErrorDetail ?? "切换输出时无法重新载入当前音轨。";
+            }
+            catch (OperationCanceledException) when (!IsCurrent() || token.IsCancellationRequested)
+            {
+                return null;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "切换音频输出后端失败");
+                switchError = "切换输出时无法重新载入当前音轨。";
+            }
+
+            var restoreError = await Task.Run(rollbackBackend).ConfigureAwait(CaptureContext);
+            if (!string.IsNullOrWhiteSpace(restoreError))
+                switchError = $"{switchError} {restoreError}";
+
+            if (!IsCurrent())
+                return switchError;
+
+            if (switched)
+            {
+                try
+                {
+                    var rollbackToken = BeginLoad(playVersion);
+                    var reloaded = await _coordinator.LoadAsync(source, songName, normalizationGain, timeout, rollbackToken)
+                        .ConfigureAwait(CaptureContext);
+                    if (!IsCurrent() || rollbackToken.IsCancellationRequested)
+                    {
+                        if (reloaded)
+                            _player.Stop();
+                        return switchError;
+                    }
+
+                    if (!reloaded || !await RestoreOutputPlaybackAsync(
+                            position, wasLive, wasPlaying, playVersion, currentEntry, rollbackToken)
+                            .ConfigureAwait(CaptureContext))
+                    {
+                        Pause(PlaybackPauseReason.SystemStop, cancelPendingChange: false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "恢复音频输出后端失败");
+                    if (IsCurrent())
+                        Pause(PlaybackPauseReason.SystemStop, cancelPendingChange: false);
+                }
+            }
+            else if (wasPlaying && _player.ActiveSource != null)
+            {
+                if (!TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance))
+                    Pause(PlaybackPauseReason.SystemStop, cancelPendingChange: false);
+            }
+            else if (_player.ActiveSource == null)
+            {
+                Pause(PlaybackPauseReason.SystemStop, cancelPendingChange: false);
+            }
+
+            return switchError;
+        }
+        finally
+        {
+            _playLock.Release();
+        }
+    }
+
+    public Task SetVolumeNormalizationEnabledAsync(bool enabled)
+    {
+        Task task;
+        if (enabled)
+            task = _audioEffects.EnableVolumeNormalizationAsync(CurrentTrack);
+        else
+        {
+            _audioEffects.DisableVolumeNormalization();
+            task = Task.CompletedTask;
+        }
+
+        _transitionController.RefreshPreparedNormalization(() => Volatile.Read(ref _playRequestVersion));
+        return task;
+    }
+
     public void SetSeamlessTransitionEnabled(bool enabled)
     {
         if (_isSeamlessTransitionEnabled == enabled)
@@ -633,8 +1088,12 @@ public sealed class PlaybackEngine : IDisposable
         if (!AudioQuality.IsKnown(quality))
             return;
 
+        if (string.Equals(_musicQuality, quality, StringComparison.OrdinalIgnoreCase))
+            return;
+
         _musicQuality = quality;
         ResetTransitionPipeline(cancelPreparedTrack: true);
+        QualityChanged?.Invoke(_musicQuality);
     }
 
     public async Task<bool> SwitchQualityAsync(string quality)
@@ -649,6 +1108,7 @@ public sealed class PlaybackEngine : IDisposable
         if (currentEntry == null)
         {
             _musicQuality = quality;
+            QualityChanged?.Invoke(_musicQuality);
             return true;
         }
 
@@ -656,28 +1116,38 @@ public sealed class PlaybackEngine : IDisposable
         bool IsCurrent() => IsCurrentPlayRequest(playVersion) && _currentEntry?.Id == currentEntry.Id &&
                             _playbackEnd == PlaybackEndState.None;
 
-        await _playLock.WaitAsync().ConfigureAwait(false);
+        await _playLock.WaitAsync().ConfigureAwait(CaptureContext);
         var replacingStream = false;
         try
         {
             if (!IsCurrent())
                 return false;
 
-            _isSwitchingQuality = true;
+            SetQualitySwitching(true);
             _watchdog.Reset();
             var token = BeginLoad(playVersion);
-            var sourceInfo = await ResolveSourceAsync(currentEntry.Track, quality, token).ConfigureAwait(false);
+            var sourceInfo = await ResolveSourceAsync(currentEntry.Track, quality, token).ConfigureAwait(CaptureContext);
             if (!IsCurrent() || token.IsCancellationRequested)
                 return false;
 
             if (sourceInfo.IsLocal)
             {
                 _musicQuality = quality;
+                QualityChanged?.Invoke(_musicQuality);
                 return true;
             }
 
             if (!sourceInfo.Success || string.IsNullOrWhiteSpace(sourceInfo.Source))
+            {
+                EmitDiagnostic(
+                    PlaybackDiagnosticKind.QualitySwitchFailed,
+                    PlaybackDiagnosticSeverity.Warning,
+                    "切换音质失败",
+                    GetQualitySwitchFailureMessage(sourceInfo.FailureReason),
+                    currentEntry.Track,
+                    sourceInfo.FailureReason);
                 return false;
+            }
 
             var wasPlaying = _isPlaying;
             var resumePosition = _currentPositionSeconds;
@@ -690,21 +1160,46 @@ public sealed class PlaybackEngine : IDisposable
                 currentEntry.Track.Name,
                 normalizationGain: 1.0f,
                 GetAudioLoadTimeout(sourceInfo.IsLocal),
-                token).ConfigureAwait(false);
+                token).ConfigureAwait(CaptureContext);
             if (!IsCurrent() || token.IsCancellationRequested)
                 return false;
 
             if (!loaded)
             {
                 Pause(PlaybackPauseReason.SystemStop);
+                EmitDiagnostic(
+                    PlaybackDiagnosticKind.QualitySwitchFailed,
+                    PlaybackDiagnosticSeverity.Warning,
+                    "切换音质失败",
+                    "新的音频流加载失败。",
+                    currentEntry.Track);
                 return false;
             }
 
             ConfigureLoadedTrack(currentEntry.Track, sourceInfo, quality, playVersion, token, resumePosition);
-            if (wasPlaying && _isPlaying && !TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance))
-                return false;
+            if (wasPlaying && _isPlaying)
+            {
+                var hostHooks = Volatile.Read(ref _hostHooks);
+                if (hostHooks?.PrepareForPlaybackAsync != null)
+                {
+                    var prepared = await hostHooks.PrepareForPlaybackAsync(token).ConfigureAwait(CaptureContext);
+                    if (!IsCurrent() || token.IsCancellationRequested || !_isPlaying ||
+                        !_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance))
+                        return false;
+
+                    if (!prepared)
+                    {
+                        Pause(PlaybackPauseReason.AudioFocusLoss);
+                        return false;
+                    }
+                }
+
+                if (!TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance))
+                    return false;
+            }
 
             _musicQuality = quality;
+            QualityChanged?.Invoke(_musicQuality);
             return true;
         }
         catch (OperationCanceledException) when (!IsCurrent())
@@ -713,14 +1208,24 @@ public sealed class PlaybackEngine : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "PlaybackEngine 切换音质失败");
-            if (IsCurrent() && replacingStream)
+            if (!IsCurrent())
+                return false;
+
+            if (replacingStream)
                 Pause(PlaybackPauseReason.SystemStop);
+
+            _logger.LogError(ex, "PlaybackEngine 切换音质失败");
+            EmitDiagnostic(
+                PlaybackDiagnosticKind.QualitySwitchFailed,
+                PlaybackDiagnosticSeverity.Error,
+                "切换音质失败",
+                ex.Message,
+                currentEntry.Track);
             return false;
         }
         finally
         {
-            _isSwitchingQuality = false;
+            SetQualitySwitching(false);
             _playLock.Release();
         }
     }
@@ -750,7 +1255,7 @@ public sealed class PlaybackEngine : IDisposable
 
     public void SetRepeatOneMode(bool enabled)
     {
-        _queue.SetRepeatOneMode(enabled, _isPersonalFmQueue);
+        _queue.SetRepeatOneMode(enabled, _isPersonalFmQueue, CurrentTrack);
         ResetTransitionPipeline(cancelPreparedTrack: true);
         QueueChanged?.Invoke();
     }
@@ -765,12 +1270,13 @@ public sealed class PlaybackEngine : IDisposable
                 SyncPersonalFmQueueEntries(currentId: _currentEntry?.Id, insertedEntry: entry);
 
             ResetTransitionPipeline(cancelPreparedTrack: true);
+            TriggerPreloadIfActive();
             QueueChanged?.Invoke();
             return entry;
         }
 
         var added = _queue.AddEntryToNext(entry);
-        ResetTransitionPipeline(cancelPreparedTrack: true);
+        _transitionController.InvalidateIfUpcomingChanged(GetUpcomingEntry(), IsPersonalFmActive);
         QueueChanged?.Invoke();
         return added;
     }
@@ -783,12 +1289,27 @@ public sealed class PlaybackEngine : IDisposable
                 SyncPersonalFmQueueEntries(currentId: _currentEntry?.Id);
 
             ResetTransitionPipeline(cancelPreparedTrack: true);
+            TriggerPreloadIfActive();
             QueueChanged?.Invoke();
             return;
         }
 
         _queue.AddToNext(track, CurrentTrack);
         _transitionController.InvalidateIfUpcomingChanged(GetUpcomingEntry(), IsPersonalFmActive);
+        QueueChanged?.Invoke();
+    }
+
+    public void AddEntriesToEnd(IReadOnlyList<PlaybackQueueEntry> entries)
+    {
+        if (entries.Count == 0)
+            return;
+
+        if (_personalFm is { IsActive: true })
+            _personalFm.Clear();
+
+        _isPersonalFmQueue = false;
+        _queue.AddEntriesToEnd(entries);
+        _transitionController.InvalidateIfUpcomingChanged(GetUpcomingEntry(), isPersonalFmActive: false);
         QueueChanged?.Invoke();
     }
 
@@ -799,6 +1320,7 @@ public sealed class PlaybackEngine : IDisposable
 
         _isPersonalFmQueue = false;
         _queue.AddToEnd(tracks as IReadOnlyList<Track> ?? tracks.ToList());
+        _transitionController.InvalidateIfUpcomingChanged(GetUpcomingEntry(), isPersonalFmActive: false);
         QueueChanged?.Invoke();
     }
 
@@ -822,6 +1344,45 @@ public sealed class PlaybackEngine : IDisposable
         return true;
     }
 
+    public bool RemoveEntryFromQueue(Guid entryId, bool allowRemovingCurrent = true)
+    {
+        if (!allowRemovingCurrent && _currentEntry?.Id == entryId)
+            return false;
+
+        if (!_queue.RemoveEntry(entryId))
+            return false;
+
+        if (_options.NonBlockingStopAndReset)
+            ResetTransitionPipeline(cancelPreparedTrack: true);
+        else
+            _transitionController.InvalidateIfUpcomingChanged(GetUpcomingEntry(), IsPersonalFmActive);
+
+        QueueChanged?.Invoke();
+        return true;
+    }
+
+    public async Task<bool> RemoveEntryAndAdvanceIfCurrentAsync(Guid entryId)
+    {
+        var isCurrent = _currentEntry?.Id == entryId;
+        PlaybackQueueEntry? nextEntry = null;
+        if (isCurrent && _queue.Count > 1)
+            nextEntry = _queue.GetNextEntry(respectRepeatOne: false);
+
+        var removed = RemoveEntryFromQueue(entryId, allowRemovingCurrent: true);
+        if (!removed && !isCurrent)
+            return false;
+
+        if (isCurrent)
+        {
+            if (_queue.Count == 0)
+                Stop();
+            else if (nextEntry != null)
+                await PlayEntryAsync(nextEntry).ConfigureAwait(CaptureContext);
+        }
+
+        return true;
+    }
+
     public bool RemoveFromQueue(Track track)
     {
         var removed = _queue.Remove(track);
@@ -836,10 +1397,18 @@ public sealed class PlaybackEngine : IDisposable
 
     public bool MoveQueueItem(int oldIndex, int newIndex)
     {
-        if (IsPersonalFmActive || !_queue.Move(oldIndex, newIndex))
+        if (IsPersonalFmActive)
             return false;
 
-        _transitionController.InvalidateIfUpcomingChanged(GetUpcomingEntry(), isPersonalFmActive: false);
+        var previousUpcoming = GetUpcomingEntry();
+        if (!_queue.Move(oldIndex, newIndex))
+            return false;
+
+        var currentUpcoming = GetUpcomingEntry();
+        _transitionController.InvalidateIfUpcomingChanged(currentUpcoming, isPersonalFmActive: false);
+        if (!ReferenceEquals(previousUpcoming, currentUpcoming))
+            TriggerPreloadIfActive();
+
         QueueChanged?.Invoke();
         return true;
     }
@@ -853,16 +1422,81 @@ public sealed class PlaybackEngine : IDisposable
         QueueChanged?.Invoke();
     }
 
+    public PlaybackEngineQueueSnapshot CaptureQueueSnapshot() => new(
+        QueueSnapshot: _queue.CaptureSnapshot(),
+        CurrentEntryId: _currentEntry?.Id,
+        PositionSeconds: _currentPositionSeconds,
+        WasPlaying: _isPlaying,
+        WasPersonalFmQueue: _isPersonalFmQueue);
+
+    public bool RestoreQueueSnapshot(PlaybackEngineQueueSnapshot? snapshot)
+    {
+        if (snapshot is null || snapshot.IsEmpty)
+            return false;
+
+        if (!_queue.RestoreSnapshot(snapshot.QueueSnapshot))
+            return false;
+
+        _isPersonalFmQueue = false;
+        if (snapshot.CurrentEntryId is { } entryId)
+            _queue.SelectEntry(entryId);
+
+        var current = _queue.CurrentEntry;
+        _totalDurationSeconds = current?.Track.DurationSeconds ?? 0;
+        _currentPositionSeconds = Math.Clamp(snapshot.PositionSeconds, 0, Math.Max(_totalDurationSeconds, 0));
+        SetCurrentEntry(current, PlaybackTrackTransitionKind.Restored, current?.Track.IsLocalFile == true);
+        PositionAdjusted?.Invoke(_currentPositionSeconds);
+        QueueChanged?.Invoke();
+        return true;
+    }
+
+    public async Task<bool> RestoreQueueSnapshotAsync(
+        PlaybackEngineQueueSnapshot? snapshot,
+        bool resumePlaybackIfWasPlaying = true)
+    {
+        if (!RestoreQueueSnapshot(snapshot))
+            return false;
+
+        if (resumePlaybackIfWasPlaying && snapshot!.WasPlaying && _currentEntry != null)
+        {
+            var startPos = snapshot.PositionSeconds > 0.5 ? snapshot.PositionSeconds : (double?)null;
+            await PlayEntryCoreAsync(
+                _currentEntry,
+                context: null,
+                preservePersonalFm: false,
+                triggerSource: PlaybackTriggerSource.User,
+                startPositionSeconds: startPos).ConfigureAwait(CaptureContext);
+        }
+
+        return true;
+    }
+
     public void SaveQueueCache()
     {
         if (!IsPersonalFmActive)
             _queueCacheStore?.Save(_queue.Items, CurrentTrack, _queue.CurrentIndex);
     }
 
+    public Task<PlaybackQueueTrackSnapshot?> LoadCachedQueueSnapshotAsync() =>
+        _queueCacheStore == null
+            ? Task.FromResult<PlaybackQueueTrackSnapshot?>(null)
+            : Task.Run(_queueCacheStore.Load);
+
     public bool RestoreCachedQueue()
     {
         var snapshot = _queueCacheStore?.Load();
+        return TryApplyCachedQueueSnapshot(snapshot);
+    }
+
+    public bool TryApplyCachedQueueSnapshot(PlaybackQueueTrackSnapshot? snapshot, int? expectedPlayVersion = null)
+    {
         if (snapshot is not { Tracks.Count: > 0 })
+            return false;
+
+        if (expectedPlayVersion.HasValue && !IsCurrentPlayRequest(expectedPlayVersion.Value))
+            return false;
+
+        if (expectedPlayVersion.HasValue && (_currentEntry != null || _queue.Count != 0 || IsPersonalFmActive))
             return false;
 
         _queue.Restore(snapshot.Tracks);
@@ -872,27 +1506,172 @@ public sealed class PlaybackEngine : IDisposable
             snapshot.CurrentIndex);
 
         _queue.SelectIndex(currentIndex);
+        StopAndResetCore(switchingTrack: false);
+
         var current = _queue.CurrentEntry;
-        SetCurrentEntry(current);
         _totalDurationSeconds = current?.Track.DurationSeconds ?? 0;
         _currentPositionSeconds = 0;
+        SetCurrentEntry(current, PlaybackTrackTransitionKind.Restored, current?.Track.IsLocalFile == true);
+        PositionAdjusted?.Invoke(0);
         QueueChanged?.Invoke();
+        return true;
+    }
+
+    public (bool CanRun, bool NeedsPreload, bool NeedsSamples) EvaluateTransitionWindow(double? positionSeconds = null)
+    {
+        var pos = positionSeconds ?? _currentPositionSeconds;
+        var totalDuration = _totalDurationSeconds > 0 ? _totalDurationSeconds : _player.GetDuration().TotalSeconds;
+        var remainingSec = Math.Max(0, totalDuration - pos);
+        var transitionAllowed = IsTransitionAllowed();
+        return _transitionController.EvaluateWindow(
+            transitionAllowed,
+            IsWatchdogSuppressed,
+            totalDuration,
+            remainingSec);
+    }
+
+    public bool ShouldSkipTick(bool isDraggingProgress = false) =>
+        Volatile.Read(ref _disposeState) != 0 ||
+        _playbackEnd != PlaybackEndState.None ||
+        isDraggingProgress ||
+        _seekScheduler.HasPending;
+
+    public void ResetListeningPosition() => _historyService?.ResetListeningPosition();
+
+    public void FlushListeningHistory() => _historyService?.FlushListening();
+
+    public void NotifyExternalQueueMutation()
+    {
+        if (Volatile.Read(ref _disposeState) != 0)
+            return;
+
+        _transitionController.InvalidateIfUpcomingChanged(GetUpcomingEntry(), IsPersonalFmActive);
+        QueueChanged?.Invoke();
+    }
+
+    internal void SyncExternalCurrentEntry(PlaybackQueueEntry? entry)
+    {
+        _currentEntry = entry;
+        if (entry != null)
+            _queue.SelectEntry(entry.Id);
+    }
+
+    internal void SyncExternalPlayingState(bool isPlaying)
+    {
+        _isPlaying = isPlaying;
+    }
+
+    internal void SetCurrentPositionForHost(double positionSeconds)
+    {
+        _currentPositionSeconds = positionSeconds;
+    }
+
+    internal void CheckStallWatchdog(double positionSeconds)
+    {
+        if (!IsWatchdogSuppressed && _isPlaying && !_player.IsPaused)
+            _remoteRecovery.ResetAttemptsIfProgressed(positionSeconds);
+
+        var stallDecision = _watchdog.EvaluateProgressStall(positionSeconds, _isPlaying, _player.IsPaused, IsWatchdogSuppressed);
+        if (stallDecision == WatchdogDecision.TriggerRecovery)
+            TriggerBackgroundRecovery("检测到音频播放进度持续停滞");
+    }
+
+    internal Task EnsurePreparedNextAsync(int requestVersion, CancellationToken cancellationToken) =>
+        _transitionController.EnsurePreparedNextAsync(
+            GetUpcomingEntry(),
+            requestVersion,
+            () => Volatile.Read(ref _playRequestVersion),
+            _isSeamlessTransitionEnabled,
+            cancellationToken);
+
+    internal bool TryStartAutoCrossfade(double remainingSec, double positionSec)
+    {
+        if (!_transitionController.TryStartAutoCrossfade(
+                remainingSec,
+                positionSec,
+                _preserveOutro,
+                GetUpcomingEntry(),
+                _isPlaying || _player.IsPlaying,
+                _playbackGuard,
+                out var commit))
+        {
+            return false;
+        }
+
+        var previous = _currentEntry;
+        _playbackEnd = PlaybackEndState.None;
+        _watchdog.Reset();
+        _remoteRecovery.SetActiveTrack(commit.IsLocal, commit.Source, _musicQuality);
+        _playbackGuard.OnPlaybackStarted(PlaybackTriggerSource.AutoAdvance);
+
+        if (_personalFm is { IsActive: true } && _personalFm.AdvanceForAutoTransition(commit.Track.Track))
+        {
+            if (_options.SyncPersonalFmIntoQueue)
+                SyncPersonalFmQueueEntries(currentId: commit.Track.Id);
+        }
+        else
+        {
+            _queue.SelectEntry(commit.Track.Id);
+        }
+
+        NotifyTrackCompleted();
+        _seekScheduler.Clear();
+        _currentPositionSeconds = 0;
+        _totalDurationSeconds = commit.Track.Track.DurationSeconds > 0
+            ? commit.Track.Track.DurationSeconds
+            : _player.GetDuration().TotalSeconds;
+        SetCurrentEntry(commit.Track, PlaybackTrackTransitionKind.AutoCrossfade, commit.IsLocal, commit.Source);
+
+        if (_audioEffects.IsVolumeNormalizationEnabled && !commit.NormalizationReady && !_player.IsActiveLiveStream)
+        {
+            var activeSource = _player.ActiveSource ?? commit.Source;
+            if (!string.IsNullOrWhiteSpace(activeSource))
+            {
+                if (_audioEffects.TryGetCachedNormalizationGain(activeSource, commit.IsLocal, out var cachedGain))
+                {
+                    _player.SetActiveNormalizationGain(cachedGain);
+                }
+                else
+                {
+                    var loadCts = Volatile.Read(ref _loadCancellation);
+                    var loadToken = loadCts != null ? loadCts.Token : CancellationToken.None;
+                    _ = ApplyActiveNormalizationInBackgroundAsync(
+                        Volatile.Read(ref _playRequestVersion),
+                        activeSource,
+                        commit.IsLocal,
+                        commit.Track.Track.DurationSeconds,
+                        loadToken);
+                }
+            }
+        }
+
+        NotifyTrackStarted(commit.Track);
+        AutoCrossfadeCompleted?.Invoke(previous, commit.Track);
         return true;
     }
 
     /// <summary>
     ///     播放状态推进节拍：由宿主主循环或后台定时器定期调用，更新进度、看门狗、历史统计与无缝切歌。
     /// </summary>
-    public void Tick(AudioAnalysisSnapshot? preReadAnalysis = null, bool runWatchdog = true)
+    public PlaybackTickResult Tick(
+        AudioAnalysisSnapshot? preReadAnalysis = null,
+        bool runWatchdog = true,
+        bool isDraggingProgress = false)
     {
-        if (Volatile.Read(ref _disposeState) != 0 || _playbackEnd != PlaybackEndState.None || _seekScheduler.HasPending)
-            return;
+        if (Volatile.Read(ref _disposeState) != 0 || _playbackEnd != PlaybackEndState.None)
+            return default;
+
+        if (isDraggingProgress || _seekScheduler.HasPending)
+        {
+            _historyService?.ResetListeningPosition();
+            return default;
+        }
 
         if (runWatchdog && !IsWatchdogSuppressed && _isPlaying && !_remoteRecovery.IsActiveLocal &&
             _currentEntry != null && _player.IsActiveRemoteUrlExpired)
         {
             _ = TryRecoverRemoteSourceAsync(_currentEntry, Volatile.Read(ref _playRequestVersion), _currentPositionSeconds);
-            return;
+            return default;
         }
 
         if (_player.IsStopped)
@@ -906,30 +1685,33 @@ public sealed class PlaybackEngine : IDisposable
                     Pause(PlaybackPauseReason.SystemStop);
             }
 
-            return;
+            return new PlaybackTickResult(
+                Processed: true,
+                IsStopped: true,
+                IsBuffering: _isBuffering,
+                PositionSeconds: _currentPositionSeconds,
+                TotalDurationSeconds: _totalDurationSeconds,
+                NeedsTransitionPreload: false,
+                NeedsTransitionSamples: false,
+                AutoCrossfadeTriggered: false);
         }
 
         _watchdog.ClearStoppedMarker();
-        _isBuffering = _player.IsStalled;
+        SetBuffering(_player.IsStalled);
 
         var pos = _player.GetPosition().TotalSeconds;
         _currentPositionSeconds = pos;
-        _remoteRecovery.ResetAttemptsIfProgressed(pos);
+        if (!IsWatchdogSuppressed && _isPlaying && !_player.IsPaused)
+            _remoteRecovery.ResetAttemptsIfProgressed(pos);
 
         if (runWatchdog)
-        {
-            var stallDecision = _watchdog.EvaluateProgressStall(pos, _isPlaying, _player.IsPaused, IsWatchdogSuppressed);
-            if (stallDecision == WatchdogDecision.TriggerRecovery)
-                TriggerBackgroundRecovery("检测到音频播放进度持续停滞");
-        }
+            CheckStallWatchdog(pos);
 
         _historyService?.Tick(pos, _playbackSpeed, _isPlaying && !_player.IsPaused && !_isBuffering && !_isSwitchingQuality);
 
         var totalDuration = _totalDurationSeconds > 0 ? _totalDurationSeconds : _player.GetDuration().TotalSeconds;
         var remainingSec = Math.Max(0, totalDuration - pos);
-        var transitionAllowed = _isSeamlessTransitionEnabled &&
-                                !(_queue.IsRepeatOneMode && !_isPersonalFmQueue) &&
-                                (IsPersonalFmActive || _queue.Count > 1);
+        var transitionAllowed = IsTransitionAllowed();
         var (canRun, needsPreload, needsSamples) = _transitionController.EvaluateWindow(
             transitionAllowed,
             IsWatchdogSuppressed,
@@ -940,81 +1722,38 @@ public sealed class PlaybackEngine : IDisposable
             _transitionController.CaptureTailTelemetry(preReadAnalysis ?? _player.GetActiveAnalysisSnapshot());
 
         _transitionController.TryCompleteFinishedCrossfade();
-        if (!canRun)
-            return;
 
-        var requestVersion = Volatile.Read(ref _playRequestVersion);
-        var loadCts = Volatile.Read(ref _loadCancellation);
-        if (loadCts == null || loadCts.IsCancellationRequested)
-            return;
-
-        if (needsPreload)
-            _ = _transitionController.EnsurePreparedNextAsync(
-                GetUpcomingEntry(),
-                requestVersion,
-                () => Volatile.Read(ref _playRequestVersion),
-                transitionAllowed,
-                loadCts.Token);
-
-        if (remainingSec <= SeamlessTransitionPlanner.AnalysisWindowSec)
-            _ = _transitionController.EnsureTransitionAnalysisAsync(
-                _currentEntry,
-                totalDuration,
-                requestVersion,
-                () => Volatile.Read(ref _playRequestVersion),
-                loadCts.Token);
-
-        if (_transitionController.TryStartAutoCrossfade(
-                remainingSec,
-                pos,
-                _preserveOutro,
-                GetUpcomingEntry(),
-                _isPlaying || _player.IsPlaying,
-                _playbackGuard,
-                out var commit))
+        var crossfadeTriggered = false;
+        if (canRun)
         {
-            var previous = _currentEntry;
-            _playbackEnd = PlaybackEndState.None;
-            _watchdog.Reset();
-            _remoteRecovery.SetActiveTrack(commit.IsLocal, commit.Source, _musicQuality);
-            _playbackGuard.OnPlaybackStarted(PlaybackTriggerSource.AutoAdvance);
+            var requestVersion = Volatile.Read(ref _playRequestVersion);
+            var loadCts = Volatile.Read(ref _loadCancellation);
+            if (loadCts != null && !loadCts.IsCancellationRequested)
+            {
+                if (needsPreload)
+                    _ = EnsurePreparedNextAsync(requestVersion, loadCts.Token);
 
-            if (_personalFm is { IsActive: true } && _personalFm.AdvanceForAutoTransition(commit.Track.Track))
-            {
-                if (_options.SyncPersonalFmIntoQueue)
-                    SyncPersonalFmQueueEntries(currentId: commit.Track.Id);
-            }
-            else
-            {
-                _queue.SelectEntry(commit.Track.Id);
-            }
+                if (remainingSec <= SeamlessTransitionPlanner.AnalysisWindowSec)
+                    _ = _transitionController.EnsureTransitionAnalysisAsync(
+                        _currentEntry,
+                        totalDuration,
+                        requestVersion,
+                        () => Volatile.Read(ref _playRequestVersion),
+                        loadCts.Token);
 
-            NotifyTrackCompleted();
-            SetCurrentEntry(commit.Track);
-            _seekScheduler.Clear();
-            _currentPositionSeconds = 0;
-            _totalDurationSeconds = commit.Track.Track.DurationSeconds > 0
-                ? commit.Track.Track.DurationSeconds
-                : _player.GetDuration().TotalSeconds;
-            if (_audioEffects.IsVolumeNormalizationEnabled && !commit.NormalizationReady && !_player.IsActiveLiveStream)
-            {
-                var activeSource = _player.ActiveSource ?? commit.Source;
-                if (!string.IsNullOrWhiteSpace(activeSource))
-                {
-                    if (_audioEffects.TryGetCachedNormalizationGain(activeSource, commit.IsLocal, out var cachedGain))
-                        _player.SetActiveNormalizationGain(cachedGain);
-                    else
-                        _ = ApplyActiveNormalizationInBackgroundAsync(
-                            requestVersion,
-                            activeSource,
-                            commit.IsLocal,
-                            commit.Track.Track.DurationSeconds,
-                            loadCts.Token);
-                }
+                crossfadeTriggered = TryStartAutoCrossfade(remainingSec, pos);
             }
-            NotifyTrackStarted(commit.Track);
-            AutoCrossfadeCompleted?.Invoke(previous, commit.Track);
         }
+
+        return new PlaybackTickResult(
+            Processed: true,
+            IsStopped: false,
+            IsBuffering: _isBuffering,
+            PositionSeconds: _currentPositionSeconds,
+            TotalDurationSeconds: totalDuration,
+            NeedsTransitionPreload: needsPreload,
+            NeedsTransitionSamples: needsSamples,
+            AutoCrossfadeTriggered: crossfadeTriggered);
     }
 
     public void Dispose()
@@ -1022,6 +1761,8 @@ public sealed class PlaybackEngine : IDisposable
         if (Interlocked.Exchange(ref _disposeState, 1) != 0)
             return;
 
+        Volatile.Write(ref _hostHooks, null);
+        _queue.Changed -= OnQueueCoreChanged;
         _transitionController.PreparedNextChanged -= OnPreparedNextEntryChanged;
         _player.PlaybackEnded -= OnPlaybackEnded;
         if (_personalFm != null)
@@ -1032,6 +1773,18 @@ public sealed class PlaybackEngine : IDisposable
         _personalFm?.Clear();
         _queue.Clear();
         GC.SuppressFinalize(this);
+    }
+
+    private bool IsTransitionAllowed()
+    {
+        if (!_isSeamlessTransitionEnabled)
+            return false;
+
+        if (_options.AllowSeamlessTransitionInRepeatOne)
+            return IsPersonalFmActive || _queue.Count > 1 || _queue.IsRepeatOneMode;
+
+        return !(_queue.IsRepeatOneMode && !_isPersonalFmQueue) &&
+               (IsPersonalFmActive || _queue.Count > 1);
     }
 
     private PlaybackQueueEntry ApplyQueueForPlay(
@@ -1118,8 +1871,8 @@ public sealed class PlaybackEngine : IDisposable
     {
         if (_personalFm is { IsActive: true })
         {
-            if (_options.SyncPersonalFmIntoQueue)
-                return _queue.Entries.Count > 1 ? _queue.Entries[1] : null;
+            if (_options.SyncPersonalFmIntoQueue && _queue.Entries.Count > 1)
+                return _queue.Entries[1];
 
             return _personalFm.UpcomingTrack is { } upcoming ? PlaybackQueueEntry.Create(upcoming) : null;
         }
@@ -1128,13 +1881,20 @@ public sealed class PlaybackEngine : IDisposable
             return null;
 
         if (_queue.IsRepeatOneMode)
-            return _options.SyncPersonalFmIntoQueue ? null : _currentEntry;
+            return _options.AllowSeamlessTransitionInRepeatOne ? _currentEntry : null;
 
         if (_queue.Count <= 1)
             return null;
 
         var next = _queue.GetNextEntry();
         return next == null || next.Id == _currentEntry.Id ? null : next;
+    }
+
+    private void TriggerPreloadIfActive()
+    {
+        var loadCts = Volatile.Read(ref _loadCancellation);
+        if (loadCts is { IsCancellationRequested: false })
+            _ = EnsurePreparedNextAsync(Volatile.Read(ref _playRequestVersion), loadCts.Token);
     }
 
     private bool IsAuthRequired(Track track) =>
@@ -1181,8 +1941,60 @@ public sealed class PlaybackEngine : IDisposable
         return token;
     }
 
+    private void CancelPendingResume()
+    {
+        var cts = Interlocked.Exchange(ref _resumeCancellation, null);
+        if (cts == null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    private async Task ResumeAfterPrepareAsync(PlaybackTriggerSource source)
+    {
+        var version = Volatile.Read(ref _playRequestVersion);
+        var hostHooks = Volatile.Read(ref _hostHooks);
+        if (hostHooks?.PrepareForPlaybackAsync == null)
+            return;
+
+        using var cts = new CancellationTokenSource();
+        _resumeCancellation = cts;
+        try
+        {
+            var prepared = await hostHooks.PrepareForPlaybackAsync(cts.Token).ConfigureAwait(CaptureContext);
+            if (cts.IsCancellationRequested || !IsCurrentPlayRequest(version) || _isPlaying ||
+                _currentEntry == null || !_playbackGuard.CanStartPlayback(source))
+                return;
+
+            if (!prepared)
+                Pause(PlaybackPauseReason.AudioFocusLoss);
+            else if (!TryStartPreparedPlayback(source))
+                _ = PlayEntryAsync(_currentEntry, preservePersonalFm: IsPersonalFmActive, triggerSource: source);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "恢复播放失败");
+            if (!cts.IsCancellationRequested && IsCurrentPlayRequest(version))
+                Pause(PlaybackPauseReason.SystemStop);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _resumeCancellation, null, cts);
+        }
+    }
+
     private void CancelAndDisposeLoadCancellation()
     {
+        CancelPendingResume();
         var cts = Interlocked.Exchange(ref _loadCancellation, null);
         if (cts == null)
             return;
@@ -1296,6 +2108,7 @@ public sealed class PlaybackEngine : IDisposable
             var safePos = double.IsFinite(pos) ? Math.Clamp(pos, 0, Math.Max(_totalDurationSeconds - 0.25, 0)) : 0;
             _player.SetPosition(TimeSpan.FromSeconds(safePos));
             _currentPositionSeconds = safePos;
+            PositionAdjusted?.Invoke(safePos);
         }
 
         if (!hasCachedGain && !_player.IsActiveLiveStream)
@@ -1310,11 +2123,79 @@ public sealed class PlaybackEngine : IDisposable
             return false;
         }
 
+        _resumeLoadedOutputTrack = false;
         _playbackGuard.OnPlaybackStarted(source);
         _watchdog.Reset();
-        _isBuffering = false;
+        SetBuffering(false);
         SetPlayingState(true);
         return true;
+    }
+
+    private async Task<bool> RestoreOutputPlaybackAsync(
+        TimeSpan position,
+        bool wasLive,
+        bool wasPlaying,
+        int playVersion,
+        PlaybackQueueEntry? currentEntry,
+        CancellationToken cancellationToken)
+    {
+        if (!wasLive)
+        {
+            _player.SetPosition(position);
+            _currentPositionSeconds = _player.GetPosition().TotalSeconds;
+            PositionAdjusted?.Invoke(_currentPositionSeconds);
+            _transitionController.ResetTailTelemetry();
+
+            if (_audioEffects.IsVolumeNormalizationEnabled && currentEntry != null)
+            {
+                var activeSource = _player.ActiveSource;
+                if (!string.IsNullOrWhiteSpace(activeSource))
+                {
+                    var isLocal = !string.IsNullOrWhiteSpace(currentEntry.Track.LocalFilePath) &&
+                                  LocalMediaAccess.Exists(currentEntry.Track.LocalFilePath);
+                    if (_audioEffects.TryGetCachedNormalizationGain(activeSource, isLocal, out var cachedGain))
+                    {
+                        _player.SetActiveNormalizationGain(cachedGain);
+                    }
+                    else
+                    {
+                        _ = ApplyActiveNormalizationInBackgroundAsync(
+                            playVersion,
+                            activeSource,
+                            isLocal,
+                            currentEntry.Track.DurationSeconds,
+                            cancellationToken);
+                    }
+                }
+            }
+        }
+
+        _resumeLoadedOutputTrack = !wasPlaying;
+        if (_resumeLoadedOutputTrack)
+            return true;
+
+        if (!_playbackGuard.CanStartPlayback(PlaybackTriggerSource.AutoAdvance))
+        {
+            Pause(PlaybackPauseReason.RouteDisconnect, cancelPendingChange: false);
+            return true;
+        }
+
+        var hostHooks = Volatile.Read(ref _hostHooks);
+        if (hostHooks?.PrepareForPlaybackAsync != null)
+        {
+            var prepared = await hostHooks.PrepareForPlaybackAsync(cancellationToken).ConfigureAwait(CaptureContext);
+            if (!IsCurrentPlayRequest(playVersion) || currentEntry?.Id != _currentEntry?.Id ||
+                cancellationToken.IsCancellationRequested)
+                return false;
+
+            if (!prepared)
+            {
+                Pause(PlaybackPauseReason.AudioFocusLoss, cancelPendingChange: false);
+                return true;
+            }
+        }
+
+        return TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance);
     }
 
     private async Task ApplyActiveNormalizationInBackgroundAsync(
@@ -1345,15 +2226,17 @@ public sealed class PlaybackEngine : IDisposable
 
     private void StopAndResetCore(bool switchingTrack)
     {
+        _resumeLoadedOutputTrack = false;
         if (!switchingTrack)
         {
             _playbackGuard.OnStopped();
+            PauseReasonChanged?.Invoke(PlaybackPauseReason.SystemStop);
             Interlocked.Increment(ref _playRequestVersion);
             CancelAndDisposeLoadCancellation();
             _remoteRecovery.SetActiveTrack(false, null, _musicQuality);
         }
 
-        _isBuffering = false;
+        SetBuffering(false);
         _transitionController.Reset(cancelPreparedTrack: true);
         _transitionController.ResetTailTelemetry();
         _seekScheduler.Clear();
@@ -1364,14 +2247,22 @@ public sealed class PlaybackEngine : IDisposable
         _historyService?.OnPlaybackStopped();
         _currentPositionSeconds = 0;
         SetPlayingState(false);
+        PlaybackStopped?.Invoke(switchingTrack);
     }
 
-    private void HandlePlayFailure(PlaybackQueueEntry entry, int requestVersion, string stage, string detail)
+    private void HandlePlayFailure(
+        PlaybackQueueEntry entry,
+        int requestVersion,
+        PlaybackDiagnosticKind diagnosticKind,
+        string stage,
+        string detail,
+        PlaybackSourceFailureReason? failureReason = null)
     {
         _consecutiveFailures++;
         _logger.LogWarning("{Stage} ({Failures}/{Max}): {Track}. Detail={Detail}",
             stage, _consecutiveFailures, MaxConsecutiveFailures, entry.Track.Name, detail);
         PlaybackError?.Invoke(entry.Track, stage, detail);
+        EmitDiagnostic(diagnosticKind, PlaybackDiagnosticSeverity.Warning, stage, entry.Track.Name, entry.Track, failureReason);
 
         if (!IsCurrentPlayRequest(requestVersion))
             return;
@@ -1379,39 +2270,57 @@ public sealed class PlaybackEngine : IDisposable
         if (!_options.AutoAdvanceOnFailure)
             return;
 
-        var removedIndex = -1;
-        if (_options.RemoveOnFailure && !IsPersonalFmActive)
+        var retryScope = new TrackChangeScope(this);
+        DispatchToHost(() =>
         {
-            removedIndex = _queue.IndexOfEntry(entry.Id);
-            if (_queue.RemoveEntry(entry.Id))
-                QueueChanged?.Invoke();
-            else
-                removedIndex = -1;
-        }
+            using var scope = retryScope;
+            if (!IsCurrentPlayRequest(requestVersion))
+                return;
 
-        if (IsPersonalFmActive)
-        {
-            _ = PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
-        }
-        else if (_queue.Count > 0)
-        {
-            if (removedIndex >= 0)
+            var removedIndex = -1;
+            if (_options.RemoveOnFailure && !IsPersonalFmActive)
             {
-                var next = _queue.Entries[removedIndex % _queue.Count];
-                _ = PlayEntryAsync(next, preservePersonalFm: false, triggerSource: PlaybackTriggerSource.AutoAdvance);
+                removedIndex = _queue.IndexOfEntry(entry.Id);
+                if (_queue.RemoveEntry(entry.Id))
+                {
+                    _logger.LogInformation("已从队列中移除失败歌曲: {SongName}", entry.Track.Name);
+                    QueueChanged?.Invoke();
+                }
+                else
+                {
+                    removedIndex = -1;
+                }
             }
-            else
+
+            if (IsPersonalFmActive)
             {
                 _ = PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
             }
-        }
-        else
-        {
-            Stop();
-        }
+            else if (_queue.Count > 0)
+            {
+                if (removedIndex >= 0)
+                {
+                    var next = _queue.Entries[removedIndex % _queue.Count];
+                    _ = PlayEntryAsync(next, preservePersonalFm: false, triggerSource: PlaybackTriggerSource.AutoAdvance);
+                }
+                else
+                {
+                    _ = PlayNextAsync(PlaybackTriggerSource.AutoAdvance);
+                }
+            }
+            else
+            {
+                Stop();
+                EmitDiagnostic(
+                    PlaybackDiagnosticKind.QueueExhausted,
+                    PlaybackDiagnosticSeverity.Warning,
+                    "播放失败",
+                    "队列中没有可播放的歌曲");
+            }
+        });
     }
 
-    private void TriggerBackgroundRecovery(string reason)
+    internal void TriggerBackgroundRecovery(string reason)
     {
         var playVersion = Volatile.Read(ref _playRequestVersion);
         var watchdogVersion = _watchdog.Version;
@@ -1430,11 +2339,17 @@ public sealed class PlaybackEngine : IDisposable
                 var failed = _player.IsActiveRemoteSourceFailed;
                 var recovered = !failed && _player.TryRecoverPlayback();
                 _logger.LogWarning("{Reason}，尝试恢复音频输出: recovered={Recovered}", reason, recovered);
-                if (!recovered && IsCurrentPlayRequest(playVersion) && watchdogVersion == _watchdog.Version &&
-                    !IsWatchdogSuppressed && _isPlaying && !_remoteRecovery.IsActiveLocal &&
-                    _currentEntry != null && (failed || _remoteRecovery.ActiveSourceUrl != null))
+                if (!recovered)
                 {
-                    _ = TryRecoverRemoteSourceAsync(_currentEntry, playVersion, _currentPositionSeconds);
+                    DispatchToHost(() =>
+                    {
+                        if (!IsCurrentPlayRequest(playVersion) || watchdogVersion != _watchdog.Version ||
+                            IsWatchdogSuppressed || !_isPlaying || _remoteRecovery.IsActiveLocal ||
+                            _currentEntry == null || (!failed && _remoteRecovery.ActiveSourceUrl == null))
+                            return;
+
+                        _ = TryRecoverRemoteSourceAsync(_currentEntry, playVersion, _currentPositionSeconds);
+                    });
                 }
             }
             catch (Exception ex)
@@ -1448,7 +2363,7 @@ public sealed class PlaybackEngine : IDisposable
         });
     }
 
-    private async Task TryRecoverRemoteSourceAsync(PlaybackQueueEntry entry, int expectedPlayVersion, double resumePositionSeconds)
+    internal async Task TryRecoverRemoteSourceAsync(PlaybackQueueEntry entry, int expectedPlayVersion, double resumePositionSeconds)
     {
         bool CanRecover() => IsCurrentPlayRequest(expectedPlayVersion) && _isPlaying &&
                              _currentEntry?.Id == entry.Id &&
@@ -1459,7 +2374,7 @@ public sealed class PlaybackEngine : IDisposable
             return;
 
         using var scope = new TrackChangeScope(this);
-        await _playLock.WaitAsync().ConfigureAwait(false);
+        await _playLock.WaitAsync().ConfigureAwait(CaptureContext);
         try
         {
             if (!CanRecover())
@@ -1475,7 +2390,7 @@ public sealed class PlaybackEngine : IDisposable
             var expired = _player.IsActiveRemoteUrlExpired;
             var originalUrl = _remoteRecovery.ActiveSourceUrl;
             var token = BeginLoad(expectedPlayVersion);
-            _isBuffering = true;
+            SetBuffering(true);
             ResetTransitionPipelineCore(cancelPreparedTrack: true);
             _seekScheduler.Clear();
             _player.Pause();
@@ -1484,7 +2399,7 @@ public sealed class PlaybackEngine : IDisposable
 
             foreach (var candidate in _remoteRecovery.BuildQualityCandidates(_musicQuality))
             {
-                var source = await ResolveSourceAsync(entry.Track, candidate, token).ConfigureAwait(false);
+                var source = await ResolveSourceAsync(entry.Track, candidate, token).ConfigureAwait(CaptureContext);
                 if (!CanRecover() || token.IsCancellationRequested)
                     return;
                 if (RemoteSourceRecoveryState.ShouldRejectCandidate(source, expired, originalUrl))
@@ -1495,7 +2410,7 @@ public sealed class PlaybackEngine : IDisposable
                     entry.Track.Name,
                     1.0f,
                     GetAudioLoadTimeout(source.IsLocal),
-                    token).ConfigureAwait(false);
+                    token).ConfigureAwait(CaptureContext);
                 if (!CanRecover() || token.IsCancellationRequested)
                     return;
                 if (!loaded)
@@ -1503,6 +2418,17 @@ public sealed class PlaybackEngine : IDisposable
 
                 ConfigureLoadedTrack(entry.Track, source, candidate, expectedPlayVersion, token, resumePositionSeconds, recovering: true);
                 _remoteRecovery.MarkRecoveryPosition(_currentPositionSeconds);
+
+                var hostHooks = Volatile.Read(ref _hostHooks);
+                if (hostHooks?.PrepareForPlaybackAsync != null)
+                {
+                    var prepared = await hostHooks.PrepareForPlaybackAsync(token).ConfigureAwait(CaptureContext);
+                    if (!CanRecover() || token.IsCancellationRequested)
+                        return;
+                    if (!prepared)
+                        break;
+                }
+
                 TryStartPreparedPlayback(PlaybackTriggerSource.AutoAdvance);
                 return;
             }
@@ -1525,21 +2451,39 @@ public sealed class PlaybackEngine : IDisposable
         }
     }
 
+    internal void HandlePlaybackEnded() => OnPlaybackEnded();
+
     private void OnPlaybackEnded()
     {
         if (_remoteRecovery.IsRecovering || Volatile.Read(ref _disposeState) != 0)
             return;
 
-        _ = Task.Run(async () =>
+        // BASS 回调先阻止后台恢复，保持状态直到派发并启动下一首或回退停止。
+        _playbackEnd = PlaybackEndState.Posted;
+        DispatchToHost(async () =>
         {
-            if (!_isPlaying || Volatile.Read(ref _disposeState) != 0)
+            if (_playbackEnd != PlaybackEndState.Posted || Volatile.Read(ref _disposeState) != 0)
                 return;
 
+            if (!_isPlaying)
+            {
+                _playbackEnd = PlaybackEndState.None;
+                return;
+            }
+
+            // 失效的渐进流也会产生 EOF，不能记为播完或跳过当前歌曲。
             if (!_remoteRecovery.IsActiveLocal && _currentEntry != null &&
                 _player.IsActiveRemoteSourceFailed && Volatile.Read(ref _pendingTrackChanges) == 0)
             {
+                if (_isSwitchingQuality)
+                {
+                    Interlocked.Increment(ref _playRequestVersion);
+                    CancelAndDisposeLoadCancellation();
+                }
+
+                _playbackEnd = PlaybackEndState.None;
                 await TryRecoverRemoteSourceAsync(_currentEntry, Volatile.Read(ref _playRequestVersion), _currentPositionSeconds)
-                    .ConfigureAwait(false);
+                    .ConfigureAwait(CaptureContext);
                 return;
             }
 
@@ -1549,19 +2493,40 @@ public sealed class PlaybackEngine : IDisposable
                 return;
 
             using var scope = new TrackChangeScope(this);
-            await PlayNextAsync(PlaybackTriggerSource.AutoAdvance).ConfigureAwait(false);
+            if (!IsPersonalFmActive && _queue.IsRepeatOneMode)
+                await PlayEntryAsync(_currentEntry, preservePersonalFm: false, triggerSource: PlaybackTriggerSource.AutoAdvance)
+                    .ConfigureAwait(CaptureContext);
+            else
+                await PlayNextAsync(PlaybackTriggerSource.AutoAdvance).ConfigureAwait(CaptureContext);
         });
     }
+
+    private void DispatchToHost(Action work)
+    {
+        var dispatch = Volatile.Read(ref _hostHooks)?.DispatchCallback;
+        if (dispatch != null)
+            dispatch(work);
+        else
+            _ = Task.Run(work);
+    }
+
+    private void OnQueueCoreChanged(PlaybackQueueChange args) => QueueChangedDetailed?.Invoke(args);
 
     private void OnPersonalFmStateChanged() => PersonalFmStateChanged?.Invoke();
 
     private void OnPreparedNextEntryChanged(PlaybackQueueEntry? entry) => PreparedNextChanged?.Invoke(entry);
 
-    private void SetCurrentEntry(PlaybackQueueEntry? entry)
+    private void SetCurrentEntry(
+        PlaybackQueueEntry? entry,
+        PlaybackTrackTransitionKind kind,
+        bool isLocal = false,
+        string? source = null)
     {
+        var previous = _currentEntry;
         _currentEntry = entry;
         EntryChanged?.Invoke(entry);
         TrackChanged?.Invoke(entry?.Track);
+        TrackTransitioned?.Invoke(new PlaybackTrackTransition(previous, entry, kind, isLocal, source));
     }
 
     private void NotifyTrackStarted(PlaybackQueueEntry entry)
@@ -1584,6 +2549,50 @@ public sealed class PlaybackEngine : IDisposable
         _isPlaying = isPlaying;
         PlaybackStateChanged?.Invoke(isPlaying);
     }
+
+    private void SetBuffering(bool isBuffering)
+    {
+        if (_isBuffering == isBuffering)
+            return;
+
+        _isBuffering = isBuffering;
+        BufferingChanged?.Invoke(isBuffering);
+    }
+
+    private void SetQualitySwitching(bool isSwitching)
+    {
+        if (_isSwitchingQuality == isSwitching)
+            return;
+
+        _isSwitchingQuality = isSwitching;
+        QualitySwitchingChanged?.Invoke(isSwitching);
+    }
+
+    private void EmitDiagnostic(
+        PlaybackDiagnosticKind kind,
+        PlaybackDiagnosticSeverity severity,
+        string title,
+        string message,
+        Track? track = null,
+        PlaybackSourceFailureReason? failureReason = null)
+    {
+        Diagnostic?.Invoke(new PlaybackDiagnosticEvent(kind, severity, title, message, track, failureReason));
+    }
+
+    private static string GetPlaybackSourceFailureDetail(PlaybackSourceFailureReason reason) => reason switch
+    {
+        PlaybackSourceFailureReason.Unavailable => "播放地址接口返回不可用",
+        PlaybackSourceFailureReason.EmptyUrl => "播放地址接口未返回有效 URL",
+        PlaybackSourceFailureReason.LoginRequired => "需要登录后才能获取播放地址",
+        _ => $"未知音源解析错误: {reason}"
+    };
+
+    private static string GetQualitySwitchFailureMessage(PlaybackSourceFailureReason reason) => reason switch
+    {
+        PlaybackSourceFailureReason.LoginRequired => "登录后才能切换在线播放音质。",
+        PlaybackSourceFailureReason.EmptyUrl => "没有获取到新的播放地址。",
+        _ => "当前音质暂不可用，已保持原音质。"
+    };
 
     private double ClampSeekSeconds(double targetSeconds)
     {

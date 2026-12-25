@@ -2,13 +2,14 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
-using KugouAvaloniaPlayer.Models;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Playback;
 using KaMusic.Core.Radio;
+using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Microsoft.Extensions.Logging;
 using Xunit;
-using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile.Tests;
 
@@ -23,8 +24,8 @@ public sealed class PlaybackWatchdogTests : IDisposable
     private PlayerViewModel CreatePlayer()
     {
         var player = _app.EnsureRootInitialized().ShellViewModel.Player;
-        Source(player) = _source;
-        Logger(player) = _log;
+        Source(player.Engine) = _source;
+        Logger(player.Engine) = _log;
         player.PlaybackQueue.AddRange([_current, _next]);
         player.CurrentPlayingSong = player.DisplayedPlayingSong = _current;
         player.IsPlayingAudio = true;
@@ -38,10 +39,10 @@ public sealed class PlaybackWatchdogTests : IDisposable
     {
         var player = CreatePlayer();
         player.ApplyPlayMode(repeat ? PlayMode.RepeatOne : PlayMode.Normal, saveSettings: false);
-        OnPlaybackEnded(player);
+        player.Engine.HandlePlaybackEnded();
         AssertWaiting(player);
         Dispatcher.UIThread.RunJobs();
-        Assert.Same(repeat ? _current : _next, _source.Requested);
+        Assert.Equal((repeat ? _current : _next).Hash, _source.Requested?.Hash);
         AssertWaiting(player);
 
         // 解析终止且没有后继请求时，不能永远保持“播放中”。
@@ -74,7 +75,7 @@ public sealed class PlaybackWatchdogTests : IDisposable
         var stopped = WaitForStop(player);
         try
         {
-            OnPlaybackEnded(player);
+            player.Engine.HandlePlaybackEnded();
             Dispatcher.UIThread.RunJobs();
             Assert.Null(_source.Requested);
             AssertWaiting(player);
@@ -93,15 +94,15 @@ public sealed class PlaybackWatchdogTests : IDisposable
     public async Task PauseWhileResolvingAfterEnd_DoesNotRequestTheFinishedSong()
     {
         var player = CreatePlayer();
-        OnPlaybackEnded(player);
+        player.Engine.HandlePlaybackEnded();
         Dispatcher.UIThread.RunJobs();
-        Assert.Same(_next, _source.Requested);
+        Assert.Equal(_next.Hash, _source.Requested?.Hash);
         player.TogglePlayPauseCommand.Execute(null);
         Assert.False(player.IsPlayingAudio);
-        var gate = PlayLock(player);
+        var gate = PlayLock(player.Engine);
         Assert.True(await gate.WaitAsync(TimeSpan.FromSeconds(3)));
         gate.Release();
-        Assert.Same(_next, _source.Requested);
+        Assert.Equal(_next.Hash, _source.Requested?.Hash);
         Assert.False(_log.Recovered.Task.IsCompleted);
     }
 
@@ -109,7 +110,7 @@ public sealed class PlaybackWatchdogTests : IDisposable
     public async Task ManualChange_SuppressesRecoveryWhileQueuedAndResolving_ThenRearmsOnFailure()
     {
         var player = CreatePlayer();
-        var gate = PlayLock(player);
+        var gate = PlayLock(player.Engine);
         await gate.WaitAsync();
         var change = player.PlayNextCommand.ExecuteAsync(null);
         try
@@ -123,7 +124,7 @@ public sealed class PlaybackWatchdogTests : IDisposable
         }
 
         await _source.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        Assert.Same(_next, _source.Requested);
+        Assert.Equal(_next.Hash, _source.Requested?.Hash);
         AssertWaiting(player);
         _source.Fail();
         await change;
@@ -140,9 +141,9 @@ public sealed class PlaybackWatchdogTests : IDisposable
         // 连续跨过恢复阈值和最大重试次数，不能重播旧流或提前通知系统暂停。
         for (var i = 0; i < 3; i++)
             TickAfterTimeout(player);
-        CheckPlaybackStallWatchdog(player, 30);
+        player.Engine.CheckStallWatchdog(30);
         player.Watchdog.StalledSinceTick = Environment.TickCount64 - 7000;
-        CheckPlaybackStallWatchdog(player, 30);
+        player.Engine.CheckStallWatchdog(30);
         Assert.Equal(0, player.Watchdog.RecoveryAttempts);
         Assert.False(_log.Recovered.Task.IsCompleted);
         Assert.True(player.IsPlayingAudio);
@@ -157,15 +158,15 @@ public sealed class PlaybackWatchdogTests : IDisposable
 
     public void Dispose() => _app.Shutdown();
 
-    private sealed class DelayedSource : IPlaybackSourceRecoveryService
+    private sealed class DelayedSource : ITrackSourceRecoveryService
     {
         private readonly TaskCompletionSource<PlaybackSourceResult> _result = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public SongItem? Requested { get; private set; }
+        public Track? Requested { get; private set; }
 
-        public Task<PlaybackSourceResult> ResolveWithRecoveryAsync(SongItem song, string quality, CancellationToken token)
+        public Task<PlaybackSourceResult> ResolveWithRecoveryAsync(Track track, string quality, CancellationToken token)
         {
-            Requested = song;
+            Requested = track;
             Started.TrySetResult();
             return _result.Task.WaitAsync(token);
         }
@@ -174,7 +175,7 @@ public sealed class PlaybackWatchdogTests : IDisposable
             PlaybackSourceFailureReason.LoginRequired, PlaybackSourceOrigin.KugouCatalog));
     }
 
-    private sealed class RecoveryLog : ILogger<PlayerViewModel>
+    private sealed class RecoveryLog : ILogger<PlaybackEngine>
     {
         public TaskCompletionSource Recovered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
@@ -187,17 +188,13 @@ public sealed class PlaybackWatchdogTests : IDisposable
     }
 
     [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern void OnPlaybackEnded(PlayerViewModel player);
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
     private static extern void OnPlaybackTimerTick(PlayerViewModel player, object? sender, EventArgs args);
-    [UnsafeAccessor(UnsafeAccessorKind.Method)]
-    private static extern void CheckPlaybackStallWatchdog(PlayerViewModel player, double positionSeconds);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playbackSourceRecoveryService")]
-    private static extern ref IPlaybackSourceRecoveryService Source(PlayerViewModel player);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_sourceRecovery")]
+    private static extern ref ITrackSourceRecoveryService Source(PlaybackEngine engine);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_logger")]
-    private static extern ref ILogger<PlayerViewModel> Logger(PlayerViewModel player);
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playSongLock")]
-    private static extern ref SemaphoreSlim PlayLock(PlayerViewModel player);
+    private static extern ref ILogger<PlaybackEngine> Logger(PlaybackEngine engine);
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_playLock")]
+    private static extern ref SemaphoreSlim PlayLock(PlaybackEngine engine);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_personalFmService")]
     private static extern ref PersonalFmService PersonalFm(PlayerViewModel player);
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_lock")]

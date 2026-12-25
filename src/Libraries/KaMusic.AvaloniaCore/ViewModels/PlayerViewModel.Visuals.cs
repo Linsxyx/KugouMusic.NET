@@ -1,26 +1,15 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Threading;
 using KaMusic.Core.Library;
-using KugouAvaloniaPlayer.Services;
 using Microsoft.Extensions.Logging;
-using KaMusic.Core.Playback;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class PlayerViewModel
 {
-    private Task<PlaybackSourceResult> ResolvePlaybackSourceAsync(
-        SongItem song,
-        CancellationToken cancellationToken,
-        string? quality = null)
-    {
-        // 部分网络请求只能在返回后检查取消，切歌不应继续占用播放锁。
-        return _playbackSourceRecoveryService.ResolveWithRecoveryAsync(song, quality ?? MusicQuality, cancellationToken)
-            .WaitAsync(cancellationToken);
-    }
-
     private CancellationTokenSource? _lyricsLoadCancellation;
 
     private void CancelAndDisposeLyricsLoadCancellation()
@@ -41,6 +30,7 @@ public partial class PlayerViewModel
             CancelAndDisposeLyricsLoadCancellation();
             return;
         }
+
         BeginNowPlayingLyricsTransition();
         _ = LoadLyricsForCurrentSongAsync(song, isLocal, loadVersion, token);
     }
@@ -135,7 +125,8 @@ public partial class PlayerViewModel
             if (cancellationToken.IsCancellationRequested || !ReferenceEquals(CurrentPlayingSong, song))
                 return;
 
-            await Dispatcher.UIThread.Resume();
+            if (Application.Current is not null)
+                await Dispatcher.UIThread.Resume();
             if (cancellationToken.IsCancellationRequested || !ReferenceEquals(CurrentPlayingSong, song))
                 return;
 
@@ -159,7 +150,7 @@ public partial class PlayerViewModel
 
     private void BeginNowPlayingSongTransition()
     {
-        if (IsBackgroundSuspended)
+        if (IsBackgroundSuspended || Application.Current is null)
         {
             NowPlayingArtworkOpacity = 1;
             NowPlayingArtworkTranslateY = 0;
@@ -177,7 +168,7 @@ public partial class PlayerViewModel
 
     private void BeginNowPlayingLyricsTransition()
     {
-        if (IsBackgroundSuspended)
+        if (IsBackgroundSuspended || Application.Current is null)
         {
             NowPlayingLyricsOpacity = 1;
             NowPlayingLyricsTranslateY = 0;
@@ -190,7 +181,7 @@ public partial class PlayerViewModel
 
     private void CompleteNowPlayingLyricsTransition()
     {
-        if (IsBackgroundSuspended)
+        if (IsBackgroundSuspended || Application.Current is null)
         {
             NowPlayingLyricsOpacity = 1;
             NowPlayingLyricsTranslateY = 0;

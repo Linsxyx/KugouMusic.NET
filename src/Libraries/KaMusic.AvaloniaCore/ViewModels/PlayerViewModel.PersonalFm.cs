@@ -1,14 +1,11 @@
 using System;
 using System.Collections.Generic;
-using ZLinq;
 using System.Threading;
 using System.Threading.Tasks;
-using Avalonia.Controls.Notifications;
-using Avalonia.Threading;
-using KugouAvaloniaPlayer.Models;
-using KugouAvaloniaPlayer.Services;
-using KaMusic.Core.Radio;
 using KaMusic.Core.Playback;
+using KaMusic.Core.Radio;
+using KugouAvaloniaPlayer.Models;
+using ZLinq;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
@@ -16,164 +13,79 @@ public partial class PlayerViewModel
 {
     public event Action? PersonalFmStateChanged;
 
-    public bool IsPersonalFmSessionActive => _personalFmService.IsActive;
+    public bool IsPersonalFmSessionActive => _engine.IsPersonalFmActive;
     public PersonalFmMode CurrentPersonalFmMode => _personalFmService.CurrentMode;
     public PersonalFmSongPoolId CurrentPersonalFmSongPoolId => _personalFmService.CurrentSongPoolId;
 
-    public IReadOnlyList<SongItem> GetPersonalFmDisplaySongs(int limit = 5)
-    {
-        return _personalFmService.GetDisplaySongs(limit);
-    }
+    public IReadOnlyList<SongItem> GetPersonalFmDisplaySongs(int limit = 5) =>
+        _personalFmService.GetDisplaySongs(limit);
 
-    public IReadOnlyList<SongItem> GetPersonalFmQueueSongs()
-    {
-        return _personalFmService.GetQueueSongs();
-    }
+    public IReadOnlyList<SongItem> GetPersonalFmQueueSongs() =>
+        _personalFmService.GetQueueSongs();
 
     public Task<List<SongItem>> FetchPersonalFmPreviewAsync(
         PersonalFmMode mode,
         PersonalFmSongPoolId songPoolId,
-        CancellationToken cancellationToken = default)
-    {
-        return _personalFmService.FetchPreviewAsync(mode, songPoolId, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        _personalFmService.FetchPreviewAsync(mode, songPoolId, cancellationToken);
 
-    public void MarkNeteaseHeartbeatDisliked(SongItem? song)
-    {
+    public void MarkNeteaseHeartbeatDisliked(SongItem? song) =>
         _personalFmService.MarkNeteaseHeartbeatDisliked(song);
-    }
 
-    public async Task StartPersonalFmAsync(
+    public Task StartPersonalFmAsync(
         IReadOnlyList<SongItem> songs,
         PersonalFmMode mode,
         PersonalFmSongPoolId songPoolId,
         SongItem? startSong = null)
     {
-        using var change = new TrackChange(this);
-        var request = await _personalFmService.StartAsync(songs, mode, songPoolId, startSong);
-        if (!change.IsCurrent || request == null)
-            return;
+        return _engine.RunWithPersonalFmRequestAsync(async () =>
+        {
+            var request = await _personalFmService.StartAsync(songs, mode, songPoolId, startSong);
+            if (request == null)
+                return null;
 
-        await PlayPersonalFmRequestAsync(request);
+            var contextList = request.ContextList as IList<SongItem> ?? request.ContextList.AsValueEnumerable().ToList();
+            var entries = _queueManager.BuildEntriesForContext(contextList, request.Song, out var selectedEntry);
+            return (selectedEntry, entries);
+        });
     }
 
     public Task RefreshPersonalFmAsync(IReadOnlyList<SongItem> songs, PersonalFmMode mode,
-        PersonalFmSongPoolId songPoolId)
-    {
-        return StartPersonalFmAsync(songs, mode, songPoolId);
-    }
+        PersonalFmSongPoolId songPoolId) =>
+        StartPersonalFmAsync(songs, mode, songPoolId);
 
-    public async Task<bool> DislikeCurrentPersonalFmAsync()
-    {
-        using var change = new TrackChange(this);
-        var result = await _personalFmService.DislikeCurrentAsync();
-        return change.IsCurrent && await HandlePersonalFmAdvanceResultAsync(result);
-    }
+    public Task<bool> DislikeCurrentPersonalFmAsync() => _engine.DislikeCurrentPersonalFmAsync();
 
-    public async Task PlayNextPersonalFmAsync(bool trackFinished = false)
-    {
-        using var change = new TrackChange(this);
-        var result = await _personalFmService.PlayNextAsync(
-            Math.Max(0, (int)Math.Floor(CurrentPositionSeconds)),
-            trackFinished || HasCurrentSongReachedTail(),
-            trackFinished);
+    public Task PlayNextPersonalFmAsync(bool trackFinished = false) => _engine.PlayNextPersonalFmAsync(trackFinished);
 
-        if (change.IsCurrent)
-            await HandlePersonalFmAdvanceResultAsync(result,
-                trackFinished ? PlaybackTriggerSource.AutoAdvance : PlaybackTriggerSource.User);
-    }
+    public Task PlayPreviousPersonalFmAsync() => _engine.PlayPreviousPersonalFmAsync();
 
-    public async Task PlayPreviousPersonalFmAsync()
-    {
-        using var change = new TrackChange(this);
-        var request = await _personalFmService.PlayPreviousAsync();
-        if (change.IsCurrent && request != null)
-            await PlayPersonalFmRequestAsync(request);
-    }
-
-    public void ClearPersonalFmSession()
-    {
-        _personalFmService.Clear();
-    }
+    public void ClearPersonalFmSession() => _engine.ClearPersonalFmSession();
 
     public bool AddSongToPersonalFmNext(SongItem? song)
     {
-        if (!_personalFmService.AddToNext(song))
+        if (song is null || !IsPersonalFmSessionActive)
             return false;
 
-        ResetTransitionPipeline(true);
-
-        if (_loadCancellation is { IsCancellationRequested: false } cts)
-            _ = EnsurePreparedNextTrackAsync(_playRequestVersion, cts.Token);
-
-        return true;
+        song.PlaybackSource = SongPlaybackSource.PersonalFm;
+        var entry = _queueManager.GetOrCreateEntry(song);
+        return _engine.AddEntryToNext(entry) != null;
     }
 
-    private SongItem? GetUpcomingPersonalFmSong()
-    {
-        return _personalFmService.UpcomingSong;
-    }
-
-    private bool HasCurrentSongReachedTail()
-    {
-        if (TotalDurationSeconds <= 0)
-            return false;
-
-        return CurrentPositionSeconds >= Math.Max(0, TotalDurationSeconds - 2);
-    }
-
-    private void AdvancePersonalFmSessionForAutoTransition(SongItem? nextSong)
-    {
-        _personalFmService.AdvanceForAutoTransition(nextSong);
-    }
-
-    private async Task<bool> HandlePersonalFmAdvanceResultAsync(PersonalFmAdvanceResult result,
-        PlaybackTriggerSource source = PlaybackTriggerSource.User)
-    {
-        if (!string.IsNullOrWhiteSpace(result.UnavailableMessage))
-            ShowPersonalFmUnavailableToast(result.UnavailableMessage);
-
-        if (!result.Success || result.PlaybackRequest == null)
-            return false;
-
-        await PlayPersonalFmRequestAsync(result.PlaybackRequest, source);
-        return true;
-    }
-
-    private Task PlayPersonalFmRequestAsync(PersonalFmPlaybackRequest request,
-        PlaybackTriggerSource source = PlaybackTriggerSource.User)
-    {
-        return PlaySongAsync(request.Song, request.ContextList as IList<SongItem> ?? request.ContextList.AsValueEnumerable().ToList(),
-            preservePersonalFmSession: true, triggerSource: source);
-    }
-
-    private void OnPersonalFmServiceStateChanged()
-    {
-        RaisePersonalFmStateChanged();
-    }
+    private void OnPersonalFmServiceStateChanged() => RaisePersonalFmStateChanged();
 
     private void RaisePersonalFmStateChanged()
     {
-        Dispatcher.UIThread.Post(() =>
+        RunOnUiThread(() =>
         {
+            if (Volatile.Read(ref _disposeState) != 0)
+                return;
+
             OnPropertyChanged(nameof(IsPersonalFmSessionActive));
             OnPropertyChanged(nameof(CanReorderDisplayPlaybackQueue));
             OnPropertyChanged(nameof(CurrentPersonalFmMode));
             OnPropertyChanged(nameof(CurrentPersonalFmSongPoolId));
             PersonalFmStateChanged?.Invoke();
-        });
-    }
-
-    private void ShowPersonalFmUnavailableToast(string content)
-    {
-        Dispatcher.UIThread.Post(() =>
-        {
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Warning)
-                .WithTitle("私人 FM")
-                .WithContent(content)
-                .Dismiss().After(TimeSpan.FromSeconds(3))
-                .Queue();
         });
     }
 }
