@@ -23,6 +23,7 @@ public sealed class PlaybackRecoveryTests : IDisposable
 
         Assert.False(player.TryRecoverPlayback(resumePlayback: true));
         Assert.False(player.TryRecoverActivePlayback());
+        Assert.True(SpinWait.SpinUntil(() => player.IsStopped, 500));
         Assert.True(player.IsStopped);
         player.SetPosition(TimeSpan.Zero);
         Assert.True(player.TryRecoverPlayback(resumePlayback: true));
@@ -78,6 +79,7 @@ public sealed class PlaybackRecoveryTests : IDisposable
         Assert.False(activeEnded);
         Assert.True(player.IsCrossfading);
         Assert.True(player.TryRecoverPlayback());
+        Assert.True(SpinWait.SpinUntil(() => outgoing.IsStopped, 500));
         Assert.True(outgoing.IsStopped);
         player.Pause();
         Assert.True(player.Play());

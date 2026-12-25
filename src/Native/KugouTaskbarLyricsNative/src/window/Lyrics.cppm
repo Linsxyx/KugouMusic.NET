@@ -6,6 +6,7 @@ module;
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 export module window.Lyrics;

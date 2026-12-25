@@ -350,6 +350,7 @@ public partial class SettingViewModel : PageViewModelBase
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
             UseLightweightNowPlayingLyricScroll = SettingsManager.Settings.UseLightweightNowPlayingLyricScroll;
             RefreshOutputDeviceOptions(SettingsManager.Settings.AudioOutputDeviceId);
+            _lastAppliedOutputDeviceId = SelectedOutputDevice?.DeviceId ?? AppSettings.SystemDefaultAudioOutputDeviceId;
             if (IsAsioOutputVisible)
                 RefreshAsioDevices();
             SelectedAudioChannelMode = AudioChannelModeOption.Find(SettingsManager.Settings.AudioChannelMode);
@@ -1369,6 +1370,7 @@ public partial class SettingViewModel : PageViewModelBase
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
             UseLightweightNowPlayingLyricScroll = SettingsManager.Settings.UseLightweightNowPlayingLyricScroll;
             RefreshOutputDeviceOptions(SettingsManager.Settings.AudioOutputDeviceId);
+            _lastAppliedOutputDeviceId = SelectedOutputDevice?.DeviceId ?? AppSettings.SystemDefaultAudioOutputDeviceId;
             if (IsAsioOutputVisible)
                 RefreshAsioDevices();
             SelectedAudioChannelMode = AudioChannelModeOption.Find(SettingsManager.Settings.AudioChannelMode);
@@ -1456,6 +1458,17 @@ public partial class SettingViewModel : PageViewModelBase
                            x.DeviceId == AppSettings.SystemDefaultAudioOutputDeviceId) ??
                        AudioOutputDevice.SystemDefault;
         SelectOutputDeviceSilently(selected.DeviceId);
+    }
+
+    public void SyncOutputDeviceSelection()
+    {
+        var configuredDeviceId = SettingsManager.Settings.AudioOutputDeviceId;
+        if (SelectedOutputDevice?.DeviceId == configuredDeviceId &&
+            _lastAppliedOutputDeviceId == configuredDeviceId)
+            return;
+
+        _lastAppliedOutputDeviceId = configuredDeviceId;
+        SelectOutputDeviceSilently(configuredDeviceId);
     }
 
     private void SelectOutputDeviceSilently(int deviceId)

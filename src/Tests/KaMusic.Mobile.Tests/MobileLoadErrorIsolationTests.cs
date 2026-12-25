@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
@@ -10,6 +11,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Messaging;
+using KaMusic.Core.Favorites;
 using KaMusic.Core.Radio;
 using KaMusic.Core.Recommendations;
 using KaMusic.Mobile.Controls.Core;
@@ -394,6 +396,233 @@ public sealed class MobileLoadErrorIsolationTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task MobileCollectionDetailView_MyPlaylistsViewModel_ShowsErrorBannerAndRetriesOnlinePlaylistAndAlbum()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var transport = new ToggleableTransport { ShouldFail = true };
+        var session = new KgSessionManager(new CookieContainer());
+        session.Session.UserId = "10086";
+        session.Session.Token = "test-token";
+
+        var userClient = new UserClient(transport, session);
+        var playlistClient = new PlaylistClient(transport, session);
+        var albumClient = new AlbumClient(transport);
+        var toastManager = new MobileToastManager();
+        var messenger = new WeakReferenceMessenger();
+
+        using var libraryVm = new MyPlaylistsViewModel(
+            userClient,
+            playlistClient,
+            albumClient,
+            null!,
+            new UserCreatedPlaylistCacheService(),
+            toastManager,
+            new MobileDialogManager(new MobileActionSheetService()),
+            null!,
+            null!,
+            new NoOpNavigationService(),
+            messenger,
+            NullLogger<MyPlaylistsViewModel>.Instance,
+            new PageLoadOptions { DeferInitialLoad = true });
+
+        // 1. User online playlist: exception -> non-1 status -> retry succeeds -> GoBack clears error
+        var onlinePlaylist = new PlaylistItem
+        {
+            Name = "我的歌单",
+            Id = "gid-user-1",
+            ListId = 101,
+            Type = PlaylistType.Online
+        };
+        await libraryVm.OpenPlaylistCommand.ExecuteAsync(onlinePlaylist);
+        Assert.True(libraryVm.HasDetailLoadError);
+        Assert.Empty(libraryVm.SelectedPlaylistSongs);
+
+        var playlistView = new MobileCollectionDetailView { DataContext = libraryVm };
+        var playlistWindow = new Window { Width = 393, Height = 852, Content = playlistView };
+        playlistWindow.Show();
+        try
+        {
+            Pump(playlistWindow);
+            var banner = playlistView.GetControl<MobileErrorBanner>("CollectionErrorBanner");
+            Assert.True(banner.IsVisible);
+            Assert.Equal("歌曲列表加载失败", banner.Title);
+
+            // Non-1 status code also surfaces structured detail error
+            transport.ShouldFail = false;
+            transport.PlaylistErrorStatus = true;
+            ClickButton(banner.GetControl<Button>("RetryButton"), playlistWindow);
+            await WaitUntilAsync(() => !libraryVm.IsLoadingMore && libraryVm.HasDetailLoadError, token);
+            Pump(playlistWindow);
+            Assert.True(banner.IsVisible);
+            Assert.Contains("20018", banner.Message);
+
+            // Retry recovers and populates songs
+            transport.PlaylistErrorStatus = false;
+            ClickButton(banner.GetControl<Button>("RetryButton"), playlistWindow);
+            await WaitUntilAsync(() => !libraryVm.IsLoadingMore && libraryVm.SelectedPlaylistSongs.Count > 0, token);
+            Pump(playlistWindow);
+            Assert.False(libraryVm.HasDetailLoadError);
+            Assert.False(banner.IsVisible);
+            Assert.Single(libraryVm.SelectedPlaylistSongs);
+
+            // GoBack clears any active detail error
+            libraryVm.SetDetailLoadError("歌单错误", "临时失败");
+            Pump(playlistWindow);
+            Assert.True(banner.IsVisible);
+            libraryVm.GoBackCommand.Execute(null);
+            Pump(playlistWindow);
+            Assert.False(libraryVm.HasDetailLoadError);
+            Assert.False(banner.IsVisible);
+        }
+        finally
+        {
+            playlistWindow.Close();
+        }
+
+        // 2. Collected album in MyPlaylistsViewModel: exception -> null songs -> retry succeeds
+        transport.ShouldFail = true;
+        var albumPlaylist = new PlaylistItem
+        {
+            Name = "收藏专辑",
+            Id = "9001",
+            ListId = 202,
+            Type = PlaylistType.Album
+        };
+        await libraryVm.OpenPlaylistCommand.ExecuteAsync(albumPlaylist);
+        Assert.True(libraryVm.HasDetailLoadError);
+        Assert.Empty(libraryVm.SelectedPlaylistSongs);
+
+        var albumView = new MobileCollectionDetailView { DataContext = libraryVm };
+        var albumWindow = new Window { Width = 393, Height = 852, Content = albumView };
+        albumWindow.Show();
+        try
+        {
+            Pump(albumWindow);
+            var banner = albumView.GetControl<MobileErrorBanner>("CollectionErrorBanner");
+            Assert.True(banner.IsVisible);
+
+            transport.ShouldFail = false;
+            transport.AlbumNullSongs = true;
+            ClickButton(banner.GetControl<Button>("RetryButton"), albumWindow);
+            await WaitUntilAsync(() => !libraryVm.IsLoadingMore && libraryVm.HasDetailLoadError, token);
+            Pump(albumWindow);
+            Assert.True(banner.IsVisible);
+
+            transport.AlbumNullSongs = false;
+            ClickButton(banner.GetControl<Button>("RetryButton"), albumWindow);
+            await WaitUntilAsync(() => !libraryVm.IsLoadingMore && libraryVm.SelectedPlaylistSongs.Count > 0, token);
+            Pump(albumWindow);
+            Assert.False(libraryVm.HasDetailLoadError);
+            Assert.False(banner.IsVisible);
+            Assert.Single(libraryVm.SelectedPlaylistSongs);
+        }
+        finally
+        {
+            albumWindow.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task MobileCollectionDetailView_SingerViewModel_ShowsErrorBannerAndRetriesPageOneAfterExceptionAndNullSongs()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var transport = new ToggleableTransport();
+        var session = new KgSessionManager(new CookieContainer());
+        session.Session.UserId = "10086";
+        session.Session.Token = "test-token";
+
+        var artistClient = new ArtistClient(transport, session);
+        var albumClient = new AlbumClient(transport);
+        var playlistClient = new PlaylistClient(transport, session);
+        var toastManager = new MobileToastManager();
+        var messenger = new WeakReferenceMessenger();
+
+        using var singerVm = new SingerViewModel(
+            artistClient,
+            albumClient,
+            playlistClient,
+            toastManager,
+            messenger,
+            NullLogger<SingerViewModel>.Instance,
+            authorId: "1001",
+            singerName: "周杰伦");
+
+        await WaitUntilAsync(() => !singerVm.IsLoading, token);
+
+        var album = new SingerAlbumItem(
+            AlbumId: 9001,
+            AlbumName: "测试专辑",
+            AuthorName: "周杰伦",
+            Cover: CoverAssets.Playlist,
+            Subtitle: "周杰伦 - 2026-01-01",
+            AuthorId: 1001);
+
+        // 1. Initial page-1 failure via exception -> retry must request page 1 and populate songs
+        transport.ShouldFail = true;
+        await singerVm.OpenAlbumCommand.ExecuteAsync(album);
+        Assert.True(singerVm.HasDetailLoadError);
+        Assert.Empty(singerVm.AlbumSongs);
+
+        var detailView = new MobileCollectionDetailView { DataContext = singerVm };
+        var detailWindow = new Window { Width = 393, Height = 852, Content = detailView };
+        detailWindow.Show();
+        try
+        {
+            Pump(detailWindow);
+            var banner = detailView.GetControl<MobileErrorBanner>("CollectionErrorBanner");
+            Assert.True(banner.IsVisible);
+            Assert.Equal("歌曲列表加载失败", banner.Title);
+
+            transport.AlbumRequestedPages.Clear();
+            transport.ShouldFail = false;
+            ClickButton(banner.GetControl<Button>("RetryButton"), detailWindow);
+            await WaitUntilAsync(
+                () => !singerVm.IsLoadingAlbumSongs && !singerVm.IsLoadingMoreAlbumSongs && singerVm.AlbumSongs.Count > 0,
+                token);
+            Pump(detailWindow);
+            Assert.Equal([1], transport.AlbumRequestedPages);
+            Assert.False(singerVm.HasDetailLoadError);
+            Assert.False(banner.IsVisible);
+            Assert.Single(singerVm.AlbumSongs);
+
+            // 2. Initial page-1 failure via null songs -> retry must STILL allow page-1 retry (not lock _hasMoreAlbumSongs=false)
+            transport.AlbumRequestedPages.Clear();
+            transport.AlbumNullSongs = true;
+            await singerVm.OpenAlbumCommand.ExecuteAsync(album);
+            Pump(detailWindow);
+            Assert.True(singerVm.HasDetailLoadError);
+            Assert.True(banner.IsVisible);
+            Assert.Empty(singerVm.AlbumSongs);
+            Assert.Equal([1], transport.AlbumRequestedPages);
+
+            transport.AlbumRequestedPages.Clear();
+            transport.AlbumNullSongs = false;
+            ClickButton(banner.GetControl<Button>("RetryButton"), detailWindow);
+            await WaitUntilAsync(
+                () => !singerVm.IsLoadingAlbumSongs && !singerVm.IsLoadingMoreAlbumSongs && singerVm.AlbumSongs.Count > 0,
+                token);
+            Pump(detailWindow);
+            Assert.Equal([1], transport.AlbumRequestedPages);
+            Assert.False(singerVm.HasDetailLoadError);
+            Assert.False(banner.IsVisible);
+            Assert.Single(singerVm.AlbumSongs);
+
+            // 3. BackToAlbums clears any active detail error
+            singerVm.SetDetailLoadError("专辑错误", "临时失败");
+            Pump(detailWindow);
+            Assert.True(banner.IsVisible);
+            singerVm.BackToAlbumsCommand.Execute(null);
+            Pump(detailWindow);
+            Assert.False(singerVm.HasDetailLoadError);
+            Assert.False(banner.IsVisible);
+        }
+        finally
+        {
+            detailWindow.Close();
+        }
+    }
+
     private static async Task VerifyViewFailureAndRetryAsync(
         UserControl view,
         string bannerName,
@@ -513,9 +742,20 @@ public sealed class MobileLoadErrorIsolationTests
     {
         public bool ShouldFail { get; set; }
         public bool CloudErrorStatus { get; set; }
+        public bool PlaylistErrorStatus { get; set; }
+        public bool AlbumNullSongs { get; set; }
+        public List<int> AlbumRequestedPages { get; } = [];
 
         public Task<JsonElement> SendAsync(KgRequest request)
         {
+            if (request.Path == "/v1/album_audio/lite" &&
+                request.Body is JsonObject body &&
+                body["page"] is { } pageNode &&
+                int.TryParse(pageNode.ToJsonString(), out var requestedPage))
+            {
+                AlbumRequestedPages.Add(requestedPage);
+            }
+
             if (ShouldFail)
                 throw new HttpRequestException("模拟网络中断");
 
@@ -585,6 +825,11 @@ public sealed class MobileLoadErrorIsolationTests
                         }
                     }
                 }),
+                "/pubsongs/v2/get_other_list_file_nofilt" when PlaylistErrorStatus => JsonSerializer.SerializeToElement(new
+                {
+                    status = 0,
+                    error_code = 20018
+                }),
                 "/pubsongs/v2/get_other_list_file_nofilt" => JsonSerializer.SerializeToElement(new
                 {
                     status = 1,
@@ -594,6 +839,33 @@ public sealed class MobileLoadErrorIsolationTests
                         songs = new[]
                         {
                             new { name = "歌单曲目", hash = "pl-1", timelen = 210000 }
+                        }
+                    }
+                }),
+                "/v1/album_audio/lite" when AlbumNullSongs => JsonSerializer.SerializeToElement(new
+                {
+                    status = 1,
+                    data = new
+                    {
+                        total = 0,
+                        songs = (object?)null
+                    }
+                }),
+                "/v1/album_audio/lite" => JsonSerializer.SerializeToElement(new
+                {
+                    status = 1,
+                    data = new
+                    {
+                        total = 1,
+                        songs = new[]
+                        {
+                            new
+                            {
+                                @base = new { audio_name = "专辑曲目", author_name = "周杰伦", album_id = 9001L },
+                                audio_info = new { hash = "alb-song-1", duration = 240000 },
+                                album_info = new { album_name = "测试专辑", cover = "" },
+                                authors = new[] { new { author_id = 1001L, author_name = "周杰伦" } }
+                            }
                         }
                     }
                 }),

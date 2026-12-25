@@ -8,9 +8,56 @@ namespace AvaloniaSilkEffects.Tests;
 
 public sealed class MacOpenGlFactAttribute : FactAttribute
 {
+    private const string OpenGlFramework = "/System/Library/Frameworks/OpenGL.framework/OpenGL";
+    private static readonly Lazy<string?> SkipReason = new(ProbeSkipReason);
+
+    [DllImport(OpenGlFramework)]
+    private static extern int CGLChoosePixelFormat(int[] attributes, out nint format, out int count);
+
+    [DllImport(OpenGlFramework)]
+    private static extern int CGLCreateContext(nint format, nint share, out nint context);
+
+    [DllImport(OpenGlFramework)]
+    private static extern int CGLDestroyContext(nint context);
+
+    [DllImport(OpenGlFramework)]
+    private static extern int CGLDestroyPixelFormat(nint format);
+
     public MacOpenGlFactAttribute()
     {
-        if (!OperatingSystem.IsMacOS()) Skip = "Requires macOS CGL desktop OpenGL.";
+        if (SkipReason.Value is { } reason)
+            Skip = reason;
+    }
+
+    private static string? ProbeSkipReason()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return "Requires macOS CGL desktop OpenGL.";
+
+        nint format = 0;
+        nint context = 0;
+        try
+        {
+            var err = CGLChoosePixelFormat([99, 0x4100, 73, 0], out format, out var count);
+            if (err != 0 || format == 0 || count <= 0)
+                return "No accelerated OpenGL/CGL pixel format available on this macOS host.";
+
+            if (CGLCreateContext(format, 0, out context) != 0 || context == 0)
+                return "No accelerated OpenGL/CGL pixel format available on this macOS host.";
+
+            return null;
+        }
+        catch (Exception)
+        {
+            return "No accelerated OpenGL/CGL pixel format available on this macOS host.";
+        }
+        finally
+        {
+            if (context != 0)
+                _ = CGLDestroyContext(context);
+            if (format != 0)
+                _ = CGLDestroyPixelFormat(format);
+        }
     }
 }
 

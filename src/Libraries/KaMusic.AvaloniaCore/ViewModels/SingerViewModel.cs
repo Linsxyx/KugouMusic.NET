@@ -16,11 +16,13 @@ using Microsoft.Extensions.Logging;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
-public partial class SingerViewModel : PageViewModelBase, IDisposable
+public partial class SingerViewModel : PageViewModelBase, IDetailLoadErrorState, IDisposable
 {
     private const string HotSortText = "热门";
     private const string NewSortText = "最新";
     private const string AlbumsText = "专辑";
+    private const string DefaultDetailLoadErrorTitle = "歌曲列表加载失败";
+    private const string DefaultDetailLoadErrorMessage = "请检查网络连接后重试";
     private const string DefaultSongCover = CoverAssets.Song;
     private const string DefaultCardCover = CoverAssets.Playlist;
 
@@ -37,6 +39,7 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
     private int _currentAlbumDetailPage = 1;
     private bool _hasMoreAlbums = true;
     private bool _hasMoreAlbumSongs = true;
+    private bool _initialAlbumSongsLoadFailed;
     private long _currentAlbumId;
     private long _currentAlbumAuthorId;
     private bool _isDisposed;
@@ -93,6 +96,29 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
     [ObservableProperty]
     public partial string? AlbumDetailSubTitle { get; set; }
 
+    [ObservableProperty]
+    public partial bool HasDetailLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string DetailLoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string DetailLoadErrorMessage { get; set; } = string.Empty;
+
+    public void ClearDetailLoadError()
+    {
+        HasDetailLoadError = false;
+        DetailLoadErrorTitle = string.Empty;
+        DetailLoadErrorMessage = string.Empty;
+    }
+
+    internal void SetDetailLoadError(string title, string? message)
+    {
+        DetailLoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultDetailLoadErrorTitle : title;
+        DetailLoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultDetailLoadErrorMessage : message;
+        HasDetailLoadError = true;
+    }
+
     public SingerViewModel(
         ArtistClient artistClient,
         AlbumClient albumClient,
@@ -139,6 +165,8 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
 
         if (value == AlbumsText)
         {
+            ClearDetailLoadError();
+            _initialAlbumSongsLoadFailed = false;
             IsAlbumBrowserVisible = true;
             IsAlbumDetailVisible = false;
             OnPropertyChanged(nameof(IsSongListVisible));
@@ -147,6 +175,8 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
             return;
         }
 
+        ClearDetailLoadError();
+        _initialAlbumSongsLoadFailed = false;
         IsAlbumBrowserVisible = false;
         IsAlbumDetailVisible = false;
         OnPropertyChanged(nameof(IsSongListVisible));
@@ -404,6 +434,8 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
 
         _currentAlbumDetailPage = 1;
         _hasMoreAlbumSongs = true;
+        _initialAlbumSongsLoadFailed = false;
+        ClearDetailLoadError();
         AlbumSongs.Clear();
 
         AlbumDetailTitle = item.AlbumName;
@@ -416,7 +448,7 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
 
         try
         {
-            await LoadMoreAlbumSongsInternal(requestVersion);
+            await LoadMoreAlbumSongsInternal(requestVersion, isInitialLoad: true);
         }
         finally
         {
@@ -428,27 +460,65 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
     [RelayCommand]
     private async Task LoadMoreAlbumSongs()
     {
-        if (_isDisposed || IsLoadingAlbumSongs || IsLoadingMoreAlbumSongs || !_hasMoreAlbumSongs || _currentAlbumId <= 0)
+        if (_isDisposed || IsLoadingAlbumSongs || IsLoadingMoreAlbumSongs || _currentAlbumId <= 0)
+            return;
+
+        if (_initialAlbumSongsLoadFailed)
+        {
+            _currentAlbumDetailPage = 1;
+            _hasMoreAlbumSongs = true;
+            _initialAlbumSongsLoadFailed = false;
+            var requestVersion = _albumSongsRequestVersion;
+            IsLoadingAlbumSongs = true;
+            try
+            {
+                await LoadMoreAlbumSongsInternal(requestVersion, isInitialLoad: true);
+            }
+            finally
+            {
+                if (IsCurrentRequest(requestVersion, _albumSongsRequestVersion))
+                    IsLoadingAlbumSongs = false;
+            }
+            return;
+        }
+
+        if (!_hasMoreAlbumSongs)
             return;
 
         _currentAlbumDetailPage++;
-        await LoadMoreAlbumSongsInternal(_albumSongsRequestVersion);
+        await LoadMoreAlbumSongsInternal(_albumSongsRequestVersion, isInitialLoad: false);
     }
 
-    private async Task LoadMoreAlbumSongsInternal(int requestVersion)
+    private async Task LoadMoreAlbumSongsInternal(int requestVersion, bool isInitialLoad)
     {
+        ClearDetailLoadError();
         IsLoadingMoreAlbumSongs = true;
         try
         {
-            var songs = await _albumClient.GetSongsAsync(_currentAlbumId.ToString(), _currentAlbumDetailPage, 50);
+            var response = await _albumClient.GetAlbumSongsPageAsync(_currentAlbumId.ToString(), _currentAlbumDetailPage, 50);
             if (!IsCurrentRequest(requestVersion, _albumSongsRequestVersion))
                 return;
 
-            if (songs == null || songs.Count < 50)
-                _hasMoreAlbumSongs = false;
-
-            if (songs == null)
+            if (response.Status is not null and not 1 && (response.Songs == null || response.Songs.Count == 0))
+            {
+                _logger.LogWarning("加载歌手专辑详情失败，albumId={AlbumId}, page={Page}, error={ErrorCode}",
+                    _currentAlbumId, _currentAlbumDetailPage, response.ErrorCode);
+                MarkAlbumSongsFailure(isInitialLoad, response.ErrorCode is > 0
+                    ? $"专辑歌曲加载失败（错误码：{response.ErrorCode}）"
+                    : "服务器未返回专辑数据，请稍后重试");
                 return;
+            }
+
+            var songs = response.Songs;
+            if (songs == null)
+            {
+                MarkAlbumSongsFailure(isInitialLoad, "服务器未返回专辑数据，请稍后重试");
+                return;
+            }
+
+            _initialAlbumSongsLoadFailed = false;
+            if (songs.Count < 50)
+                _hasMoreAlbumSongs = false;
 
             var songItems = songs.AsValueEnumerable().Select(s =>
             {
@@ -491,8 +561,8 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
 
             _logger.LogError(ex, "加载歌手专辑详情失败，albumId={AlbumId}, page={Page}",
                 _currentAlbumId, _currentAlbumDetailPage);
-            if (_currentAlbumDetailPage > 1)
-                _currentAlbumDetailPage--;
+            if (IsCurrentRequest(requestVersion, _albumSongsRequestVersion))
+                MarkAlbumSongsFailure(isInitialLoad, ex.Message);
         }
         finally
         {
@@ -501,12 +571,29 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
         }
     }
 
+    private void MarkAlbumSongsFailure(bool isInitialLoad, string? message)
+    {
+        if (isInitialLoad)
+        {
+            _initialAlbumSongsLoadFailed = true;
+            _hasMoreAlbumSongs = true;
+        }
+        else if (_currentAlbumDetailPage > 1)
+        {
+            _currentAlbumDetailPage--;
+        }
+
+        SetDetailLoadError(DefaultDetailLoadErrorTitle, message);
+    }
+
     [RelayCommand]
     private void BackToAlbums()
     {
         if (_isDisposed)
             return;
 
+        ClearDetailLoadError();
+        _initialAlbumSongsLoadFailed = false;
         IsAlbumDetailVisible = false;
         IsAlbumBrowserVisible = true;
         AlbumSongs.Clear();

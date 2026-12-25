@@ -111,6 +111,7 @@ public partial class SettingView : UserControl
         {
             _model.PropertyChanged += OnModelChanged;
             _model.SyncEqPreset();
+            _model.SyncOutputDeviceSelection();
             _scrollKey = _model.ScrollKey;
             SyncCategoryDockSelection();
             RestoreScroll();

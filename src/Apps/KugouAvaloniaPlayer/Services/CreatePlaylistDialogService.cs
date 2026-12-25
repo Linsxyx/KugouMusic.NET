@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
@@ -8,6 +9,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using KugouAvaloniaPlayer.Models;
 using KaMusic.Core.Library;
+using Serilog;
 using Vela.Avalonia.Primitives;
 
 namespace KugouAvaloniaPlayer.Services;
@@ -89,12 +91,19 @@ public sealed class CreatePlaylistDialogService(
 
             pickCoverButton.Click += async (_, _) =>
             {
-                var path = await folderPickerService.PickSingleImageFileAsync("选择本地歌单封面");
-                if (string.IsNullOrWhiteSpace(path))
-                    return;
+                try
+                {
+                    var path = await folderPickerService.PickSingleImageFileAsync("选择本地歌单封面");
+                    if (string.IsNullOrWhiteSpace(path))
+                        return;
 
-                selectedCoverPath = path;
-                coverText.Text = path;
+                    selectedCoverPath = path;
+                    coverText.Text = path;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "选择本地歌单封面失败");
+                }
             };
 
             var coverLabel = new TextBlock

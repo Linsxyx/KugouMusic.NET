@@ -64,7 +64,7 @@ public sealed class MobileToastManager : IKugouToastManager
     private VelaToastHost? _host;
     private readonly List<WeakReference<Handle>> _handles = [];
 
-    public event Action<NotificationType, string?, string?>? ToastQueued;
+    internal event Action<NotificationType, string?, string?>? ToastQueued;
 
     public void AttachHost(VelaToastHost host)
     {

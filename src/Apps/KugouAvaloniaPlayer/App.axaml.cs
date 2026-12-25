@@ -165,7 +165,6 @@ public partial class App : Application
 
     private void ScheduleDeferredAudioInitialization()
     {
-        var outputDeviceId = SettingsManager.Settings.AudioOutputDeviceId;
 #if KUGOU_WINDOWS
         var enableAsioOutput = SettingsManager.Settings.EnableAsioOutput;
         var asioOutputDeviceKey = SettingsManager.Settings.AsioOutputDeviceKey;
@@ -186,6 +185,19 @@ public partial class App : Application
 
                 try
                 {
+                    SettingsManager.ConfigureOutputDeviceValidator(SimpleAudioPlayer.IsOutputDeviceAvailable);
+                    var fellBackToDefault =
+                        SettingsManager.ValidateAudioOutputDevice(SimpleAudioPlayer.IsOutputDeviceAvailable);
+                    var outputDeviceId = SettingsManager.Settings.AudioOutputDeviceId;
+                    if (fellBackToDefault)
+                    {
+                        Log.Warning("已保存的音频输出设备不可用，已回退到系统默认设备。");
+                        SettingsManager.ScheduleSave();
+                    }
+
+                    if (cts.IsCancellationRequested)
+                        return;
+
                     SimpleAudioPlayer.Initialize(outputDeviceId);
 #if KUGOU_WINDOWS
                     if (!cts.IsCancellationRequested &&
