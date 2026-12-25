@@ -1,6 +1,8 @@
 using KgWebApi.Net.Extensions;
+using KgWebApi.Net.Services;
 using KuGou.Net.ExternalPlaylists;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace KgWebApi.Net.Controllers;
 
@@ -14,6 +16,7 @@ public class ExternalPlaylistController(IExternalPlaylistParser externalPlaylist
     /// <param name="request">分享链接或分享文案。</param>
     /// <returns>解析结果。</returns>
     [HttpPost("parse")]
+    [EnableRateLimiting(KgWebRateLimitOptions.HeavyIoPolicy)]
     [ProducesResponseType(typeof(ExternalPlaylistParseResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Parse([FromBody] ExternalPlaylistParseRequest request)

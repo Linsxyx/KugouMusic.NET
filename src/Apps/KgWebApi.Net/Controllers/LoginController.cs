@@ -1,7 +1,10 @@
 using KgWebApi.Net.Extensions;
+using KgWebApi.Net.Services;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
+using KuGou.Net.Protocol.Session;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.Json.Serialization;
@@ -13,7 +16,12 @@ namespace KgWebApi.Net.Controllers;
 /// </summary>
 [ApiController]
 [Route("login")]
-public class LoginController(LoginClient loginClient, ILogger<LoginController> logger) : ControllerBase
+public class LoginController(
+    LoginClient loginClient,
+    KgSessionManager sessionManager,
+    IKgWebSessionStore sessionStore,
+    IKgWebSessionContext sessionContext,
+    ILogger<LoginController> logger) : ControllerBase
 {
     /// <summary>
     ///     登录。
@@ -21,6 +29,7 @@ public class LoginController(LoginClient loginClient, ILogger<LoginController> l
     /// <param name="req">手机号、短信验证码，以及多账号登录时要选择的用户 id。</param>
     /// <returns>登录结果和账号 Token 信息。轮询此接口可获取二维码扫码状态, 408 为等待扫描，404 为已经扫描，403 为拒绝登录，405 为登录成功，402 为已过期</returns>
     [HttpPost("cellphone")]
+    [EnableRateLimiting(KgWebRateLimitOptions.AuthStrictPolicy)]
     [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(MobileLoginAccountSelectionResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> LoginByMobile([FromBody] MobileLoginRequest req)
@@ -34,6 +43,9 @@ public class LoginController(LoginClient loginClient, ILogger<LoginController> l
             var result = await loginClient.LoginByMobileAsync(req.Mobile, req.Code, selectedUserId);
             if (result?.RequiresUserSelection == true)
                 return Ok(MobileLoginAccountSelectionResponse.From(result));
+
+            if (result is { Status: 1 } && !string.IsNullOrEmpty(result.Token))
+                sessionStore.RotateSessionKey(sessionManager.Session);
 
             return this.FromKgStatus(result);
         }
@@ -69,6 +81,8 @@ public class LoginController(LoginClient loginClient, ILogger<LoginController> l
         if (string.IsNullOrWhiteSpace(key)) return this.ApiBadRequest("Key 不能为空", 40003);
 
         var result = await loginClient.CheckQrStatusAsync(key);
+        if (result is { Status: (int)QrLoginStatus.Success } && !string.IsNullOrEmpty(result.Token))
+            sessionStore.RotateSessionKey(sessionManager.Session);
 
         return Ok(result);
     }
@@ -91,10 +105,13 @@ public class LoginController(LoginClient loginClient, ILogger<LoginController> l
     /// </summary>
     /// <returns>退出登录结果。</returns>
     [HttpPost("logout")]
-    public Task<IActionResult> LogOut()
+    public IActionResult LogOut()
     {
+        // Note: KuGou.Net's LoginClient.LogOutAsync() returns void (synchronous clear of session state).
         loginClient.LogOutAsync();
-        return Task.FromResult<IActionResult>(Ok());
+        sessionContext.SessionKey = KgWebSessionKeyGenerator.Generate();
+        sessionContext.IsExistingSession = false;
+        return Ok();
     }
 }
 

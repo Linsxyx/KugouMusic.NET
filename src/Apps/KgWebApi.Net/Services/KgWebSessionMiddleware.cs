@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using KgWebApi.Net.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace KgWebApi.Net.Services;
 
@@ -6,24 +9,41 @@ public sealed partial class KgWebSessionMiddleware(RequestDelegate next)
 {
     private static readonly Regex SessionKeyPattern = CreateSessionKeyPattern();
 
-    public async Task InvokeAsync(HttpContext context, IKgWebSessionContext sessionContext)
+    public async Task InvokeAsync(
+        HttpContext context,
+        IKgWebSessionContext sessionContext,
+        KgWebApiDbContext dbContext,
+        IOptions<KgWebSessionOptions> sessionOptions,
+        TimeProvider timeProvider)
     {
-        var sessionKey = ResolveSessionKey(context);
+        var ttl = sessionOptions.Value.GetTtl();
+        var nowUtc = timeProvider.GetUtcNow();
+        var (sessionKey, isExisting) = await ResolveSessionKeyAsync(
+            context,
+            dbContext,
+            nowUtc - ttl,
+            context.RequestAborted);
+
         sessionContext.SessionKey = sessionKey;
+        sessionContext.IsExistingSession = isExisting;
 
         context.Response.OnStarting(() =>
         {
-            context.Response.Headers[KgWebSessionDefaults.HeaderName] = sessionKey;
+            var effectiveKey = sessionContext.SessionKey;
+            if (string.IsNullOrWhiteSpace(effectiveKey))
+                return Task.CompletedTask;
+
+            context.Response.Headers[KgWebSessionDefaults.HeaderName] = effectiveKey;
             context.Response.Cookies.Append(
                 KgWebSessionDefaults.CookieName,
-                sessionKey,
+                effectiveKey,
                 new CookieOptions
                 {
                     HttpOnly = true,
                     IsEssential = true,
                     SameSite = SameSiteMode.Lax,
                     Secure = context.Request.IsHttps,
-                    Expires = DateTimeOffset.UtcNow.AddDays(30)
+                    Expires = timeProvider.GetUtcNow().Add(ttl)
                 });
             return Task.CompletedTask;
         });
@@ -31,22 +51,47 @@ public sealed partial class KgWebSessionMiddleware(RequestDelegate next)
         await next(context);
     }
 
-    private static string ResolveSessionKey(HttpContext context)
+    private static async Task<(string SessionKey, bool IsExisting)> ResolveSessionKeyAsync(
+        HttpContext context,
+        KgWebApiDbContext dbContext,
+        DateTimeOffset cutoffUtc,
+        CancellationToken cancellationToken)
+    {
+        var candidate = ExtractCandidateSessionKey(context);
+        if (IsValidSessionKey(candidate))
+        {
+            var existing = await dbContext.Sessions
+                .AsNoTracking()
+                .Where(x => x.SessionKey == candidate)
+                .Select(x => new { x.UpdatedAtUtc })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (existing is not null && existing.UpdatedAtUtc >= cutoffUtc)
+                return (candidate!, true);
+        }
+
+        // Never adopt or persist an unknown, expired, or attacker-chosen session ID.
+        return (KgWebSessionKeyGenerator.Generate(), false);
+    }
+
+    private static string? ExtractCandidateSessionKey(HttpContext context)
     {
         var headerValue = context.Request.Headers[KgWebSessionDefaults.HeaderName].ToString();
-        if (IsValidSessionKey(headerValue)) return headerValue;
+        if (!string.IsNullOrEmpty(headerValue))
+            return headerValue;
 
         if (context.Request.Cookies.TryGetValue(KgWebSessionDefaults.CookieName, out var cookieValue) &&
-            IsValidSessionKey(cookieValue))
+            !string.IsNullOrEmpty(cookieValue))
             return cookieValue;
 
-        return Guid.NewGuid().ToString("N");
+        return null;
     }
 
     private static bool IsValidSessionKey(string? value)
     {
         return !string.IsNullOrWhiteSpace(value) &&
                value.Length <= 128 &&
+               !KgWebSessionDefaults.IsForbiddenSessionKey(value) &&
                SessionKeyPattern.IsMatch(value);
     }
 

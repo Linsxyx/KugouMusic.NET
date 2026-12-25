@@ -1,8 +1,11 @@
 using KgWebApi.Net.Extensions;
+using KgWebApi.Net.Models;
+using KgWebApi.Net.Services;
 using KuGou.Net;
 using KuGou.Net.Abstractions.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.RateLimiting;
 using System.ComponentModel.DataAnnotations;
 
 namespace KgWebApi.Net.Controllers;
@@ -11,6 +14,7 @@ namespace KgWebApi.Net.Controllers;
 [Route("song")]
 public class SongController(KuGouClient kuGou) : ControllerBase
 {
+    public const int MaxAudioMatchBytes = 10 * 1024 * 1024;
     /// <summary>
     ///     获取音乐相关信息。
     /// </summary>
@@ -75,14 +79,31 @@ public class SongController(KuGouClient kuGou) : ControllerBase
     /// <returns>识曲结果。</returns>
     [HttpPost("/audio/match")]
     [Consumes("application/octet-stream")]
+    [EnableRateLimiting(KgWebRateLimitOptions.HeavyIoPolicy)]
+    [RequestSizeLimit(MaxAudioMatchBytes)]
     [ProducesResponseType(typeof(AudioMatchResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> MatchAudio()
     {
-        var pcmData = await ReadBodyAsync(
+        if (Request.ContentLength > MaxAudioMatchBytes)
+        {
+            return StatusCode(
+                StatusCodes.Status413PayloadTooLarge,
+                new ApiErrorResponse(0, "音频数据大小不能超过 10MB。", 41301));
+        }
+
+        var (pcmData, tooLarge) = await ReadBodyAsync(
             Request.Body,
             Request.ContentLength,
+            MaxAudioMatchBytes,
             HttpContext.RequestAborted);
-        if (pcmData.Length == 0)
+        if (tooLarge)
+        {
+            return StatusCode(
+                StatusCodes.Status413PayloadTooLarge,
+                new ApiErrorResponse(0, "音频数据大小不能超过 10MB。", 41301));
+        }
+
+        if (pcmData is null || pcmData.Length == 0)
         {
             return BadRequest(new
             {
@@ -101,6 +122,9 @@ public class SongController(KuGouClient kuGou) : ControllerBase
     /// <returns>识曲结果。</returns>
     [HttpPost("/audio/match")]
     [Consumes("multipart/form-data")]
+    [EnableRateLimiting(KgWebRateLimitOptions.HeavyIoPolicy)]
+    [RequestSizeLimit(MaxAudioMatchBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = MaxAudioMatchBytes)]
     [ProducesResponseType(typeof(AudioMatchResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> MatchAudioForm([FromForm] AudioMatchUploadRequest request)
     {
@@ -113,38 +137,70 @@ public class SongController(KuGouClient kuGou) : ControllerBase
             });
         }
 
+        if (request.File.Length > MaxAudioMatchBytes)
+        {
+            return StatusCode(
+                StatusCodes.Status413PayloadTooLarge,
+                new ApiErrorResponse(0, "音频文件大小不能超过 10MB。", 41301));
+        }
+
         await using var stream = request.File.OpenReadStream();
-        var pcmData = await ReadBodyAsync(stream, request.File.Length, HttpContext.RequestAborted);
+        var (pcmData, tooLarge) = await ReadBodyAsync(
+            stream,
+            request.File.Length,
+            MaxAudioMatchBytes,
+            HttpContext.RequestAborted);
+        if (tooLarge)
+        {
+            return StatusCode(
+                StatusCodes.Status413PayloadTooLarge,
+                new ApiErrorResponse(0, "音频文件大小不能超过 10MB。", 41301));
+        }
+
+        if (pcmData is null || pcmData.Length == 0)
+        {
+            return BadRequest(new
+            {
+                status = 0,
+                message = "表单文件不能为空，请使用 multipart/form-data 并提供 file 字段。"
+            });
+        }
+
         return Ok(await kuGou.Song.GetAudioMatchAsync(pcmData));
     }
 
-    private static async Task<byte[]> ReadBodyAsync(
+    private static async Task<(byte[]? Data, bool TooLarge)> ReadBodyAsync(
         Stream source,
-        long? length,
+        long? declaredLength,
+        int maxBytes,
         CancellationToken cancellationToken)
     {
-        if (length is >= 0 and <= int.MaxValue)
+        if (declaredLength > maxBytes)
+            return (null, true);
+
+        var initialCapacity = declaredLength is > 0 and <= 65536
+            ? (int)declaredLength.Value
+            : 0;
+        await using var buffer = new MemoryStream(initialCapacity);
+        var chunk = new byte[16 * 1024];
+        long totalRead = 0;
+
+        while (true)
         {
-            var bytes = GC.AllocateUninitializedArray<byte>((int)length.Value);
-            var offset = 0;
-            while (offset < bytes.Length)
-            {
-                var read = await source.ReadAsync(bytes.AsMemory(offset), cancellationToken);
-                if (read == 0)
-                {
-                    Array.Resize(ref bytes, offset);
-                    break;
-                }
+            var remaining = maxBytes - totalRead;
+            var toRead = (int)Math.Min(chunk.Length, remaining + 1);
+            var read = await source.ReadAsync(chunk.AsMemory(0, toRead), cancellationToken);
+            if (read == 0)
+                break;
 
-                offset += read;
-            }
+            totalRead += read;
+            if (totalRead > maxBytes)
+                return (null, true);
 
-            return bytes;
+            buffer.Write(chunk, 0, read);
         }
 
-        await using var buffer = new MemoryStream();
-        await source.CopyToAsync(buffer, cancellationToken);
-        return buffer.ToArray();
+        return (buffer.ToArray(), false);
     }
 
     /// <summary>

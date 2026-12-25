@@ -5,6 +5,7 @@ using KuGou.Net.ExternalPlaylists;
 using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Infrastructure.Http.Handlers;
 using KuGou.Net.Protocol.Session;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace KgWebApi.Net.Services;
 
@@ -12,8 +13,11 @@ public static class WebApiKuGouServiceCollectionExtensions
 {
     public static IServiceCollection AddWebApiKuGouServices(this IServiceCollection services)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IKgWebSessionContext, KgWebSessionContext>();
-        services.AddScoped<ISessionPersistence, KgWebSessionPersistence>();
+        services.AddScoped<KgWebSessionPersistence>();
+        services.AddScoped<ISessionPersistence>(sp => sp.GetRequiredService<KgWebSessionPersistence>());
+        services.AddScoped<IKgWebSessionStore>(sp => sp.GetRequiredService<KgWebSessionPersistence>());
         services.AddScoped(_ => new CookieContainer());
         services.AddScoped<KgSessionManager>();
         services.AddScoped<KgSignatureHandler>();

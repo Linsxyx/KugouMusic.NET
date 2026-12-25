@@ -1,7 +1,9 @@
 using KgWebApi.Net.Extensions;
+using KgWebApi.Net.Services;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using System.ComponentModel.DataAnnotations;
 
 namespace KgWebApi.Net.Controllers;
@@ -16,6 +18,7 @@ public class CaptchaController(LoginClient loginClient) : ControllerBase
     /// <param name="mobile">手机号。</param>
     /// <returns>验证码发送结果。</returns>
     [HttpPost("sent")]
+    [EnableRateLimiting(KgWebRateLimitOptions.AuthStrictPolicy)]
     [ProducesResponseType(typeof(SendCodeResponse), StatusCodes.Status200OK)]
     public async Task<IActionResult> SendCode([FromQuery][Required(AllowEmptyStrings = false)] string mobile)
     {
