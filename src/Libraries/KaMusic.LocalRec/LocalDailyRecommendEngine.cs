@@ -241,6 +241,7 @@ public sealed class LocalDailyRecommendEngine
         bool useMatchCache,
         CancellationToken ct)
     {
+        using var matchBatch = _store.BeginMatchCacheBatch();
         using var sem = new SemaphoreSlim(MatchConcurrency, MatchConcurrency);
         var tasks = new Task[count];
 

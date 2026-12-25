@@ -71,7 +71,10 @@ public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
                     $"无法初始化 BASS 录音设备 [{selectedDevice.DeviceId}] {selectedDevice.Name}，错误码：{Bass.LastError}");
             }
 
+            using var completed = new ManualResetEventSlim(false);
             var recordHandle = 0;
+            RecordProcedure? recordProc = null;
+            var stopRequested = 0;
             try
             {
                 var targetBytes = (int)Math.Ceiling(
@@ -87,11 +90,9 @@ public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
                 var sourceSampleRate = 0;
                 var sourceChannels = 0;
                 var isFloatStream = true;
-                var completed = new ManualResetEventSlim(false);
-                var stopRequested = 0;
 
                 // 保持委托引用存活，防止回调期间被 GC 回收
-                RecordProcedure recordProc = (handle, buffer, length, _) =>
+                recordProc = (handle, buffer, length, _) =>
                 {
                     if (Volatile.Read(ref stopRequested) != 0)
                     {
@@ -223,9 +224,6 @@ public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
                 Bass.ChannelStop(recordHandle);
                 recordHandle = 0;
 
-                // 确保委托在 ChannelStop 之前始终存活
-                GC.KeepAlive(recordProc);
-
                 byte[] pcmBytes;
                 float peak;
                 float rms;
@@ -259,12 +257,15 @@ public sealed class BassAudioCaptureBackend : IAudioCaptureBackend
             }
             finally
             {
+                Volatile.Write(ref stopRequested, 1);
                 if (recordHandle != 0)
                 {
                     Bass.ChannelStop(recordHandle);
                 }
 
                 Bass.RecordFree();
+                // 覆盖正常、取消与异常路径，确保非托管回调委托在 ChannelStop/RecordFree 完成后才可回收。
+                GC.KeepAlive(recordProc);
             }
         }
     }

@@ -10,6 +10,12 @@ internal static class PersistentAudioAnalysisCache
     private const int NormalizationGainSchemaVersion = 2;
     private const int MaxCacheFiles = 8192;
     private const long MaxCacheBytes = 64L * 1024 * 1024;
+    internal const int TrimWriteThreshold = 32;
+    internal const long TrimCooldownMs = 30_000;
+
+    private static int _writesSinceLastTrim;
+    private static long _lastTrimTickMs;
+    private static int _trimInProgress;
 
     private static string CacheRoot => RemoteAudioCache.CacheRoot;
 
@@ -147,7 +153,6 @@ internal static class PersistentAudioAnalysisCache
                 return false;
             }
 
-            TouchCacheFile(fileInfo);
             gain = payload.Gain;
             return true;
         }
@@ -155,6 +160,24 @@ internal static class PersistentAudioAnalysisCache
         {
             return false;
         }
+    }
+
+    public static Task<(bool Found, float Gain)> TryLoadNormalizationGainAsync(
+        string source,
+        bool isLocal,
+        CancellationToken cancellationToken = default)
+    {
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled<(bool Found, float Gain)>(cancellationToken);
+        }
+
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var found = TryLoadNormalizationGain(source, isLocal, out var gain);
+            return (found, gain);
+        }, cancellationToken);
     }
 
     public static void SaveNormalizationGain(string source, bool isLocal, float gain)
@@ -189,7 +212,7 @@ internal static class PersistentAudioAnalysisCache
             var tempPath = Path.Combine(directory, $"{identity.Hash}.{Guid.NewGuid():N}.tmp");
             File.WriteAllBytes(tempPath, MemoryPackSerializer.Serialize(payload));
             File.Move(tempPath, path, true);
-            TrimCacheRoot();
+            ScheduleTrimIfNeeded();
         }
         catch
         {
@@ -197,11 +220,48 @@ internal static class PersistentAudioAnalysisCache
         }
     }
 
-    private static void TrimCacheRoot()
+    private static void ScheduleTrimIfNeeded()
+    {
+        var writes = Interlocked.Increment(ref _writesSinceLastTrim);
+        if (writes < TrimWriteThreshold)
+        {
+            return;
+        }
+
+        var nowMs = Environment.TickCount64;
+        var lastTrimMs = Volatile.Read(ref _lastTrimTickMs);
+        if (lastTrimMs != 0 && nowMs - lastTrimMs < TrimCooldownMs)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _trimInProgress, 1, 0) != 0)
+        {
+            return;
+        }
+
+        Interlocked.Exchange(ref _writesSinceLastTrim, 0);
+        Volatile.Write(ref _lastTrimTickMs, nowMs);
+
+        var cacheRootSnapshot = CacheRoot;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                TrimCacheRoot(cacheRootSnapshot);
+            }
+            finally
+            {
+                Volatile.Write(ref _trimInProgress, 0);
+            }
+        });
+    }
+
+    internal static void TrimCacheRoot(string? cacheRootOverride = null)
     {
         try
         {
-            var root = new DirectoryInfo(CacheRoot);
+            var root = new DirectoryInfo(cacheRootOverride ?? CacheRoot);
             if (!root.Exists)
             {
                 return;

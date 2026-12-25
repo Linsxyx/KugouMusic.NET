@@ -29,8 +29,6 @@ public partial class SimpleAudioPlayer
         public float ChorusMix { get; set; }
         public int ChorusHandle { get; set; }
         public float[] CurrentEQ { get; set; } = new float[10];
-        public float[] StereoDspBuffer { get; set; } = Array.Empty<float>();
-        public float[] LimiterDspBuffer { get; set; } = Array.Empty<float>();
         public float EchoMix { get; set; }
         public int EchoHandle { get; set; }
         public SyncProcedure? EndSyncProc { get; set; }

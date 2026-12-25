@@ -4,7 +4,9 @@ namespace SimpleAudio;
 
 public sealed class DualTrackAudioPlayer : IDisposable
 {
-    private readonly object _crossfadeGate = new();
+    // 锁序固定为 _teardownGate -> _stateGate；HandleDeckPlaybackEnded 只获取 _stateGate，避免与 BASS 同步回调死锁。
+    private readonly Lock _teardownGate = new();
+    private readonly Lock _stateGate = new();
     private readonly SimpleAudioPlayer _deckA = new();
     private readonly SimpleAudioPlayer _deckB = new();
     private readonly Action _deckAEndedHandler;
@@ -17,6 +19,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     private volatile AudioProcessingProfile _profile = AudioProcessingProfile.Default;
     private Task? _crossfadeTask;
+    private volatile bool _isCrossfading;
     private float _crossfadeProgress;
     private float _deckANormalizationGain = 1.0f;
     private float _deckBNormalizationGain = 1.0f;
@@ -24,6 +27,10 @@ public sealed class DualTrackAudioPlayer : IDisposable
     private string? _preparedSource;
     private bool _activeIsLiveStream;
     private bool _preparedIsLiveStream;
+    private string? _lastErrorDetail;
+    private long _deckGeneration;
+    private long _standbyLoadGeneration;
+    private long _crossfadeId;
 
     public DualTrackAudioPlayer()
     {
@@ -47,19 +54,47 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public bool IsStalled => _activeDeck.IsStalled;
 
-    public bool IsCrossfading { get; private set; }
+    public bool IsCrossfading => _isCrossfading;
 
-    public float CrossfadeProgress => _crossfadeProgress;
+    public float CrossfadeProgress => Volatile.Read(ref _crossfadeProgress);
 
-    public bool HasPreparedTrack => !string.IsNullOrWhiteSpace(_preparedSource);
+    public bool HasPreparedTrack
+    {
+        get
+        {
+            lock (_stateGate)
+                return !string.IsNullOrWhiteSpace(_preparedSource);
+        }
+    }
 
-    public string? ActiveSource => _activeSource;
+    public string? ActiveSource
+    {
+        get
+        {
+            lock (_stateGate)
+                return _activeSource;
+        }
+    }
 
     public float ActiveNormalizationGain => GetStoredNormalizationGain(_activeDeck);
 
-    public string? PreparedSource => _preparedSource;
+    public string? PreparedSource
+    {
+        get
+        {
+            lock (_stateGate)
+                return _preparedSource;
+        }
+    }
 
-    public bool IsActiveLiveStream => _activeIsLiveStream;
+    public bool IsActiveLiveStream
+    {
+        get
+        {
+            lock (_stateGate)
+                return _activeIsLiveStream;
+        }
+    }
 
     public RemoteAudioFailureKind ActiveRemoteFailureKind => _activeDeck.ActiveRemoteFailureKind;
 
@@ -67,9 +102,28 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public bool IsActiveRemoteSourceFailed => _activeDeck.IsActiveRemoteSourceFailed;
 
-    public bool IsPreparedLiveStream => _preparedIsLiveStream;
+    public bool IsPreparedLiveStream
+    {
+        get
+        {
+            lock (_stateGate)
+                return _preparedIsLiveStream;
+        }
+    }
 
-    public string? LastErrorDetail { get; private set; }
+    public string? LastErrorDetail
+    {
+        get
+        {
+            lock (_stateGate)
+                return _lastErrorDetail;
+        }
+        private set
+        {
+            lock (_stateGate)
+                _lastErrorDetail = value;
+        }
+    }
 
     public AudioProcessingProfile ProcessingProfile => _profile;
 
@@ -101,26 +155,21 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public bool Load(string url, float normalizationGain = 1.0f)
     {
-        AbortCrossfade();
-        if (!PrepareNext(url, normalizationGain))
-        {
-            return false;
-        }
-
-        _activeDeck.Stop();
-        return SwitchToPrepared();
+        return LoadCore(
+            deck => deck.Load(url),
+            url,
+            RemoteAudioCache.IsKnownLiveStream(url),
+            normalizationGain);
     }
 
     public bool Load(RemoteAudioPlaybackSource playbackSource, float normalizationGain = 1.0f)
     {
-        AbortCrossfade();
-        if (!PrepareNext(playbackSource, normalizationGain))
-        {
-            return false;
-        }
-
-        _activeDeck.Stop();
-        return SwitchToPrepared();
+        ArgumentNullException.ThrowIfNull(playbackSource);
+        return LoadCore(
+            deck => deck.Load(playbackSource),
+            playbackSource.SourceDescription,
+            playbackSource.IsLiveStream,
+            normalizationGain);
     }
 
     public bool Load(
@@ -131,56 +180,34 @@ public sealed class DualTrackAudioPlayer : IDisposable
         float normalizationGain = 1.0f,
         bool useUnbuffered = false)
     {
-        AbortCrossfade();
-        if (!PrepareNext(inputStream, contentLength, sourceDescription, owner, normalizationGain, useUnbuffered))
-            return false;
-
-        _activeDeck.Stop();
-        return SwitchToPrepared();
+        return LoadCore(
+            deck => deck.Load(inputStream, contentLength, sourceDescription, owner, useUnbuffered),
+            sourceDescription,
+            !useUnbuffered && contentLength <= 0,
+            normalizationGain);
     }
 
     public bool PrepareNext(string url, float normalizationGain = 1.0f)
     {
-        LastErrorDetail = null;
-        _standbyDeck.Stop();
-        SetStoredNormalizationGain(_standbyDeck, normalizationGain);
-        ApplyDeckSettings(_standbyDeck);
-
-        if (!_standbyDeck.Load(url))
-        {
-            SetStoredNormalizationGain(_standbyDeck, 1.0f);
-            _preparedSource = null;
-            _preparedIsLiveStream = false;
-            LastErrorDetail = _standbyDeck.LastErrorDetail ?? $"预加载音频失败: source={url}";
-            return false;
-        }
-
-        _preparedSource = url;
-        _preparedIsLiveStream = RemoteAudioCache.IsKnownLiveStream(url);
-        return true;
+        return PrepareNextCore(
+            deck => deck.Load(url),
+            url,
+            RemoteAudioCache.IsKnownLiveStream(url),
+            normalizationGain,
+            out _,
+            out _);
     }
 
     public bool PrepareNext(RemoteAudioPlaybackSource playbackSource, float normalizationGain = 1.0f)
     {
         ArgumentNullException.ThrowIfNull(playbackSource);
-
-        LastErrorDetail = null;
-        _standbyDeck.Stop();
-        SetStoredNormalizationGain(_standbyDeck, normalizationGain);
-        ApplyDeckSettings(_standbyDeck);
-
-        if (!_standbyDeck.Load(playbackSource))
-        {
-            SetStoredNormalizationGain(_standbyDeck, 1.0f);
-            _preparedSource = null;
-            _preparedIsLiveStream = false;
-            LastErrorDetail = _standbyDeck.LastErrorDetail ?? $"预加载音频失败: source={playbackSource.SourceDescription}";
-            return false;
-        }
-
-        _preparedSource = playbackSource.SourceDescription;
-        _preparedIsLiveStream = playbackSource.IsLiveStream;
-        return true;
+        return PrepareNextCore(
+            deck => deck.Load(playbackSource),
+            playbackSource.SourceDescription,
+            playbackSource.IsLiveStream,
+            normalizationGain,
+            out _,
+            out _);
     }
 
     public bool PrepareNext(
@@ -191,92 +218,270 @@ public sealed class DualTrackAudioPlayer : IDisposable
         float normalizationGain = 1.0f,
         bool useUnbuffered = false)
     {
-        LastErrorDetail = null;
-        _standbyDeck.Stop();
-        SetStoredNormalizationGain(_standbyDeck, normalizationGain);
-        ApplyDeckSettings(_standbyDeck);
+        return PrepareNextCore(
+            deck => deck.Load(inputStream, contentLength, sourceDescription, owner, useUnbuffered),
+            sourceDescription,
+            !useUnbuffered && contentLength <= 0,
+            normalizationGain,
+            out _,
+            out _);
+    }
 
-        if (!_standbyDeck.Load(inputStream, contentLength, sourceDescription, owner, useUnbuffered))
+    private bool LoadCore(
+        Func<SimpleAudioPlayer, bool> loadIntoStandby,
+        string sourceDescription,
+        bool isLiveStream,
+        float normalizationGain)
+    {
+        if (!PrepareNextCore(
+                loadIntoStandby,
+                sourceDescription,
+                isLiveStream,
+                normalizationGain,
+                out var preparedDeck,
+                out var preparedGen))
         {
-            SetStoredNormalizationGain(_standbyDeck, 1.0f);
-            _preparedSource = null;
-            _preparedIsLiveStream = false;
-            LastErrorDetail = _standbyDeck.LastErrorDetail ?? $"预加载音频失败: source={sourceDescription}";
             return false;
         }
 
-        _preparedSource = sourceDescription;
-        _preparedIsLiveStream = !useUnbuffered && contentLength <= 0;
+        SimpleAudioPlayer oldActive;
+        SimpleAudioPlayer newActive;
+        lock (_teardownGate)
+        {
+            lock (_stateGate)
+            {
+                if (_deckGeneration != preparedGen ||
+                    !ReferenceEquals(_standbyDeck, preparedDeck) ||
+                    string.IsNullOrWhiteSpace(_preparedSource))
+                {
+                    return false;
+                }
+
+                oldActive = _activeDeck;
+                (_activeDeck, _standbyDeck) = (_standbyDeck, _activeDeck);
+                _deckGeneration++;
+                _activeSource = _preparedSource;
+                _activeIsLiveStream = _preparedIsLiveStream;
+                _preparedSource = null;
+                _preparedIsLiveStream = false;
+                _lastErrorDetail = null;
+                newActive = _activeDeck;
+            }
+
+            oldActive.Stop();
+            ApplyDeckSettings(newActive);
+        }
+
         return true;
+    }
+
+    private bool PrepareNextCore(
+        Func<SimpleAudioPlayer, bool> loadIntoDeck,
+        string sourceDescription,
+        bool isLiveStream,
+        float normalizationGain,
+        out SimpleAudioPlayer preparedDeck,
+        out long preparedGen)
+    {
+        AbortCrossfade();
+
+        long standbyLoadGen;
+        lock (_teardownGate)
+        {
+            lock (_stateGate)
+            {
+                _deckGeneration++;
+                _standbyLoadGeneration++;
+                preparedGen = _deckGeneration;
+                standbyLoadGen = _standbyLoadGeneration;
+                preparedDeck = _standbyDeck;
+                _preparedSource = null;
+                _preparedIsLiveStream = false;
+                _lastErrorDetail = null;
+            }
+
+            preparedDeck.Stop();
+            SetStoredNormalizationGain(preparedDeck, normalizationGain);
+            ApplyDeckSettings(preparedDeck);
+        }
+
+        var loaded = loadIntoDeck(preparedDeck);
+
+        lock (_teardownGate)
+        {
+            var shouldStopOrphan = false;
+            var committed = false;
+            lock (_stateGate)
+            {
+                if (!loaded)
+                {
+                    if (_deckGeneration == preparedGen && ReferenceEquals(_standbyDeck, preparedDeck))
+                    {
+                        SetStoredNormalizationGain(preparedDeck, 1.0f);
+                        _preparedSource = null;
+                        _preparedIsLiveStream = false;
+                        _lastErrorDetail = preparedDeck.LastErrorDetail ?? $"预加载音频失败: source={sourceDescription}";
+                    }
+                }
+                else if (_deckGeneration != preparedGen || !ReferenceEquals(_standbyDeck, preparedDeck))
+                {
+                    shouldStopOrphan = _standbyLoadGeneration == standbyLoadGen &&
+                                       !ReferenceEquals(_activeDeck, preparedDeck) &&
+                                       !ReferenceEquals(_fadingDeck, preparedDeck);
+                }
+                else
+                {
+                    _preparedSource = sourceDescription;
+                    _preparedIsLiveStream = isLiveStream;
+                    _lastErrorDetail = null;
+                    committed = true;
+                }
+            }
+
+            if (shouldStopOrphan)
+            {
+                preparedDeck.Stop();
+                SetStoredNormalizationGain(preparedDeck, 1.0f);
+            }
+
+            return committed;
+        }
     }
 
     public bool SwitchToPrepared()
     {
-        if (!HasPreparedTrack)
+        if (_isCrossfading)
         {
-            LastErrorDetail = "没有可切换的预加载音频流。";
-            return false;
+            AbortCrossfade();
         }
 
-        SwapDecks();
-        ApplyDeckSettings(_activeDeck);
-        _activeSource = _preparedSource;
-        _activeIsLiveStream = _preparedIsLiveStream;
-        _preparedSource = null;
-        _preparedIsLiveStream = false;
-        LastErrorDetail = null;
+        SimpleAudioPlayer newActive;
+        lock (_teardownGate)
+        {
+            lock (_stateGate)
+            {
+                if (string.IsNullOrWhiteSpace(_preparedSource))
+                {
+                    _lastErrorDetail = "没有可切换的预加载音频流。";
+                    return false;
+                }
+
+                (_activeDeck, _standbyDeck) = (_standbyDeck, _activeDeck);
+                _deckGeneration++;
+                _activeSource = _preparedSource;
+                _activeIsLiveStream = _preparedIsLiveStream;
+                _preparedSource = null;
+                _preparedIsLiveStream = false;
+                _lastErrorDetail = null;
+                newActive = _activeDeck;
+            }
+
+            ApplyDeckSettings(newActive);
+        }
+
         return true;
     }
 
     public void CancelPrepared()
     {
-        _standbyDeck.Stop();
-        SetStoredNormalizationGain(_standbyDeck, 1.0f);
-        _standbyDeck.SetNormalizationGain(1.0f);
-        _preparedSource = null;
-        _preparedIsLiveStream = false;
-        LastErrorDetail = null;
+        lock (_teardownGate)
+        {
+            SimpleAudioPlayer standby;
+            bool isFadingStandby;
+            lock (_stateGate)
+            {
+                _deckGeneration++;
+                standby = _standbyDeck;
+                isFadingStandby = ReferenceEquals(_fadingDeck, standby);
+                _preparedSource = null;
+                _preparedIsLiveStream = false;
+                _lastErrorDetail = null;
+            }
+
+            if (!isFadingStandby)
+            {
+                standby.Stop();
+                SetStoredNormalizationGain(standby, 1.0f);
+                standby.SetNormalizationGain(1.0f);
+            }
+        }
     }
 
     public bool Play()
     {
-        var played = _activeDeck.Play();
-        LastErrorDetail = _activeDeck.LastErrorDetail;
-        if (played && _fadingDeck is { IsPaused: true } fading)
+        SimpleAudioPlayer active;
+        SimpleAudioPlayer? fading;
+        lock (_stateGate)
+        {
+            active = _activeDeck;
+            fading = _fadingDeck;
+        }
+
+        var played = active.Play();
+        LastErrorDetail = active.LastErrorDetail;
+        if (played && fading is { IsPaused: true })
             fading.Play();
         return played;
     }
 
     public bool TryRecoverPlayback()
     {
-        var active = _activeDeck;
+        SimpleAudioPlayer active;
+        SimpleAudioPlayer? fading;
+        lock (_stateGate)
+        {
+            active = _activeDeck;
+            fading = _fadingDeck;
+        }
+
         if (!active.TryRecoverActivePlayback())
             return false;
 
         // 已停止的淡出轨交给过渡任务清理，不能从头启动它。
-        if (_fadingDeck is { IsStopped: false } fading && active == _activeDeck)
+        if (fading is { IsStopped: false } && ReferenceEquals(active, _activeDeck))
             fading.TryRecoverActivePlayback();
         return true;
     }
 
     public void Pause()
     {
-        _activeDeck.Pause();
-        _fadingDeck?.Pause();
+        SimpleAudioPlayer active;
+        SimpleAudioPlayer? fading;
+        lock (_stateGate)
+        {
+            active = _activeDeck;
+            fading = _fadingDeck;
+        }
+
+        active.Pause();
+        fading?.Pause();
     }
 
     public void Stop()
     {
         AbortCrossfade();
-        _activeDeck.Stop();
-        _standbyDeck.Stop();
-        SetStoredNormalizationGain(_activeDeck, 1.0f);
-        SetStoredNormalizationGain(_standbyDeck, 1.0f);
-        _activeSource = null;
-        _preparedSource = null;
-        _activeIsLiveStream = false;
-        _preparedIsLiveStream = false;
-        LastErrorDetail = null;
+
+        lock (_teardownGate)
+        {
+            SimpleAudioPlayer active;
+            SimpleAudioPlayer standby;
+            lock (_stateGate)
+            {
+                _deckGeneration++;
+                active = _activeDeck;
+                standby = _standbyDeck;
+                _activeSource = null;
+                _preparedSource = null;
+                _activeIsLiveStream = false;
+                _preparedIsLiveStream = false;
+                _lastErrorDetail = null;
+            }
+
+            active.Stop();
+            standby.Stop();
+            SetStoredNormalizationGain(active, 1.0f);
+            SetStoredNormalizationGain(standby, 1.0f);
+        }
     }
 
     public void SetVolume(float volume)
@@ -287,9 +492,21 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public bool SetOutputDevice(int deviceId)
     {
-        var activeChanged = _activeDeck.SetOutputDevice(deviceId);
-        var standbyChanged = _standbyDeck.SetOutputDevice(deviceId);
-        var fadingChanged = _fadingDeck?.SetOutputDevice(deviceId) ?? true;
+        SimpleAudioPlayer active;
+        SimpleAudioPlayer standby;
+        SimpleAudioPlayer? fading;
+        lock (_stateGate)
+        {
+            active = _activeDeck;
+            standby = _standbyDeck;
+            fading = _fadingDeck;
+        }
+
+        var activeChanged = active.SetOutputDevice(deviceId);
+        var standbyChanged = !ReferenceEquals(standby, active) ? standby.SetOutputDevice(deviceId) : true;
+        var fadingChanged = fading != null && !ReferenceEquals(fading, active) && !ReferenceEquals(fading, standby)
+            ? fading.SetOutputDevice(deviceId)
+            : true;
         return activeChanged && standbyChanged && fadingChanged;
     }
 
@@ -317,14 +534,21 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void SetActiveNormalizationGain(float gain)
     {
-        SetStoredNormalizationGain(_activeDeck, gain);
-        _activeDeck.SetNormalizationGain(GetEffectiveNormalizationGain(_activeDeck));
+        var active = _activeDeck;
+        SetStoredNormalizationGain(active, gain);
+        active.SetNormalizationGain(GetEffectiveNormalizationGain(active));
     }
 
     public void SetPreparedNormalizationGain(float gain)
     {
-        SetStoredNormalizationGain(_standbyDeck, gain);
-        _standbyDeck.SetNormalizationGain(GetEffectiveNormalizationGain(_standbyDeck));
+        SimpleAudioPlayer standby;
+        lock (_stateGate)
+        {
+            standby = _standbyDeck;
+        }
+
+        SetStoredNormalizationGain(standby, gain);
+        standby.SetNormalizationGain(GetEffectiveNormalizationGain(standby));
     }
 
     public void SetPosition(TimeSpan time)
@@ -402,94 +626,152 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public bool StartCrossfade(TransitionProfile profile, double? availableOverlapSec = null)
     {
-        lock (_crossfadeGate)
+        lock (_teardownGate)
         {
-            if (IsCrossfading || !HasPreparedTrack)
+            SimpleAudioPlayer? failedIncoming = null;
+            lock (_stateGate)
             {
-                return false;
+                if (_isCrossfading || string.IsNullOrWhiteSpace(_preparedSource))
+                {
+                    return false;
+                }
+
+                var incomingDeck = _standbyDeck;
+                var outgoingDeck = _activeDeck;
+                var incomingSource = _preparedSource;
+                if (incomingSource == null)
+                {
+                    return false;
+                }
+
+                ApplyDeckSettings(incomingDeck);
+                // Unknown intro: start at zero and use the same gain-only ramp.
+                // Null is reserved for an ordinary two-track crossfade.
+                float? entryGain = profile.IsSilentHandoff && profile.ProtectedEntryPositionSec.HasValue
+                    ? GetSilentEntryGain(profile.SustainedIntroRms, GetEffectiveNormalizationGain(incomingDeck)) ?? 0f
+                    : null;
+                incomingDeck.SetTransitionGain(entryGain ?? 0f);
+                if (!entryGain.HasValue)
+                {
+                    incomingDeck.SetTransitionTone(profile.IncomingToneDepth);
+                    incomingDeck.SetReverbAmount(profile.IncomingReverbAmount);
+                    incomingDeck.SetStereoWidth(profile.StereoWidth * 0.85f);
+                }
+
+                if (!incomingDeck.Play())
+                {
+                    _lastErrorDetail = incomingDeck.LastErrorDetail ?? $"智能过渡启动新音轨失败: source={incomingSource}";
+                    _preparedSource = null;
+                    _preparedIsLiveStream = false;
+                    _deckGeneration++;
+                    failedIncoming = incomingDeck;
+                }
+                else
+                {
+                    _activeDeck = incomingDeck;
+                    _standbyDeck = outgoingDeck;
+                    _fadingDeck = outgoingDeck;
+                    _activeSource = incomingSource;
+                    _activeIsLiveStream = _preparedIsLiveStream;
+                    _preparedSource = null;
+                    _preparedIsLiveStream = false;
+                    _deckGeneration++;
+                    var crossfadeId = ++_crossfadeId;
+                    Volatile.Write(ref _crossfadeProgress, 0f);
+                    _isCrossfading = true;
+                    _crossfadeCancellation = new CancellationTokenSource();
+                    _crossfadeTask = RunCrossfadeAsync(
+                        outgoingDeck,
+                        incomingDeck,
+                        profile,
+                        availableOverlapSec,
+                        entryGain,
+                        crossfadeId,
+                        _crossfadeCancellation.Token);
+                    return true;
+                }
             }
 
-            var incomingDeck = _standbyDeck;
-            var outgoingDeck = _activeDeck;
-            var incomingSource = _preparedSource;
-            if (incomingSource == null)
+            if (failedIncoming != null)
             {
-                return false;
+                failedIncoming.Stop();
+                SetStoredNormalizationGain(failedIncoming, 1.0f);
             }
 
-            ApplyDeckSettings(incomingDeck);
-            // Unknown intro: start at zero and use the same gain-only ramp.
-            // Null is reserved for an ordinary two-track crossfade.
-            float? entryGain = profile.IsSilentHandoff && profile.ProtectedEntryPositionSec.HasValue
-                ? GetSilentEntryGain(profile.SustainedIntroRms, GetEffectiveNormalizationGain(incomingDeck)) ?? 0f
-                : null;
-            incomingDeck.SetTransitionGain(entryGain ?? 0f);
-            if (!entryGain.HasValue)
-            {
-                incomingDeck.SetTransitionTone(profile.IncomingToneDepth);
-                incomingDeck.SetReverbAmount(profile.IncomingReverbAmount);
-                incomingDeck.SetStereoWidth(profile.StereoWidth * 0.85f);
-            }
-            if (!incomingDeck.Play())
-            {
-                LastErrorDetail = incomingDeck.LastErrorDetail ?? $"智能过渡启动新音轨失败: source={incomingSource}";
-                incomingDeck.Stop();
-                SetStoredNormalizationGain(incomingDeck, 1.0f);
-                _preparedSource = null;
-                _preparedIsLiveStream = false;
-                return false;
-            }
-
-            _activeDeck = incomingDeck;
-            _standbyDeck = outgoingDeck;
-            _fadingDeck = outgoingDeck;
-            _activeSource = incomingSource;
-            _activeIsLiveStream = _preparedIsLiveStream;
-            _preparedSource = null;
-            _preparedIsLiveStream = false;
-            _crossfadeProgress = 0f;
-            IsCrossfading = true;
-            _crossfadeCancellation = new CancellationTokenSource();
-            _crossfadeTask = RunCrossfadeAsync(outgoingDeck, incomingDeck, profile, availableOverlapSec, entryGain, _crossfadeCancellation.Token);
-            return true;
+            return false;
         }
     }
 
     public void AbortCrossfade()
     {
-        CancellationTokenSource? cancellation;
-        Task? crossfadeTask;
-        SimpleAudioPlayer? fadingDeck;
-        lock (_crossfadeGate)
+        CancellationTokenSource? earlyCancel = null;
+        lock (_stateGate)
         {
-            if (!IsCrossfading)
+            if (!_isCrossfading && _fadingDeck == null)
             {
                 return;
             }
 
-            cancellation = _crossfadeCancellation;
-            _crossfadeCancellation = null;
-            crossfadeTask = _crossfadeTask;
-            _crossfadeTask = null;
-            fadingDeck = _fadingDeck;
-            IsCrossfading = false;
-            _crossfadeProgress = 0f;
-            _fadingDeck = null;
+            earlyCancel = _crossfadeCancellation;
         }
 
-        if (cancellation != null)
+        if (earlyCancel != null)
         {
-            cancellation.Cancel();
-            DisposeCancellationWhenTaskCompletes(crossfadeTask, cancellation);
+            try
+            {
+                earlyCancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
-        if (fadingDeck != null)
+        CancellationTokenSource? cancellation;
+        Task? crossfadeTask;
+        SimpleAudioPlayer? fadingDeck;
+        SimpleAudioPlayer activeDeck;
+        lock (_teardownGate)
         {
-            fadingDeck.Stop();
-            ApplyDeckSettings(fadingDeck);
-        }
+            lock (_stateGate)
+            {
+                if (!_isCrossfading && _fadingDeck == null)
+                {
+                    return;
+                }
 
-        ApplyDeckSettings(_activeDeck);
+                cancellation = _crossfadeCancellation;
+                _crossfadeCancellation = null;
+                crossfadeTask = _crossfadeTask;
+                _crossfadeTask = null;
+                fadingDeck = _fadingDeck;
+                _fadingDeck = null;
+                _isCrossfading = false;
+                Volatile.Write(ref _crossfadeProgress, 0f);
+                _crossfadeId++;
+                activeDeck = _activeDeck;
+            }
+
+            if (cancellation != null)
+            {
+                try
+                {
+                    cancellation.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+
+                DisposeCancellationWhenTaskCompletes(crossfadeTask, cancellation);
+            }
+
+            if (fadingDeck != null)
+            {
+                fadingDeck.Stop();
+                ApplyDeckSettings(fadingDeck);
+            }
+
+            ApplyDeckSettings(activeDeck);
+        }
     }
 
     public void Dispose()
@@ -503,28 +785,42 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     private void HandleDeckPlaybackEnded(SimpleAudioPlayer deck)
     {
-        if (ReferenceEquals(deck, _fadingDeck))
+        bool shouldAbortCrossfade;
+        lock (_stateGate)
         {
-            return;
-        }
-
-        if (ReferenceEquals(deck, _activeDeck))
-        {
-            if (IsCrossfading)
+            if (ReferenceEquals(deck, _fadingDeck))
             {
-                // 避免在 BASS 同步回调线程直接同步停止旧轨，改为异步清理过渡状态并继续上报结束事件。
-                _ = Task.Run(AbortCrossfade);
+                return;
             }
 
-            PlaybackEnded?.Invoke();
+            if (!ReferenceEquals(deck, _activeDeck))
+            {
+                return;
+            }
+
+            shouldAbortCrossfade = _isCrossfading;
         }
+
+        if (shouldAbortCrossfade)
+        {
+            // 避免在 BASS 同步回调线程直接同步停止旧轨，改为异步清理过渡状态并继续上报结束事件。
+            _ = Task.Run(AbortCrossfade);
+        }
+
+        PlaybackEnded?.Invoke();
     }
 
     private void ForEachDeck(Action<SimpleAudioPlayer> apply)
     {
-        var active = _activeDeck;
-        var standby = _standbyDeck;
-        var fading = _fadingDeck;
+        SimpleAudioPlayer active;
+        SimpleAudioPlayer standby;
+        SimpleAudioPlayer? fading;
+        lock (_stateGate)
+        {
+            active = _activeDeck;
+            standby = _standbyDeck;
+            fading = _fadingDeck;
+        }
 
         apply(active);
         if (!ReferenceEquals(standby, active))
@@ -571,11 +867,6 @@ public sealed class DualTrackAudioPlayer : IDisposable
         }
     }
 
-    private void SwapDecks()
-    {
-        (_activeDeck, _standbyDeck) = (_standbyDeck, _activeDeck);
-    }
-
     internal static float? GetSilentEntryGain(double? sustainedRms, float normalizationGain)
     {
         if (sustainedRms is not double rms || !double.IsFinite(rms) || rms < 0 ||
@@ -604,6 +895,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
         TransitionProfile profile,
         double? availableOverlapSec,
         float? entryGain,
+        long crossfadeId,
         CancellationToken cancellationToken)
     {
         var plannedOverlapSec = profile.OverlapSec > 0
@@ -638,7 +930,7 @@ public sealed class DualTrackAudioPlayer : IDisposable
                     : elapsedSec - overlapSec;
                 var releaseRatio = Math.Clamp(releaseElapsedSec / releaseSec, 0.0, 1.0);
                 var ratio = Math.Clamp(elapsedSec / durationSec, 0.0, 1.0);
-                _crossfadeProgress = (float)ratio;
+                Volatile.Write(ref _crossfadeProgress, (float)ratio);
                 if (entryGain is float initial)
                 {
                     // The old deck is still running through verified silence.
@@ -677,25 +969,28 @@ public sealed class DualTrackAudioPlayer : IDisposable
         }
 
         CancellationTokenSource? completedCancellation;
-        lock (_crossfadeGate)
+        lock (_teardownGate)
         {
-            if (!IsCrossfading || cancellationToken.IsCancellationRequested)
+            lock (_stateGate)
             {
-                return;
+                if (!_isCrossfading || _crossfadeId != crossfadeId || cancellationToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                _isCrossfading = false;
+                Volatile.Write(ref _crossfadeProgress, 0f);
+                completedCancellation = _crossfadeCancellation;
+                _crossfadeCancellation = null;
+                _crossfadeTask = null;
+                _fadingDeck = null;
             }
 
-            IsCrossfading = false;
-            _crossfadeProgress = 0f;
-            completedCancellation = _crossfadeCancellation;
-            _crossfadeCancellation = null;
-            _crossfadeTask = null;
-            _fadingDeck = null;
+            completedCancellation?.Dispose();
+            outgoingDeck.Stop();
+            ApplyDeckSettings(outgoingDeck);
+            ApplyDeckSettings(incomingDeck);
         }
-
-        completedCancellation?.Dispose();
-        outgoingDeck.Stop();
-        ApplyDeckSettings(outgoingDeck);
-        ApplyDeckSettings(incomingDeck);
     }
 
     private static void DisposeCancellationWhenTaskCompletes(Task? task, CancellationTokenSource cancellation)

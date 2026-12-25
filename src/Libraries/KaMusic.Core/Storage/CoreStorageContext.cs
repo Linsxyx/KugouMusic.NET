@@ -97,7 +97,7 @@ public sealed class CoreStorageContext
     {
         var connection = new SqliteConnection($"Data Source={path}");
         connection.Open();
-        EnableForeignKeys(connection);
+        ApplyConnectionPragmas(connection);
         return connection;
     }
 
@@ -105,7 +105,7 @@ public sealed class CoreStorageContext
     {
         var connection = new SqliteConnection($"Data Source={DatabasePath}");
         await connection.OpenAsync(cancellationToken);
-        await EnableForeignKeysAsync(connection, cancellationToken);
+        await ApplyConnectionPragmasAsync(connection, cancellationToken);
         return connection;
     }
 
@@ -167,6 +167,13 @@ public sealed class CoreStorageContext
             Directory.CreateDirectory(directory);
 
         using var connection = CreateConnection(path);
+        // WAL 为持久化至库文件的日志模式，仅在建库初始化时设置一次，避免并发连接反复切换触发锁竞争。
+        using (var walCommand = connection.CreateCommand())
+        {
+            walCommand.CommandText = "PRAGMA journal_mode = WAL;";
+            walCommand.ExecuteScalar();
+        }
+
         using var command = connection.CreateCommand();
         command.CommandText =
             """
@@ -237,17 +244,27 @@ public sealed class CoreStorageContext
         }
     }
 
-    private static void EnableForeignKeys(SqliteConnection connection)
+    private static void ApplyConnectionPragmas(SqliteConnection connection)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA foreign_keys = ON;";
+        command.CommandText =
+            """
+            PRAGMA foreign_keys = ON;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA synchronous = NORMAL;
+            """;
         command.ExecuteNonQuery();
     }
 
-    private static async Task EnableForeignKeysAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    private static async Task ApplyConnectionPragmasAsync(SqliteConnection connection, CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA foreign_keys = ON;";
+        command.CommandText =
+            """
+            PRAGMA foreign_keys = ON;
+            PRAGMA busy_timeout = 5000;
+            PRAGMA synchronous = NORMAL;
+            """;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 }

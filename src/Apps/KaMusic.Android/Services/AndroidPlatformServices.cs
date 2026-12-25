@@ -37,6 +37,7 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     private AlertDialog? _sourceDialog;
     private bool _notificationsRequested;
     private volatile bool _isScreenInteractive = true;
+    private readonly ISessionProtector _sessionProtector = new AndroidKeystoreSessionProtector();
 
     public string DataDirectory => Path.Combine(Application.Context.FilesDir!.AbsolutePath, "kugou");
     public string CacheDirectory => Path.Combine(Application.Context.CacheDir!.AbsolutePath, "kugou");
@@ -159,7 +160,7 @@ internal sealed class AndroidPlatformServices : IMobilePlatformServices
     public ISystemMediaSessionService CreateSystemMediaSessionService() => new AndroidSystemMediaSessionService();
     public ILocalMusicScanner CreateLocalMusicScanner() => new AndroidLocalMusicScanner();
     public IFolderPickerService CreateFolderPickerService() => new AndroidFolderPickerService(this);
-    public ISessionProtector CreateSessionProtector() => new PassThroughSessionProtector();
+    public ISessionProtector CreateSessionProtector() => _sessionProtector;
 
     internal void Attach(MainActivity activity)
     {

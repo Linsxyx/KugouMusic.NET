@@ -276,4 +276,114 @@ public sealed class ListeningStoreTests : IDisposable
         Assert.Equal(401, summary.Plays);
         Assert.Equal(4_000, summary.ListenedMs);
     }
+
+    [Fact]
+    public void SchemaV1UpgradesToV2_WithListeningSongsLookupIndexes()
+    {
+        var upgradeDbPath = Path.Combine(Path.GetTempPath(), $"listening-upgrade-{Guid.NewGuid():N}.db");
+        try
+        {
+            // 构造模拟旧版 v1 数据库（无 v2 新增的 3 条索引）
+            using (var seed = new SqliteConnection($"Data Source={upgradeDbPath}"))
+            {
+                seed.Open();
+                using var cmd = seed.CreateCommand();
+                cmd.CommandText =
+                    """
+                    CREATE TABLE listening_meta (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
+                    INSERT INTO listening_meta (key, value) VALUES ('schema_version', '1');
+                    CREATE TABLE listening_songs (
+                        user_id TEXT NOT NULL, song_key TEXT NOT NULL, source TEXT NOT NULL, name TEXT NOT NULL,
+                        singer_text TEXT NOT NULL DEFAULT '', album_key TEXT NULL, album_id TEXT NOT NULL DEFAULT '',
+                        album_name TEXT NOT NULL DEFAULT '', cover TEXT NULL, duration_ms INTEGER NOT NULL DEFAULT 0,
+                        hash TEXT NOT NULL DEFAULT '', mix_song_id INTEGER NOT NULL DEFAULT 0,
+                        audio_id INTEGER NOT NULL DEFAULT 0, file_id INTEGER NOT NULL DEFAULT 0,
+                        local_path TEXT NULL, remote_url TEXT NULL, local_source_type TEXT NULL,
+                        local_track_id INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+                        PRIMARY KEY (user_id, song_key)
+                    );
+                    CREATE TABLE listening_song_artists (
+                        user_id TEXT NOT NULL, song_key TEXT NOT NULL, artist_key TEXT NOT NULL,
+                        artist_name TEXT NOT NULL, singer_id INTEGER NOT NULL DEFAULT 0,
+                        avatar TEXT NULL, ord INTEGER NOT NULL, PRIMARY KEY (user_id, song_key, artist_key)
+                    );
+                    CREATE TABLE play_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, song_key TEXT NOT NULL,
+                        started_at INTEGER NOT NULL, local_day TEXT NOT NULL, local_hour INTEGER NOT NULL,
+                        listened_ms INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, client TEXT NOT NULL
+                    );
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+
+            using var conn = new SqliteConnection($"Data Source={upgradeDbPath}");
+            conn.Open();
+            ListeningHistorySchema.EnsureCreated(conn);
+
+            using (var verCmd = conn.CreateCommand())
+            {
+                verCmd.CommandText = "SELECT value FROM listening_meta WHERE key = 'schema_version';";
+                Assert.Equal("2", verCmd.ExecuteScalar() as string);
+            }
+
+            var indexNames = new HashSet<string>(StringComparer.Ordinal);
+            using (var idxCmd = conn.CreateCommand())
+            {
+                idxCmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'listening_songs';";
+                using var reader = idxCmd.ExecuteReader();
+                while (reader.Read())
+                    indexNames.Add(reader.GetString(0));
+            }
+
+            Assert.Contains("ix_listening_songs_user_album", indexNames);
+            Assert.Contains("ix_listening_songs_user_mix_song", indexNames);
+            Assert.Contains("ix_listening_songs_user_lower_hash", indexNames);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (var suffix in new[] { "", "-wal", "-shm" })
+            {
+                try { File.Delete(upgradeDbPath + suffix); } catch (IOException) { }
+            }
+        }
+    }
+
+    [Fact]
+    public void BatchedTopArtistsAndTopAlbums_ResolveCoversAndFallbackDetailsCorrectly()
+    {
+        // 歌手甲：无封面曲播 3 次，有封面曲播 2 次 -> FallbackCover 应回退到有封面曲
+        Play(Track(10, "A_NoCover", "甲", album: "专辑一", albumId: "alb1", cover: null), Today, 1, 10_000);
+        Play(Track(10, "A_NoCover", "甲", album: "专辑一", albumId: "alb1", cover: null), Today, 2, 10_000);
+        Play(Track(10, "A_NoCover", "甲", album: "专辑一", albumId: "alb1", cover: null), Today, 3, 10_000);
+        Play(Track(11, "A_WithCover", "甲", album: "专辑一", albumId: "alb1", cover: "alb1-cover.jpg"), Today, 4, 10_000);
+        Play(Track(11, "A_WithCover", "甲", album: "专辑一", albumId: "alb1", cover: "alb1-cover.jpg"), Today, 5, 10_000);
+
+        // 歌手乙：两首均有封面，按播放次数多优先（同次按最近 started_at）
+        Play(Track(20, "B_Old", "乙", album: "专辑二", albumId: "alb2", cover: "b-old.jpg"), Today, 6, 5_000);
+        Play(Track(21, "B_New", "乙", album: "专辑二", albumId: "alb2", cover: "b-new.jpg"), Today, 9, 5_000);
+
+        // 歌手丙：全部无封面 -> FallbackCover 为 null，专辑三封面为 null 但保留 SingerText
+        Play(Track(30, "C_Plain", "丙", album: "专辑三", albumId: "alb3", cover: null), Today, 10, 5_000);
+
+        var dashboard = _query.GetDashboard("u1", ListeningRangeKind.Last30Days, Today, Today, topLimit: 10, topAlbumLimit: 10);
+
+        Assert.Equal(3, dashboard.TopArtists.Count);
+        var artistA = dashboard.TopArtists.Single(a => a.Name == "甲");
+        var artistB = dashboard.TopArtists.Single(a => a.Name == "乙");
+        var artistC = dashboard.TopArtists.Single(a => a.Name == "丙");
+        Assert.Equal("alb1-cover.jpg", artistA.FallbackCover);
+        Assert.Equal("b-new.jpg", artistB.FallbackCover);
+        Assert.Null(artistC.FallbackCover);
+
+        Assert.Equal(3, dashboard.TopAlbums.Count);
+        var alb1 = dashboard.TopAlbums.Single(a => a.Name == "专辑一");
+        var alb2 = dashboard.TopAlbums.Single(a => a.Name == "专辑二");
+        var alb3 = dashboard.TopAlbums.Single(a => a.Name == "专辑三");
+        Assert.Equal("alb1-cover.jpg", alb1.Cover);
+        Assert.Equal("甲", alb1.ArtistText);
+        Assert.Equal("b-new.jpg", alb2.Cover);
+        Assert.Null(alb3.Cover);
+        Assert.Equal("丙", alb3.ArtistText);
+    }
 }

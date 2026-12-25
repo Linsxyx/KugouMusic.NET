@@ -37,6 +37,7 @@ public sealed class KugouSessionPersistence : ISessionPersistence
         _storage = storage;
         _kvStore = kvStore;
         _protector = protector ?? new PassThroughSessionProtector();
+        ProtectedSecretCodec.BindStoreProtector(kvStore, _protector);
     }
 
     private string SessionPath => Path.Combine(_storage.DataDirectory, "session.json");

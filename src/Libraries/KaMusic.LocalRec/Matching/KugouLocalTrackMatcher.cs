@@ -20,6 +20,8 @@ public sealed partial class KugouLocalTrackMatcher(
 {
     public const long CacheTtlSeconds = 30L * 86400L;
 
+    internal LocalRecStore Store => store;
+
     private const double ExactArtistScore = 30.0;
     private const double ConfidentScore = 58.0;
 

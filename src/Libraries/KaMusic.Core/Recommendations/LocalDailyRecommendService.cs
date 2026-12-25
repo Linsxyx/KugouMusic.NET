@@ -1,3 +1,4 @@
+using KaMusic.Core.Auth;
 using KaMusic.Core.Contracts;
 using KaMusic.Core.Storage;
 using KaMusic.LocalRec;
@@ -8,16 +9,95 @@ using KaMusic.LocalRec.Sources;
 using KaMusic.LocalRec.Storage;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace KaMusic.Core.Recommendations;
 
-internal sealed class SqliteLocalRecKeyValueStore(SqliteKvStore kvStore) : ILocalRecKeyValueStore
+internal sealed class SqliteLocalRecKeyValueStore(SqliteKvStore kvStore, CoreStorageContext? storage = null) : ILocalRecKeyValueStore
 {
+    private readonly CoreStorageContext? _storage =
+        storage ?? (ReferenceEquals(kvStore, SqliteKvStore.Default) ? CoreStorageContext.Default : null);
+
     public string? Load(string scope, string key) => kvStore.LoadValue(scope, key);
     public void Save(string scope, string key, string value) => kvStore.SaveValue(scope, key, value);
     public void Delete(string scope, string key) => kvStore.DeleteValue(scope, key);
+
+    public void SaveBatch(string scope, IReadOnlyList<KeyValuePair<string, string>> entries)
+    {
+        if (entries.Count == 0)
+            return;
+
+        if (_storage == null)
+        {
+            foreach (var entry in entries)
+                kvStore.SaveValue(scope, entry.Key, entry.Value);
+            return;
+        }
+
+        _storage.EnsureDatabaseCreated();
+        using var connection = _storage.CreateConnection();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            """
+            INSERT INTO kv_store (scope, key, value, updated_at)
+            VALUES ($scope, $key, $value, $updatedAt)
+            ON CONFLICT(scope, key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at;
+            """;
+        var pScope = command.Parameters.Add("$scope", SqliteType.Text);
+        var pKey = command.Parameters.Add("$key", SqliteType.Text);
+        var pValue = command.Parameters.Add("$value", SqliteType.Text);
+        var pUpdatedAt = command.Parameters.Add("$updatedAt", SqliteType.Text);
+
+        var updatedAt = CoreStorageContext.FormatDateTime(DateTime.UtcNow);
+        pScope.Value = scope;
+        pUpdatedAt.Value = updatedAt;
+
+        foreach (var entry in entries)
+        {
+            pKey.Value = entry.Key;
+            pValue.Value = entry.Value;
+            command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+    }
+
+    public int DeleteExpiredByUpdatedAt(string scope, DateTime olderThanUtc)
+    {
+        if (_storage == null)
+            return 0;
+
+        _storage.EnsureDatabaseCreated();
+        using var connection = _storage.CreateConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM kv_store WHERE scope = $scope AND updated_at < $cutoff;";
+        command.Parameters.AddWithValue("$scope", scope);
+        command.Parameters.AddWithValue("$cutoff", CoreStorageContext.FormatDateTime(olderThanUtc));
+        return command.ExecuteNonQuery();
+    }
+}
+
+internal sealed class SessionProtectorLocalRecAdapter(
+    ISessionProtector protector,
+    ILogger logger) : ILocalRecSecretProtector
+{
+    public string Protect(string rawSecret) =>
+        ProtectedSecretCodec.ProtectIfNeeded(protector, rawSecret);
+
+    public string Unprotect(string storedSecret)
+    {
+        if (ProtectedSecretCodec.TryUnprotectOrPlaintext(protector, storedSecret, out var plaintext))
+            return plaintext;
+
+        logger.LogWarning("解密本地推荐平台凭据失败，已忽略损坏密文。");
+        return string.Empty;
+    }
 }
 
 /// <summary>
@@ -45,15 +125,18 @@ public sealed class LocalDailyRecommendService
         DailyRecommendCacheService dailyCache,
         ILogger<LocalDailyRecommendService>? logger = null,
         SqliteKvStore? kvStore = null,
-        ICorePreferences? preferences = null)
+        ICorePreferences? preferences = null,
+        ISessionProtector? sessionProtector = null,
+        CoreStorageContext? storage = null)
         : this(
-            new SqliteLocalRecKeyValueStore(kvStore ?? SqliteKvStore.Default),
+            new SqliteLocalRecKeyValueStore(kvStore ?? SqliteKvStore.Default, storage),
             (keyword, pageSize, _) => searchClient.SearchRawAsync(keyword, page: 1, pageSize: pageSize, type: "song"),
             () => httpClientFactory.CreateClient(nameof(LocalDailyRecommendService)),
             dailyCache,
             logger ?? NullLogger<LocalDailyRecommendService>.Instance,
             heartbeatClient: null,
-            preferences: preferences)
+            preferences: preferences,
+            sessionProtector: sessionProtector ?? ProtectedSecretCodec.TryGetStoreProtector(kvStore ?? SqliteKvStore.Default))
     {
     }
 
@@ -64,9 +147,13 @@ public sealed class LocalDailyRecommendService
         DailyRecommendCacheService dailyCache,
         ILogger<LocalDailyRecommendService> logger,
         INeteaseHeartbeatClient? heartbeatClient = null,
-        ICorePreferences? preferences = null)
+        ICorePreferences? preferences = null,
+        ISessionProtector? sessionProtector = null)
     {
-        _store = new LocalRecStore(kvStore);
+        var secretAdapter = sessionProtector is not null and not PassThroughSessionProtector
+            ? new SessionProtectorLocalRecAdapter(sessionProtector, logger)
+            : null;
+        _store = new LocalRecStore(kvStore, secretAdapter);
         _dailyCache = dailyCache;
         _preferences = preferences ?? NullCorePreferences.Instance;
         _logger = logger;

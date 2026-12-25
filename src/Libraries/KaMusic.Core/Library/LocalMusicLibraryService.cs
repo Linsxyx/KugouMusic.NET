@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading.Channels;
 using ATL;
 using KaMusic.Core.Contracts;
 using KaMusic.Core.Storage;
@@ -418,11 +417,7 @@ public sealed class LocalMusicLibraryService(
         await PruneOrphansAsync(connection, transaction, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        var summaries = new List<LocalPlaylistSummary>();
-        foreach (var playlistId in importedPlaylistIds)
-            summaries.Add(await GetPlaylistSummaryAsync(connection, null, playlistId, cancellationToken));
-
-        return summaries;
+        return await GetPlaylistSummariesByIdsAsync(connection, importedPlaylistIds, cancellationToken);
     }
 
     public async Task<IReadOnlyList<LocalPlaylistSummary>> RefreshImportedLibrariesAsync(
@@ -474,6 +469,9 @@ public sealed class LocalMusicLibraryService(
 
         folderPath = scanner.NormalizeFolderPath(folderPath);
 
+        // 先在无 SQLite 写锁状态下完成目录枚举与 ATL 磁盘标签扫描，避免长时间阻塞其他读写连接与 UI。
+        var scannedTracks = await ScanFolderTracksAsync(folderPath, null, cancellationToken);
+
         await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction();
 
@@ -498,12 +496,11 @@ public sealed class LocalMusicLibraryService(
             playlist.Id = await InsertPlaylistAsync(connection, transaction, playlist, cancellationToken);
         }
 
-        await ReplacePlaylistTracksFromFolderAsync(
+        await ReplacePlaylistTracksAsync(
             connection,
             transaction,
             playlist.Id,
-            folderPath,
-            null,
+            scannedTracks,
             cancellationToken);
         playlist.UpdatedAtUtc = DateTime.UtcNow;
         await UpdatePlaylistAsync(connection, transaction, playlist, cancellationToken);
@@ -540,14 +537,20 @@ public sealed class LocalMusicLibraryService(
         if (playlist == null)
             return;
 
+        // 先在无事务状态下读取文件标签，缩短 SQLite 写锁持有窗口。
+        var scannedTracks = new List<LocalTrackImportData>(files.Count);
+        for (var offset = 0; offset < files.Count; offset += LocalImportBatchSize) {
+            cancellationToken.ThrowIfCancellationRequested();
+            var slice = files.GetRange(offset, Math.Min(LocalImportBatchSize, files.Count - offset));
+            var prepared = await PrepareLocalTrackBatchAsync(slice, null, cancellationToken);
+            scannedTracks.AddRange(prepared);
+        }
+
         await using var transaction = connection.BeginTransaction();
         var existingTrackIds = await GetPlaylistTrackIdsAsync(connection, transaction, playlist.Id, cancellationToken);
         var position = await GetNextPlaylistPositionAsync(connection, transaction, playlist.Id, cancellationToken);
-        for (var i = 0; i < files.Count; i++) {
-            var data = await ReadTrackImportDataAsync(files[i], null, cancellationToken);
-            if (data == null)
-                continue;
-            var track = await UpsertTrackAsync(connection, transaction, data, cancellationToken);
+        for (var i = 0; i < scannedTracks.Count; i++) {
+            var track = await UpsertTrackAsync(connection, transaction, scannedTracks[i], cancellationToken);
             if (existingTrackIds.Contains(track.Id))
                 continue;
 
@@ -556,7 +559,7 @@ public sealed class LocalMusicLibraryService(
                 transaction,
                 playlist.Id,
                 track.Id,
-                position + i,
+                position++,
                 DateTime.UtcNow,
                 cancellationToken);
             existingTrackIds.Add(track.Id);
@@ -677,6 +680,8 @@ public sealed class LocalMusicLibraryService(
         LegacyLocalFolderEntry entry,
         CancellationToken cancellationToken) {
         var folderPath = entry.FolderPath;
+        var scannedTracks = await ScanFolderTracksAsync(folderPath, entry.SongCoverPaths, cancellationToken);
+
         await using var connection = await _storage.CreateConnectionAsync(cancellationToken);
         await using var transaction = connection.BeginTransaction();
 
@@ -705,70 +710,56 @@ public sealed class LocalMusicLibraryService(
                 playlist.CoverPath = entry.CoverPath;
         }
 
-        await ReplacePlaylistTracksFromFolderAsync(
+        await ReplacePlaylistTracksAsync(
             connection,
             transaction,
             playlist.Id,
-            folderPath,
-            entry.SongCoverPaths,
+            scannedTracks,
             cancellationToken);
         playlist.UpdatedAtUtc = DateTime.UtcNow;
         await UpdatePlaylistAsync(connection, transaction, playlist, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
 
-    private async Task ReplacePlaylistTracksFromFolderAsync(
-        SqliteConnection connection,
-        SqliteTransaction transaction,
-        long playlistId,
+    private async Task<List<LocalTrackImportData>> ScanFolderTracksAsync(
         string folderPath,
         IReadOnlyDictionary<string, string>? legacySongCovers,
         CancellationToken cancellationToken) {
+        var fileBatches = await Task.Run(
+            () => EnumerateSupportedAudioFileBatches(folderPath, LocalImportBatchSize, cancellationToken).ToList(),
+            cancellationToken);
+
+        var scanned = new List<LocalTrackImportData>();
+        foreach (var fileBatch in fileBatches) {
+            cancellationToken.ThrowIfCancellationRequested();
+            var prepared = await PrepareLocalTrackBatchAsync(fileBatch, legacySongCovers, cancellationToken);
+            scanned.AddRange(prepared);
+        }
+
+        return scanned;
+    }
+
+    private async Task ReplacePlaylistTracksAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        long playlistId,
+        IReadOnlyList<LocalTrackImportData> importedTracks,
+        CancellationToken cancellationToken) {
         await DeletePlaylistTracksAsync(connection, transaction, playlistId, cancellationToken);
 
-        var channel = Channel.CreateBounded<IReadOnlyList<LocalTrackImportData>>(
-            new BoundedChannelOptions(4) {
-                FullMode = BoundedChannelFullMode.Wait, SingleReader = true, SingleWriter = true
-            });
-        using var producerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var producerToken = producerCancellation.Token;
-
-        var producer = Task.Run(
-            async () => {
-                try {
-                    foreach (var fileBatch in EnumerateSupportedAudioFileBatches(folderPath, LocalImportBatchSize, producerToken)) {
-                        var importedBatch = await PrepareLocalTrackBatchAsync(
-                            fileBatch,
-                            legacySongCovers,
-                            producerToken);
-                        await channel.Writer.WriteAsync(importedBatch, producerToken);
-                    }
-
-                    channel.Writer.TryComplete();
-                } catch (Exception ex) {
-                    channel.Writer.TryComplete(ex);
-                }
-            });
-
         var position = 0;
-        try {
-            await foreach (var importedBatch in channel.Reader.ReadAllAsync(cancellationToken)) {
-                foreach (var importedTrack in importedBatch) {
-                    var track = await UpsertTrackAsync(connection, transaction, importedTrack, cancellationToken);
-                    await InsertPlaylistTrackAsync(
-                        connection,
-                        transaction,
-                        playlistId,
-                        track.Id,
-                        position++,
-                        DateTime.UtcNow,
-                        cancellationToken);
-                }
-            }
-        } finally {
-            // Stop a writer waiting on the bounded channel if the consumer fails.
-            await producerCancellation.CancelAsync();
-            await producer;
+        var addedAt = DateTime.UtcNow;
+        foreach (var importedTrack in importedTracks) {
+            cancellationToken.ThrowIfCancellationRequested();
+            var track = await UpsertTrackAsync(connection, transaction, importedTrack, cancellationToken);
+            await InsertPlaylistTrackAsync(
+                connection,
+                transaction,
+                playlistId,
+                track.Id,
+                position++,
+                addedAt,
+                cancellationToken);
         }
     }
 
@@ -861,6 +852,49 @@ public sealed class LocalMusicLibraryService(
             return ReadPlaylistSummary(reader);
 
         throw new InvalidOperationException($"Local playlist not found: {playlistId}");
+    }
+
+    private static async Task<List<LocalPlaylistSummary>> GetPlaylistSummariesByIdsAsync(
+        SqliteConnection connection,
+        IReadOnlyList<long> playlistIds,
+        CancellationToken cancellationToken) {
+        if (playlistIds.Count == 0)
+            return [];
+
+        var byId = new Dictionary<long, LocalPlaylistSummary>(playlistIds.Count);
+        foreach (var chunk in playlistIds.Chunk(400)) {
+            await using var command = connection.CreateCommand();
+            var placeholders = new StringBuilder();
+            for (var i = 0; i < chunk.Length; i++) {
+                if (i > 0)
+                    placeholders.Append(", ");
+                var paramName = "$id" + i;
+                placeholders.Append(paramName);
+                command.Parameters.AddWithValue(paramName, chunk[i]);
+            }
+
+            command.CommandText = $"""
+                                   SELECT p.id, p.name, p.cover_path, p.updated_at, p.kind, p.source_ref, COUNT(pt.track_id) AS track_count
+                                   FROM playlists p
+                                   LEFT JOIN playlist_tracks pt ON pt.playlist_id = p.id
+                                   WHERE p.id IN ({placeholders})
+                                   GROUP BY p.id, p.name, p.cover_path, p.updated_at, p.kind, p.source_ref;
+                                   """;
+
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken)) {
+                var summary = ReadPlaylistSummary(reader);
+                byId[summary.Id] = summary;
+            }
+        }
+
+        var ordered = new List<LocalPlaylistSummary>(playlistIds.Count);
+        foreach (var playlistId in playlistIds) {
+            if (byId.TryGetValue(playlistId, out var summary))
+                ordered.Add(summary);
+        }
+
+        return ordered;
     }
 
     private static async Task<List<LocalPlaylistSummary>> GetPlaylistSummariesAsync(

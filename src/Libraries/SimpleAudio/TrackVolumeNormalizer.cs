@@ -48,6 +48,42 @@ public static class TrackVolumeNormalizer
         return false;
     }
 
+    public static async Task<(bool Found, float Gain)> TryGetCachedGainAsync(
+        string source,
+        bool isLocal,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            return (false, 1.0f);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (!isLocal && RemoteAudioCache.IsKnownLiveStream(source))
+        {
+            return (true, 1.0f);
+        }
+
+        var cacheKey = PersistentAudioAnalysisCache.GetNormalizationGainMemoryKey(source, isLocal)
+                       ?? source;
+        if (CompletedGains.TryGetValue(cacheKey, out var cached))
+        {
+            return (true, cached);
+        }
+
+        var (found, diskCached) = await PersistentAudioAnalysisCache
+            .TryLoadNormalizationGainAsync(source, isLocal, cancellationToken)
+            .ConfigureAwait(false);
+        if (found)
+        {
+            CacheCompletedGain(cacheKey, diskCached);
+            return (true, diskCached);
+        }
+
+        return (false, 1.0f);
+    }
+
     public static Task<float> EstimateGainAsync(
         string source,
         bool isLocal,
@@ -74,12 +110,6 @@ public static class TrackVolumeNormalizer
         if (CompletedGains.TryGetValue(cacheKey, out var cached))
         {
             return Task.FromResult(cached);
-        }
-
-        if (PersistentAudioAnalysisCache.TryLoadNormalizationGain(source, isLocal, out var diskCached))
-        {
-            CacheCompletedGain(cacheKey, diskCached);
-            return Task.FromResult(diskCached);
         }
 
         while (true)
@@ -185,7 +215,10 @@ public static class TrackVolumeNormalizer
             return null;
         }
 
-        if (PersistentAudioAnalysisCache.TryLoadNormalizationGain(source, isLocal, out var cachedGain))
+        var (foundDisk, cachedGain) = await PersistentAudioAnalysisCache
+            .TryLoadNormalizationGainAsync(source, isLocal, cancellationToken)
+            .ConfigureAwait(false);
+        if (foundDisk)
         {
             return cachedGain;
         }

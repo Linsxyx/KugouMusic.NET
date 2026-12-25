@@ -240,31 +240,67 @@ public sealed class ListeningStatsQuery
                     reader.GetInt32(6)));
         }
 
+        if (rows.Count == 0)
+            return [];
+
+        var fallbackCovers = LoadTopArtistCovers(connection, userId, range, rows.Select(static r => r.Key));
         var result = new List<ArtistRank>(rows.Count);
         foreach (var row in rows)
         {
-            using var cover = connection.CreateCommand();
-            cover.CommandText =
-                $"""
-                 SELECT s.cover
-                 FROM play_events e
-                 JOIN listening_song_artists a ON a.user_id = e.user_id AND a.song_key = e.song_key
-                 JOIN listening_songs s ON s.user_id = e.user_id AND s.song_key = e.song_key
-                 WHERE e.user_id = $user AND a.artist_key = $artist AND s.cover IS NOT NULL
-                   AND {range.SqlFilter("e.local_day")}
-                 GROUP BY e.song_key
-                 ORDER BY COUNT(*) DESC, MAX(e.started_at) DESC
-                 LIMIT 1;
-                 """;
-            cover.Parameters.AddWithValue("$user", userId);
-            cover.Parameters.AddWithValue("$artist", row.Key);
-            range.AddParameters(cover);
-            var fallbackCover = cover.ExecuteScalar() as string;
+            fallbackCovers.TryGetValue(row.Key, out var fallbackCover);
             result.Add(new ArtistRank(row.Key, row.Name, row.SingerId, row.Avatar, fallbackCover, row.Plays,
                 row.Listened, row.Songs));
         }
 
         return result;
+    }
+
+    private static Dictionary<string, string?> LoadTopArtistCovers(
+        SqliteConnection connection,
+        string userId,
+        ListeningRange range,
+        IEnumerable<string> artistKeys)
+    {
+        var keys = artistKeys.Distinct(StringComparer.Ordinal).ToList();
+        var covers = new Dictionary<string, string?>(keys.Count, StringComparer.Ordinal);
+        if (keys.Count == 0)
+            return covers;
+
+        foreach (var chunk in keys.Chunk(400))
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                $"""
+                 WITH artist_song_covers AS (
+                     SELECT a.artist_key,
+                            s.cover,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY a.artist_key
+                                ORDER BY COUNT(*) DESC, MAX(e.started_at) DESC, e.song_key ASC
+                            ) AS rn
+                     FROM play_events e
+                     JOIN listening_song_artists a ON a.user_id = e.user_id AND a.song_key = e.song_key
+                     JOIN listening_songs s ON s.user_id = e.user_id AND s.song_key = e.song_key
+                     WHERE e.user_id = $user
+                       AND a.artist_key IN ({BuildInList(command, chunk)})
+                       AND s.cover IS NOT NULL
+                       AND {range.SqlFilter("e.local_day")}
+                     GROUP BY a.artist_key, e.song_key
+                 )
+                 SELECT artist_key, cover
+                 FROM artist_song_covers
+                 WHERE rn = 1;
+                 """;
+            command.Parameters.AddWithValue("$user", userId);
+            range.AddParameters(command);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                covers[reader.GetString(0)] = reader.IsDBNull(1) ? null : reader.GetString(1);
+            }
+        }
+
+        return covers;
     }
 
     private static IReadOnlyList<SongRank> QueryTopSongs(
@@ -331,39 +367,69 @@ public sealed class ListeningStatsQuery
                     reader.GetInt64(4), reader.GetInt32(5)));
         }
 
+        if (rows.Count == 0)
+            return [];
+
+        var details = LoadTopAlbumDetails(connection, userId, range, rows.Select(static r => r.Key));
         var result = new List<AlbumRank>(rows.Count);
         foreach (var row in rows)
         {
-            using var detail = connection.CreateCommand();
-            detail.CommandText =
-                $"""
-                 SELECT s.cover, s.singer_text
-                 FROM play_events e
-                 JOIN listening_songs s ON s.user_id = e.user_id AND s.song_key = e.song_key
-                 WHERE e.user_id = $user AND s.album_key = $album AND {range.SqlFilter("e.local_day")}
-                 GROUP BY e.song_key
-                 ORDER BY (s.cover IS NULL), COUNT(*) DESC, MAX(e.started_at) DESC
-                 LIMIT 1;
-                 """;
-            detail.Parameters.AddWithValue("$user", userId);
-            detail.Parameters.AddWithValue("$album", row.Key);
-            range.AddParameters(detail);
-            string? cover = null;
-            var artistText = "";
-            using (var reader = detail.ExecuteReader())
-            {
-                if (reader.Read())
-                {
-                    cover = reader.IsDBNull(0) ? null : reader.GetString(0);
-                    artistText = reader.GetString(1);
-                }
-            }
-
-            result.Add(new AlbumRank(row.Key, row.AlbumId, row.Name, artistText, cover, row.Plays, row.Listened,
-                row.Songs));
+            details.TryGetValue(row.Key, out var detail);
+            result.Add(new AlbumRank(row.Key, row.AlbumId, row.Name, detail.ArtistText ?? "", detail.Cover, row.Plays,
+                row.Listened, row.Songs));
         }
 
         return result;
+    }
+
+    private static Dictionary<string, (string? Cover, string ArtistText)> LoadTopAlbumDetails(
+        SqliteConnection connection,
+        string userId,
+        ListeningRange range,
+        IEnumerable<string> albumKeys)
+    {
+        var keys = albumKeys.Distinct(StringComparer.Ordinal).ToList();
+        var details = new Dictionary<string, (string? Cover, string ArtistText)>(keys.Count, StringComparer.Ordinal);
+        if (keys.Count == 0)
+            return details;
+
+        foreach (var chunk in keys.Chunk(400))
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                $"""
+                 WITH album_song_details AS (
+                     SELECT s.album_key,
+                            s.cover,
+                            s.singer_text,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY s.album_key
+                                ORDER BY (s.cover IS NULL), COUNT(*) DESC, MAX(e.started_at) DESC, e.song_key ASC
+                            ) AS rn
+                     FROM play_events e
+                     JOIN listening_songs s ON s.user_id = e.user_id AND s.song_key = e.song_key
+                     WHERE e.user_id = $user
+                       AND s.album_key IN ({BuildInList(command, chunk)})
+                       AND {range.SqlFilter("e.local_day")}
+                     GROUP BY s.album_key, e.song_key
+                 )
+                 SELECT album_key, cover, singer_text
+                 FROM album_song_details
+                 WHERE rn = 1;
+                 """;
+            command.Parameters.AddWithValue("$user", userId);
+            range.AddParameters(command);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var key = reader.GetString(0);
+                var cover = reader.IsDBNull(1) ? null : reader.GetString(1);
+                var artistText = reader.GetString(2);
+                details[key] = (cover, artistText);
+            }
+        }
+
+        return details;
     }
 
     /// <summary>批量读取歌曲快照（含歌手列表）。</summary>

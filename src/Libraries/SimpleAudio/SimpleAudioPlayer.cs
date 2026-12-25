@@ -47,18 +47,6 @@ public partial class SimpleAudioPlayer
         set => _state.CurrentEQ = value;
     }
 
-    private float[] StereoDspBuffer
-    {
-        get => _state.StereoDspBuffer;
-        set => _state.StereoDspBuffer = value;
-    }
-
-    private float[] LimiterDspBuffer
-    {
-        get => _state.LimiterDspBuffer;
-        set => _state.LimiterDspBuffer = value;
-    }
-
     private int EchoHandle
     {
         get => _state.EchoHandle;

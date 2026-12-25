@@ -6,13 +6,17 @@ namespace KugouPlayer.ListeningHistory;
 
 public static class ListeningHistorySchema
 {
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     /// <summary>为连接设置并发相关参数：桌面端与 CLI 可能同时写同一个库。</summary>
     public static void ApplyConnectionPragmas(SqliteConnection connection)
     {
         using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA busy_timeout = 5000;";
+        command.CommandText =
+            """
+            PRAGMA busy_timeout = 5000;
+            PRAGMA synchronous = NORMAL;
+            """;
         command.ExecuteNonQuery();
     }
 
@@ -102,6 +106,20 @@ public static class ListeningHistorySchema
                 """;
             command.ExecuteNonQuery();
             WriteVersion(connection, transaction, 1);
+        }
+
+        if (version < 2)
+        {
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText =
+                """
+                CREATE INDEX IF NOT EXISTS ix_listening_songs_user_album ON listening_songs (user_id, album_key);
+                CREATE INDEX IF NOT EXISTS ix_listening_songs_user_mix_song ON listening_songs (user_id, mix_song_id);
+                CREATE INDEX IF NOT EXISTS ix_listening_songs_user_lower_hash ON listening_songs (user_id, lower(hash));
+                """;
+            command.ExecuteNonQuery();
+            WriteVersion(connection, transaction, 2);
         }
 
         transaction.Commit();

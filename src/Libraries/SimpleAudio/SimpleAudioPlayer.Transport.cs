@@ -247,21 +247,24 @@ public partial class SimpleAudioPlayer : IDisposable
             return FailStreamLoad(sourceDescription, openError);
         }
 
-        if (Volatile.Read(ref _state.LoadGeneration) != generation || Stream != createdStream)
+        lock (BassDeviceGate)
         {
-            return false;
-        }
+            if (Volatile.Read(ref _state.LoadGeneration) != generation || Stream != createdStream)
+            {
+                return false;
+            }
 
-        if (_state.Playback?.AsioOutput == null)
-        {
-            SyncProcedure endSync = EndSync;
-            EndSyncProc = endSync;
-            Bass.ChannelSetSync(createdStream, SyncFlags.End, 0, endSync, generation);
+            if (_state.Playback?.AsioOutput == null)
+            {
+                SyncProcedure endSync = EndSync;
+                EndSyncProc = endSync;
+                Bass.ChannelSetSync(createdStream, SyncFlags.End, 0, endSync, generation);
 
-            // 监听输出设备失效（如蓝牙断开、系统休眠唤醒或 CoreAudio/WASAPI 重置），在独立线程自动恢复播放设备。
-            SyncProcedure deviceFailSync = DeviceFailSync;
-            DeviceFailSyncProc = deviceFailSync;
-            Bass.ChannelSetSync(createdStream, SyncFlags.Stop | SyncFlags.Thread, 0, deviceFailSync, generation);
+                // 监听输出设备失效（如蓝牙断开、系统休眠唤醒或 CoreAudio/WASAPI 重置），在独立线程自动恢复播放设备。
+                SyncProcedure deviceFailSync = DeviceFailSync;
+                DeviceFailSyncProc = deviceFailSync;
+                Bass.ChannelSetSync(createdStream, SyncFlags.Stop | SyncFlags.Thread, 0, deviceFailSync, generation);
+            }
         }
 
         lock (_state.EffectsGate)
@@ -524,6 +527,7 @@ public partial class SimpleAudioPlayer : IDisposable
         int sourceStream;
         AsioOutput? asioOutput;
         SyncProcedure? endSync;
+        SyncProcedure? deviceFailSync;
         IDisposable? streamSourceOwner;
         IAbortableStreamSource? pendingAbortable;
         lock (BassDeviceGate)
@@ -536,6 +540,7 @@ public partial class SimpleAudioPlayer : IDisposable
             sourceStream = SourceStream;
             asioOutput = _state.Playback?.AsioOutput;
             endSync = EndSyncProc;
+            deviceFailSync = DeviceFailSyncProc;
             _state.Playback = null;
             Stream = 0;
             SourceStream = 0;
@@ -580,6 +585,7 @@ public partial class SimpleAudioPlayer : IDisposable
             if (!Bass.StreamFree(stream) && sourceStream != 0)
                 Bass.StreamFree(sourceStream);
             GC.KeepAlive(endSync);
+            GC.KeepAlive(deviceFailSync);
         }
 
         if (asioOutput != null && OperatingSystem.IsWindows())
@@ -798,7 +804,7 @@ public partial class SimpleAudioPlayer : IDisposable
         {
             var hasSpatialFx = StereoWidth > 0.001f || ReverbAmount > 0.001f || ChorusMix > 0.001f || EchoMix > 0.001f;
             var toneHeadroom = TransitionToneDepth > 0.001f ? 0.9f : 1.0f;
-            var headroom = hasSpatialFx || CurrentEq.Any(g => g > 3f) ? 0.8f : 1.0f;
+            var headroom = hasSpatialFx || HasBoostedEqBand(CurrentEq) ? 0.8f : 1.0f;
             var actualVolume = (float)Math.Pow(UserVolume, 2) * VolumeNormalizationGain * headroom * toneHeadroom *
                                Math.Clamp(TransitionGain, 0f, 1.25f);
             // The composite gain can exceed 1.0 (normalization x transition x user volume). Digital
@@ -806,6 +812,19 @@ public partial class SimpleAudioPlayer : IDisposable
             // the output limiter, so clamp it to 1.0 to keep the limiter effective.
             Bass.ChannelSetAttribute(stream, ChannelAttribute.Volume, Math.Clamp(actualVolume, 0f, 1f));
         }
+    }
+
+    private static bool HasBoostedEqBand(float[] eq)
+    {
+        for (var i = 0; i < eq.Length; i++)
+        {
+            if (eq[i] > 3f)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void ApplyPlaybackSpeed()

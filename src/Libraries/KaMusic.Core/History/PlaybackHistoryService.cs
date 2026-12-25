@@ -20,7 +20,7 @@ public sealed class PlaybackHistoryService : IDisposable
     private readonly ILogger<PlaybackHistoryService> _logger;
     private readonly ListeningRecorder _recorder;
     private readonly ListeningStatsQuery _query;
-    private readonly ConcurrentDictionary<string, Task> _legacyMigrations = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Lazy<Task>> _legacyMigrations = new(StringComparer.Ordinal);
     private int _disposed;
 
     public PlaybackHistoryService(
@@ -154,21 +154,23 @@ public sealed class PlaybackHistoryService : IDisposable
 
     private Task EnsureLegacyMigratedAsync(string userId)
     {
-        return _legacyMigrations.GetOrAdd(userId, id =>
-        {
-            var items = PlaybackHistoryLegacyMigration.Load(_storage, _kvStore, id, _logger);
-            if (items.Count == 0)
-                return Task.CompletedTask;
-
-            return MigrateAsync(id, items);
-        });
+        var lazy = _legacyMigrations.GetOrAdd(
+            userId,
+            id => new Lazy<Task>(
+                () => Task.Run(() => LoadAndMigrateLegacyAsync(id)),
+                LazyThreadSafetyMode.ExecutionAndPublication));
+        return lazy.Value;
     }
 
-    private async Task MigrateAsync(string userId, IReadOnlyList<(ListeningTrack, DateTimeOffset)> items)
+    private async Task LoadAndMigrateLegacyAsync(string userId)
     {
         try
         {
-            var imported = await _recorder.ImportLegacyAsync(userId, items);
+            var items = PlaybackHistoryLegacyMigration.Load(_storage, _kvStore, userId, _logger);
+            if (items.Count == 0)
+                return;
+
+            var imported = await _recorder.ImportLegacyAsync(userId, items).ConfigureAwait(false);
             PlaybackHistoryLegacyMigration.Delete(_storage, _kvStore, userId, _logger);
             _logger.LogInformation("已迁移旧版播放历史 {Count} 条。 userId={UserId}", imported, userId);
         }

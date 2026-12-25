@@ -15,6 +15,12 @@ public sealed class LyricParseCache(CoreStorageContext storage)
     private const int SchemaVersion = 1;
     private const long MaxCacheBytes = 64L * 1024 * 1024;
     private const int MaxCacheFiles = 8192;
+    internal const int TrimWriteThreshold = 32;
+    internal const long TrimCooldownMs = 30_000;
+
+    private int _writesSinceLastTrim;
+    private long _lastTrimTickMs;
+    private int _trimInProgress;
 
     public static LyricParseCache Default { get; } = new(CoreStorageContext.Default);
 
@@ -112,7 +118,7 @@ public sealed class LyricParseCache(CoreStorageContext storage)
 
             File.WriteAllBytes(tempPath, MemoryPackSerializer.Serialize(payload));
             File.Move(tempPath, path, true);
-            TrimCache();
+            ScheduleTrimIfNeeded();
         }
         catch
         {
@@ -172,11 +178,42 @@ public sealed class LyricParseCache(CoreStorageContext storage)
         }
     }
 
-    private void TrimCache()
+    private void ScheduleTrimIfNeeded()
+    {
+        var writes = Interlocked.Increment(ref _writesSinceLastTrim);
+        if (writes < TrimWriteThreshold)
+            return;
+
+        var nowMs = Environment.TickCount64;
+        var lastTrimMs = Volatile.Read(ref _lastTrimTickMs);
+        if (lastTrimMs != 0 && nowMs - lastTrimMs < TrimCooldownMs)
+            return;
+
+        if (Interlocked.CompareExchange(ref _trimInProgress, 1, 0) != 0)
+            return;
+
+        Interlocked.Exchange(ref _writesSinceLastTrim, 0);
+        Volatile.Write(ref _lastTrimTickMs, nowMs);
+
+        var cacheRootSnapshot = CacheRoot;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                TrimCache(cacheRootSnapshot);
+            }
+            finally
+            {
+                Volatile.Write(ref _trimInProgress, 0);
+            }
+        });
+    }
+
+    internal static void TrimCache(string cacheRoot)
     {
         try
         {
-            var directory = new DirectoryInfo(CacheRoot);
+            var directory = new DirectoryInfo(cacheRoot);
             if (!directory.Exists)
                 return;
 

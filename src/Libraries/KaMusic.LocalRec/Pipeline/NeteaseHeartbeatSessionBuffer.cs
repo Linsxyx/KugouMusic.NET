@@ -19,7 +19,10 @@ public sealed class NeteaseHeartbeatSessionBuffer(
     private const int MatchConcurrency = 6;
     private const int MaxRefillAttemptsPerBatch = 3;
 
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    // _stateLock 仅用于微秒级内存状态访问，严禁跨 HTTP/I/O await 持有；
+    // _fetchGate 仅串行化并发 NextMatchedBatchAsync 请求，Reset()/MarkDisliked() 绝不等待它。
+    private readonly Lock _stateLock = new();
+    private readonly SemaphoreSlim _fetchGate = new(1, 1);
     private readonly Func<int, int> _nextRandomIndex = randomIndexProvider ?? (max => Random.Shared.Next(max));
     private readonly HashSet<string> _usedSeeds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _emittedSourceIds = new(StringComparer.Ordinal);
@@ -32,33 +35,40 @@ public sealed class NeteaseHeartbeatSessionBuffer(
     private NeteaseHeartbeatProfile? _profile;
     private long _credentialVersion;
     private bool _lastFreshOnly;
+    private long _sessionEpoch;
+    private CancellationTokenSource? _inflightResetCts;
 
     public void Reset()
     {
-        _gate.Wait();
-        try
+        CancellationTokenSource? ctsToCancel;
+        lock (_stateLock)
         {
+            _sessionEpoch++;
             ClearAllStateLocked();
+            ctsToCancel = _inflightResetCts;
+            _inflightResetCts = null;
         }
-        finally
+
+        if (ctsToCancel != null)
         {
-            _gate.Release();
+            try
+            {
+                ctsToCancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
     }
 
     public void MarkDisliked(string? sourceId, string? kugouHash)
     {
-        _gate.Wait();
-        try
+        lock (_stateLock)
         {
             if (!string.IsNullOrWhiteSpace(sourceId))
                 _dislikedSourceIds.Add(sourceId.Trim());
             if (!string.IsNullOrWhiteSpace(kugouHash))
                 _dislikedHashes.Add(kugouHash.Trim().ToUpperInvariant());
-        }
-        finally
-        {
-            _gate.Release();
         }
     }
 
@@ -70,87 +80,122 @@ public sealed class NeteaseHeartbeatSessionBuffer(
         CancellationToken ct = default)
     {
         desiredCount = Math.Clamp(desiredCount, 1, 20);
-        await _gate.WaitAsync(ct);
+        await _fetchGate.WaitAsync(ct).ConfigureAwait(false);
+        CancellationTokenSource? epochCts = null;
+        CancellationTokenSource? linkedCts = null;
         try
         {
+            long myEpoch;
+            NeteaseHeartbeatProfile? profile;
             var credVersion = credential.UpdatedAtUnix;
-            if (_profile != null && _credentialVersion != credVersion)
-                ClearAllStateLocked();
+            lock (_stateLock)
+            {
+                myEpoch = _sessionEpoch;
+                epochCts = new CancellationTokenSource();
+                _inflightResetCts = epochCts;
 
-            if (_lastFreshOnly != freshOnly)
-            {
-                _rawBuffer.Clear();
-                _matchedOverflow.Clear();
-                _lastFreshOnly = freshOnly;
-            }
-            else if (forceNewSeed)
-            {
-                _rawBuffer.Clear();
-                _matchedOverflow.Clear();
+                if (_profile != null && _credentialVersion != credVersion)
+                    ClearAllStateLocked();
+
+                if (_lastFreshOnly != freshOnly)
+                {
+                    _rawBuffer.Clear();
+                    _matchedOverflow.Clear();
+                    _lastFreshOnly = freshOnly;
+                }
+                else if (forceNewSeed)
+                {
+                    _rawBuffer.Clear();
+                    _matchedOverflow.Clear();
+                }
+
+                profile = _profile;
             }
 
-            if (_profile == null)
+            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, epochCts.Token);
+            var opToken = linkedCts.Token;
+
+            if (profile == null)
             {
-                _profile = await client.FetchHeartbeatProfileAsync(credential, ct);
-                _credentialVersion = credVersion;
+                var fetchedProfile = await client.FetchHeartbeatProfileAsync(credential, opToken).ConfigureAwait(false);
+                lock (_stateLock)
+                {
+                    if (_sessionEpoch != myEpoch)
+                        return [];
+
+                    _profile = fetchedProfile;
+                    _credentialVersion = credVersion;
+                    profile = fetchedProfile;
+                }
             }
 
             var matchedOutput = new List<DailyRecommendSong>(desiredCount);
-            while (matchedOutput.Count < desiredCount && _matchedOverflow.Count > 0)
+            lock (_stateLock)
             {
-                var buffered = _matchedOverflow.Dequeue();
-                if (TryAcceptMatchedLocked(buffered))
-                    matchedOutput.Add(buffered);
+                if (_sessionEpoch != myEpoch)
+                    return [];
+
+                while (matchedOutput.Count < desiredCount && _matchedOverflow.Count > 0)
+                {
+                    var buffered = _matchedOverflow.Dequeue();
+                    if (TryAcceptMatchedLocked(buffered))
+                        matchedOutput.Add(buffered);
+                }
             }
 
             var attempts = 0;
 
             while (matchedOutput.Count < desiredCount && attempts < MaxRefillAttemptsPerBatch)
             {
-                ct.ThrowIfCancellationRequested();
+                opToken.ThrowIfCancellationRequested();
 
-                if (_rawBuffer.Count == 0)
+                bool needsRefill;
+                lock (_stateLock)
+                {
+                    if (_sessionEpoch != myEpoch)
+                        return [];
+                    needsRefill = _rawBuffer.Count == 0;
+                }
+
+                if (needsRefill)
                 {
                     attempts++;
-                    await RefillRawBufferLockedAsync(credential, _profile, freshOnly, ct);
-                    if (_rawBuffer.Count == 0)
+                    var refilledAny = await RefillRawBufferAsync(credential, profile, freshOnly, myEpoch, opToken)
+                        .ConfigureAwait(false);
+                    if (!refilledAny)
                         break;
                 }
 
-                var stillNeed = desiredCount - matchedOutput.Count;
-                var candidateCount = Math.Min(_rawBuffer.Count, stillNeed + 2);
-                var candidates = new List<SourceTrack>(candidateCount);
-                for (var i = 0; i < candidateCount; i++)
-                {
-                    var item = _rawBuffer.Dequeue();
-                    if (IsBlockedSourceLocked(item.Track.ExternalId))
-                        continue;
-                    if (freshOnly && (!item.IsRecommended || _profile.LikedSongIdSet.Contains(item.Track.ExternalId)))
-                        continue;
-                    candidates.Add(item.Track);
-                }
-
+                var candidates = DequeueCandidates(profile, freshOnly, desiredCount - matchedOutput.Count, myEpoch, out var epochValid);
+                if (!epochValid)
+                    return [];
                 if (candidates.Count == 0)
                     continue;
 
-                var batchMatches = await MatchCandidatesAsync(candidates, ct);
-                foreach (var song in batchMatches)
+                var batchMatches = await MatchCandidatesAsync(candidates, opToken).ConfigureAwait(false);
+                lock (_stateLock)
                 {
-                    if (song == null || string.IsNullOrWhiteSpace(song.Hash))
-                        continue;
+                    if (_sessionEpoch != myEpoch)
+                        return [];
 
-                    if (matchedOutput.Count < desiredCount)
+                    foreach (var song in batchMatches)
                     {
-                        if (TryAcceptMatchedLocked(song))
-                            matchedOutput.Add(song);
-                    }
-                    else
-                    {
-                        var hashUpper = song.Hash.ToUpperInvariant();
-                        if (!_dislikedHashes.Contains(hashUpper) &&
-                            (string.IsNullOrWhiteSpace(song.SourceId) || !_dislikedSourceIds.Contains(song.SourceId)))
+                        if (song == null || string.IsNullOrWhiteSpace(song.Hash))
+                            continue;
+
+                        if (matchedOutput.Count < desiredCount)
                         {
-                            _matchedOverflow.Enqueue(song);
+                            if (TryAcceptMatchedLocked(song))
+                                matchedOutput.Add(song);
+                        }
+                        else
+                        {
+                            var hashUpper = song.Hash.ToUpperInvariant();
+                            if (!_dislikedHashes.Contains(hashUpper) &&
+                                (string.IsNullOrWhiteSpace(song.SourceId) || !_dislikedSourceIds.Contains(song.SourceId)))
+                            {
+                                _matchedOverflow.Enqueue(song);
+                            }
                         }
                     }
                 }
@@ -158,28 +203,91 @@ public sealed class NeteaseHeartbeatSessionBuffer(
 
             return matchedOutput;
         }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && epochCts is { IsCancellationRequested: true })
+        {
+            // 被 Reset() 主动取消在途拉取时，安全返回空批次而非向外抛未处理取消异常。
+            return [];
+        }
         finally
         {
-            _gate.Release();
+            if (epochCts != null)
+            {
+                lock (_stateLock)
+                {
+                    if (ReferenceEquals(_inflightResetCts, epochCts))
+                        _inflightResetCts = null;
+                }
+            }
+
+            linkedCts?.Dispose();
+            epochCts?.Dispose();
+            _fetchGate.Release();
         }
     }
 
-    private async Task RefillRawBufferLockedAsync(
+    private List<SourceTrack> DequeueCandidates(
+        NeteaseHeartbeatProfile profile,
+        bool freshOnly,
+        int stillNeed,
+        long expectedEpoch,
+        out bool epochValid)
+    {
+        lock (_stateLock)
+        {
+            if (_sessionEpoch != expectedEpoch)
+            {
+                epochValid = false;
+                return [];
+            }
+
+            epochValid = true;
+            var candidateCount = Math.Min(_rawBuffer.Count, stillNeed + 2);
+            var candidates = new List<SourceTrack>(candidateCount);
+            for (var i = 0; i < candidateCount; i++)
+            {
+                var item = _rawBuffer.Dequeue();
+                if (IsBlockedSourceLocked(item.Track.ExternalId))
+                    continue;
+                if (freshOnly && (!item.IsRecommended || profile.LikedSongIdSet.Contains(item.Track.ExternalId)))
+                    continue;
+                candidates.Add(item.Track);
+            }
+
+            return candidates;
+        }
+    }
+
+    private async Task<bool> RefillRawBufferAsync(
         PlatformCredential credential,
         NeteaseHeartbeatProfile profile,
         bool freshOnly,
+        long expectedEpoch,
         CancellationToken ct)
     {
         var fetched = new List<NeteaseHeartbeatTrack>();
 
         if (profile.LikePlaylistId > 0 && profile.LikedSongIds.Count > 0)
         {
-            var seedId = PickNextSeedLocked(profile.LikedSongIds);
-            var list = await client.FetchIntelligenceListAsync(credential, profile.LikePlaylistId, seedId, ct);
+            string? seedId;
+            lock (_stateLock)
+            {
+                if (_sessionEpoch != expectedEpoch)
+                    return false;
+                seedId = PickNextSeedLocked(profile.LikedSongIds);
+            }
+
+            var list = await client.FetchIntelligenceListAsync(credential, profile.LikePlaylistId, seedId, ct)
+                .ConfigureAwait(false);
             fetched.AddRange(list);
         }
 
-        var filtered = FilterFetchedLocked(fetched, profile, freshOnly);
+        List<NeteaseHeartbeatTrack> filtered;
+        lock (_stateLock)
+        {
+            if (_sessionEpoch != expectedEpoch)
+                return false;
+            filtered = FilterFetchedLocked(fetched, profile, freshOnly);
+        }
 
         // Fallback to NetEase Personal Radio (v1/radio/get) if user has no liked songs,
         // or if Heartbeat returned zero usable tracks (e.g. freshOnly filtered all liked tracks out).
@@ -187,24 +295,39 @@ public sealed class NeteaseHeartbeatSessionBuffer(
         {
             for (var r = 0; r < 2 && filtered.Count < 6; r++)
             {
-                var radioTracks = await client.FetchPersonalRadioFallbackAsync(credential, ct);
+                var radioTracks = await client.FetchPersonalRadioFallbackAsync(credential, ct)
+                    .ConfigureAwait(false);
                 if (radioTracks.Count == 0)
                     break;
-                filtered.AddRange(FilterFetchedLocked(radioTracks, profile, freshOnly));
+
+                lock (_stateLock)
+                {
+                    if (_sessionEpoch != expectedEpoch)
+                        return false;
+                    filtered.AddRange(FilterFetchedLocked(radioTracks, profile, freshOnly));
+                }
             }
         }
 
-        // If every track in a tiny playlist was already emitted in this session, allow a fresh cycle
-        // while keeping explicitly disliked songs blocked.
-        if (filtered.Count == 0 && fetched.Count > 0 && _emittedSourceIds.Count > 0)
+        lock (_stateLock)
         {
-            _emittedSourceIds.Clear();
-            _emittedHashes.Clear();
-            filtered = FilterFetchedLocked(fetched, profile, freshOnly);
-        }
+            if (_sessionEpoch != expectedEpoch)
+                return false;
 
-        foreach (var tr in filtered)
-            _rawBuffer.Enqueue(tr);
+            // If every track in a tiny playlist was already emitted in this session, allow a fresh cycle
+            // while keeping explicitly disliked songs blocked.
+            if (filtered.Count == 0 && fetched.Count > 0 && _emittedSourceIds.Count > 0)
+            {
+                _emittedSourceIds.Clear();
+                _emittedHashes.Clear();
+                filtered = FilterFetchedLocked(fetched, profile, freshOnly);
+            }
+
+            foreach (var tr in filtered)
+                _rawBuffer.Enqueue(tr);
+
+            return _rawBuffer.Count > 0;
+        }
     }
 
     private List<NeteaseHeartbeatTrack> FilterFetchedLocked(
@@ -268,6 +391,7 @@ public sealed class NeteaseHeartbeatSessionBuffer(
         List<SourceTrack> candidates,
         CancellationToken ct)
     {
+        using var matchBatch = matcher.Store.BeginMatchCacheBatch();
         var results = new DailyRecommendSong?[candidates.Count];
         using var sem = new SemaphoreSlim(MatchConcurrency, MatchConcurrency);
         var tasks = new Task[candidates.Count];
@@ -278,10 +402,10 @@ public sealed class NeteaseHeartbeatSessionBuffer(
             var track = candidates[idx];
             tasks[idx] = Task.Run(async () =>
             {
-                await sem.WaitAsync(ct);
+                await sem.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
-                    results[idx] = await matcher.MatchOneAsync(track, useCache: true, ct);
+                    results[idx] = await matcher.MatchOneAsync(track, useCache: true, ct).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -290,7 +414,7 @@ public sealed class NeteaseHeartbeatSessionBuffer(
             }, ct);
         }
 
-        await Task.WhenAll(tasks);
+        await Task.WhenAll(tasks).ConfigureAwait(false);
         return results;
     }
 

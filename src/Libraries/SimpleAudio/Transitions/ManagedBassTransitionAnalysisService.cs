@@ -14,7 +14,29 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
     private const double TailScanWindowSec = 40.0;
     private const int MaxPooledSampleBufferLength = 16 * 1024;
     private const int MaxAnalysisCacheEntries = 64;
-    private readonly ConcurrentDictionary<string, Lazy<Task<TrackAnalysisSnapshot>>> _analysisCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, CachedAnalysisEntry> _completedCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, InflightAnalysis> _inflightAnalyses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Lock _evictionGate = new();
+    private readonly Func<PreparedTrack, CancellationToken, Task<TrackAnalysisSnapshot>>? _analyzerOverride;
+    private readonly int _maxCacheEntries;
+    private long _accessSequence;
+
+    public ManagedBassTransitionAnalysisService()
+        : this(analyzerOverride: null, maxCacheEntries: MaxAnalysisCacheEntries)
+    {
+    }
+
+    internal ManagedBassTransitionAnalysisService(
+        Func<PreparedTrack, CancellationToken, Task<TrackAnalysisSnapshot>>? analyzerOverride,
+        int maxCacheEntries = MaxAnalysisCacheEntries)
+    {
+        _analyzerOverride = analyzerOverride;
+        _maxCacheEntries = Math.Max(4, maxCacheEntries);
+    }
+
+    internal int CachedEntryCount => _completedCache.Count;
+
+    internal bool HasCachedEntry(string key) => _completedCache.ContainsKey(key);
 
     public async Task<TransitionProfile> AnalyzeAsync(PreparedTrack current, PreparedTrack next, CancellationToken ct = default)
     {
@@ -201,36 +223,275 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         };
     }
 
-    private async Task<TrackAnalysisSnapshot> GetTrackAnalysisAsync(PreparedTrack track, CancellationToken ct)
+    private Task<TrackAnalysisSnapshot> GetTrackAnalysisAsync(PreparedTrack track, CancellationToken ct)
     {
         if (track.CachedAnalysis != null && track.CachedAnalysis.IsReliable)
         {
-            return track.CachedAnalysis;
+            return Task.FromResult(track.CachedAnalysis);
         }
 
         if (string.IsNullOrWhiteSpace(track.Source))
         {
-            return TrackAnalysisSnapshot.Empty;
+            return Task.FromResult(TrackAnalysisSnapshot.Empty);
+        }
+
+        if (ct.IsCancellationRequested)
+        {
+            return Task.FromCanceled<TrackAnalysisSnapshot>(ct);
         }
 
         var cacheKey = PersistentAudioAnalysisCache.GetTrackAnalysisMemoryKey(track.Source, track.IsLocal)
                        ?? track.Source;
-        if (_analysisCache.Count > MaxAnalysisCacheEntries)
+        if (_completedCache.TryGetValue(cacheKey, out var cachedEntry))
         {
-            _analysisCache.Clear();
+            cachedEntry.Touch(Interlocked.Increment(ref _accessSequence));
+            return Task.FromResult(cachedEntry.Snapshot);
         }
 
-        var lazy = _analysisCache.GetOrAdd(cacheKey, _ => new Lazy<Task<TrackAnalysisSnapshot>>(
-            () => AnalyzeTrackInternalAsync(track, ct), LazyThreadSafetyMode.ExecutionAndPublication));
+        while (true)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                return Task.FromCanceled<TrackAnalysisSnapshot>(ct);
+            }
 
+            if (_completedCache.TryGetValue(cacheKey, out cachedEntry))
+            {
+                cachedEntry.Touch(Interlocked.Increment(ref _accessSequence));
+                return Task.FromResult(cachedEntry.Snapshot);
+            }
+
+            var candidate = new InflightAnalysis();
+            var inflight = _inflightAnalyses.GetOrAdd(cacheKey, candidate);
+            if (!inflight.TryJoin(
+                    workToken => RunAnalysisAndCleanupAsync(cacheKey, inflight, track, workToken),
+                    out var task))
+            {
+                _inflightAnalyses.TryRemove(new KeyValuePair<string, InflightAnalysis>(cacheKey, inflight));
+                continue;
+            }
+
+            return WaitForAnalysisAsync(cacheKey, inflight, task, ct);
+        }
+    }
+
+    private async Task<TrackAnalysisSnapshot> WaitForAnalysisAsync(
+        string cacheKey,
+        InflightAnalysis inflight,
+        Task<TrackAnalysisSnapshot> task,
+        CancellationToken ct)
+    {
+        var callerCanceled = false;
         try
         {
-            return await lazy.Value.ConfigureAwait(false);
+            return await task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            callerCanceled = true;
+            throw;
         }
         catch
         {
-            _analysisCache.TryRemove(cacheKey, out _);
             return TrackAnalysisSnapshot.Empty;
+        }
+        finally
+        {
+            if (inflight.Leave(callerCanceled))
+            {
+                _inflightAnalyses.TryRemove(new KeyValuePair<string, InflightAnalysis>(cacheKey, inflight));
+            }
+        }
+    }
+
+    private async Task<TrackAnalysisSnapshot> RunAnalysisAndCleanupAsync(
+        string cacheKey,
+        InflightAnalysis inflight,
+        PreparedTrack track,
+        CancellationToken workToken)
+    {
+        try
+        {
+            var result = _analyzerOverride != null
+                ? await _analyzerOverride(track, workToken).ConfigureAwait(false)
+                : await AnalyzeTrackInternalAsync(track, workToken).ConfigureAwait(false);
+
+            // 失败或不可靠的 Empty 快照绝不进入内存缓存，确保后续重试可恢复。
+            if (result.IsReliable)
+            {
+                CacheCompletedAnalysis(cacheKey, result);
+            }
+            else
+            {
+                _completedCache.TryRemove(cacheKey, out _);
+            }
+
+            return result;
+        }
+        finally
+        {
+            _inflightAnalyses.TryRemove(new KeyValuePair<string, InflightAnalysis>(cacheKey, inflight));
+        }
+    }
+
+    private void CacheCompletedAnalysis(string cacheKey, TrackAnalysisSnapshot snapshot)
+    {
+        var seq = Interlocked.Increment(ref _accessSequence);
+        if (_completedCache.Count >= _maxCacheEntries && !_completedCache.ContainsKey(cacheKey))
+        {
+            EvictOldestQuarter();
+        }
+
+        _completedCache[cacheKey] = new CachedAnalysisEntry(snapshot, seq);
+    }
+
+    private void EvictOldestQuarter()
+    {
+        lock (_evictionGate)
+        {
+            if (_completedCache.Count < _maxCacheEntries)
+            {
+                return;
+            }
+
+            var entries = _completedCache.ToArray();
+            if (entries.Length < _maxCacheEntries)
+            {
+                return;
+            }
+
+            Array.Sort(entries, static (a, b) => a.Value.LastAccessedSeq.CompareTo(b.Value.LastAccessedSeq));
+            var quarter = Math.Max(1, _maxCacheEntries / 4);
+            var overflow = entries.Length - _maxCacheEntries + 1;
+            var toEvict = Math.Min(entries.Length, Math.Max(quarter, overflow));
+            for (var i = 0; i < toEvict; i++)
+            {
+                _completedCache.TryRemove(new KeyValuePair<string, CachedAnalysisEntry>(entries[i].Key, entries[i].Value));
+            }
+        }
+    }
+
+    private sealed class CachedAnalysisEntry(TrackAnalysisSnapshot snapshot, long lastAccessedSeq)
+    {
+        private long _lastAccessedSeq = lastAccessedSeq;
+
+        public TrackAnalysisSnapshot Snapshot { get; } = snapshot;
+
+        public long LastAccessedSeq => Volatile.Read(ref _lastAccessedSeq);
+
+        public void Touch(long sequence) => Volatile.Write(ref _lastAccessedSeq, sequence);
+    }
+
+    private sealed class InflightAnalysis
+    {
+        private readonly Lock _gate = new();
+        private CancellationTokenSource? _cts;
+        private Task<TrackAnalysisSnapshot>? _task;
+        private int _waiters;
+        private bool _cancelRequested;
+        private bool _cancelling;
+        private bool _completed;
+
+        public bool TryJoin(Func<CancellationToken, Task<TrackAnalysisSnapshot>> factory, out Task<TrackAnalysisSnapshot> task)
+        {
+            lock (_gate)
+            {
+                if (_cancelRequested || _completed)
+                {
+                    task = null!;
+                    return false;
+                }
+
+                _waiters++;
+                if (_task == null)
+                {
+                    _cts = new CancellationTokenSource();
+                    _task = RunAsync(factory, _cts);
+                }
+
+                task = _task;
+                return true;
+            }
+        }
+
+        public bool Leave(bool callerCanceled)
+        {
+            CancellationTokenSource? ctsToCancel = null;
+            lock (_gate)
+            {
+                if (_waiters > 0)
+                {
+                    _waiters--;
+                }
+
+                if (callerCanceled && _waiters == 0 && !_completed && !_cancelRequested)
+                {
+                    _cancelRequested = true;
+                    if (_cts != null)
+                    {
+                        _cancelling = true;
+                        ctsToCancel = _cts;
+                    }
+                }
+            }
+
+            if (ctsToCancel == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                ctsToCancel.Cancel();
+            }
+            finally
+            {
+                var disposeNow = false;
+                lock (_gate)
+                {
+                    _cancelling = false;
+                    if (_completed && ReferenceEquals(_cts, ctsToCancel))
+                    {
+                        _cts = null;
+                        disposeNow = true;
+                    }
+                }
+
+                if (disposeNow)
+                {
+                    ctsToCancel.Dispose();
+                }
+            }
+
+            return true;
+        }
+
+        private async Task<TrackAnalysisSnapshot> RunAsync(
+            Func<CancellationToken, Task<TrackAnalysisSnapshot>> factory,
+            CancellationTokenSource cts)
+        {
+            try
+            {
+                return await factory(cts.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                var disposeNow = false;
+                lock (_gate)
+                {
+                    _completed = true;
+                    if (!_cancelling && ReferenceEquals(_cts, cts))
+                    {
+                        _cts = null;
+                        disposeNow = true;
+                    }
+                }
+
+                if (disposeNow)
+                {
+                    cts.Dispose();
+                }
+            }
         }
     }
 

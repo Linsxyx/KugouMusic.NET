@@ -1,4 +1,3 @@
-using System.Runtime.InteropServices;
 using ManagedBass;
 using ManagedBass.DirectX8;
 using ManagedBass.Fx;
@@ -465,7 +464,7 @@ public partial class SimpleAudioPlayer
         return StereoWidth > 0.001f || ReverbAmount > 0.001f || ChorusMix > 0.001f || EchoMix > 0.001f;
     }
 
-    private void StereoEnhancerDSP(int handle, int channel, IntPtr buffer, int length, IntPtr user)
+    private unsafe void StereoEnhancerDSP(int handle, int channel, IntPtr buffer, int length, IntPtr user)
     {
         if (length <= 0 || buffer == IntPtr.Zero)
         {
@@ -474,35 +473,34 @@ public partial class SimpleAudioPlayer
 
         try
         {
-            var floatCount = length / 4;
-            var dspBuffer = StereoDspBuffer;
-            if (dspBuffer.Length < floatCount)
+            var floatCount = length / sizeof(float);
+            if (floatCount < 2)
             {
-                dspBuffer = new float[floatCount];
-                StereoDspBuffer = dspBuffer;
+                return;
             }
 
-            Marshal.Copy(buffer, dspBuffer, 0, floatCount);
-
-            var sideGain = 1f + StereoWidth * 0.65f;
-            var normalization = 1f / MathF.Sqrt((1f + sideGain * sideGain) * 0.5f);
-            for (var i = 0; i < floatCount - 1; i += 2)
-            {
-                var l = dspBuffer[i];
-                var r = dspBuffer[i + 1];
-                var mid = (l + r) * 0.5f;
-                var side = (l - r) * 0.5f * sideGain;
-                var widenedLeft = (mid + side) * normalization;
-                var widenedRight = (mid - side) * normalization;
-                dspBuffer[i] = ApplyLiveHouseSaturation(widenedLeft);
-                dspBuffer[i + 1] = ApplyLiveHouseSaturation(widenedRight);
-            }
-
-            Marshal.Copy(dspBuffer, 0, buffer, floatCount);
+            ProcessStereoEnhancerSamples(new Span<float>((void*)buffer, floatCount), StereoWidth);
         }
         catch
         {
             // 禁止托管异常逃逸至原生 BASS 音频线程。
+        }
+    }
+
+    internal static void ProcessStereoEnhancerSamples(Span<float> samples, float stereoWidth)
+    {
+        var sideGain = 1f + stereoWidth * 0.65f;
+        var normalization = 1f / MathF.Sqrt((1f + sideGain * sideGain) * 0.5f);
+        for (var i = 0; i < samples.Length - 1; i += 2)
+        {
+            var l = samples[i];
+            var r = samples[i + 1];
+            var mid = (l + r) * 0.5f;
+            var side = (l - r) * 0.5f * sideGain;
+            var widenedLeft = (mid + side) * normalization;
+            var widenedRight = (mid - side) * normalization;
+            samples[i] = ApplyLiveHouseSaturation(widenedLeft);
+            samples[i + 1] = ApplyLiveHouseSaturation(widenedRight);
         }
     }
 
@@ -526,7 +524,7 @@ public partial class SimpleAudioPlayer
         }
     }
 
-    private void OutputLimiterDSP(int handle, int channel, IntPtr buffer, int length, IntPtr user)
+    private unsafe void OutputLimiterDSP(int handle, int channel, IntPtr buffer, int length, IntPtr user)
     {
         if (length <= 0 || buffer == IntPtr.Zero)
         {
@@ -535,26 +533,25 @@ public partial class SimpleAudioPlayer
 
         try
         {
-            var floatCount = length / 4;
-            var dspBuffer = LimiterDspBuffer;
-            if (dspBuffer.Length < floatCount)
+            var floatCount = length / sizeof(float);
+            if (floatCount <= 0)
             {
-                dspBuffer = new float[floatCount];
-                LimiterDspBuffer = dspBuffer;
+                return;
             }
 
-            Marshal.Copy(buffer, dspBuffer, 0, floatCount);
-
-            for (var i = 0; i < floatCount; i++)
-            {
-                dspBuffer[i] = ApplyOutputLimiter(dspBuffer[i]);
-            }
-
-            Marshal.Copy(dspBuffer, 0, buffer, floatCount);
+            ProcessOutputLimiterSamples(new Span<float>((void*)buffer, floatCount));
         }
         catch
         {
             // 禁止托管异常逃逸至原生 BASS 音频线程。
+        }
+    }
+
+    internal static void ProcessOutputLimiterSamples(Span<float> samples)
+    {
+        for (var i = 0; i < samples.Length; i++)
+        {
+            samples[i] = ApplyOutputLimiter(samples[i]);
         }
     }
 
