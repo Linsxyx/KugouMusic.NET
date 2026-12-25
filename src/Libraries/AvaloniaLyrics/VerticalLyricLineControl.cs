@@ -62,12 +62,18 @@ public sealed class VerticalLyricLineControl : UserControl
     private readonly VerticalFlowPanel _primaryWordPanel;
     private readonly VerticalKaraokeTextBlock _translationTextBlock;
     private readonly List<WordVisual> _primaryWordVisuals = [];
+    private bool _wordsMaterialized;
+    private TopLevel? _topLevel;
     private TimeSpan _positionAnchor;
     private long _positionAnchorTimestamp;
     private bool _positionFrameQueued;
     private TimeSpan _renderPosition;
     private IActivatableLifetime? _activatableLifetime;
     private bool _isLifetimeBackgrounded;
+
+    private bool IsActiveLine => Line is { } line && ReferenceEquals(line, ActiveLine);
+
+    internal int MaterializedWordVisualCount => _primaryWordVisuals.Count;
 
     public VerticalLyricLineControl()
     {
@@ -187,25 +193,49 @@ public sealed class VerticalLyricLineControl : UserControl
 
         if (change.Property == LineProperty || change.Property == WordRenderModeProperty)
         {
-            UpdateLayoutState(rebuildWords: true);
+            if (IsActiveLine)
+            {
+                SyncPositionAnchor();
+                UpdateLayoutState(rebuildWords: true);
+                EnsurePositionClockRunning();
+            }
+            else
+            {
+                StopPositionClock(syncToPosition: false);
+                UpdateLayoutState(rebuildWords: true);
+            }
             return;
         }
 
         if (change.Property == PositionProperty)
         {
+            if (!IsActiveLine)
+                return;
+
             SyncPositionAnchor();
             if (!ShouldRunPositionClock())
                 SetRenderPosition(Position);
-            if (ReferenceEquals(Line, ActiveLine))
-                RefreshWordProgress();
+            RefreshWordProgress();
             EnsurePositionClockRunning();
             return;
         }
 
         if (change.Property == ActiveLineProperty)
         {
+            var line = Line;
+            var wasActive = line != null && ReferenceEquals(line, change.OldValue as LyricLine);
+            var isActive = line != null && ReferenceEquals(line, change.NewValue as LyricLine);
+            if (!wasActive && !isActive)
+                return;
+
+            if (isActive)
+                SyncPositionAnchor();
+            else
+                StopPositionClock(syncToPosition: false);
+
             UpdateLayoutState(rebuildWords: false);
-            EnsurePositionClockRunning();
+            if (isActive)
+                EnsurePositionClockRunning();
             return;
         }
 
@@ -239,6 +269,7 @@ public sealed class VerticalLyricLineControl : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _topLevel = null;
         DetachBackgroundMonitoring();
         StopPositionClock(syncToPosition: false);
         base.OnDetachedFromVisualTree(e);
@@ -247,6 +278,7 @@ public sealed class VerticalLyricLineControl : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _topLevel = TopLevel.GetTopLevel(this);
         AttachBackgroundMonitoring();
         SyncPositionAnchor();
         EnsurePositionClockRunning();
@@ -309,7 +341,7 @@ public sealed class VerticalLyricLineControl : UserControl
     private void UpdateLayoutState(bool rebuildWords)
     {
         var line = Line;
-        var isActive = ReferenceEquals(line, ActiveLine);
+        var isActive = line != null && ReferenceEquals(line, ActiveLine);
         var showWords = isActive && line is { Words.Count: > 0 } && WordRenderMode == LyricWordRenderMode.Clip;
 
         _rootPanel.Spacing = ColumnSpacing;
@@ -337,13 +369,26 @@ public sealed class VerticalLyricLineControl : UserControl
             TranslationForeground,
             0.82d);
 
-        if (rebuildWords)
-            RebuildWordVisuals(line?.Words);
+        if (showWords)
+        {
+            if (rebuildWords || !_wordsMaterialized)
+            {
+                RebuildWordVisuals(line!.Words);
+                _wordsMaterialized = true;
+            }
+        }
+        else if (_wordsMaterialized || _primaryWordVisuals.Count > 0)
+        {
+            _primaryWordPanel.Children.Clear();
+            _primaryWordVisuals.Clear();
+            _wordsMaterialized = false;
+        }
 
         _primaryWordPanel.IsVisible = showWords;
         _primaryTextBlock.IsVisible = !showWords && !string.IsNullOrWhiteSpace(line?.Text);
         _translationTextBlock.IsVisible = ShowTranslation && !string.IsNullOrWhiteSpace(line?.Translation);
-        RefreshWordProgress();
+        if (showWords)
+            RefreshWordProgress();
     }
 
     private void RebuildWordVisuals(IReadOnlyList<LyricWord>? words)
@@ -404,10 +449,11 @@ public sealed class VerticalLyricLineControl : UserControl
 
     private bool ShouldRunPositionClock()
     {
-        return IsPositionClockRunning && IsVisible &&
+        return IsPositionClockRunning &&
+               IsActiveLine &&
+               IsVisible &&
                !_isLifetimeBackgrounded && !LyricRenderingState.IsBackgroundSuspended &&
-               ReferenceEquals(Line, ActiveLine) &&
-               _primaryWordVisuals.Count > 0 && TopLevel.GetTopLevel(this) != null;
+               _primaryWordVisuals.Count > 0 && _topLevel != null;
     }
 
     private void EnsurePositionClockRunning()
@@ -415,7 +461,7 @@ public sealed class VerticalLyricLineControl : UserControl
         if (_positionFrameQueued || !ShouldRunPositionClock())
             return;
 
-        var topLevel = TopLevel.GetTopLevel(this);
+        var topLevel = _topLevel;
         if (topLevel == null)
             return;
 

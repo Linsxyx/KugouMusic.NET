@@ -4,9 +4,11 @@ module;
 #include <algorithm>
 #include <atomic>
 #include <functional>
+#ifdef _DEBUG
 #include <fstream>
 #include <mutex>
 #include <string>
+#endif
 
 export module window.Window;
 
@@ -15,17 +17,27 @@ import taskbar.Taskbar;
 import taskbar.Registry;
 import window.Renderer;
 
-// 日志功能
+#ifdef _DEBUG
 static std::mutex g_logMutex;
-static const wchar_t* LOG_FILE = L"./dll.log";
 
-static void logWindow(const std::string& msg) {
+static auto getWindowLogStream() -> std::ofstream & {
+    static std::ofstream ofs(L"./dll.log", std::ios::app);
+    return ofs;
+}
+
+static void logWindow(const std::string &msg) {
     std::lock_guard<std::mutex> lock(g_logMutex);
-    std::ofstream ofs(LOG_FILE, std::ios::app);
+    auto &ofs = getWindowLogStream();
     if (ofs.is_open()) {
-        ofs << "[Window] " << msg << std::endl;
+        ofs << "[Window] " << msg << '\n';
+        ofs.flush();
     }
 }
+
+#define LOG_WINDOW(msg) logWindow(msg)
+#else
+#define LOG_WINDOW(msg) ((void)0)
+#endif
 
 export class Window {
 private:
@@ -48,7 +60,7 @@ private:
                     KillTimer(hwnd, DELAYED_REFRESH_TIMER_ID);
                     that->delayedRefreshScheduled = false;
                 }
-                logWindow("WindowProc - received WM_APP_REFRESH message");
+                LOG_WINDOW("WindowProc - received WM_APP_REFRESH message");
                 that->refresh();
                 return 0;
             }
@@ -77,7 +89,7 @@ private:
                 this->taskbar.setListener([this] { this->postUpdateLayout(); });
                 this->renderer.onCreate(hwnd);
                 // 主动调用一次 update() 来初始化窗口尺寸和位置
-                logWindow("WM_CREATE - calling update() to initialize window size");
+                LOG_WINDOW("WM_CREATE - calling update() to initialize window size");
                 this->update();
                 break;
             }
@@ -85,7 +97,7 @@ private:
                 const auto width = LOWORD(lParam);
                 const auto height = HIWORD(lParam);
                 const auto dpi = GetDpiForWindow(hwnd);
-                logWindow("WM_SIZE - width: " + std::to_string(width) + 
+                LOG_WINDOW("WM_SIZE - width: " + std::to_string(width) + 
                          ", height: " + std::to_string(height) + 
                          ", dpi: " + std::to_string(dpi));
                 this->renderer.onSize(width, height, dpi);
@@ -173,12 +185,12 @@ public:
 
     auto refresh() -> void {
         if (this->hwnd.load(std::memory_order_acquire)) {
-            logWindow("refresh() called - directly calling onPaint");
+            LOG_WINDOW("refresh() called - directly calling onPaint");
             // 直接调用绘制，不依赖 Windows 消息机制
             this->renderer.onPaint();
-            logWindow("refresh() completed");
+            LOG_WINDOW("refresh() completed");
         } else {
-            logWindow("refresh() called but hwnd is null!");
+            LOG_WINDOW("refresh() called but hwnd is null!");
         }
     }
 
@@ -190,10 +202,10 @@ public:
     // 以异步消息请求刷新（线程安全）
     auto postRefresh() -> void {
         if (const auto currentHwnd = this->hwnd.load(std::memory_order_acquire)) {
-            logWindow("postRefresh() - posting WM_APP_REFRESH message");
+            LOG_WINDOW("postRefresh() - posting WM_APP_REFRESH message");
             PostMessageW(currentHwnd, WM_APP_REFRESH, 0, 0);
         } else {
-            logWindow("postRefresh() - hwnd is null!");
+            LOG_WINDOW("postRefresh() - hwnd is null!");
         }
     }
 
@@ -218,38 +230,38 @@ public:
     auto update() -> void {
         const auto currentHwnd = this->hwnd.load(std::memory_order_acquire);
         if (currentHwnd == nullptr) [[unlikely]] {
-            logWindow("update() called but hwnd is null!");
+            LOG_WINDOW("update() called but hwnd is null!");
             return;
         }
 
         const auto state = snapshotConfig();
 
-        logWindow("update() - calculating window size and position");
+        LOG_WINDOW("update() - calculating window size and position");
 
         // 添加异常处理，防止在 Windows 10 上因 UI Automation 查询失败而崩溃
         RECT taskbarFrame{}, trayFrameRect{}, widgetsButtonRect{}, taskListRect{};
 
         try {
             taskbarFrame = this->taskbar.getRectForTaskbarFrame();
-            logWindow("update() - taskbarFrame: left=" + std::to_string(taskbarFrame.left) +
+            LOG_WINDOW("update() - taskbarFrame: left=" + std::to_string(taskbarFrame.left) +
                      ", right=" + std::to_string(taskbarFrame.right) +
                      ", top=" + std::to_string(taskbarFrame.top) +
                      ", bottom=" + std::to_string(taskbarFrame.bottom));
 
             trayFrameRect = this->taskbar.getRectForTrayFrame();
-            logWindow("update() - trayFrameRect retrieved");
+            LOG_WINDOW("update() - trayFrameRect retrieved");
 
             widgetsButtonRect = this->taskbar.getRectForWidgetsButton();
-            logWindow("update() - widgetsButtonRect retrieved");
+            LOG_WINDOW("update() - widgetsButtonRect retrieved");
 
             taskListRect = this->taskbar.getRectForTaskList();
-            logWindow("update() - taskListRect retrieved");
+            LOG_WINDOW("update() - taskListRect retrieved");
         } catch (...) {
-            logWindow("update() - Exception caught while getting taskbar rects, using fallback");
+            LOG_WINDOW("update() - Exception caught while getting taskbar rects, using fallback");
             // 如果查询失败，使用任务栏窗口的客户区作为后备
             HWND taskbarHwnd = Taskbar::getHWND();
             if (taskbarHwnd && !GetClientRect(taskbarHwnd, &taskbarFrame)) {
-                logWindow("update() - GetClientRect failed, using default rect");
+                LOG_WINDOW("update() - GetClientRect failed, using default rect");
                 // 使用默认值：假设任务栏在底部，高度40像素
                 RECT desktop;
                 SystemParametersInfo(SPI_GETWORKAREA, 0, &desktop, 0);
@@ -261,7 +273,7 @@ public:
 
         // 验证 taskbarFrame 是否有效
         if (taskbarFrame.right <= taskbarFrame.left || taskbarFrame.bottom <= taskbarFrame.top) {
-            logWindow("update() - Invalid taskbarFrame, aborting update");
+            LOG_WINDOW("update() - Invalid taskbarFrame, aborting update");
             return;
         }
 
@@ -269,11 +281,11 @@ public:
         auto width = 0L;
         auto height = 0L;
 
-        logWindow("update() - taskListRect: left=" + std::to_string(taskListRect.left) +
+        LOG_WINDOW("update() - taskListRect: left=" + std::to_string(taskListRect.left) +
                  ", right=" + std::to_string(taskListRect.right));
-        logWindow("update() - trayFrameRect: left=" + std::to_string(trayFrameRect.left) +
+        LOG_WINDOW("update() - trayFrameRect: left=" + std::to_string(trayFrameRect.left) +
                  ", right=" + std::to_string(trayFrameRect.right));
-        logWindow("update() - widgetsButtonRect: left=" + std::to_string(widgetsButtonRect.left) +
+        LOG_WINDOW("update() - widgetsButtonRect: left=" + std::to_string(widgetsButtonRect.left) +
                  ", right=" + std::to_string(widgetsButtonRect.right));
 
         switch (state.window_alignment) {
@@ -281,27 +293,27 @@ public:
                 // 自动模式：根据任务栏图标位置自动调整歌词显示位置
                 if (Registry::isTaskbarCentered()) {
                     // 图标居中时：歌词显示在左侧（Widgets按钮右侧到任务列表左侧）
-                    logWindow("AUTO mode - Taskbar icons centered, displaying lyrics on LEFT");
+                    LOG_WINDOW("AUTO mode - Taskbar icons centered, displaying lyrics on LEFT");
                     width += taskListRect.left;
                     if (Registry::isWidgetsEnabled()) {
                         offset += widgetsButtonRect.right;
                     }
                 } else {
                     // 图标居左时：歌词显示在右侧（任务列表右侧到托盘左侧）
-                    logWindow("AUTO mode - Taskbar icons left-aligned, displaying lyrics on RIGHT");
+                    LOG_WINDOW("AUTO mode - Taskbar icons left-aligned, displaying lyrics on RIGHT");
                     offset += taskListRect.right;
                     width += trayFrameRect.left;
                 }
-                logWindow("update() - after AUTO: offset=" + std::to_string(offset) + 
+                LOG_WINDOW("update() - after AUTO: offset=" + std::to_string(offset) + 
                          ", width=" + std::to_string(width));
                 break;
             }
             case TASKBAR_WINDOW_ALIGNMENT::TASKBAR_WINDOW_ALIGNMENT_RIGHT: {
                 // 强制右对齐：歌词显示在任务列表右侧到托盘左侧
-                logWindow("RIGHT mode - forcing lyrics on RIGHT");
+                LOG_WINDOW("RIGHT mode - forcing lyrics on RIGHT");
                 offset += taskListRect.right;
                 width += trayFrameRect.left;
-                logWindow("update() - after RIGHT: offset=" + std::to_string(offset) + 
+                LOG_WINDOW("update() - after RIGHT: offset=" + std::to_string(offset) + 
                          ", width=" + std::to_string(width));
                 break;
             }
@@ -335,7 +347,7 @@ public:
         }
         height += taskbarFrame.bottom - taskbarFrame.top;
 
-        logWindow("update() - final position: offset=" + std::to_string(offset) + 
+        LOG_WINDOW("update() - final position: offset=" + std::to_string(offset) + 
                  ", width=" + std::to_string(width) + 
                  ", height=" + std::to_string(height));
 
@@ -343,6 +355,6 @@ public:
         MoveWindow(currentHwnd, offset, 0, width, height, false);
         RedrawWindow(currentHwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 
-        logWindow("update() - MoveWindow completed");
+        LOG_WINDOW("update() - MoveWindow completed");
     }
 };

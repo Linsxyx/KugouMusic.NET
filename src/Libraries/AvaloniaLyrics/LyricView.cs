@@ -9,6 +9,7 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
@@ -165,6 +166,8 @@ public class LyricView : ItemsControl
     private TextBlock? _seekIndicatorTextBlock;
     private int _activeIndex = -1;
     private LyricLine? _activeLine;
+    private LyricLineControl? _activeLineControl;
+    private TopLevel? _topLevel;
     private bool _animationFrameQueued;
     private INotifyCollectionChanged? _collectionChangedSource;
     private bool _hasLastFrameTimestamp;
@@ -408,6 +411,7 @@ public class LyricView : ItemsControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _topLevel = TopLevel.GetTopLevel(this);
         AttachBackgroundMonitoring();
         HookLifecycleEvents();
         HookCollectionChanged(Lines);
@@ -420,6 +424,7 @@ public class LyricView : ItemsControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        _topLevel = null;
         DetachBackgroundMonitoring();
         StopPositionClock(syncToPosition: false);
         _animationFrameQueued = false;
@@ -427,6 +432,14 @@ public class LyricView : ItemsControl
         EndUserScroll(resetManualOffset: true);
         UnhookCollectionChanged();
         UnhookLifecycleEvents();
+    }
+
+    protected override void ClearContainerForItemOverride(Control container)
+    {
+        if (_activeLineControl != null && ReferenceEquals(FindLineControl(container), _activeLineControl))
+            DeactivateLineControl(ref _activeLineControl);
+
+        base.ClearContainerForItemOverride(container);
     }
 
     private void AttachBackgroundMonitoring()
@@ -509,8 +522,7 @@ public class LyricView : ItemsControl
         if (IsActive && IsVisible)
         {
             SyncPositionAnchor();
-            SetRenderPosition(Position);
-            SyncActiveLine();
+            UpdateRenderPositionAndSyncActiveLine(Position);
             QueueLayoutUpdate();
             EnsureAnimationFrameRunning();
             EnsurePositionClockRunning();
@@ -573,6 +585,7 @@ public class LyricView : ItemsControl
 
         if (change.Property == LinesProperty)
         {
+            DeactivateLineControl(ref _activeLineControl);
             ItemsSource = Lines;
             // A hidden presenter may receive a data context without ever attaching.
             // Only a mounted view may subscribe to the player's long-lived collection.
@@ -592,8 +605,7 @@ public class LyricView : ItemsControl
                 return;
 
             SyncPositionAnchor();
-            SetRenderPosition(Position);
-            var activeLineChanged = SyncActiveLine();
+            var activeLineChanged = UpdateRenderPositionAndSyncActiveLine(Position);
             if (_isUserScrolling)
             {
                 EnsurePositionClockRunning();
@@ -612,8 +624,7 @@ public class LyricView : ItemsControl
             if (IsActive)
             {
                 SyncPositionAnchor();
-                SetRenderPosition(Position);
-                SyncActiveLine();
+                UpdateRenderPositionAndSyncActiveLine(Position);
                 QueueLayoutUpdate();
                 EnsureAnimationFrameRunning();
                 EnsurePositionClockRunning();
@@ -779,7 +790,7 @@ public class LyricView : ItemsControl
 
     private FuncDataTemplate<LyricLine> CreateDefaultItemTemplate()
     {
-        return new FuncDataTemplate<LyricLine>((_, _) =>
+        return new FuncDataTemplate<LyricLine>((item, _) =>
         {
             var control = new LyricLineControl();
 
@@ -787,13 +798,15 @@ public class LyricView : ItemsControl
                 LyricLineControl.LineProperty,
                 CompiledBinding.Create<LyricLine, LyricLine>(x => x));
 
-            control.Bind(
-                LyricLineControl.ActiveLineProperty,
-                CompiledBinding.Create<LyricView, LyricLine?>(x => x.ActiveLine, this));
-
-            control.Bind(
-                LyricLineControl.PositionProperty,
-                CompiledBinding.Create<LyricView, TimeSpan>(x => x.RenderPosition, this));
+            // Push ActiveLine and RenderPosition only to the active line control(s)
+            // instead of binding every line in the song to 60-120Hz RenderPosition updates.
+            if (item != null && ReferenceEquals(item, _activeLine))
+            {
+                control.Position = _renderPosition;
+                control.ActiveLine = _activeLine;
+                if (_activeLineControl == null)
+                    _activeLineControl = control;
+            }
 
             control.Bind(
                 LyricLineControl.ShowTranslationProperty,
@@ -907,6 +920,7 @@ public class LyricView : ItemsControl
     {
         RefreshLinesSnapshot();
         SyncActiveLine();
+        SyncActiveLineControl();
         ResetFirstLayoutState();
         if (IsActive)
             QueueLayoutUpdate();
@@ -944,6 +958,8 @@ public class LyricView : ItemsControl
 
         if (!ShouldRunAnimationFrames())
             return;
+
+        SyncActiveLineControl();
 
         var activeIndex = _isUserScrolling
             ? _lockedActiveIndex ?? ActiveIndex
@@ -1142,6 +1158,8 @@ public class LyricView : ItemsControl
             var changed = _activeLine != null || _activeIndex != -1;
             SetAndRaise(ActiveLineProperty, ref _activeLine, null);
             SetAndRaise(ActiveIndexProperty, ref _activeIndex, -1);
+            if (changed || _activeLineControl != null)
+                DeactivateLineControl(ref _activeLineControl);
             return changed;
         }
 
@@ -1173,7 +1191,92 @@ public class LyricView : ItemsControl
         var changedActiveLine = !ReferenceEquals(_activeLine, nextActiveLine) || _activeIndex != resultIndex;
         SetAndRaise(ActiveLineProperty, ref _activeLine, nextActiveLine);
         SetAndRaise(ActiveIndexProperty, ref _activeIndex, resultIndex);
+        if (changedActiveLine || _activeLineControl == null)
+            SyncActiveLineControl();
         return changedActiveLine;
+    }
+
+    private static LyricLineControl? FindLineControl(Control? container)
+    {
+        return container as LyricLineControl
+            ?? (container as ContentPresenter)?.Child as LyricLineControl;
+    }
+
+    internal virtual Control? GetContainerForIndex(int index) => ContainerFromIndex(index);
+
+    private LyricLineControl? ResolveLineControl(int index)
+    {
+        if (index < 0 || index >= ItemCount)
+            return null;
+
+        return FindLineControl(GetContainerForIndex(index));
+    }
+
+    private static void DeactivateLineControl(ref LyricLineControl? control)
+    {
+        if (control == null)
+            return;
+
+        control.ActiveLine = null;
+        control.Position = TimeSpan.Zero;
+        control = null;
+    }
+
+    private void SyncActiveLineControl()
+    {
+        var targetControl = _activeLine != null ? ResolveLineControl(_activeIndex) : null;
+
+        if (_activeLineControl != null && !ReferenceEquals(_activeLineControl, targetControl))
+            DeactivateLineControl(ref _activeLineControl);
+
+        if (_activeLine == null || targetControl == null)
+        {
+            if (_activeLine == null && _activeLineControl != null)
+                DeactivateLineControl(ref _activeLineControl);
+            return;
+        }
+
+        _activeLineControl = targetControl;
+        if (!ReferenceEquals(targetControl.ActiveLine, _activeLine))
+        {
+            targetControl.Position = _renderPosition;
+            targetControl.ActiveLine = _activeLine;
+        }
+        else
+        {
+            targetControl.Position = _renderPosition;
+        }
+    }
+
+    private void PushPositionToActiveLineControl(TimeSpan position)
+    {
+        if (_activeLine == null)
+            return;
+
+        var control = _activeLineControl;
+        if (control == null || !ReferenceEquals(control.Line, _activeLine))
+        {
+            SyncActiveLineControl();
+            return;
+        }
+
+        if (!ReferenceEquals(control.ActiveLine, _activeLine))
+        {
+            control.Position = position;
+            control.ActiveLine = _activeLine;
+            return;
+        }
+
+        control.Position = position;
+    }
+
+    private bool UpdateRenderPositionAndSyncActiveLine(TimeSpan value)
+    {
+        SetRenderPosition(value);
+        var activeLineChanged = SyncActiveLine();
+        if (!activeLineChanged)
+            PushPositionToActiveLineControl(_renderPosition);
+        return activeLineChanged;
     }
 
     private void RefreshLinesSnapshot()
@@ -1357,7 +1460,7 @@ public class LyricView : ItemsControl
         if (_positionFrameQueued || !ShouldRunPositionClock())
             return;
 
-        var topLevel = TopLevel.GetTopLevel(this);
+        var topLevel = _topLevel;
         if (topLevel == null)
             return;
 
@@ -1372,15 +1475,14 @@ public class LyricView : ItemsControl
             return;
 
         SyncPositionAnchor();
-        SetRenderPosition(Position);
-        var activeLineChanged = SyncActiveLine();
+        var activeLineChanged = UpdateRenderPositionAndSyncActiveLine(Position);
         if (activeLineChanged && IsActive && IsVisible && !_isUserScrolling)
             QueueLayoutUpdate();
     }
 
     internal bool ShouldRunPositionClock()
     {
-        var topLevel = TopLevel.GetTopLevel(this);
+        var topLevel = _topLevel;
         return EvaluatePositionClockActive(
             IsPositionClockRunning,
             IsActive,
@@ -1438,9 +1540,7 @@ public class LyricView : ItemsControl
 
         var elapsed = Stopwatch.GetElapsedTime(_positionAnchorTimestamp);
         var cappedElapsed = elapsed > MaxPositionClockDrift ? MaxPositionClockDrift : elapsed;
-        SetRenderPosition(_positionAnchor + cappedElapsed);
-
-        var activeLineChanged = SyncActiveLine();
+        var activeLineChanged = UpdateRenderPositionAndSyncActiveLine(_positionAnchor + cappedElapsed);
         if (activeLineChanged && !_isUserScrolling)
             QueueLayoutUpdate();
 
@@ -1466,7 +1566,7 @@ public class LyricView : ItemsControl
         if (_animationFrameQueued)
             return;
 
-        var topLevel = TopLevel.GetTopLevel(this);
+        var topLevel = _topLevel;
         if (topLevel == null)
             return;
 
@@ -1492,7 +1592,7 @@ public class LyricView : ItemsControl
                ItemCount > 0 &&
                Bounds.Height > 0d &&
                Bounds.Width > 0d &&
-               TopLevel.GetTopLevel(this) is { } topLevel &&
+               _topLevel is { } topLevel &&
                topLevel is not Window { WindowState: WindowState.Minimized };
     }
 

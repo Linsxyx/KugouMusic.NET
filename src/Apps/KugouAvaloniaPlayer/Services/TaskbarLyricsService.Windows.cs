@@ -4,7 +4,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Threading;
 using KugouAvaloniaPlayer.Models;
@@ -15,17 +14,50 @@ namespace KugouAvaloniaPlayer.Services;
 
 public sealed class TaskbarLyricsService : ITaskbarLyricsService
 {
-    private static readonly TimeSpan UpdateInterval = TimeSpan.FromMilliseconds(16);
+    private static readonly TimeSpan PositionThrottleInterval = TimeSpan.FromMilliseconds(50);
+    private const double ImmediateSeekThresholdMs = 250d;
+
     private readonly ILogger<TaskbarLyricsService> _logger;
     private readonly Lock _sync = new();
     private readonly PlayerViewModel _player;
     private Process? _process;
     private StreamWriter? _writer;
-    private Timer? _updateTimer;
-    private string? _latestMessage;
-    private int _messageVersion;
+    private Timer? _sendTimer;
+
+    // Cached lyric wire segment: "{lineStartMs}\t{lineDurationMs}\t{primaryHex}\t{secondaryHex}\t{wordsEncoded}"
+    private bool _hasCachedLyricPayload;
+    private LyricLineViewModel? _cachedLine;
+    private string _cachedPrimary = string.Empty;
+    private string _cachedSecondary = string.Empty;
+    private double _cachedLineStartTime;
+    private double _cachedLineDuration;
+    private int _cachedWordCount;
+    private string _cachedLyricPayload = "0\t0\t\t\t";
+
+    // Cached style wire segment: "{alignment}\t{fontFamilyHex}\t{fontSize}\t{unplayedArgb}\t{playedArgb}\t{offset}"
+    private bool _hasCachedStylePayload;
+    private LyricAlignmentOption _cachedAlignment;
+    private string? _cachedFontFamilyRaw;
+    private int _cachedFontSizeRaw;
+    private string? _cachedUnplayedColorRaw;
+    private string? _cachedPlayedColorRaw;
+    private int _cachedHorizontalOffsetRaw;
+    private string _cachedStylePayload = string.Empty;
+
+    private string _cachedSuffix = string.Empty;
+
+    // Latest snapshot protected by _sync (assembled on background send to avoid UI-thread string allocs on throttled ticks)
+    private double _latestPositionMs;
+    private bool _latestIsPlaying;
+    private double _latestPlaybackSpeed = 1d;
+    private string? _latestSuffix;
+    private double _lastCapturedPositionMs = double.NaN;
+    private long _lastSendTimestamp;
+    private int _stateVersion;
     private int _sentVersion = -1;
-    private int _sendActive;
+    private bool _timerScheduled;
+    private bool _urgentPending;
+    private bool _isSending;
     private bool _isEnabled;
     private bool _disposed;
 
@@ -62,14 +94,14 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
         }
 
         if (captureLatest)
-            CaptureLatestMessage();
+            CaptureLatestMessage(immediate: true, forceRebuildCache: true);
         DisposeSession(sessionToDispose);
     }
 
     public void Refresh()
     {
         if (IsEnabled)
-            CaptureLatestMessage();
+            CaptureLatestMessage(immediate: true, forceRebuildCache: true);
     }
 
     private DetachedSession? StartCoreLocked()
@@ -108,7 +140,11 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
             _writer.AutoFlush = true;
             _isEnabled = true;
             _sentVersion = -1;
-            _updateTimer = new Timer(SendLatestMessage, null, UpdateInterval, UpdateInterval);
+            _timerScheduled = false;
+            _urgentPending = false;
+            _lastSendTimestamp = 0;
+            _lastCapturedPositionMs = double.NaN;
+            _sendTimer = new Timer(SendLatestMessage, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             return null;
         }
         catch (Exception ex)
@@ -121,14 +157,16 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
     private DetachedSession? DetachSessionLocked()
     {
         _isEnabled = false;
+        _timerScheduled = false;
+        _urgentPending = false;
 
         var process = _process;
         var writer = _writer;
-        var timer = _updateTimer;
+        var timer = _sendTimer;
 
         _process = null;
         _writer = null;
-        _updateTimer = null;
+        _sendTimer = null;
 
         return process == null && writer == null && timer == null
             ? null
@@ -182,110 +220,340 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
         if (!IsEnabled)
             return;
 
-        if (e.PropertyName is nameof(PlayerViewModel.CurrentPositionSeconds)
-            or nameof(PlayerViewModel.CurrentLyricLine)
+        if (e.PropertyName is nameof(PlayerViewModel.CurrentLyricLine)
             or nameof(PlayerViewModel.IsPlayingAudio)
             or nameof(PlayerViewModel.PlaybackSpeed))
         {
-            CaptureLatestMessage();
+            CaptureLatestMessage(immediate: true, forceRebuildCache: false);
+            return;
+        }
+
+        if (e.PropertyName == nameof(PlayerViewModel.CurrentPositionSeconds))
+        {
+            CaptureLatestMessage(immediate: false, forceRebuildCache: false);
         }
     }
 
-    private void CaptureLatestMessage()
+    private void CaptureLatestMessage(bool immediate, bool forceRebuildCache)
     {
         var line = _player.CurrentLyricLine;
-        var primary = line?.Content ?? string.Empty;
         var settings = SettingsManager.Settings;
+        var positionMs = _player.CurrentPositionSeconds * 1000d;
+        var isPlaying = _player.IsPlayingAudio;
+        var playbackSpeed = _player.PlaybackSpeed;
+
+        var primary = line?.Content ?? string.Empty;
         var secondary = settings.TaskbarLyricsShowTranslation
             ? line?.Translation ?? string.Empty
             : string.Empty;
-        var alignment = settings.TaskbarLyricsAlignment == LyricAlignmentOption.Right ? "1" : "0";
-        var fontFamily = string.IsNullOrWhiteSpace(settings.TaskbarLyricsFontFamily)
-            ? "Microsoft YaHei UI"
-            : settings.TaskbarLyricsFontFamily.Trim();
-        var fontSize = Math.Clamp(settings.TaskbarLyricsFontSize, 12, 24);
-        var words = line?.Words
-            .Select(word => string.Join(',',
-                FormatNumber(word.StartTime),
-                FormatNumber(word.Duration),
-                EncodeText(word.Text)))
-            .ToArray() ?? [];
+        var lineStart = line?.StartTime ?? 0d;
+        var lineDuration = line?.Duration ?? 0d;
+        var wordCount = line?.Words.Count ?? 0;
 
-        var message = string.Join('\t',
-            "U",
-            FormatNumber(_player.CurrentPositionSeconds * 1000),
-            _player.IsPlayingAudio ? "1" : "0",
-            FormatNumber(_player.PlaybackSpeed),
-            FormatNumber(line?.StartTime ?? 0),
-            FormatNumber(line?.Duration ?? 0),
-            EncodeText(primary),
-            EncodeText(secondary),
-            string.Join(';', words),
-            alignment,
-            EncodeText(fontFamily),
-            fontSize.ToString(CultureInfo.InvariantCulture),
-            FormatArgb(settings.TaskbarLyricsUnplayedColor, 0xFF2E2E2E),
-            FormatArgb(settings.TaskbarLyricsPlayedColor, 0xFF268EEB),
-            Math.Clamp(settings.TaskbarLyricsHorizontalOffset, -200, 200).ToString(CultureInfo.InvariantCulture));
+        var lyricChanged = forceRebuildCache ||
+            !_hasCachedLyricPayload ||
+            !ReferenceEquals(line, _cachedLine) ||
+            !string.Equals(primary, _cachedPrimary, StringComparison.Ordinal) ||
+            !string.Equals(secondary, _cachedSecondary, StringComparison.Ordinal) ||
+            !lineStart.Equals(_cachedLineStartTime) ||
+            !lineDuration.Equals(_cachedLineDuration) ||
+            wordCount != _cachedWordCount;
+
+        if (lyricChanged)
+        {
+            _cachedLyricPayload = BuildLyricPayload(lineStart, lineDuration, primary, secondary, line);
+            _cachedLine = line;
+            _cachedPrimary = primary;
+            _cachedSecondary = secondary;
+            _cachedLineStartTime = lineStart;
+            _cachedLineDuration = lineDuration;
+            _cachedWordCount = wordCount;
+            _hasCachedLyricPayload = true;
+        }
+
+        var alignmentSetting = settings.TaskbarLyricsAlignment;
+        var fontFamilyRaw = settings.TaskbarLyricsFontFamily;
+        var fontSizeRaw = settings.TaskbarLyricsFontSize;
+        var unplayedColorRaw = settings.TaskbarLyricsUnplayedColor;
+        var playedColorRaw = settings.TaskbarLyricsPlayedColor;
+        var horizontalOffsetRaw = settings.TaskbarLyricsHorizontalOffset;
+
+        var styleChanged = forceRebuildCache ||
+            !_hasCachedStylePayload ||
+            alignmentSetting != _cachedAlignment ||
+            !string.Equals(fontFamilyRaw, _cachedFontFamilyRaw, StringComparison.Ordinal) ||
+            fontSizeRaw != _cachedFontSizeRaw ||
+            !string.Equals(unplayedColorRaw, _cachedUnplayedColorRaw, StringComparison.Ordinal) ||
+            !string.Equals(playedColorRaw, _cachedPlayedColorRaw, StringComparison.Ordinal) ||
+            horizontalOffsetRaw != _cachedHorizontalOffsetRaw;
+
+        if (styleChanged)
+        {
+            _cachedStylePayload = BuildStylePayload(
+                alignmentSetting,
+                fontFamilyRaw,
+                fontSizeRaw,
+                unplayedColorRaw,
+                playedColorRaw,
+                horizontalOffsetRaw);
+            _cachedAlignment = alignmentSetting;
+            _cachedFontFamilyRaw = fontFamilyRaw;
+            _cachedFontSizeRaw = fontSizeRaw;
+            _cachedUnplayedColorRaw = unplayedColorRaw;
+            _cachedPlayedColorRaw = playedColorRaw;
+            _cachedHorizontalOffsetRaw = horizontalOffsetRaw;
+            _hasCachedStylePayload = true;
+        }
+
+        if (lyricChanged || styleChanged || _cachedSuffix.Length == 0)
+            _cachedSuffix = string.Concat(_cachedLyricPayload, "\t", _cachedStylePayload);
+
+        var isSeekJump = !double.IsNaN(_lastCapturedPositionMs) &&
+            (positionMs < _lastCapturedPositionMs ||
+             Math.Abs(positionMs - _lastCapturedPositionMs) >= ImmediateSeekThresholdMs);
+        _lastCapturedPositionMs = positionMs;
+
+        var pushImmediately = immediate || lyricChanged || styleChanged || isSeekJump || !isPlaying;
 
         lock (_sync)
         {
-            _latestMessage = message;
-            _messageVersion++;
+            if (!_isEnabled || _sendTimer == null)
+                return;
+
+            _latestPositionMs = positionMs;
+            _latestIsPlaying = isPlaying;
+            _latestPlaybackSpeed = playbackSpeed;
+            _latestSuffix = _cachedSuffix;
+            _stateVersion++;
+
+            if (pushImmediately)
+                _urgentPending = true;
+
+            // Active sender always re-checks _stateVersion/_urgentPending under _sync before exiting.
+            if (_isSending)
+                return;
+
+            if (pushImmediately)
+            {
+                _timerScheduled = true;
+                ScheduleTimerLocked(TimeSpan.Zero);
+                return;
+            }
+
+            var elapsed = _lastSendTimestamp == 0
+                ? PositionThrottleInterval
+                : Stopwatch.GetElapsedTime(_lastSendTimestamp);
+            if (elapsed >= PositionThrottleInterval)
+            {
+                _timerScheduled = true;
+                ScheduleTimerLocked(TimeSpan.Zero);
+            }
+            else if (!_timerScheduled)
+            {
+                _timerScheduled = true;
+                var remaining = PositionThrottleInterval - elapsed;
+                ScheduleTimerLocked(remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1));
+            }
+        }
+    }
+
+    private void ScheduleTimerLocked(TimeSpan dueTime)
+    {
+        try
+        {
+            _sendTimer?.Change(dueTime, Timeout.InfiniteTimeSpan);
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
     private void SendLatestMessage(object? state)
     {
-        if (Interlocked.CompareExchange(ref _sendActive, 1, 0) != 0)
-            return;
+        lock (_sync)
+        {
+            if (_isSending)
+                return;
+            _isSending = true;
+        }
 
         try
         {
-            StreamWriter? writer;
-            string? message;
-            int version;
-
-            lock (_sync)
+            while (true)
             {
-                if (!_isEnabled || _writer == null || _sentVersion == _messageVersion || _latestMessage == null)
-                    return;
-
-                writer = _writer;
-                message = _latestMessage;
-                version = _messageVersion;
-            }
-
-            try
-            {
-                writer.WriteLine(message);
+                StreamWriter? writer;
+                int version;
+                double positionMs;
+                bool isPlaying;
+                double playbackSpeed;
+                string? suffix;
 
                 lock (_sync)
                 {
-                    if (ReferenceEquals(writer, _writer))
+                    _timerScheduled = false;
+                    if (!_isEnabled || _writer == null || _sentVersion == _stateVersion || _latestSuffix == null)
+                    {
+                        _urgentPending = false;
+                        _isSending = false;
+                        return;
+                    }
+
+                    writer = _writer;
+                    version = _stateVersion;
+                    positionMs = _latestPositionMs;
+                    isPlaying = _latestIsPlaying;
+                    playbackSpeed = _latestPlaybackSpeed;
+                    suffix = _latestSuffix;
+                    _urgentPending = false;
+                }
+
+                var message = string.Concat(
+                    "U\t",
+                    FormatNumber(positionMs),
+                    "\t",
+                    isPlaying ? "1" : "0",
+                    "\t",
+                    FormatNumber(playbackSpeed),
+                    "\t",
+                    suffix);
+
+                try
+                {
+                    writer.WriteLine(message);
+                    var sentTimestamp = Stopwatch.GetTimestamp();
+
+                    lock (_sync)
+                    {
+                        if (!ReferenceEquals(writer, _writer))
+                        {
+                            _isSending = false;
+                            return;
+                        }
+
                         _sentVersion = version;
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "向原生任务栏歌词发送数据失败。");
-                DetachedSession? failedSession = null;
-                lock (_sync)
-                {
-                    if (ReferenceEquals(writer, _writer))
-                        failedSession = DetachSessionLocked();
-                }
+                        _lastSendTimestamp = sentTimestamp;
 
-                DisposeSession(failedSession);
+                        if (_sentVersion == _stateVersion)
+                        {
+                            _isSending = false;
+                            return;
+                        }
+
+                        if (_urgentPending)
+                            continue;
+
+                        if (_sendTimer != null)
+                        {
+                            _timerScheduled = true;
+                            ScheduleTimerLocked(PositionThrottleInterval);
+                        }
+                        _isSending = false;
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "向原生任务栏歌词发送数据失败。");
+                    DetachedSession? failedSession = null;
+                    lock (_sync)
+                    {
+                        if (ReferenceEquals(writer, _writer))
+                            failedSession = DetachSessionLocked();
+                        _isSending = false;
+                    }
+
+                    DisposeSession(failedSession);
+                    return;
+                }
             }
         }
         finally
         {
-            Volatile.Write(ref _sendActive, 0);
+            lock (_sync)
+                _isSending = false;
         }
     }
 
-    private static string EncodeText(string value) => Convert.ToHexString(Encoding.UTF8.GetBytes(value));
+    private static string BuildLyricPayload(
+        double lineStart,
+        double lineDuration,
+        string primary,
+        string secondary,
+        LyricLineViewModel? line)
+    {
+        var sb = new StringBuilder(128);
+        sb.Append(FormatNumber(lineStart));
+        sb.Append('\t');
+        sb.Append(FormatNumber(lineDuration));
+        sb.Append('\t');
+        sb.Append(EncodeText(primary));
+        sb.Append('\t');
+        sb.Append(EncodeText(secondary));
+        sb.Append('\t');
+
+        if (line != null && line.Words.Count > 0)
+        {
+            var words = line.Words;
+            for (var i = 0; i < words.Count; i++)
+            {
+                if (i > 0)
+                    sb.Append(';');
+                var word = words[i];
+                sb.Append(FormatNumber(word.StartTime));
+                sb.Append(',');
+                sb.Append(FormatNumber(word.Duration));
+                sb.Append(',');
+                sb.Append(EncodeText(word.Text));
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string BuildStylePayload(
+        LyricAlignmentOption alignmentOption,
+        string? rawFontFamily,
+        int rawFontSize,
+        string? rawUnplayedColor,
+        string? rawPlayedColor,
+        int rawHorizontalOffset)
+    {
+        var alignment = alignmentOption == LyricAlignmentOption.Right ? "1" : "0";
+        var fontFamily = string.IsNullOrWhiteSpace(rawFontFamily)
+            ? "Microsoft YaHei UI"
+            : rawFontFamily.Trim();
+        var fontSize = Math.Clamp(rawFontSize, 12, 24);
+        var offset = Math.Clamp(rawHorizontalOffset, -200, 200);
+
+        return string.Concat(
+            alignment,
+            "\t",
+            EncodeText(fontFamily),
+            "\t",
+            fontSize.ToString(CultureInfo.InvariantCulture),
+            "\t",
+            FormatArgb(rawUnplayedColor, 0xFF2E2E2E),
+            "\t",
+            FormatArgb(rawPlayedColor, 0xFF268EEB),
+            "\t",
+            offset.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static string EncodeText(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return string.Empty;
+
+        var maxByteCount = Encoding.UTF8.GetMaxByteCount(value.Length);
+        if (maxByteCount <= 256)
+        {
+            Span<byte> buffer = stackalloc byte[256];
+            var written = Encoding.UTF8.GetBytes(value, buffer);
+            return Convert.ToHexString(buffer[..written]);
+        }
+
+        return Convert.ToHexString(Encoding.UTF8.GetBytes(value));
+    }
 
     private static string FormatNumber(double value) =>
         value.ToString("0.###", CultureInfo.InvariantCulture);

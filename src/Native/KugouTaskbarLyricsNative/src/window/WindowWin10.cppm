@@ -7,32 +7,45 @@ module;
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <functional>
+#include <string>
+#include <vector>
+#include <wrl/client.h>
+#ifdef _DEBUG
 #include <fstream>
 #include <mutex>
-#include <string>
-#include <wrl/client.h>
+#endif
 
 export module window.WindowWin10;
 
 import plugin.Config;
-import window.Lyrics;
 
 #pragma comment(lib, "oleacc.lib")
 #pragma comment(lib, "d2d1.lib")
 #pragma comment(lib, "dwrite.lib")
 
-// 日志功能
+#ifdef _DEBUG
 static std::mutex g_logMutex;
-static const wchar_t* LOG_FILE = L"./dll.log";
 
-static void logWin10(const std::string& msg) {
+static auto getWin10LogStream() -> std::ofstream & {
+    static std::ofstream ofs(L"./dll.log", std::ios::app);
+    return ofs;
+}
+
+static void logWin10(const std::string &msg) {
     std::lock_guard<std::mutex> lock(g_logMutex);
-    std::ofstream ofs(LOG_FILE, std::ios::app);
+    auto &ofs = getWin10LogStream();
     if (ofs.is_open()) {
-        ofs << "[WindowWin10] " << msg << std::endl;
+        ofs << "[WindowWin10] " << msg << '\n';
+        ofs.flush();
     }
 }
+
+#define LOG_WIN10(msg) logWin10(msg)
+#else
+#define LOG_WIN10(msg) ((void)0)
+#endif
 
 // 函数指针类型定义
 typedef HRESULT(WINAPI* pfnAccessibleObjectFromWindow)(HWND hwnd, DWORD dwId, REFIID riid, void** ppvObject);
@@ -95,13 +108,13 @@ private:
             case WM_CREATE: {
                 this->hwnd.store(hwnd, std::memory_order_release);
                 this->renderer.onCreate(hwnd);
-                logWin10("WM_CREATE - window created");
+                LOG_WIN10("WM_CREATE - window created");
                 break;
             }
             case WM_SIZE: {
                 const auto width = LOWORD(lParam);
                 const auto height = HIWORD(lParam);
-                logWin10("WM_SIZE - width: " + std::to_string(width) + 
+                LOG_WIN10("WM_SIZE - width: " + std::to_string(width) + 
                          ", height: " + std::to_string(height));
                 this->renderer.onSize(width, height);
                 break;
@@ -124,9 +137,10 @@ private:
                     updateTaskListPosition();
                     updateWindowPosition();
                 } else if (wParam == 2) {
-                    // 歌词滚动tick
-                    this->renderer.tick();
-                    InvalidateRect(hwnd, nullptr, FALSE);
+                    // 歌词滚动tick：仅在实际滚动偏移变化时重绘
+                    if (this->renderer.tick()) {
+                        InvalidateRect(hwnd, nullptr, FALSE);
+                    }
                 } else if (wParam == DELAYED_REFRESH_TIMER_ID) {
                     KillTimer(hwnd, DELAYED_REFRESH_TIMER_ID);
                     this->delayedRefreshScheduled = false;
@@ -157,17 +171,17 @@ private:
     // 查找 IAccessible 对象（参考 TrayS 的 Find 函数）
     auto findAccessibleChild(IAccessible* pAcc, int role, IAccessible** ppChild) -> bool {
         if (!pAcc) {
-            logWin10("findAccessibleChild - pAcc is null");
+            LOG_WIN10("findAccessibleChild - pAcc is null");
             return false;
         }
         
         long childCount = 0;
         if (pAcc->get_accChildCount(&childCount) != S_OK || childCount == 0) {
-            logWin10("findAccessibleChild - get_accChildCount failed or childCount=0");
+            LOG_WIN10("findAccessibleChild - get_accChildCount failed or childCount=0");
             return false;
         }
         
-        logWin10("findAccessibleChild - looking for role=" + std::to_string(role) + " in " + std::to_string(childCount) + " children");
+        LOG_WIN10("findAccessibleChild - looking for role=" + std::to_string(role) + " in " + std::to_string(childCount) + " children");
 
         IEnumVARIANT* pEnum = nullptr;
         pAcc->QueryInterface(IID_IEnumVARIANT, (void**)&pEnum);
@@ -215,9 +229,9 @@ private:
                     VARIANT varRole;
                     VariantInit(&varRole);
                     pChild->get_accRole(varChildSelf, &varRole);
-                    logWin10("  findAccessibleChild - child[" + std::to_string(indexCount) + "] role=" + std::to_string(varRole.lVal));
+                    LOG_WIN10("  findAccessibleChild - child[" + std::to_string(indexCount) + "] role=" + std::to_string(varRole.lVal));
                     if (varRole.lVal == role) {
-                        logWin10("  findAccessibleChild - FOUND role " + std::to_string(role));
+                        LOG_WIN10("  findAccessibleChild - FOUND role " + std::to_string(role));
                         *ppChild = pChild;
                         found = true;
                         VariantClear(&varRole);
@@ -228,7 +242,7 @@ private:
                     }
                     VariantClear(&varRole);
                 } else {
-                    logWin10("  findAccessibleChild - child[" + std::to_string(indexCount) + "] is invisible, state=" + std::to_string(varState.lVal));
+                    LOG_WIN10("  findAccessibleChild - child[" + std::to_string(indexCount) + "] is invisible, state=" + std::to_string(varState.lVal));
                 }
                 VariantClear(&varState);
                 VariantClear(&varChildSelf);
@@ -241,35 +255,35 @@ private:
         }
         
         if (pEnum) pEnum->Release();
-        logWin10("findAccessibleChild - result: " + std::to_string(found));
+        LOG_WIN10("findAccessibleChild - result: " + std::to_string(found));
         return found;
     }
 
     // 计算任务图标总宽度（参考 TrayS 的 SetTaskBarPos 函数）
     auto calculateTaskIconsWidth() -> int {
         if (!taskListHwnd || !hOleacc) {
-            logWin10("calculateTaskIconsWidth - taskListHwnd or hOleacc is null");
+            LOG_WIN10("calculateTaskIconsWidth - taskListHwnd or hOleacc is null");
             return 0;
         }
 
         IAccessible* pAcc = nullptr;
         HRESULT hr = AccessibleObjectFromWindowFunc(taskListHwnd, OBJID_WINDOW, IID_IAccessible, (void**)&pAcc);
         if (FAILED(hr) || !pAcc) {
-            logWin10("calculateTaskIconsWidth - AccessibleObjectFromWindow failed, hr=" + std::to_string(hr));
+            LOG_WIN10("calculateTaskIconsWidth - AccessibleObjectFromWindow failed, hr=" + std::to_string(hr));
             return 0;
         }
 
         // 按照 TrayS 的方式：先查找角色为 22 (ROLE_SYSTEM_CLIENT) 的子对象
         IAccessible* paccChild = nullptr;
         if (!findAccessibleChild(pAcc, 22, &paccChild)) {
-            logWin10("calculateTaskIconsWidth - findAccessibleChild(role=22) failed, releasing pAcc");
+            LOG_WIN10("calculateTaskIconsWidth - findAccessibleChild(role=22) failed, releasing pAcc");
             pAcc->Release();
             return 0;
         }
         pAcc->Release();
         
         if (!paccChild) {
-            logWin10("calculateTaskIconsWidth - paccChild is null after findAccessibleChild");
+            LOG_WIN10("calculateTaskIconsWidth - paccChild is null after findAccessibleChild");
             return 0;
         }
 
@@ -280,10 +294,10 @@ private:
         // 获取 paccChild 的子元素数量
         long childCount = 0;
         if (paccChild->get_accChildCount(&childCount) == S_OK && childCount != 0) {
-            logWin10("calculateTaskIconsWidth - processing " + std::to_string(childCount) + " children");
+            LOG_WIN10("calculateTaskIconsWidth - processing " + std::to_string(childCount) + " children");
             VARIANT* pArray = (VARIANT*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(VARIANT) * childCount);
             if (pArray && AccessibleChildrenFunc(paccChild, 0L, childCount, pArray, &returnCount) == S_OK) {
-                logWin10("calculateTaskIconsWidth - got " + std::to_string(returnCount) + " accessible children");
+                LOG_WIN10("calculateTaskIconsWidth - got " + std::to_string(returnCount) + " accessible children");
                 for (int i = 0; i < returnCount; i++) {
                     VARIANT vtChild = pArray[i];
                     
@@ -296,19 +310,19 @@ private:
                             VariantInit(&varRole);
                             if (paccChild->get_accRole(vtChild, &varRole) == S_OK) {
                                 int roleValue = varRole.lVal;
-                                logWin10("  Child[" + std::to_string(i) + "] role=" + std::to_string(roleValue) + 
+                                LOG_WIN10("  Child[" + std::to_string(i) + "] role=" + std::to_string(roleValue) + 
                                         ", state=" + std::to_string(varState.lVal));
                                 
                                 // 角色 0x2b (ROLE_SYSTEM_PUSHBUTTON=43) 或 0x39 (57)
                                 if (roleValue == 0x2b || roleValue == 0x39) {
                                     LONG left, top, width, height;
                                     if (paccChild->accLocation(&left, &top, &width, &height, vtChild) == S_OK) {
-                                        logWin10("  Child[" + std::to_string(i) + "] location: left=" + std::to_string(left) + 
+                                        LOG_WIN10("  Child[" + std::to_string(i) + "] location: left=" + std::to_string(left) + 
                                                 ", width=" + std::to_string(width));
                                         if (lastLeft != left) {
                                             totalWidth += width;
                                             lastLeft = left;
-                                            logWin10("  -> Added to totalWidth=" + std::to_string(totalWidth));
+                                            LOG_WIN10("  -> Added to totalWidth=" + std::to_string(totalWidth));
                                         }
                                     }
                                 }
@@ -320,10 +334,10 @@ private:
                 }
                 HeapFree(GetProcessHeap(), 0, pArray);
             } else {
-                logWin10("calculateTaskIconsWidth - AccessibleChildren failed or pArray is null");
+                LOG_WIN10("calculateTaskIconsWidth - AccessibleChildren failed or pArray is null");
             }
         } else {
-            logWin10("calculateTaskIconsWidth - get_accChildCount failed or childCount=0");
+            LOG_WIN10("calculateTaskIconsWidth - get_accChildCount failed or childCount=0");
         }
 
         // 如果 paccChild 是新创建的（不是 pAcc 本身），需要释放
@@ -331,21 +345,21 @@ private:
             paccChild->Release();
         }
         
-        logWin10("calculateTaskIconsWidth - totalWidth: " + std::to_string(totalWidth));
+        LOG_WIN10("calculateTaskIconsWidth - totalWidth: " + std::to_string(totalWidth));
         return totalWidth;
     }
 
     // 更新任务列表位置（参考 TrayS 的 SetTaskBarPos）
     auto updateTaskListPosition() -> void {
         if (!taskListHwnd) {
-            logWin10("updateTaskListPosition - taskListHwnd is null");
+            LOG_WIN10("updateTaskListPosition - taskListHwnd is null");
             return;
         }
 
         // 计算任务图标总宽度
         int iconsWidth = calculateTaskIconsWidth();
         if (iconsWidth == 0) {
-            logWin10("updateTaskListPosition - iconsWidth is 0, using default width");
+            LOG_WIN10("updateTaskListPosition - iconsWidth is 0, using default width");
             // 使用默认宽度，不跳过
         }
 
@@ -354,7 +368,7 @@ private:
         // 按照 TrayS：任务列表不需要移动，保持原位
         // 歌词窗口会显示在托盘左侧
         
-        logWin10("updateTaskListPosition - iconsWidth: " + std::to_string(iconsWidth));
+        LOG_WIN10("updateTaskListPosition - iconsWidth: " + std::to_string(iconsWidth));
     }
 
     // GDI 渲染器（参考 TrayS 实现 + 歌词滚动）
@@ -381,15 +395,27 @@ private:
         DWRITE_FONT_WEIGHT lastSecondaryWeight = DWRITE_FONT_WEIGHT_NORMAL;
         std::wstring lastFontFamily;
         bool lastHasSecondary = false;
+
+        struct CachedWordSpan {
+            double startMs = 0.0;
+            double durationMs = 1.0;
+            int startWidth = 0;
+            int endWidth = 0;
+        };
+
+        std::vector<CachedWordSpan> cachedWordSpans{};
+        std::uint64_t lastWordsRevision = 0;
+        size_t lastWordsCount = 0;
+        bool hasCachedWordSpans = false;
         
     public:
         auto onCreate(HWND hwnd) -> void {
-            logWin10("SimpleRenderer::onCreate");
+            LOG_WIN10("SimpleRenderer::onCreate");
             this->hwnd = hwnd;
             const auto state = snapshotConfig();
             createFonts(state, !state.lyric_secondary.empty() && state.lyric_secondary != L" ");
             
-            logWin10("SimpleRenderer::onCreate - GDI renderer created");
+            LOG_WIN10("SimpleRenderer::onCreate - GDI renderer created");
         }
         
         // 创建字体
@@ -438,7 +464,7 @@ private:
             lastFontFamily = state.font_family;
             lastHasSecondary = hasSecondary;
 
-            logWin10("createFonts - primary size: " + std::to_string(primaryFontSize) +
+            LOG_WIN10("createFonts - primary size: " + std::to_string(primaryFontSize) +
                      ", secondary size: " + std::to_string(state.size_secondary));
         }
         
@@ -472,37 +498,38 @@ private:
                 scrollOffset = 0.0;
                 pauseTicks = 0;  // 重置停顿计数器
                 isScrolling = false;  // 停止滚动，等待停顿结束
-                logWin10("updateScrollParameters - needScroll=true, textWidth=" + std::to_string(textWidth) + 
+                LOG_WIN10("updateScrollParameters - needScroll=true, textWidth=" + std::to_string(textWidth) + 
                          ", windowWidth=" + std::to_string(windowWidth));
             } else {
                 scrollOffset = 0.0;
                 pauseTicks = 0;
                 isScrolling = false;
-                logWin10("updateScrollParameters - needScroll=false");
+                LOG_WIN10("updateScrollParameters - needScroll=false");
             }
         }
         
-        auto tick() -> void {
-            if (!needScroll) return;
+        auto tick() -> bool {
+            if (!needScroll) return false;
             
             // 如果还在停顿期
             if (!isScrolling) {
                 pauseTicks++;
                 if (pauseTicks >= PAUSE_DURATION) {
                     isScrolling = true;  // 停顿结束，开始滚动
-                    logWin10("tick - pause ended, start scrolling");
+                    LOG_WIN10("tick - pause ended, start scrolling");
                 }
-                return;
+                return false;
             }
-            
-            // 滚动：从左往右平移
-            scrollOffset += scrollSpeed;
             
             // 当文字滚动到末尾时停止（不循环）
-            double maxOffset = textWidth - windowWidth;
-            if (scrollOffset > maxOffset) {
-                scrollOffset = maxOffset;  // 停在末尾
+            const double maxOffset = static_cast<double>(textWidth - windowWidth);
+            if (scrollOffset >= maxOffset) {
+                return false;
             }
+
+            // 滚动：从左往右平移
+            scrollOffset = std::min(maxOffset, scrollOffset + scrollSpeed);
+            return true;
         }
 
         static auto toColor(unsigned int argb) -> COLORREF {
@@ -524,7 +551,43 @@ private:
                     : 0;
         }
 
-        static auto calculatePlayedWidth(HDC hdc, const Config &state) -> int {
+        auto ensureWordSpans(HDC hdc, const Config &state, bool forceRebuild) -> void {
+            if (!forceRebuild &&
+                hasCachedWordSpans &&
+                lastWordsRevision == state.words_revision &&
+                lastWordsCount == state.words.size()) {
+                return;
+            }
+
+            cachedWordSpans.clear();
+            lastWordsRevision = state.words_revision;
+            lastWordsCount = state.words.size();
+            hasCachedWordSpans = true;
+
+            if (state.words.empty()) return;
+
+            cachedWordSpans.reserve(state.words.size());
+            std::wstring completed;
+            completed.reserve(state.lyric_primary.size());
+            int prevEndWidth = 0;
+            for (const auto &word : state.words) {
+                CachedWordSpan span{};
+                span.startMs = word.start_ms;
+                span.durationMs = std::max(1.0, word.duration_ms);
+                span.startWidth = prevEndWidth;
+                if (!word.text.empty()) {
+                    completed += word.text;
+                    const auto measuredEnd = measureSelectedText(hdc, completed);
+                    span.endWidth = std::max(prevEndWidth, measuredEnd);
+                    prevEndWidth = span.endWidth;
+                } else {
+                    span.endWidth = prevEndWidth;
+                }
+                cachedWordSpans.push_back(span);
+            }
+        }
+
+        auto calculatePlayedWidth(HDC hdc, const Config &state, bool fontChanged) -> int {
             if (state.lyric_primary.empty()) return 0;
 
             if (state.words.empty()) {
@@ -533,28 +596,26 @@ private:
                     (state.playback_position_ms - state.line_start_ms) / duration,
                     0.0,
                     1.0);
-                return static_cast<int>(std::round(
-                    measureSelectedText(hdc, state.lyric_primary) * progress));
+                return static_cast<int>(std::round(textWidth * progress));
             }
 
-            std::wstring completed;
+            ensureWordSpans(hdc, state, fontChanged);
+
             auto playedWidth = 0;
-            for (const auto &word : state.words) {
-                if (state.playback_position_ms >= word.start_ms + word.duration_ms) {
-                    completed += word.text;
-                    playedWidth = measureSelectedText(hdc, completed);
+            for (const auto &span : cachedWordSpans) {
+                if (state.playback_position_ms >= span.startMs + span.durationMs) {
+                    playedWidth = span.endWidth;
                     continue;
                 }
 
-                if (state.playback_position_ms > word.start_ms) {
+                if (state.playback_position_ms > span.startMs) {
                     const auto progress = std::clamp(
-                        (state.playback_position_ms - word.start_ms) /
-                            std::max(1.0, word.duration_ms),
+                        (state.playback_position_ms - span.startMs) / span.durationMs,
                         0.0,
                         1.0);
-                    playedWidth = measureSelectedText(hdc, completed) +
+                    playedWidth = span.startWidth +
                         static_cast<int>(std::round(
-                            measureSelectedText(hdc, word.text) * progress));
+                            (span.endWidth - span.startWidth) * progress));
                 }
                 break;
             }
@@ -572,7 +633,7 @@ private:
                 hasSecondary != lastHasSecondary;
         }
 
-        auto drawPrimary(HDC hdc, const Config &state, const RECT &bounds) -> void {
+        auto drawPrimary(HDC hdc, const Config &state, const RECT &bounds, bool fontChanged) -> void {
             if (state.lyric_primary.empty() || state.lyric_primary == L" ") return;
 
             auto drawRect = bounds;
@@ -599,7 +660,7 @@ private:
             DrawTextW(hdc, state.lyric_primary.c_str(), -1, &unplayedRect, format);
 
             const auto playedWidth = std::clamp(
-                calculatePlayedWidth(hdc, state),
+                calculatePlayedWidth(hdc, state, fontChanged),
                 0,
                 std::max(0, textWidth));
             const auto clipLeft = std::max<LONG>(bounds.left, textStartX);
@@ -625,7 +686,7 @@ private:
             
             if (width <= 0 || height <= 0) return;
 
-            logWin10("onPaint - size: " + std::to_string(width) + "x" + std::to_string(height));
+            LOG_WIN10("onPaint - size: " + std::to_string(width) + "x" + std::to_string(height));
 
             const auto state = snapshotConfig();
             const auto hasSecondary = !state.lyric_secondary.empty() && state.lyric_secondary != L" ";
@@ -657,7 +718,7 @@ private:
                 const auto totalHeight = primaryLineHeight + state.line_spacing + secondaryLineHeight;
                 const auto primaryTop = std::max(0, (height - totalHeight) / 2);
                 const RECT primaryBounds{0, primaryTop, width, primaryTop + primaryLineHeight};
-                drawPrimary(hdcMem, state, primaryBounds);
+                drawPrimary(hdcMem, state, primaryBounds, fontChanged);
 
                 const auto secondaryTop = primaryTop + primaryLineHeight + state.line_spacing;
                 RECT secondaryBounds{0, secondaryTop, width, secondaryTop + secondaryLineHeight};
@@ -681,7 +742,7 @@ private:
                 SelectObject(hdcMem, previousFont);
             } else {
                 const RECT primaryBounds{0, 0, width, height};
-                drawPrimary(hdcMem, state, primaryBounds);
+                drawPrimary(hdcMem, state, primaryBounds, fontChanged);
             }
 
             SelectObject(hdcMem, oldFont);
@@ -692,7 +753,7 @@ private:
             DeleteObject(hMemBmp);
             DeleteDC(hdcMem);
             
-            logWin10("onPaint - GDI paint completed");
+            LOG_WIN10("onPaint - GDI paint completed");
         }
         
         ~SimpleRenderer() {
@@ -709,12 +770,12 @@ public:
     SimpleRenderer renderer{};
 
     auto create() -> void {
-        logWin10("create() - starting");
+        LOG_WIN10("create() - starting");
         
         // 加载 oleacc.dll
         hOleacc = LoadLibraryW(L"oleacc.dll");
         if (!hOleacc) {
-            logWin10("create() - failed to load oleacc.dll");
+            LOG_WIN10("create() - failed to load oleacc.dll");
             return;
         }
 
@@ -722,7 +783,7 @@ public:
         AccessibleChildrenFunc = (pfnAccessibleChildren)GetProcAddress(hOleacc, "AccessibleChildren");
 
         if (!AccessibleObjectFromWindowFunc || !AccessibleChildrenFunc) {
-            logWin10("create() - failed to get oleacc functions");
+            LOG_WIN10("create() - failed to get oleacc functions");
             FreeLibrary(hOleacc);
             hOleacc = nullptr;
             return;
@@ -731,32 +792,32 @@ public:
         // 获取任务栏窗口
         taskbarHwnd = FindWindowW(L"Shell_TrayWnd", nullptr);
         if (!taskbarHwnd) {
-            logWin10("create() - failed to find taskbar window");
+            LOG_WIN10("create() - failed to find taskbar window");
             return;
         }
 
         // 查找托盘通知区域（用于定位歌词窗口）
         trayNotifyHwnd = FindWindowExW(taskbarHwnd, nullptr, L"TrayNotifyWnd", nullptr);
         if (!trayNotifyHwnd) {
-            logWin10("create() - failed to find TrayNotifyWnd");
+            LOG_WIN10("create() - failed to find TrayNotifyWnd");
             return;
         }
-        logWin10("create() - found TrayNotifyWnd");
+        LOG_WIN10("create() - found TrayNotifyWnd");
 
         // 按照 TrayS 的方式查找窗口层次：Shell_TrayWnd -> ReBarWindow32 -> MSTaskSwWClass -> MSTaskListWClass
         HWND rebarHwnd = FindWindowExW(taskbarHwnd, nullptr, L"ReBarWindow32", nullptr);
         if (!rebarHwnd) {
-            logWin10("create() - failed to find ReBarWindow32");
+            LOG_WIN10("create() - failed to find ReBarWindow32");
             return;
         }
-        logWin10("create() - found ReBarWindow32");
+        LOG_WIN10("create() - found ReBarWindow32");
 
         HWND taskSwWnd = FindWindowExW(rebarHwnd, nullptr, L"MSTaskSwWClass", nullptr);
         if (!taskSwWnd) {
-            logWin10("create() - failed to find MSTaskSwWClass");
+            LOG_WIN10("create() - failed to find MSTaskSwWClass");
             return;
         }
-        logWin10("create() - found MSTaskSwWClass");
+        LOG_WIN10("create() - found MSTaskSwWClass");
 
         // 在 MSTaskSwWClass 下查找 MSTaskListWClass
         taskListHwnd = FindWindowExW(taskSwWnd, nullptr, L"MSTaskListWClass", nullptr);
@@ -766,9 +827,9 @@ public:
         }
 
         if (!taskListHwnd) {
-            logWin10("create() - failed to find task list window (MSTaskListWClass or ToolbarWindow32)");
+            LOG_WIN10("create() - failed to find task list window (MSTaskListWClass or ToolbarWindow32)");
         } else {
-            logWin10("create() - found task list window");
+            LOG_WIN10("create() - found task list window");
         }
 
         const auto dll_instance = GetModuleHandleW(nullptr);
@@ -805,17 +866,19 @@ public:
         );
 
         if (!createdHwnd) {
+#ifdef _DEBUG
             DWORD error = GetLastError();
-            logWin10("create() - CreateWindowEx failed, error: " + std::to_string(error));
+            LOG_WIN10("create() - CreateWindowEx failed, error: " + std::to_string(error));
+#endif
             return;
         }
         this->hwnd.store(createdHwnd, std::memory_order_release);
 
-        logWin10("create() - window created successfully");
+        LOG_WIN10("create() - window created successfully");
 
         // SetParent 到任务栏（创建后设置父窗口）
         SetParent(createdHwnd, taskbarHwnd);
-        logWin10("create() - SetParent completed");
+        LOG_WIN10("create() - SetParent completed");
 
         if (taskListHwnd) {
             updateTaskListPosition();
@@ -824,19 +887,19 @@ public:
 
         // 设置分层窗口属性：使用透明色键 RGB(0,0,1)
         SetLayeredWindowAttributes(createdHwnd, RGB(0, 0, 1), 0, LWA_COLORKEY);
-        logWin10("create() - SetLayeredWindowAttributes with colorkey RGB(0,0,1)");
+        LOG_WIN10("create() - SetLayeredWindowAttributes with colorkey RGB(0,0,1)");
         
         // 显示窗口
         ShowWindow(createdHwnd, SW_SHOW);
         UpdateWindow(createdHwnd);
         
-        logWin10("create() - window shown, layered window ready");
+        LOG_WIN10("create() - window shown, layered window ready");
         
         // 设置定时器：1=更新布局(2秒), 2=歌词滚动(50ms)
         SetTimer(createdHwnd, 1, 2000, nullptr);
         SetTimer(createdHwnd, 2, 50, nullptr);
 
-        logWin10("create() - initialization completed");
+        LOG_WIN10("create() - initialization completed");
     }
 
     auto updateWindowPosition() -> void {
@@ -875,7 +938,7 @@ public:
             0,
             std::max(0, static_cast<int>(taskbarRect.right - taskbarRect.left) - currentWidth));
 
-        logWin10("updateWindowPosition - availableLeft: " + std::to_string(availableLeft) +
+        LOG_WIN10("updateWindowPosition - availableLeft: " + std::to_string(availableLeft) +
                  ", trayLeft: " + std::to_string(availableRight) +
                  ", xPos: " + std::to_string(xPos) +
                  ", width: " + std::to_string(currentWidth) +
@@ -898,15 +961,17 @@ public:
 
     auto refresh() -> void {
         if (const auto currentHwnd = this->hwnd.load(std::memory_order_acquire)) {
+#ifdef _DEBUG
             // 检查窗口状态
             BOOL isVisible = IsWindowVisible(currentHwnd);
             RECT rc;
             GetWindowRect(currentHwnd, &rc);
-            logWin10("refresh() - isVisible=" + std::to_string(isVisible) + 
+            LOG_WIN10("refresh() - isVisible=" + std::to_string(isVisible) + 
                      ", pos=(" + std::to_string(rc.left) + "," + std::to_string(rc.top) + 
                      "), size=" + std::to_string(rc.right - rc.left) + "x" + std::to_string(rc.bottom - rc.top));
             
-            logWin10("refresh() - calling InvalidateRect");
+            LOG_WIN10("refresh() - calling InvalidateRect");
+#endif
             // 强制重绘
             InvalidateRect(currentHwnd, nullptr, TRUE);
             UpdateWindow(currentHwnd);

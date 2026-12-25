@@ -3,13 +3,20 @@ module;
 #include <Windows.h>
 #include <dwrite.h>
 #include <algorithm>
+#include <cstdint>
 #include <mutex>
 #include <sstream>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 export module plugin.Config;
+
+constexpr auto hexNibble(const char ch) -> int {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    return -1;
+}
 
 auto stringToWString(const std::string &value) -> std::wstring {
     if (value.empty()) return {};
@@ -27,11 +34,10 @@ auto hexToString(const std::string &value) -> std::string {
     std::string result;
     result.reserve(value.size() / 2);
     for (size_t index = 0; index < value.size(); index += 2) {
-        try {
-            result.push_back(static_cast<char>(std::stoul(value.substr(index, 2), nullptr, 16)));
-        } catch (...) {
-            return {};
-        }
+        const auto hi = hexNibble(value[index]);
+        const auto lo = hexNibble(value[index + 1]);
+        if (hi < 0 || lo < 0) return {};
+        result.push_back(static_cast<char>((hi << 4) | lo));
     }
     return result;
 }
@@ -47,6 +53,8 @@ export struct TimedWord {
     double start_ms = 0;
     double duration_ms = 0;
     std::wstring text;
+
+    auto operator==(const TimedWord &) const -> bool = default;
 };
 
 export struct Config {
@@ -54,6 +62,7 @@ export struct Config {
     std::wstring lyric_secondary = L" ";
     std::wstring font_family = L"Microsoft YaHei UI";
     std::vector<TimedWord> words;
+    std::uint64_t words_revision = 0;
     double playback_position_ms = 0;
     double line_start_ms = 0;
     double line_duration_ms = 0;
@@ -82,9 +91,18 @@ export struct Config {
 
 export Config config;
 std::mutex config_mutex;
+bool has_cached_primary_hex = false;
+std::string last_primary_hex;
+bool has_cached_secondary_hex = false;
+std::string last_secondary_hex;
+bool has_cached_word_timings_raw = false;
+std::string last_word_timings_raw;
+bool has_cached_font_family_hex = false;
+std::string last_font_family_hex;
 
 auto parseWords(const std::string &value) -> std::vector<TimedWord> {
     std::vector<TimedWord> words;
+    if (value.empty()) return words;
     std::stringstream entries(value);
     std::string entry;
     while (std::getline(entries, entry, ';')) {
@@ -108,15 +126,97 @@ export auto snapshotConfig() -> Config {
     return config;
 }
 
+export auto applyPipeUpdate(const std::vector<std::string> &fields) -> bool {
+    if (fields.size() < 15 || fields[0] != "U") return false;
+
+    std::lock_guard lock(config_mutex);
+    bool layoutChanged = false;
+
+    try { config.playback_position_ms = std::stod(fields[1]); } catch (...) {}
+    try { config.line_start_ms = std::stod(fields[4]); } catch (...) {}
+    try { config.line_duration_ms = std::stod(fields[5]); } catch (...) {}
+
+    if (!has_cached_primary_hex || fields[6] != last_primary_hex) {
+        last_primary_hex = fields[6];
+        has_cached_primary_hex = true;
+        config.lyric_primary = stringToWString(hexToString(fields[6]));
+    }
+
+    if (!has_cached_secondary_hex || fields[7] != last_secondary_hex) {
+        last_secondary_hex = fields[7];
+        has_cached_secondary_hex = true;
+        config.lyric_secondary = stringToWString(hexToString(fields[7]));
+    }
+
+    if (!has_cached_word_timings_raw || fields[8] != last_word_timings_raw) {
+        last_word_timings_raw = fields[8];
+        has_cached_word_timings_raw = true;
+        config.words = parseWords(fields[8]);
+        ++config.words_revision;
+    }
+
+    try {
+        const auto alignment = std::stoi(fields[9]) == 1
+            ? DWRITE_TEXT_ALIGNMENT_TRAILING
+            : DWRITE_TEXT_ALIGNMENT_LEADING;
+        config.align_primary = alignment;
+        config.align_secondary = alignment;
+    } catch (...) {}
+
+    const auto nextWindowAlignment = fields[9] == "1"
+        ? TASKBAR_WINDOW_ALIGNMENT_RIGHT
+        : TASKBAR_WINDOW_ALIGNMENT_LEFT;
+    if (nextWindowAlignment != config.window_alignment) {
+        config.window_alignment = nextWindowAlignment;
+        layoutChanged = true;
+    }
+
+    if (!has_cached_font_family_hex || fields[10] != last_font_family_hex) {
+        last_font_family_hex = fields[10];
+        has_cached_font_family_hex = true;
+        config.font_family = stringToWString(hexToString(fields[10]));
+    }
+
+    try {
+        config.size_primary = std::clamp(std::stoi(fields[11]), 12, 24);
+        config.size_primary_single = config.size_primary + 3;
+        config.size_secondary = std::max(10, config.size_primary - 5);
+    } catch (...) {}
+
+    try {
+        const auto color = std::stoul(fields[12], nullptr, 0);
+        config.color_primary = color;
+        config.color_secondary = color;
+    } catch (...) {}
+
+    try {
+        config.color_played = std::stoul(fields[13], nullptr, 0);
+    } catch (...) {}
+
+    try {
+        const auto offset = std::clamp(std::stoi(fields[14]), -200, 200);
+        if (offset != config.horizontal_offset) {
+            config.horizontal_offset = offset;
+            layoutChanged = true;
+        }
+    } catch (...) {}
+
+    return layoutChanged;
+}
+
 export auto setConfig(const std::string &key, const std::string &value) -> bool {
     std::lock_guard lock(config_mutex);
     try {
         if (key == "lyric_primary") {
+            has_cached_primary_hex = false;
             auto next = stringToWString(value);
             if (next == config.lyric_primary) return false;
             config.lyric_primary = std::move(next);
         } else if (key == "lyric_secondary") {
-            config.lyric_secondary = stringToWString(value);
+            has_cached_secondary_hex = false;
+            auto next = stringToWString(value);
+            if (next == config.lyric_secondary) return false;
+            config.lyric_secondary = std::move(next);
         } else if (key == "playback_position_ms") {
             config.playback_position_ms = std::stod(value);
         } else if (key == "line_start_ms") {
@@ -124,7 +224,11 @@ export auto setConfig(const std::string &key, const std::string &value) -> bool 
         } else if (key == "line_duration_ms") {
             config.line_duration_ms = std::stod(value);
         } else if (key == "word_timings") {
+            if (has_cached_word_timings_raw && value == last_word_timings_raw) return false;
+            last_word_timings_raw = value;
+            has_cached_word_timings_raw = true;
             config.words = parseWords(value);
+            ++config.words_revision;
         } else if (key == "text_alignment") {
             const auto alignment = std::stoi(value) == 1
                 ? DWRITE_TEXT_ALIGNMENT_TRAILING
@@ -132,7 +236,10 @@ export auto setConfig(const std::string &key, const std::string &value) -> bool 
             config.align_primary = alignment;
             config.align_secondary = alignment;
         } else if (key == "font_family") {
-            config.font_family = stringToWString(value);
+            has_cached_font_family_hex = false;
+            auto next = stringToWString(value);
+            if (next == config.font_family) return false;
+            config.font_family = std::move(next);
         } else if (key == "margin_left") {
             config.margin_left = std::stoi(value);
         } else if (key == "margin_right") {
