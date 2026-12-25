@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+#if KUGOU_WINDOWS
+using System.Diagnostics.CodeAnalysis;
+#endif
 using System.IO;
 using ZLinq;
 using AsyncImageLoader;
@@ -26,6 +29,12 @@ using Size = Avalonia.Size;
 
 namespace KugouAvaloniaPlayer.Views;
 
+#if KUGOU_WINDOWS
+[SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Avalonia Window disposes _taskbarToolbar during OnClosed.")]
+#endif
 public partial class MainWindow : KugouWindow
 {
     private PixelPoint? _lastNormalPosition;

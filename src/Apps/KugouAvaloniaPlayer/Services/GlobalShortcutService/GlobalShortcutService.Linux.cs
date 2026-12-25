@@ -59,7 +59,8 @@ public sealed partial class GlobalShortcutService
             return;
         }
 
-        XInitThreads();
+        if (XInitThreads() == 0)
+            _logger.LogWarning("XInitThreads 调用失败，Linux X11 全局快捷键多线程保护未生效。");
         _x11Display = XOpenDisplay(IntPtr.Zero);
         if (_x11Display == IntPtr.Zero)
         {

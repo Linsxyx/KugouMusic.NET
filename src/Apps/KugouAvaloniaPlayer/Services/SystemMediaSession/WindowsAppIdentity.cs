@@ -2,14 +2,20 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 
 namespace KugouAvaloniaPlayer.Services.SystemMediaSession;
 
-internal static class WindowsAppIdentity
+internal static partial class WindowsAppIdentity
 {
     private const string AppUserModelId = "KugouAvaloniaPlayer";
     private const string ShortcutFileName = "KugouAvaloniaPlayer.lnk";
     private const string DisplayName = "KA Music";
+    private const uint ClsctxInprocServer = 0x1;
+
+    private static readonly Guid ClsidShellLink = new("00021401-0000-0000-C000-000000000046");
+    private static readonly Guid IidShellLinkW = new("000214F9-0000-0000-C000-000000000046");
+    private static readonly StrategyBasedComWrappers ComWrappers = new();
 
     public static void Register()
     {
@@ -37,90 +43,116 @@ internal static class WindowsAppIdentity
         var shortcutPath = Path.Combine(programsDirectory, "Programs", ShortcutFileName);
         Directory.CreateDirectory(Path.GetDirectoryName(shortcutPath)!);
 
-        var shellLinkObject = Activator.CreateInstance(typeof(CShellLink));
-        if (shellLinkObject is not IShellLinkW shellLink)
+        var hr = CoCreateInstance(
+            in ClsidShellLink,
+            IntPtr.Zero,
+            ClsctxInprocServer,
+            in IidShellLinkW,
+            out var pShellLink);
+        if (hr < 0 || pShellLink == IntPtr.Zero)
             return;
 
-        shellLink.SetPath(executablePath);
-        shellLink.SetWorkingDirectory(Path.GetDirectoryName(executablePath));
-        shellLink.SetDescription(DisplayName);
-        shellLink.SetIconLocation(executablePath, 0);
-
-        var propertyStore = (IPropertyStore)shellLink;
-        var appUserModelIdKey = PropertyKeys.AppUserModelId;
-        var appId = PropVariant.FromString(AppUserModelId);
+        object? shellLinkObject = null;
         try
         {
-            propertyStore.SetValue(ref appUserModelIdKey, ref appId);
-            propertyStore.Commit();
+            // GetOrCreateObjectForComInstance AddRefs the pointer; release our CoCreateInstance ref in finally.
+            shellLinkObject = ComWrappers.GetOrCreateObjectForComInstance(
+                pShellLink,
+                CreateObjectFlags.UniqueInstance);
         }
         finally
         {
-            appId.Dispose();
+            Marshal.Release(pShellLink);
         }
 
-        ((IPersistFile)shellLink).Save(shortcutPath, true);
+        try
+        {
+            if (shellLinkObject is not IShellLinkW shellLink)
+                return;
+
+            shellLink.SetPath(executablePath);
+            shellLink.SetWorkingDirectory(Path.GetDirectoryName(executablePath));
+            shellLink.SetDescription(DisplayName);
+            shellLink.SetIconLocation(executablePath, 0);
+
+            if (shellLinkObject is IPropertyStore propertyStore)
+            {
+                var appUserModelIdKey = PropertyKeys.AppUserModelId;
+                using var appId = PropVariant.FromString(AppUserModelId);
+                propertyStore.SetValue(in appUserModelIdKey, in appId);
+                propertyStore.Commit();
+            }
+
+            if (shellLinkObject is IPersistFile persistFile)
+                persistFile.Save(shortcutPath, true);
+        }
+        finally
+        {
+            (shellLinkObject as IDisposable)?.Dispose();
+        }
     }
 
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+    [LibraryImport("shell32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int SetCurrentProcessExplicitAppUserModelID(string appId);
 
-    [ComImport]
-    [Guid("00021401-0000-0000-C000-000000000046")]
-    private sealed class CShellLink;
+    [LibraryImport("ole32.dll")]
+    private static partial int CoCreateInstance(
+        in Guid rclsid,
+        IntPtr pUnkOuter,
+        uint dwClsContext,
+        in Guid riid,
+        out IntPtr ppv);
 
-    [ComImport]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
     [Guid("000214F9-0000-0000-C000-000000000046")]
-    private interface IShellLinkW
+    internal partial interface IShellLinkW
     {
         void GetPath(IntPtr pszFile, int cchMaxPath, IntPtr pfd, uint fFlags);
         void GetIDList(out IntPtr ppidl);
         void SetIDList(IntPtr pidl);
         void GetDescription(IntPtr pszName, int cchMaxName);
-        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+        void SetDescription(string pszName);
         void GetWorkingDirectory(IntPtr pszDir, int cchMaxPath);
-        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string? pszDir);
+        void SetWorkingDirectory(string? pszDir);
         void GetArguments(IntPtr pszArgs, int cchMaxPath);
-        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+        void SetArguments(string pszArgs);
         void GetHotkey(out short pwHotkey);
         void SetHotkey(short wHotkey);
         void GetShowCmd(out int piShowCmd);
         void SetShowCmd(int iShowCmd);
         void GetIconLocation(IntPtr pszIconPath, int cchIconPath, out int piIcon);
-        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
-        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, uint dwReserved);
+        void SetIconLocation(string pszIconPath, int iIcon);
+        void SetRelativePath(string pszPathRel, uint dwReserved);
         void Resolve(IntPtr hwnd, uint fFlags);
-        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+        void SetPath(string pszFile);
     }
 
-    [ComImport]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [GeneratedComInterface(StringMarshalling = StringMarshalling.Utf16)]
     [Guid("0000010B-0000-0000-C000-000000000046")]
-    private interface IPersistFile
+    internal partial interface IPersistFile
     {
         void GetClassID(out Guid pClassID);
-        void IsDirty();
-        void Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
-        void Save([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, bool fRemember);
-        void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
-        void GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
+        [PreserveSig]
+        int IsDirty();
+        void Load(string pszFileName, uint dwMode);
+        void Save(string pszFileName, [MarshalAs(UnmanagedType.Bool)] bool fRemember);
+        void SaveCompleted(string pszFileName);
+        void GetCurFile(out IntPtr ppszFileName);
     }
 
-    [ComImport]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [GeneratedComInterface]
     [Guid("00000138-0000-0000-C000-000000000046")]
-    private interface IPropertyStore
+    internal partial interface IPropertyStore
     {
         void GetCount(out uint cProps);
         void GetAt(uint iProp, out PropertyKey pkey);
-        void GetValue(ref PropertyKey key, IntPtr pv);
-        void SetValue(ref PropertyKey key, ref PropVariant pv);
+        void GetValue(in PropertyKey key, IntPtr pv);
+        void SetValue(in PropertyKey key, in PropVariant pv);
         void Commit();
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 4)]
-    private readonly struct PropertyKey(Guid formatId, uint propertyId)
+    internal readonly struct PropertyKey(Guid formatId, uint propertyId)
     {
         private readonly Guid _formatId = formatId;
         private readonly uint _propertyId = propertyId;
@@ -134,7 +166,7 @@ internal static class WindowsAppIdentity
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct PropVariant : IDisposable
+    internal struct PropVariant : IDisposable
     {
         private ushort _vt;
         private ushort _reserved1;
