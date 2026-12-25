@@ -33,8 +33,8 @@
         <v:VelaSegmentedItem Content="专辑" />
         <v:VelaSegmentedItem Content="歌手" />
       </v:VelaSegmentedControl>
-      <core:MobileErrorBanner x:Name="SearchErrorBanner" IsVisible="False"
-                              Title="搜索请求失败" Message="请检查网络连接后重试" RetryText="重试"
+      <core:MobileErrorBanner x:Name="SearchErrorBanner" IsVisible="{Binding HasLoadError}"
+                              Title="{Binding LoadErrorTitle}" Message="{Binding LoadErrorMessage}" RetryText="重试"
                               RetryCommand="{Binding SearchCommand}"
                               RetryClicked="OnErrorBannerRetry" />
       <TextBlock Classes="byline" Text="{Binding ResultSummary}" IsVisible="{Binding HasSearched}" />

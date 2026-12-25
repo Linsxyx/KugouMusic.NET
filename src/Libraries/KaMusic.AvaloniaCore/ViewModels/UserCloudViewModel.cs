@@ -18,11 +18,13 @@ namespace KugouAvaloniaPlayer.ViewModels;
 public partial class UserCloudViewModel(
     UserClient userClient,
     IKugouToastManager toastManager,
-    ILogger<UserCloudViewModel> logger) : PageViewModelBase
+    ILogger<UserCloudViewModel> logger) : PageViewModelBase, ILoadErrorState
 {
     private const int PageSize = 100;
     private const string DefaultCollectionCover = CoverAssets.Playlist;
     private const string DefaultSongCover = CoverAssets.Song;
+    private const string DefaultLoadErrorTitle = "云盘数据加载失败";
+    private const string DefaultLoadErrorMessage = "请检查网络连接后重试";
 
     private int _currentPage = 1;
     private CancellationTokenSource? _backgroundLoadCts;
@@ -45,10 +47,33 @@ public partial class UserCloudViewModel(
     [ObservableProperty]
     public partial string Title { get; set; } = "我的云盘";
 
+    [ObservableProperty]
+    public partial bool HasLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string LoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LoadErrorMessage { get; set; } = string.Empty;
+
     public override string DisplayName => "用户云盘";
     public override string Icon => "/Assets/cloud-download-svgrepo-com.svg";
 
     public AvaloniaList<SongItem> Songs { get; } = new();
+
+    public void ClearLoadError()
+    {
+        HasLoadError = false;
+        LoadErrorTitle = string.Empty;
+        LoadErrorMessage = string.Empty;
+    }
+
+    internal void SetLoadError(string title, string? message)
+    {
+        LoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultLoadErrorTitle : title;
+        LoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultLoadErrorMessage : message;
+        HasLoadError = true;
+    }
 
     [RelayCommand]
     private async Task LoadCloud()
@@ -57,6 +82,7 @@ public partial class UserCloudViewModel(
             return;
 
         CancelBackgroundLoad();
+        ClearLoadError();
         var loadVersion = Interlocked.Increment(ref _loadVersion);
 
         if (!userClient.IsLoggedIn())
@@ -83,6 +109,8 @@ public partial class UserCloudViewModel(
         catch (Exception ex)
         {
             logger.LogError(ex, "加载云盘歌曲失败");
+            if (IsCurrentLoad(loadVersion))
+                SetLoadError(DefaultLoadErrorTitle, ex.Message);
             toastManager.CreateToast()
                 .OfType(NotificationType.Error)
                 .WithTitle("加载云盘失败")
@@ -106,6 +134,7 @@ public partial class UserCloudViewModel(
         if (IsLoading || IsLoadingMore || _isBackgroundLoading || !_hasMoreSongs || !userClient.IsLoggedIn())
             return;
 
+        ClearLoadError();
         IsLoadingMore = true;
 
         try
@@ -115,6 +144,7 @@ public partial class UserCloudViewModel(
         catch (Exception ex)
         {
             logger.LogError(ex, "加载更多云盘歌曲失败");
+            SetLoadError("加载更多云盘歌曲失败", ex.Message);
         }
         finally
         {
@@ -135,6 +165,7 @@ public partial class UserCloudViewModel(
             {
                 Cover = DefaultCollectionCover;
                 Subtitle = "暂时无法读取云盘数据";
+                SetLoadError(DefaultLoadErrorTitle, "暂时无法读取云盘数据");
             }
             return false;
         }
@@ -146,11 +177,15 @@ public partial class UserCloudViewModel(
             {
                 Cover = DefaultCollectionCover;
                 Subtitle = "云盘数据加载失败";
+                SetLoadError(
+                    DefaultLoadErrorTitle,
+                    data.ErrorCode != 0 ? $"云盘数据加载失败（错误码：{data.ErrorCode}）" : "云盘数据加载失败");
             }
             logger.LogWarning("加载云盘数据失败。status={Status}, errorCode={ErrorCode}", data.Status, data.ErrorCode);
             return false;
         }
 
+        ClearLoadError();
         Subtitle = BuildSubtitle(data);
 
         var songItems = data.Songs.AsValueEnumerable().Select(ToSongItem).ToList();

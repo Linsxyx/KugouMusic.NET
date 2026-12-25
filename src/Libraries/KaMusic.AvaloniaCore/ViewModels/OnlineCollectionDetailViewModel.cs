@@ -14,10 +14,12 @@ using ZLinq;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
-public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDisposable
+public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadErrorState, IDisposable
 {
     private const string DefaultSongCover = CoverAssets.Song;
     private const string DefaultCardCover = CoverAssets.Playlist;
+    private const string DefaultLoadErrorTitle = "歌曲列表加载失败";
+    private const string DefaultLoadErrorMessage = "请检查网络连接后重试";
     private const int PlaylistSongPageSize = 200;
     private const int AlbumSongPageSize = 50;
 
@@ -36,6 +38,7 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
     private long _albumAuthorId;
     private int _currentPage = 1;
     private bool _hasMore = true;
+    private bool _initialLoadFailed;
     private bool _isDisposed;
 
     [ObservableProperty]
@@ -53,7 +56,30 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
     [ObservableProperty]
     public partial bool IsLoadingMore { get; set; }
 
+    [ObservableProperty]
+    public partial bool HasLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string LoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LoadErrorMessage { get; set; } = string.Empty;
+
     public AvaloniaList<SongItem> Songs { get; } = new();
+
+    public void ClearLoadError()
+    {
+        HasLoadError = false;
+        LoadErrorTitle = string.Empty;
+        LoadErrorMessage = string.Empty;
+    }
+
+    internal void SetLoadError(string title, string? message)
+    {
+        LoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultLoadErrorTitle : title;
+        LoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultLoadErrorMessage : message;
+        HasLoadError = true;
+    }
 
     public override string DisplayName => DetailTitle;
     public override string Icon => "/Assets/Search.svg";
@@ -154,6 +180,8 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
 
     private async Task LoadInitialAsync()
     {
+        _initialLoadFailed = false;
+        ClearLoadError();
         IsLoading = true;
         try
         {
@@ -168,7 +196,18 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
     [RelayCommand]
     private async Task LoadMore()
     {
-        if (IsLoading || IsLoadingMore || !_hasMore || _isDisposed)
+        if (IsLoading || IsLoadingMore || _isDisposed)
+            return;
+
+        if (_initialLoadFailed)
+        {
+            _currentPage = 1;
+            _hasMore = true;
+            await LoadInitialAsync();
+            return;
+        }
+
+        if (!_hasMore)
             return;
 
         _currentPage++;
@@ -177,6 +216,7 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
 
     private async Task LoadPageAsync(bool isInitialLoad)
     {
+        ClearLoadError();
         if (!isInitialLoad)
             IsLoadingMore = true;
 
@@ -192,12 +232,19 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
                 {
                     _logger.LogWarning("Playlist detail response is null. detailId={DetailId} page={Page}",
                         _detailId, _currentPage);
-                    if (_currentPage > 1) _currentPage--;
+                    MarkPageFailure(isInitialLoad, "服务器未返回歌单数据，请稍后重试");
                     return;
                 }
 
                 if (data.Status != 1)
+                {
                     _logger.LogError("Error : {ErrorCode}", data.ErrorCode);
+                    if (data.ErrorCode != 0 && data.Songs.Count == 0)
+                    {
+                        MarkPageFailure(isInitialLoad, $"歌曲列表加载失败（错误码：{data.ErrorCode}）");
+                        return;
+                    }
+                }
 
                 var songs = data.Songs;
                 if (songs.Count < PlaylistSongPageSize)
@@ -231,57 +278,76 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
                 if (_isDisposed)
                     return;
 
-                if (songs == null || songs.Count < AlbumSongPageSize)
+                if (songs == null)
+                {
+                    MarkPageFailure(isInitialLoad, "服务器未返回专辑数据，请稍后重试");
+                    return;
+                }
+
+                if (songs.Count < AlbumSongPageSize)
                     _hasMore = false;
 
-                if (songs != null)
+                var songItems = songs.AsValueEnumerable().Select(s =>
                 {
-                    var songItems = songs.AsValueEnumerable().Select(s =>
+                    var singerName = s.Singers.Count > 0
+                        ? string.Join("、", s.Singers.AsValueEnumerable().Select(x => x.Name).ToArray())
+                        : "未知";
+
+                    return new SongItem
                     {
-                        var singerName = s.Singers.Count > 0
-                            ? string.Join("、", s.Singers.AsValueEnumerable().Select(x => x.Name).ToArray())
-                            : "未知";
+                        Name = s.Name,
+                        Singer = singerName,
+                        Hash = s.Hash,
+                        AlbumId = s.AlbumId,
+                        AlbumName = s.AlbumInfo.AlbumName,
+                        Singers = s.Singers,
+                        Cover = string.IsNullOrWhiteSpace(s.Cover) ? DefaultSongCover : s.Cover,
+                        DurationSeconds = s.DurationMs / 1000.0
+                    };
+                }).ToList();
 
-                        return new SongItem
-                        {
-                            Name = s.Name,
-                            Singer = singerName,
-                            Hash = s.Hash,
-                            AlbumId = s.AlbumId,
-                            AlbumName = s.AlbumInfo.AlbumName,
-                            Singers = s.Singers,
-                            Cover = string.IsNullOrWhiteSpace(s.Cover) ? DefaultSongCover : s.Cover,
-                            DurationSeconds = s.DurationMs / 1000.0
-                        };
-                    }).ToList();
-
-                    if (songItems.AsValueEnumerable().Any())
+                if (songItems.AsValueEnumerable().Any())
+                {
+                    if (_albumAuthorId <= 0)
                     {
-                        if (_albumAuthorId <= 0)
-                        {
-                            var authorId = songItems
-                                .AsValueEnumerable().SelectMany(x => x.Singers)
-                                .Select(x => x.Id)
-                                .FirstOrDefault(x => x > 0);
-                            if (authorId > 0)
-                                _albumAuthorId = authorId;
-                        }
-
-                        Songs.AddRange(songItems);
+                        var authorId = songItems
+                            .AsValueEnumerable().SelectMany(x => x.Singers)
+                            .Select(x => x.Id)
+                            .FirstOrDefault(x => x > 0);
+                        if (authorId > 0)
+                            _albumAuthorId = authorId;
                     }
+
+                    Songs.AddRange(songItems);
                 }
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "加载歌单/专辑详情失败");
-            if (_currentPage > 1) _currentPage--;
+            if (!_isDisposed)
+                MarkPageFailure(isInitialLoad, ex.Message);
         }
         finally
         {
             if (!isInitialLoad)
                 IsLoadingMore = false;
         }
+    }
+
+    private void MarkPageFailure(bool isInitialLoad, string? message)
+    {
+        if (isInitialLoad)
+        {
+            _initialLoadFailed = true;
+            _hasMore = true;
+        }
+        else if (_currentPage > 1)
+        {
+            _currentPage--;
+        }
+
+        SetLoadError(DefaultLoadErrorTitle, message);
     }
 
     [RelayCommand]

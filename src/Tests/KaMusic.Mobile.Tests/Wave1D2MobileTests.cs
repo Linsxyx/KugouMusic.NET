@@ -367,11 +367,10 @@ public sealed class Wave1D2MobileTests
     public void NetworkViewsDisplayInlineErrorBannersWith44dpRetryButtons()
     {
         using var host = new Host();
-        var toasts = host.Shell.ToastManager;
 
         // 1. MobileDiscoverView
         var discover = Assert.Single(host.View.GetVisualDescendants().OfType<MobileDiscoverView>());
-        toasts.CreateToast().OfType(NotificationType.Error).WithTitle("网络不可用").WithContent("请检查连接").Queue();
+        host.Shell.Discover.SetLoadError("网络不可用", "请检查连接");
         host.Layout();
         var discoverBanner = discover.GetControl<MobileErrorBanner>("DiscoverErrorBanner");
         Assert.True(discoverBanner.IsEffectivelyVisible);
@@ -383,7 +382,8 @@ public sealed class Wave1D2MobileTests
         host.Shell.OpenSearchCommand.Execute(null);
         host.Layout();
         var search = Assert.Single(host.View.GetVisualDescendants().OfType<MobileSearchView>());
-        toasts.CreateToast().OfType(NotificationType.Error).WithTitle("搜索超时").Queue();
+        host.Shell.Search.SearchKeyword = "测试";
+        host.Shell.Search.SetLoadError("搜索超时", "请检查网络连接后重试");
         host.Layout();
         var searchBanner = search.GetControl<MobileErrorBanner>("SearchErrorBanner");
         Assert.True(searchBanner.IsEffectivelyVisible);
@@ -393,7 +393,7 @@ public sealed class Wave1D2MobileTests
         host.Shell.Navigation.PushPage(host.Shell.Rank);
         host.Layout();
         var rank = Assert.Single(host.View.GetVisualDescendants().OfType<MobileRankView>());
-        toasts.CreateToast().OfType(NotificationType.Warning).WithTitle("获取排行榜失败").Queue();
+        host.Shell.Rank.SetLoadError("获取排行榜失败", "请检查网络连接后重试");
         host.Layout();
         var rankBanner = rank.GetControl<MobileErrorBanner>("RankErrorBanner");
         Assert.True(rankBanner.IsEffectivelyVisible);
@@ -403,7 +403,7 @@ public sealed class Wave1D2MobileTests
         host.Shell.Navigation.PushPage(host.Shell.DailyRecommend);
         host.Layout();
         var daily = Assert.Single(host.View.GetVisualDescendants().OfType<MobileDailyRecommendView>());
-        toasts.CreateToast().OfType(NotificationType.Error).WithTitle("日推请求失败").Queue();
+        host.Shell.DailyRecommend.SetLoadError("日推请求失败", "请检查网络连接后重试");
         host.Layout();
         var dailyBanner = daily.GetControl<MobileErrorBanner>("DailyErrorBanner");
         Assert.True(dailyBanner.IsEffectivelyVisible);
@@ -418,7 +418,7 @@ public sealed class Wave1D2MobileTests
         host.Shell.Discover.OpenTopCardCommand.Execute(card);
         host.Layout();
         var collection = Assert.Single(host.View.GetVisualDescendants().OfType<MobileCollectionDetailView>());
-        toasts.CreateToast().OfType(NotificationType.Error).WithTitle("加载歌曲失败").Queue();
+        host.Shell.Discover.SetDetailLoadError("加载歌曲失败", "请检查网络连接后重试");
         host.Layout();
         var collectionBanner = collection.GetControl<MobileErrorBanner>("CollectionErrorBanner");
         Assert.True(collectionBanner.IsEffectivelyVisible);
@@ -429,7 +429,7 @@ public sealed class Wave1D2MobileTests
         host.Shell.Navigation.PushPage(host.Shell.Profile.Cloud);
         host.Layout();
         var cloud = Assert.Single(host.View.GetVisualDescendants().OfType<MobileUserCloudView>());
-        host.Shell.Profile.Cloud.Subtitle = "云盘数据加载失败";
+        host.Shell.Profile.Cloud.SetLoadError("云盘数据加载失败", "请检查网络连接后重试");
         host.Layout();
         var cloudBanner = cloud.GetControl<MobileErrorBanner>("CloudErrorBanner");
         Assert.True(cloudBanner.IsEffectivelyVisible);

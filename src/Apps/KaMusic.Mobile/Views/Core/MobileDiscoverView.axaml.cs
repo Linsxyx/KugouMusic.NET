@@ -6,11 +6,11 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
-using KaMusic.Mobile.Services;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
+using Serilog;
 
 namespace KaMusic.Mobile.Views.Core;
 
@@ -37,7 +37,6 @@ public partial class MobileDiscoverView : UserControl
     private DiscoverPlaylist[] _playlistSnapshot = [];
     private DiscoverRankCard[] _rankSnapshot = [];
     private DailyRecommendViewModel? _observedDaily;
-    private MobileToastManager? _toastManager;
 
     public MobileDiscoverView()
     {
@@ -54,45 +53,19 @@ public partial class MobileDiscoverView : UserControl
         base.OnAttachedToVisualTree(e);
         UpdateEditorialDate();
         ConnectDailySource();
-        ConnectToastManager();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        DisconnectToastManager();
         DisconnectDailySource();
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void ConnectToastManager()
+    private void OnErrorBannerRetry(object? sender, RoutedEventArgs e)
     {
-        DisconnectToastManager();
-        _toastManager = this.FindAncestorOfType<MobileMainView>()?.Shell.ToastManager;
-        if (_toastManager is not null)
-            _toastManager.ToastQueued += OnToastQueued;
+        if (DataContext is DiscoverViewModel vm)
+            vm.ClearLoadError();
     }
-
-    private void DisconnectToastManager()
-    {
-        if (_toastManager is not null)
-        {
-            _toastManager.ToastQueued -= OnToastQueued;
-            _toastManager = null;
-        }
-    }
-
-    private void OnToastQueued(NotificationType type, string? title, string? message)
-    {
-        if (type != NotificationType.Error || !IsEffectivelyVisible)
-            return;
-
-        DiscoverErrorBanner.Title = string.IsNullOrWhiteSpace(title) ? "发现页内容加载失败" : title;
-        DiscoverErrorBanner.Message = string.IsNullOrWhiteSpace(message) ? "请检查网络连接后重试" : message;
-        DiscoverErrorBanner.IsVisible = true;
-    }
-
-    private void OnErrorBannerRetry(object? sender, RoutedEventArgs e) =>
-        DiscoverErrorBanner.IsVisible = false;
 
     private void ConnectDailySource()
     {
@@ -159,8 +132,6 @@ public partial class MobileDiscoverView : UserControl
 
     private void ShowPlaylists(DiscoverViewModel model)
     {
-        if (model.Playlists.Count > 0)
-            DiscoverErrorBanner.IsVisible = false;
         if (_playlistSnapshot.SequenceEqual(model.Playlists, ReferenceEqualityComparer.Instance))
             return;
         _playlistSnapshot = model.Playlists.ToArray();
@@ -217,17 +188,35 @@ public partial class MobileDiscoverView : UserControl
 
     private async void OpenFm(object? sender, RoutedEventArgs e)
     {
-        if (this.FindAncestorOfType<MobileMainView>() is not { } view)
-            return;
-
-        if (ForYou.DataContext is DailyRecommendViewModel { IsHomeHeartbeatMode: true } daily)
+        MobileMainView? view = null;
+        try
         {
-            if (await daily.StartOrResumeHomeHeartbeatAsync() && view.Shell.HasActiveTrack)
-                view.Shell.OpenNowPlayingCommand.Execute(null);
-            return;
-        }
+            if (this.FindAncestorOfType<MobileMainView>() is not { } mainView)
+                return;
+            view = mainView;
 
-        view.Shell.SelectedTabIndex = 1;
+            if (ForYou.DataContext is DailyRecommendViewModel { IsHomeHeartbeatMode: true } daily)
+            {
+                if (await daily.StartOrResumeHomeHeartbeatAsync() && view.Shell.HasActiveTrack)
+                    view.Shell.OpenNowPlayingCommand.Execute(null);
+                return;
+            }
+
+            view.Shell.SelectedTabIndex = 1;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "打开首页电台或心动模式失败");
+            view?.Shell.ToastManager.CreateToast()
+                .OfType(NotificationType.Error)
+                .WithTitle("启动心动模式失败")
+                .WithContent(string.IsNullOrWhiteSpace(ex.Message) ? "请稍后重试" : ex.Message)
+                .Dismiss().After(TimeSpan.FromSeconds(3))
+                .Queue();
+        }
     }
 
     private void OpenProfile(object? sender, RoutedEventArgs e)

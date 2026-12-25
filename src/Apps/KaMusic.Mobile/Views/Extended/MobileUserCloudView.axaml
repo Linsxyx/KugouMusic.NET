@@ -36,8 +36,8 @@
       </Border>
       <TextBox Grid.Row="1" x:Name="CloudQuery" Margin="16,0" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
                PlaceholderText="搜索云盘歌曲、歌手或专辑" />
-      <core:MobileErrorBanner Grid.Row="2" x:Name="CloudErrorBanner" IsVisible="False" Margin="16,0"
-                              Title="云盘数据加载失败" Message="请检查网络连接后重试" RetryText="重试"
+      <core:MobileErrorBanner Grid.Row="2" x:Name="CloudErrorBanner" IsVisible="{Binding HasLoadError}" Margin="16,0"
+                              Title="{Binding LoadErrorTitle}" Message="{Binding LoadErrorMessage}" RetryText="重试"
                               RetryCommand="{Binding LoadCloudCommand}"
                               RetryClicked="OnErrorBannerRetry" />
       <v:VelaPullToRefresh Grid.Row="3" RefreshCommand="{Binding LoadCloudCommand}" IsRefreshing="{Binding IsLoading, Mode=OneWay}">

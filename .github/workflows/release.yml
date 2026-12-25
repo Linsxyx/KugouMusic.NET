@@ -26,6 +26,50 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
+  test:
+    name: Core & CLI regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-test-nuget-
+
+      - name: Test CLI services
+        run: dotnet test src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj -c Release
+
+      - name: Test core player & effects logic
+        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release
+
+      - name: Test audio engine
+        run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release
+
+      - name: Test listening history
+        run: dotnet test src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj -c Release
+
+      - name: Test WebAPI security & contracts
+        run: dotnet test src/Tests/KgWebApi.Tests/KgWebApi.Tests.csproj -c Release
+
+      - name: Test mobile UI & services
+        run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
+
+      - name: Run CLI self-test
+        run: dotnet run --project src/Apps/KaMusic.Cli/KaMusic.Cli.csproj -c Release --no-build -- --self-test
+
   resolve-version:
     runs-on: ubuntu-latest
     outputs:
@@ -760,6 +804,7 @@ jobs:
 
   release:
     needs:
+      - test
       - resolve-version
       - build-windows
       - build-linux

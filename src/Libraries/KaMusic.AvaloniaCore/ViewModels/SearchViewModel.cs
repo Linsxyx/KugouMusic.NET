@@ -17,10 +17,12 @@ public partial class SearchViewModel(
     INavigationService navigationService,
     PlayerViewModel player,
     ISongInteractionService songInteractions,
-    ILogger<SearchViewModel> logger) : ObservableObject
+    ILogger<SearchViewModel> logger) : ObservableObject, ILoadErrorState
 {
     private const string DefaultSongCover = CoverAssets.Song;
     private const string DefaultSingerCover = CoverAssets.Singer;
+    private const string DefaultLoadErrorTitle = "搜索请求失败";
+    private const string DefaultLoadErrorMessage = "请检查网络连接后重试";
 
     private int _searchVersion;
 
@@ -80,6 +82,29 @@ public partial class SearchViewModel(
     [ObservableProperty]
     public partial string LastSearchedKeyword { get; set; } = "";
 
+    [ObservableProperty]
+    public partial bool HasLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string LoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LoadErrorMessage { get; set; } = string.Empty;
+
+    public void ClearLoadError()
+    {
+        HasLoadError = false;
+        LoadErrorTitle = string.Empty;
+        LoadErrorMessage = string.Empty;
+    }
+
+    internal void SetLoadError(string title, string? message)
+    {
+        LoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultLoadErrorTitle : title;
+        LoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultLoadErrorMessage : message;
+        HasLoadError = true;
+    }
+
     public bool HasSearchKeyword => !string.IsNullOrWhiteSpace(SearchKeyword);
 
     public string TopBarDisplayText =>
@@ -126,12 +151,13 @@ public partial class SearchViewModel(
 
     partial void OnSearchKeywordChanged(string value)
     {
-        if (string.IsNullOrWhiteSpace(value) && (HasSearched || IsSearching))
+        if (string.IsNullOrWhiteSpace(value) && (HasSearched || IsSearching || HasLoadError))
         {
             _searchVersion++;
             IsSearching = false;
             HasSearched = false;
             LastSearchedKeyword = string.Empty;
+            ClearLoadError();
             ClearResults();
             NotifyResultStateChanged();
         }
@@ -193,6 +219,7 @@ public partial class SearchViewModel(
         LastSearchedKeyword = keyword;
         HasSearched = true;
         IsSearching = true;
+        ClearLoadError();
         logger.LogInformation("正在搜索: {Keyword}, 类型: {Type}", keyword, searchType);
 
         ClearResults();
@@ -219,6 +246,8 @@ public partial class SearchViewModel(
         catch (Exception ex)
         {
             logger.LogError(ex, "搜索失败");
+            if (version == _searchVersion)
+                SetLoadError(DefaultLoadErrorTitle, ex.Message);
         }
         finally
         {
@@ -280,6 +309,8 @@ public partial class SearchViewModel(
             catch (Exception ex)
             {
                 logger.LogError(ex, "网络问题，歌单搜索中断");
+                if (version == _searchVersion && (page == 1 || Playlists.Count == 0))
+                    SetLoadError(DefaultLoadErrorTitle, ex.Message);
                 break;
             }
         }
@@ -310,6 +341,8 @@ public partial class SearchViewModel(
             catch (Exception ex)
             {
                 logger.LogError(ex, "网络问题，专辑搜索中断");
+                if (version == _searchVersion && (page == 1 || Albums.Count == 0))
+                    SetLoadError(DefaultLoadErrorTitle, ex.Message);
                 break;
             }
         }
@@ -331,12 +364,15 @@ public partial class SearchViewModel(
         catch (Exception ex)
         {
             logger.LogError(ex, "网络问题，歌手搜索失败");
+            if (version == _searchVersion)
+                SetLoadError(DefaultLoadErrorTitle, ex.Message);
         }
     }
 
     private void SwitchSearchType(SearchType target)
     {
         CurrentSearchType = target;
+        ClearLoadError();
         ClearResults();
         NotifyResultStateChanged();
 

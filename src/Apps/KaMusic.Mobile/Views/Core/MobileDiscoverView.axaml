@@ -171,8 +171,8 @@
 
           <!-- 1. Asymmetric 2:1 Luminous Record Store Hero (+ top inline error banner) -->
           <StackPanel Spacing="16">
-            <core:MobileErrorBanner x:Name="DiscoverErrorBanner" IsVisible="False"
-                                    Title="发现页内容加载失败" RetryText="重试"
+            <core:MobileErrorBanner x:Name="DiscoverErrorBanner" IsVisible="{Binding HasLoadError}"
+                                    Title="{Binding LoadErrorTitle}" Message="{Binding LoadErrorMessage}" RetryText="重试"
                                     RetryCommand="{Binding RefreshDiscoveryCommand}"
                                     RetryClicked="OnErrorBannerRetry" />
             <StackPanel x:Name="ForYou" Spacing="16" DataContext="{Binding $parent[views:MobileMainView].Shell.DailyRecommend}"

@@ -41,10 +41,13 @@ public partial class DiscoverPlaylistTagGroup : ObservableObject
     public AvaloniaList<DiscoverPlaylistTag> Son { get; } = [];
 }
 
-public partial class DiscoverTagViewModel : PageViewModelBase
+public partial class DiscoverTagViewModel : PageViewModelBase, ILoadErrorState, IDetailLoadErrorState
 {
     private const string DefaultCardCover = CoverAssets.Playlist;
     private const string DefaultSongCover = CoverAssets.Song;
+    private const string DefaultLoadErrorTitle = "加载推荐歌单失败";
+    private const string DefaultDetailLoadErrorTitle = "加载歌单歌曲失败";
+    private const string DefaultLoadErrorMessage = "请检查网络连接后重试";
     private const int PlaylistSongPageSize = 200;
 
     private readonly RecommendClient _discoveryClient;
@@ -77,6 +80,24 @@ public partial class DiscoverTagViewModel : PageViewModelBase
     [ObservableProperty]
     public partial int SelectedSubIndex { get; set; }
 
+    [ObservableProperty]
+    public partial bool HasLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string LoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LoadErrorMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool HasDetailLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string DetailLoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string DetailLoadErrorMessage { get; set; } = string.Empty;
+
     public DiscoverTagViewModel(
         PlaylistClient playlistClient,
         RecommendClient discoveryClient,
@@ -102,9 +123,38 @@ public partial class DiscoverTagViewModel : PageViewModelBase
     public AvaloniaList<DiscoverPlaylist> Playlists { get; } = [];
     public AvaloniaList<SongItem> SelectedPlaylistSongs { get; } = [];
 
+    public void ClearLoadError()
+    {
+        HasLoadError = false;
+        LoadErrorTitle = string.Empty;
+        LoadErrorMessage = string.Empty;
+    }
+
+    internal void SetLoadError(string title, string? message)
+    {
+        LoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultLoadErrorTitle : title;
+        LoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultLoadErrorMessage : message;
+        HasLoadError = true;
+    }
+
+    public void ClearDetailLoadError()
+    {
+        HasDetailLoadError = false;
+        DetailLoadErrorTitle = string.Empty;
+        DetailLoadErrorMessage = string.Empty;
+    }
+
+    internal void SetDetailLoadError(string title, string? message)
+    {
+        DetailLoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultDetailLoadErrorTitle : title;
+        DetailLoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultLoadErrorMessage : message;
+        HasDetailLoadError = true;
+    }
+
     [RelayCommand]
     public async Task LoadTagsAsync()
     {
+        ClearLoadError();
         IsLoading = true;
         try
         {
@@ -158,6 +208,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "加载歌单分类标签失败");
+            SetLoadError("加载标签失败", ex.Message);
             ShowWarning("加载标签失败", ex.Message);
         }
         finally
@@ -249,6 +300,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
     {
         _ = withSong;
         var version = ++_playlistLoadVersion;
+        ClearLoadError();
         IsLoading = true;
         try
         {
@@ -267,7 +319,10 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         catch (Exception ex)
         {
             if (version == _playlistLoadVersion)
+            {
+                SetLoadError(DefaultLoadErrorTitle, ex.Message);
                 ShowWarning("加载推荐歌单失败", ex.Message);
+            }
             _logger.LogWarning(ex, "加载主题推荐歌单失败 tagId={TagId}", tagId);
         }
         finally
@@ -283,6 +338,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         if (playlist is null || string.IsNullOrWhiteSpace(playlist.GlobalId))
             return;
 
+        ClearDetailLoadError();
         SelectedPlaylist = playlist;
         IsShowingSongs = true;
         SelectedPlaylistSongs.Clear();
@@ -331,6 +387,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
     [RelayCommand]
     private void GoBack()
     {
+        ClearDetailLoadError();
         IsShowingSongs = false;
         SelectedPlaylist = null;
         SelectedPlaylistSongs.Clear();
@@ -355,6 +412,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         var version = ++_songRequestVersion;
         var selection = SelectedPlaylist;
         bool IsCurrent() => IsShowingSongs && version == _songRequestVersion && selection == SelectedPlaylist;
+        ClearDetailLoadError();
         IsLoadingMoreSongs = true;
         try
         {
@@ -367,11 +425,20 @@ public partial class DiscoverTagViewModel : PageViewModelBase
                 _logger.LogWarning("LoadMoreSongs returned null response. playlist={Playlist} page={Page}",
                     SelectedPlaylist.GlobalId, _songPage);
                 _songPage--;
+                SetDetailLoadError(DefaultDetailLoadErrorTitle, "服务器未返回歌单数据，请稍后重试");
                 return;
             }
 
             if (data.Status != 1)
+            {
                 _logger.LogError("Error : {ErrorCode}", data.ErrorCode);
+                if (data.ErrorCode != 0 && data.Songs.Count == 0)
+                {
+                    _songPage--;
+                    SetDetailLoadError(DefaultDetailLoadErrorTitle, $"歌单歌曲加载失败（错误码：{data.ErrorCode}）");
+                    return;
+                }
+            }
 
             var songs = data.Songs;
             if (songs.Count < PlaylistSongPageSize)
@@ -400,6 +467,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
             if (IsCurrent())
             {
                 _songPage--;
+                SetDetailLoadError(DefaultDetailLoadErrorTitle, ex.Message);
                 ShowWarning("加载歌单歌曲失败", ex.Message);
             }
         }

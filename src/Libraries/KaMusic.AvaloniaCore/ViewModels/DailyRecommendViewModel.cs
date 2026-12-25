@@ -20,10 +20,12 @@ using ZLinq;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
-public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
+public partial class DailyRecommendViewModel : PageViewModelBase, ILoadErrorState, IDisposable
 {
     private const string DefaultCover = CoverAssets.Default;
     private const string DefaultDailySubtitle = DailyRecommendOrchestrator.DefaultNativeSubtitle;
+    private const string DefaultLoadErrorTitle = "每日推荐加载失败";
+    private const string DefaultLoadErrorMessage = "请检查网络连接后重试";
 
     private readonly RecommendClient _discoveryClient;
     private readonly CustomDailyRecommendClient _customDailyRecommendClient;
@@ -56,6 +58,15 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
 
     [ObservableProperty]
     public partial int SelectedDailySourceIndex { get; set; } = -1;
+
+    [ObservableProperty]
+    public partial bool HasLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string LoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LoadErrorMessage { get; set; } = string.Empty;
 
     public DailyRecommendViewModel(
         RecommendClient discoveryClient,
@@ -119,6 +130,20 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     public AvaloniaList<DailyRecommendSourceOption> AvailableDailySources { get; } = new();
     public bool ShowDailySourceSwitcher => IsCustomDailySourceEnabled && AvailableDailySources.Count > 1;
     public PlayerViewModel Player => _player;
+
+    public void ClearLoadError()
+    {
+        HasLoadError = false;
+        LoadErrorTitle = string.Empty;
+        LoadErrorMessage = string.Empty;
+    }
+
+    internal void SetLoadError(string title, string? message)
+    {
+        LoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultLoadErrorTitle : title;
+        LoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultLoadErrorMessage : message;
+        HasLoadError = true;
+    }
 
     [RelayCommand]
     private Task PlaySong(SongItem? song) =>
@@ -211,7 +236,11 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     private async Task LoadDailyRecommendationsAsync(bool forceRefresh = false)
     {
         var requestVersion = Interlocked.Increment(ref _dailyLoadVersion);
-        await Dispatcher.UIThread.InvokeAsync(() => SyncCustomDailySettings(resetSelectedSource: false));
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            SyncCustomDailySettings(resetSelectedSource: false);
+            ClearLoadError();
+        });
 
         var loadCts = ResetDailyLoadCancellation();
         var requestedSource = CustomDailyRecommendClient.NormalizeSource(SelectedDailySource);
@@ -285,7 +314,19 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
                 ShowToast(notice.Title, notice.Message, NotificationType.Warning);
 
             if (!result.AppliedViaImmediateCache && result.Response?.Songs is { Count: > 0 })
+            {
                 await ApplyDailyRecommendationsAsync(requestVersion, result.Response, result.Subtitle);
+            }
+            else if (!result.AppliedViaImmediateCache &&
+                     result.Response?.Songs is not { Count: > 0 } &&
+                     result.Error is { } loadError)
+            {
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (!_isDisposed && requestVersion == _dailyLoadVersion)
+                        SetLoadError(DefaultLoadErrorTitle, loadError.Message);
+                });
+            }
         }
         catch (OperationCanceledException)
         {
@@ -293,6 +334,11 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "获取每日推荐失败");
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!_isDisposed && requestVersion == _dailyLoadVersion)
+                    SetLoadError(DefaultLoadErrorTitle, ex.Message);
+            });
         }
         finally
         {
@@ -370,6 +416,8 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
     private void ApplySongsImmediateOnUiThread(DailyRecommendResponse response, string subtitle)
     {
         var songs = MapSongs(response);
+        if (songs.Length > 0)
+            ClearLoadError();
         DailyRecommendSubtitle = string.IsNullOrWhiteSpace(subtitle) ? DefaultDailySubtitle : subtitle;
         IsDailyRecommendationsLoading = false;
         Songs.Clear();
@@ -384,6 +432,8 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
             if (requestVersion != _dailyLoadVersion)
                 return;
 
+            if (songs.Length > 0)
+                ClearLoadError();
             DailyRecommendSubtitle = string.IsNullOrWhiteSpace(subtitle) ? DefaultDailySubtitle : subtitle;
             IsDailyRecommendationsLoading = false;
             Songs.Clear();

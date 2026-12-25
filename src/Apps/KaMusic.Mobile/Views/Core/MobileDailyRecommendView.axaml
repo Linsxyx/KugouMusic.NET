@@ -206,8 +206,8 @@
                 <StackPanel Spacing="10">
                   <Border Width="36" Height="4" CornerRadius="2" HorizontalAlignment="Center"
                           Background="{DynamicResource VelaTextSecondaryBrush}" Opacity="0.24" />
-                  <core:MobileErrorBanner x:Name="DailyErrorBanner" IsVisible="False"
-                                          Title="每日推荐加载失败" Message="请检查网络连接后重试" RetryText="重试"
+                  <core:MobileErrorBanner x:Name="DailyErrorBanner" IsVisible="{Binding HasLoadError}"
+                                          Title="{Binding LoadErrorTitle}" Message="{Binding LoadErrorMessage}" RetryText="重试"
                                           RetryCommand="{Binding RefreshDailyRecommendationsCommand}"
                                           RetryClicked="OnErrorBannerRetry" />
                   <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">

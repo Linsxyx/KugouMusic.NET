@@ -34,9 +34,12 @@ public sealed class RankSection
     public AvaloniaList<RankItem> Items { get; } = new();
 }
 
-public partial class RankViewModel : PageViewModelBase
+public partial class RankViewModel : PageViewModelBase, ILoadErrorState, IDetailLoadErrorState
 {
     private const string DefaultCover = CoverAssets.Default;
+    private const string DefaultLoadErrorTitle = "获取排行榜失败";
+    private const string DefaultDetailLoadErrorTitle = "排行榜歌曲加载失败";
+    private const string DefaultLoadErrorMessage = "请检查网络连接后重试";
     private readonly ILogger<RankViewModel> _logger;
     private readonly INavigationService _navigationService;
     private readonly RankClient _rankClient;
@@ -54,6 +57,24 @@ public partial class RankViewModel : PageViewModelBase
 
     [ObservableProperty]
     public partial RankItem? SelectedRank { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string LoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string LoadErrorMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool HasDetailLoadError { get; set; }
+
+    [ObservableProperty]
+    public partial string DetailLoadErrorTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string DetailLoadErrorMessage { get; set; } = string.Empty;
 
     public RankViewModel(
         RankClient rankClient,
@@ -76,6 +97,34 @@ public partial class RankViewModel : PageViewModelBase
     public AvaloniaList<RankItem> Ranks { get; } = new();
     public AvaloniaList<RankSection> RankSections { get; } = new();
     public AvaloniaList<SongItem> SelectedRankSongs { get; } = new();
+
+    public void ClearLoadError()
+    {
+        HasLoadError = false;
+        LoadErrorTitle = string.Empty;
+        LoadErrorMessage = string.Empty;
+    }
+
+    internal void SetLoadError(string title, string? message)
+    {
+        LoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultLoadErrorTitle : title;
+        LoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultLoadErrorMessage : message;
+        HasLoadError = true;
+    }
+
+    public void ClearDetailLoadError()
+    {
+        HasDetailLoadError = false;
+        DetailLoadErrorTitle = string.Empty;
+        DetailLoadErrorMessage = string.Empty;
+    }
+
+    internal void SetDetailLoadError(string title, string? message)
+    {
+        DetailLoadErrorTitle = string.IsNullOrWhiteSpace(title) ? DefaultDetailLoadErrorTitle : title;
+        DetailLoadErrorMessage = string.IsNullOrWhiteSpace(message) ? DefaultLoadErrorMessage : message;
+        HasDetailLoadError = true;
+    }
 
     public void ShowRankList()
     {
@@ -123,6 +172,7 @@ public partial class RankViewModel : PageViewModelBase
     [RelayCommand]
     private async Task LoadAllRanks()
     {
+        ClearLoadError();
         Ranks.Clear();
         RankSections.Clear();
         try
@@ -163,6 +213,8 @@ public partial class RankViewModel : PageViewModelBase
         }
         catch (Exception ex)
         {
+            _logger.LogWarning(ex, "获取排行榜失败");
+            SetLoadError(DefaultLoadErrorTitle, ex.Message);
             _toastManager.CreateToast()
                 .OfType(NotificationType.Warning)
                 .WithTitle("获取排行榜失败")
@@ -202,6 +254,7 @@ public partial class RankViewModel : PageViewModelBase
         if (item is null) return;
 
         _detailBackTarget = backTarget;
+        ClearDetailLoadError();
         SelectedRank = item;
         IsShowingSongs = true;
         SelectedRankSongs.Clear();
@@ -215,6 +268,7 @@ public partial class RankViewModel : PageViewModelBase
 
     private void ClearDetail()
     {
+        ClearDetailLoadError();
         IsShowingSongs = false;
         SelectedRank = null;
         SelectedRankSongs.Clear();
@@ -238,6 +292,7 @@ public partial class RankViewModel : PageViewModelBase
         var version = ++_songRequestVersion;
         var selection = SelectedRank;
         bool IsCurrent() => IsShowingSongs && version == _songRequestVersion && selection == SelectedRank;
+        ClearDetailLoadError();
         IsLoadingMore = true;
         try
         {
@@ -271,10 +326,14 @@ public partial class RankViewModel : PageViewModelBase
                     SelectedRankSongs.AddRange(songItems);
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "获取排行榜歌曲失败 rankId={RankId} page={Page}", selection.RankId, _currentPage);
             if (IsCurrent())
+            {
                 _currentPage--;
+                SetDetailLoadError(DefaultDetailLoadErrorTitle, ex.Message);
+            }
         }
         finally
         {
