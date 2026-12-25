@@ -47,11 +47,11 @@
     <PackageVersion Include="SQLitePCLRaw.provider.sqlite3" Version="3.0.5" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
     <PackageVersion Include="Tmds.DBus.Protocol" Version="0.95.1" />
-    <PackageVersion Include="Vela.Avalonia" Version="0.3.4" />
-    <PackageVersion Include="Vela.Avalonia.Charts" Version="0.3.4" />
-    <PackageVersion Include="Vela.Avalonia.Desktop" Version="0.3.4" />
-    <PackageVersion Include="Vela.Avalonia.Glass" Version="0.3.4" />
-    <PackageVersion Include="Vela.Avalonia.Mobile" Version="0.3.4" />
+    <PackageVersion Include="Vela.Avalonia" Version="0.3.5" />
+    <PackageVersion Include="Vela.Avalonia.Charts" Version="0.3.5" />
+    <PackageVersion Include="Vela.Avalonia.Desktop" Version="0.3.5" />
+    <PackageVersion Include="Vela.Avalonia.Glass" Version="0.3.5" />
+    <PackageVersion Include="Vela.Avalonia.Mobile" Version="0.3.5" />
     <PackageVersion Include="Velopack" Version="1.2.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.v3" Version="3.2.2" />
