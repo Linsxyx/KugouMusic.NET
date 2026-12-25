@@ -1066,7 +1066,11 @@ public sealed class PlayerViewsTests
         Assert.Contains(row, b => b.Command == player.PlaySongCommand);
         host.Click(Assert.Single(row, b => b.Command == player.RemoveFromQueueCommand));
         Assert.Same(current, Assert.Single(player.PlaybackQueue));
-        host.Click(view.ButtonFor(player.ClearQueueCommand));
+        var dialog = host.View.Get<VelaDialogHost>("DialogHost");
+        host.Click(view.Get<Button>("ClearQueueButton"));
+        Assert.True(dialog.IsDialogOpen);
+        Assert.Single(player.PlaybackQueue);
+        host.Click(Assert.Single(dialog.GetVisualDescendants().OfType<Button>(), b => b.Content is "清空"));
         Assert.Empty(player.PlaybackQueue);
         Assert.True(empty.IsEffectivelyVisible);
         host.AssertClean();

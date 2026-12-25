@@ -15,27 +15,48 @@
       <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     </Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,Auto,*" Margin="16,8,16,12" RowSpacing="6">
+  <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="16,8,16,12" RowSpacing="6">
     <TextBlock x:Name="QueueTitle" Text="{Binding DisplayPlaybackQueueCount, StringFormat='播放队列 ({0})'}"
-               FontSize="22" FontWeight="Bold" Margin="8,0" />
+               FontSize="{DynamicResource VelaTextXl}" FontWeight="Bold" Margin="8,0" />
     <Grid Grid.Row="1" ColumnDefinitions="*,Auto">
-      <Button Classes="ghost" Command="{Binding CyclePlayModeCommand}" Height="44" Padding="8,0">
+      <Button Classes="ghost" Command="{Binding CyclePlayModeCommand}"
+              MinHeight="{DynamicResource VelaMobileTouchTargetMin}" Height="44" Padding="8,0">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <PathIcon Width="18" Height="18" Data="{Binding CurrentPlayMode, Converter={x:Static player:PlayerIcons.Mode}}" />
           <TextBlock Text="{Binding CurrentPlayModeDisplayText}" />
         </StackPanel>
       </Button>
-      <Button Grid.Column="1" Classes="ghost" Height="44" Padding="10,0" IsEnabled="{Binding HasDisplayPlaybackQueue}"
-              Command="{Binding ClearQueueCommand}">
+      <Button x:Name="ClearQueueButton" Grid.Column="1" Classes="ghost"
+              MinHeight="{DynamicResource VelaMobileTouchTargetMin}" MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+              Height="44" Padding="10,0" IsEnabled="{Binding HasDisplayPlaybackQueue}"
+              Click="OnClearQueueClick" AutomationProperties.Name="清空播放队列">
         <StackPanel Orientation="Horizontal" Spacing="6">
           <PathIcon Data="{x:Static player:PlayerIcons.Trash}" Width="16" Height="18" />
           <TextBlock Text="清空" />
         </StackPanel>
       </Button>
     </Grid>
-    <v:VelaEmptyState Grid.Row="2" IsVisible="{Binding !HasDisplayPlaybackQueue}" VerticalAlignment="Center"
+    <Border x:Name="UndoClearBanner" Grid.Row="2" IsVisible="False"
+            CornerRadius="{DynamicResource VelaRadiusItem}"
+            Background="{DynamicResource VelaAccentSubtleBrush}"
+            BorderBrush="{DynamicResource VelaControlOnSubtleBrush}"
+            BorderThickness="1"
+            Padding="12,6">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock x:Name="UndoClearText" VerticalAlignment="Center"
+                   FontSize="{DynamicResource VelaTextSm}" FontWeight="Medium"
+                   Foreground="{DynamicResource VelaForegroundBrush}"
+                   TextTrimming="CharacterEllipsis" />
+        <Button x:Name="UndoClearButton" Grid.Column="1" Classes="primary"
+                MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+                Padding="14,0" CornerRadius="{DynamicResource VelaRadiusPill}"
+                Content="撤回" Click="OnUndoClearClick" AutomationProperties.Name="撤回清空队列" />
+      </Grid>
+    </Border>
+    <v:VelaEmptyState Grid.Row="3" IsVisible="{Binding !HasDisplayPlaybackQueue}" VerticalAlignment="Center"
                       Title="队列为空" Description="选择歌曲后会显示在这里" Icon="{x:Static player:PlayerIcons.Queue}" />
-    <ListBox x:Name="Queue" Grid.Row="2" ItemsSource="{Binding DisplayPlaybackQueue}" IsVisible="{Binding HasDisplayPlaybackQueue}"
+    <ListBox x:Name="Queue" Grid.Row="3" ItemsSource="{Binding DisplayPlaybackQueue}" IsVisible="{Binding HasDisplayPlaybackQueue}"
              Background="Transparent" BorderThickness="0" Padding="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="vm:SongItem">

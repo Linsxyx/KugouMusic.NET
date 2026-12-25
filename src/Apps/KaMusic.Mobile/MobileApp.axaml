@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vela="using:Vela.Avalonia"
+             xmlns:v="using:Vela.Avalonia.Controls"
              xmlns:glass="using:Vela.Avalonia.Glass"
              xmlns:mobile="using:Vela.Avalonia.Mobile"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
@@ -21,57 +22,177 @@
   <Application.DataTemplates>
     <services:MobileViewLocator />
     <DataTemplate DataType="vm:AddToPlaylistDialogViewModel">
-      <StackPanel Classes="mobile-page">
-        <TextBlock FontSize="20" FontWeight="SemiBold" Text="添加到歌单" />
-        <TextBox PlaceholderText="筛选歌单" Text="{Binding FilterText}" />
-        <ListBox ItemsSource="{Binding FilteredPlaylists}" SelectedItem="{Binding SelectedPlaylist}" MaxHeight="320">
+      <StackPanel Classes="mobile-page" Spacing="10">
+        <StackPanel Spacing="2">
+          <TextBlock FontSize="{DynamicResource VelaTextXl}" FontWeight="SemiBold" Text="添加到歌单" />
+          <TextBlock Classes="caption" TextTrimming="CharacterEllipsis"
+                     IsVisible="{Binding SongName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Run Text="{Binding SongName}" /><Run Text=" · " /><Run Text="{Binding SongSinger}" />
+          </TextBlock>
+        </StackPanel>
+        <TextBox PlaceholderText="筛选歌单" Text="{Binding FilterText, Mode=TwoWay}"
+                 MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                 IsVisible="{Binding HasPlaylists}" />
+        <v:VelaEmptyState IsVisible="{Binding !HasPlaylists}" Title="暂无可用歌单" Description="先创建一个自建歌单后再添加歌曲" />
+        <v:VelaEmptyState Title="没有匹配的歌单" Description="试试更换筛选关键词">
+          <v:VelaEmptyState.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="HasPlaylists" />
+              <Binding Path="!HasFilteredPlaylists" />
+            </MultiBinding>
+          </v:VelaEmptyState.IsVisible>
+        </v:VelaEmptyState>
+        <ListBox ItemsSource="{Binding FilteredPlaylists}" SelectedItem="{Binding SelectedPlaylist}"
+                 IsVisible="{Binding HasFilteredPlaylists}" MaxHeight="300">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:PlaylistDialogPlaylistItemViewModel">
-              <TextBlock Text="{Binding Name}" />
+              <StackPanel Spacing="2" Margin="0,4">
+                <TextBlock Text="{Binding Name}" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                <TextBlock Classes="caption" FontSize="{DynamicResource VelaTextXs}" Text="{Binding Subtitle}" />
+              </StackPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <Button Classes="primary row" Content="添加" Command="{Binding ConfirmCommand}" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+          <Button Classes="ghost" HorizontalAlignment="Stretch"
+                  MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="取消" Command="{Binding CancelCommand}" />
+          <Button Grid.Column="1" Classes="primary" HorizontalAlignment="Stretch"
+                  MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="添加" Command="{Binding ConfirmCommand}" />
+        </Grid>
       </StackPanel>
     </DataTemplate>
     <DataTemplate DataType="vm:MultiPlaylistSelectionDialogViewModel">
-      <StackPanel Classes="mobile-page">
-        <TextBlock FontSize="20" FontWeight="SemiBold" Text="选择歌单" />
-        <TextBox PlaceholderText="筛选歌单" Text="{Binding FilterText}" />
-        <ListBox ItemsSource="{Binding FilteredPlaylists}" MaxHeight="320">
+      <StackPanel Classes="mobile-page" Spacing="10">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock FontSize="{DynamicResource VelaTextXl}" FontWeight="SemiBold" Text="选择歌单" />
+            <TextBlock Classes="caption" FontSize="{DynamicResource VelaTextXs}"
+                       Text="{Binding SelectedCount, StringFormat='已选 {0} 个歌单'}" />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="ghost" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="全选" Command="{Binding SelectAllFilteredCommand}" IsVisible="{Binding HasFilteredPlaylists}" />
+          <Button Grid.Column="2" Classes="ghost" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="清空" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding !!SelectedCount}" />
+        </Grid>
+        <TextBox PlaceholderText="筛选歌单" Text="{Binding FilterText, Mode=TwoWay}"
+                 MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                 IsVisible="{Binding HasPlaylists}" />
+        <v:VelaEmptyState IsVisible="{Binding !HasPlaylists}" Title="暂无可用歌单" Description="先创建一个自建歌单后再批量添加" />
+        <v:VelaEmptyState Title="没有匹配的歌单" Description="试试更换筛选关键词">
+          <v:VelaEmptyState.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="HasPlaylists" />
+              <Binding Path="!HasFilteredPlaylists" />
+            </MultiBinding>
+          </v:VelaEmptyState.IsVisible>
+        </v:VelaEmptyState>
+        <ListBox ItemsSource="{Binding FilteredPlaylists}" IsVisible="{Binding HasFilteredPlaylists}" MaxHeight="300">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:PlaylistDialogPlaylistItemViewModel">
-              <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+              <CheckBox MinHeight="{DynamicResource VelaMobileTouchTargetMin}" IsChecked="{Binding IsSelected, Mode=TwoWay}">
+                <StackPanel Spacing="1">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="caption" FontSize="{DynamicResource VelaTextXs}" Text="{Binding Subtitle}" />
+                </StackPanel>
+              </CheckBox>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <Button Classes="primary row" Content="添加到所选歌单" Command="{Binding ConfirmCommand}" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+          <Button Classes="ghost" HorizontalAlignment="Stretch"
+                  MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="取消" Command="{Binding CancelCommand}" />
+          <Button Grid.Column="1" Classes="primary" HorizontalAlignment="Stretch"
+                  MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="添加到所选歌单" Command="{Binding ConfirmCommand}" />
+        </Grid>
       </StackPanel>
     </DataTemplate>
     <DataTemplate DataType="vm:SongBatchActionDialogViewModel">
-      <StackPanel Classes="mobile-page">
-        <Button Classes="ghost" Content="全选" Command="{Binding SelectAllFilteredCommand}" />
-        <ListBox ItemsSource="{Binding FilteredSongs}" MaxHeight="300">
+      <StackPanel Classes="mobile-page" Spacing="10">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="4">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock FontSize="{DynamicResource VelaTextXl}" FontWeight="SemiBold" Text="批量管理" />
+            <TextBlock Classes="caption" FontSize="{DynamicResource VelaTextXs}">
+              <Run Text="已选 " /><Run Text="{Binding SelectedCount}" /><Run Text=" / " /><Run Text="{Binding TotalSongCount}" /><Run Text=" 首" />
+            </TextBlock>
+          </StackPanel>
+          <Button Grid.Column="1" Classes="ghost" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="全选" Command="{Binding SelectAllFilteredCommand}" IsVisible="{Binding HasFilteredSongs}" />
+          <Button Grid.Column="2" Classes="ghost" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="清空" Command="{Binding ClearSelectionCommand}" IsVisible="{Binding !!SelectedCount}" />
+        </Grid>
+        <TextBox x:Name="BatchSongFilter" PlaceholderText="筛选歌名、歌手或专辑"
+                 Text="{Binding FilterText, Mode=TwoWay}"
+                 MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                 AutomationProperties.Name="筛选待操作歌曲"
+                 IsVisible="{Binding HasSongs}" />
+        <v:VelaEmptyState IsVisible="{Binding !HasSongs}" Title="暂无歌曲" Description="当前列表没有可批量操作的歌曲" />
+        <v:VelaEmptyState Title="没有匹配的歌曲" Description="试试更换筛选关键词">
+          <v:VelaEmptyState.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="HasSongs" />
+              <Binding Path="!HasFilteredSongs" />
+            </MultiBinding>
+          </v:VelaEmptyState.IsVisible>
+        </v:VelaEmptyState>
+        <ListBox ItemsSource="{Binding FilteredSongs}" IsVisible="{Binding HasFilteredSongs}" MaxHeight="280">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:SelectableSongItemViewModel">
-              <CheckBox Content="{Binding Name}" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+              <CheckBox MinHeight="{DynamicResource VelaMobileTouchTargetMin}" IsChecked="{Binding IsSelected, Mode=TwoWay}">
+                <StackPanel Spacing="1">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="caption" FontSize="{DynamicResource VelaTextXs}" Text="{Binding Singer}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </CheckBox>
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
-        <WrapPanel>
-          <Button Classes="primary" Content="播放" Command="{Binding PlaySelectedCommand}" />
-          <Button Classes="secondary" Content="加入队列" Command="{Binding AddToQueueCommand}" />
-          <Button Classes="secondary" Content="加入歌单" Command="{Binding AddToPlaylistCommand}" IsVisible="{Binding AllowAddToPlaylist}" />
+        <WrapPanel ItemSpacing="8" LineSpacing="8">
+          <Button Classes="primary" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" MinWidth="80"
+                  Content="播放" Command="{Binding PlaySelectedCommand}" />
+          <Button Classes="secondary" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" MinWidth="96"
+                  Content="加入队列" Command="{Binding AddToQueueCommand}" />
+          <Button Classes="secondary" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" MinWidth="96"
+                  Content="加入歌单" Command="{Binding AddToPlaylistCommand}" IsVisible="{Binding AllowAddToPlaylist}" />
+          <Button Classes="ghost" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" MinWidth="72"
+                  Content="取消" Command="{Binding CancelCommand}" />
         </WrapPanel>
       </StackPanel>
     </DataTemplate>
     <DataTemplate DataType="vm:LocalMusicSearchDialogViewModel">
-      <StackPanel Spacing="8">
-        <TextBox Text="{Binding SearchText}" PlaceholderText="歌名或歌手" />
-        <Button Classes="primary" Content="搜索" Command="{Binding SearchCommand}" />
-        <TextBlock Classes="caption" Text="没有匹配的歌曲" IsVisible="{Binding ShowEmptyState}" />
-        <TextBlock Classes="caption" Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
-        <ListBox ItemsSource="{Binding Results}" MaxHeight="300">
+      <StackPanel Spacing="10">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox Text="{Binding SearchText, Mode=TwoWay}" PlaceholderText="歌名或歌手"
+                   MinHeight="{DynamicResource VelaMobileTouchTargetMin}">
+            <TextBox.KeyBindings>
+              <KeyBinding Gesture="Enter" Command="{Binding SearchCommand}" />
+            </TextBox.KeyBindings>
+          </TextBox>
+          <Button Grid.Column="1" Classes="primary" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  MinWidth="{DynamicResource VelaMobileTouchTargetMin}" Padding="16,0"
+                  Content="搜索" Command="{Binding SearchCommand}" />
+        </Grid>
+        <v:VelaSkeleton Height="48" CornerRadius="{DynamicResource VelaRadiusItem}"
+                        IsLoading="{Binding IsSearching}" IsVisible="{Binding IsSearching}" />
+        <v:VelaEmptyState IsVisible="{Binding ShowPromptState}" Title="搜索本地音乐" Description="输入歌名或歌手查找所属歌单" />
+        <v:VelaEmptyState IsVisible="{Binding ShowEmptyState}" Title="没有匹配的歌曲" Description="试试更换其他关键词" />
+        <Border IsVisible="{Binding HasError}" CornerRadius="{DynamicResource VelaRadiusItem}"
+                Background="{DynamicResource VelaDangerSubtleBrush}" Padding="12,8">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Classes="caption" Text="{Binding ErrorMessage}" VerticalAlignment="Center"
+                       Foreground="{DynamicResource VelaDangerBrush}" />
+            <Button Grid.Column="1" Classes="secondary" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                    Content="重试" Command="{Binding SearchCommand}" />
+          </Grid>
+        </Border>
+        <ListBox ItemsSource="{Binding Results}" IsVisible="{Binding HasResults}" MaxHeight="280">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:GroupedSearchResultItemViewModel">
               <StackPanel>
@@ -88,17 +209,39 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+        <Button Classes="ghost" HorizontalAlignment="Stretch"
+                MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                Content="取消" Command="{Binding CancelCommand}" />
       </StackPanel>
     </DataTemplate>
     <DataTemplate DataType="vm:TrackPlaylistSearchDialogViewModel">
-      <ListBox ItemsSource="{Binding Playlists}" MaxHeight="320">
-        <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="vm:TrackPlaylistItem">
-            <Button Classes="ghost row" Content="{Binding PlaylistName}" CommandParameter="{Binding}"
-                    Command="{Binding $parent[ListBox].((vm:TrackPlaylistSearchDialogViewModel)DataContext).OpenPlaylistCommand}" />
-          </DataTemplate>
-        </ListBox.ItemTemplate>
-      </ListBox>
+      <StackPanel Spacing="10">
+        <StackPanel Spacing="2">
+          <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+          <TextBlock Classes="caption" FontSize="{DynamicResource VelaTextXs}" Text="{Binding Artist}" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <v:VelaSkeleton Height="48" CornerRadius="{DynamicResource VelaRadiusItem}"
+                        IsLoading="{Binding IsLoading}" IsVisible="{Binding IsLoading}" />
+        <v:VelaEmptyState Title="未找到所在歌单" Description="这首歌曲暂未归属到任何本地歌单">
+          <v:VelaEmptyState.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="!IsLoading" />
+              <Binding Path="!Playlists.Count" />
+            </MultiBinding>
+          </v:VelaEmptyState.IsVisible>
+        </v:VelaEmptyState>
+        <ListBox ItemsSource="{Binding Playlists}" IsVisible="{Binding !!Playlists.Count}" MaxHeight="300">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:TrackPlaylistItem">
+              <Button Classes="ghost row" Content="{Binding PlaylistName}" CommandParameter="{Binding}"
+                      Command="{Binding $parent[ListBox].((vm:TrackPlaylistSearchDialogViewModel)DataContext).OpenPlaylistCommand}" />
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Button Classes="ghost" HorizontalAlignment="Stretch"
+                MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                Content="取消" Command="{Binding CancelCommand}" />
+      </StackPanel>
     </DataTemplate>
   </Application.DataTemplates>
   <Application.Styles>

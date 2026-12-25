@@ -485,7 +485,7 @@ public sealed class CoreViewsTests
         Assert.Contains("immersive", tracks.Classes);
         Assert.Equal(100, tracks.PageSize);
         Assert.Same(singer.LoadMoreCommand, tracks.LoadMoreCommand);
-        Assert.Equal(38, view.GetControl<Button>("Shuffle").Bounds.Height);
+        Assert.Equal(44, view.GetControl<Button>("Shuffle").Bounds.Height);
         var scroll = tracks.GetControl<ScrollViewer>("Scroller");
         scroll.Offset = new Vector(0, 350);
         host.Layout();
@@ -1080,7 +1080,7 @@ public sealed class CoreViewsTests
         Assert.Equal(new Size(112, 112), detail.GetControl<Border>("HeroCover").Bounds.Size);
         var pills = host.Visible<Button>().Where(b => b.Classes.Contains("pill")).ToArray();
         Assert.Equal(2, pills.Length);
-        Assert.All(pills, pill => Assert.Equal(38, pill.Bounds.Height));
+        Assert.All(pills, pill => Assert.Equal(44, pill.Bounds.Height));
         Assert.InRange(Math.Abs(pills[0].Bounds.Width - pills[1].Bounds.Width), 0, 1);
         Assert.Equal(393, detail.GetControl<MobileTrackList>("Tracks").GetControl<ScrollViewer>("Scroller").Viewport.Width);
         var row = host.Visible<MobileSongRow>().First();

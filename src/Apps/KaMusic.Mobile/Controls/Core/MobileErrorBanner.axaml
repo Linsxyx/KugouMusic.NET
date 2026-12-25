@@ -1,0 +1,42 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:core="using:KaMusic.Mobile.Controls.Core"
+             x:Class="KaMusic.Mobile.Controls.Core.MobileErrorBanner"
+             x:Name="Banner"
+             x:DataType="core:MobileErrorBanner">
+  <Border CornerRadius="{DynamicResource VelaRadiusItem}"
+          Background="{DynamicResource VelaDangerSubtleBrush}"
+          BorderBrush="{DynamicResource VelaDangerMutedBrush}"
+          BorderThickness="1"
+          Padding="12,8">
+    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+      <PathIcon Width="18" Height="18" VerticalAlignment="Center"
+                Data="{StaticResource VelaIconAlertCircle}"
+                Foreground="{DynamicResource VelaDangerBrush}" />
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+        <TextBlock Text="{Binding #Banner.Title}"
+                   FontSize="{DynamicResource VelaTextSm}"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource VelaForegroundBrush}"
+                   TextTrimming="CharacterEllipsis" />
+        <TextBlock Text="{Binding #Banner.Message}"
+                   FontSize="{DynamicResource VelaTextXs}"
+                   Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                   TextWrapping="Wrap"
+                   MaxLines="2"
+                   TextTrimming="CharacterEllipsis"
+                   IsVisible="{Binding #Banner.Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+      <Button x:Name="RetryButton" Grid.Column="2" Classes="secondary"
+              MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+              MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+              Padding="14,0"
+              CornerRadius="{DynamicResource VelaRadiusPill}"
+              Content="{Binding #Banner.RetryText}"
+              Command="{Binding #Banner.RetryCommand}"
+              CommandParameter="{Binding #Banner.RetryCommandParameter}"
+              Click="OnRetryClick"
+              AutomationProperties.Name="{Binding #Banner.RetryText}" />
+    </Grid>
+  </Border>
+</UserControl>

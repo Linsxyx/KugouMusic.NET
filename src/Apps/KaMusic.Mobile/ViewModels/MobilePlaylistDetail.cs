@@ -27,6 +27,35 @@ public sealed partial class MobilePlaylistDetail : ObservableObject
     public bool CanSort => SortOptions.Count > 0;
     public bool ShowSortPill => CanSort && AddFiles is null;
     public int PillCount => Collect is not null || CanSort ? 3 : 2;
+    public bool CanRetry => Source is not LocalMusicLibraryViewModel;
+
+    public void Retry()
+    {
+        switch (Source)
+        {
+            case DiscoverViewModel { SelectedPlaylist: { } playlist } discover when discover.OpenPlaylistCommand.CanExecute(playlist):
+                discover.OpenPlaylistCommand.Execute(playlist);
+                break;
+            case DiscoverViewModel { SelectedTopCard: { } card } discover when discover.OpenTopCardCommand.CanExecute(card):
+                discover.OpenTopCardCommand.Execute(card);
+                break;
+            case DiscoverTagViewModel { SelectedPlaylist: { } tagged } tag when tag.OpenPlaylistCommand.CanExecute(tagged):
+                tag.OpenPlaylistCommand.Execute(tagged);
+                break;
+            case RankViewModel { SelectedRank: { } rankItem } rank when rank.OpenRankCommand.CanExecute(rankItem):
+                rank.OpenRankCommand.Execute(rankItem);
+                break;
+            case OnlineCollectionDetailViewModel online when online.LoadMoreCommand.CanExecute(null):
+                online.LoadMoreCommand.Execute(null);
+                break;
+            case MyPlaylistsViewModel { SelectedPlaylist: { } selected } library when library.OpenPlaylistCommand.CanExecute(selected):
+                library.OpenPlaylistCommand.Execute(selected);
+                break;
+            case SingerViewModel singer when singer.LoadMoreAlbumSongsCommand.CanExecute(null):
+                singer.LoadMoreAlbumSongsCommand.Execute(null);
+                break;
+        }
+    }
 
     public string Sort
     {

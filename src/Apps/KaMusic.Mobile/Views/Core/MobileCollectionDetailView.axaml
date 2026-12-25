@@ -29,7 +29,8 @@
         <Button x:Name="Back" Classes="ghost tool overlay" Click="GoBack" AutomationProperties.Name="返回">
           <PathIcon Width="12" Height="21" Data="M11 0L13 2L4 12L13 22L11 24L0 12Z" />
         </Button>
-        <TextBox x:Name="SongQuery" Grid.Column="1" IsVisible="False" Height="38" CornerRadius="19"
+        <TextBox x:Name="SongQuery" Grid.Column="1" IsVisible="False"
+                 Height="44" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" CornerRadius="22"
                  Margin="4,0" Padding="12,0" VerticalContentAlignment="Center" TextChanged="OnQueryChanged"
                  PlaceholderText="搜索歌名、歌手或专辑" AutomationProperties.Name="筛选歌曲" />
         <Button x:Name="Search" Grid.Column="2" Classes="ghost tool overlay" Click="ToggleSearch" AutomationProperties.Name="搜索歌曲">
@@ -70,7 +71,7 @@
                            IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
             </Grid>
-            <UniformGrid x:Name="Pills" Rows="1" Columns="{Binding PillCount}" Height="38" Margin="13,0,13,20">
+            <UniformGrid x:Name="Pills" Rows="1" Columns="{Binding PillCount}" Height="44" Margin="13,0,13,20">
               <Button x:Name="Shuffle" Classes="ghost tile pill" Command="{Binding #Tracks.ShuffleCommand}" AutomationProperties.Name="随机播放"
                       IsEnabled="{Binding !!#Tracks.Songs.Count}">
                 <StackPanel><PathIcon Data="{x:Static player:PlayerIcons.Shuffle}" /><TextBlock Text="随机播放" /></StackPanel>
@@ -91,8 +92,12 @@
                 <StackPanel><PathIcon Data="{DynamicResource VelaIconPlus}" /><TextBlock Text="添加歌曲" /></StackPanel>
               </Button>
             </UniformGrid>
-            <Border Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="24,24,0,0" Padding="18,12,8,4">
-              <Grid ColumnDefinitions="*,Auto,44">
+            <Border Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="{DynamicResource VelaMobileSheetRadius}" Padding="18,12,8,4">
+              <StackPanel Spacing="8">
+                <core:MobileErrorBanner x:Name="CollectionErrorBanner" IsVisible="False" Margin="0,0,10,4"
+                                        Title="歌曲列表加载失败" Message="请检查网络连接后重试" RetryText="重试"
+                                        RetryClicked="OnRetryLoad" />
+                <Grid ColumnDefinitions="*,Auto,44">
                 <Button Classes="ghost tile" x:Name="PlayAll" Command="{Binding #Tracks.PlayAllCommand}" AutomationProperties.Name="播放全部"
                         IsEnabled="{Binding !!#Tracks.Songs.Count}" Padding="0" MinHeight="48">
                   <StackPanel Orientation="Horizontal" Spacing="10">
@@ -107,11 +112,12 @@
                 <Button Grid.Column="1" Classes="ghost tool" Click="ShowSort" IsVisible="{Binding CanSort}" AutomationProperties.Name="歌曲排序">
                   <PathIcon Width="20" Height="18" Data="{StaticResource SortIcon}" />
                 </Button>
-                <Button Grid.Column="2" Classes="ghost tool" Command="{Binding #Tracks.ShowBatchCommand}" AutomationProperties.Name="选择歌曲"
-                        IsEnabled="{Binding !!#Tracks.Songs.Count}">
-                  <PathIcon Width="20" Height="18" Data="{StaticResource BatchIcon}" />
-                </Button>
-              </Grid>
+                  <Button Grid.Column="2" Classes="ghost tool" Command="{Binding #Tracks.ShowBatchCommand}" AutomationProperties.Name="选择歌曲"
+                          IsEnabled="{Binding !!#Tracks.Songs.Count}">
+                    <PathIcon Width="20" Height="18" Data="{StaticResource BatchIcon}" />
+                  </Button>
+                </Grid>
+              </StackPanel>
             </Border>
           </StackPanel>
         </core:MobileTrackList.Header>

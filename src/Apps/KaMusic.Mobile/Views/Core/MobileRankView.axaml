@@ -8,8 +8,12 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
   </UserControl.Styles>
   <Grid>
-    <Grid RowDefinitions="Auto,*" Margin="12,8,12,0">
-      <ScrollViewer Classes="shelf" Margin="4,0,4,12" IsVisible="{Binding !!RankSections.Count}">
+    <Grid RowDefinitions="Auto,Auto,*" Margin="12,8,12,0">
+      <core:MobileErrorBanner x:Name="RankErrorBanner" IsVisible="False" Margin="4,0,4,10"
+                              Title="获取排行榜失败" Message="请检查网络连接后重试" RetryText="重试"
+                              RetryCommand="{Binding LoadAllRanksCommand}"
+                              RetryClicked="OnErrorBannerRetry" />
+      <ScrollViewer Grid.Row="1" Classes="shelf" Margin="4,0,4,12" IsVisible="{Binding !!RankSections.Count}">
         <v:VelaSegmentedControl x:Name="RankCategories" ItemsSource="{Binding RankSections}"
                                 SelectionMode="AlwaysSelected" SelectedIndex="0">
           <v:VelaSegmentedControl.ItemTemplate>
@@ -19,7 +23,7 @@
           </v:VelaSegmentedControl.ItemTemplate>
         </v:VelaSegmentedControl>
       </ScrollViewer>
-      <ScrollViewer Grid.Row="1">
+      <ScrollViewer Grid.Row="2">
         <ItemsControl Classes="tiles" ItemsSource="{Binding #RankCategories.((vm:RankSection)SelectedItem).Items}">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:RankItem">
@@ -30,7 +34,7 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
-      <Grid Grid.Row="1" IsVisible="{Binding !RankSections.Count}">
+      <Grid Grid.Row="2" IsVisible="{Binding !RankSections.Count}">
         <v:VelaSkeleton Height="152" CornerRadius="18" VerticalAlignment="Top" IsLoading="{Binding LoadAllRanksCommand.IsRunning}"
                         IsVisible="{Binding LoadAllRanksCommand.IsRunning}" />
         <v:VelaEmptyState Title="暂无榜单" Description="请检查网络连接后重试" IsVisible="{Binding !LoadAllRanksCommand.IsRunning}">

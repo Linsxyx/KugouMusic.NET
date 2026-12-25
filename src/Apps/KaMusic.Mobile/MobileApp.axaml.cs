@@ -9,13 +9,17 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using KaMusic.Core;
 using KaMusic.Core.Playback;
+using KaMusic.Core.Recommendations;
 using KaMusic.Core.Storage;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views;
+using KuGou.Net.Abstractions.Models;
+using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
+using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using KugouAvaloniaPlayer.ViewModels;
 using KugouPlayer.ListeningHistory;
 using Pure.DI;
@@ -30,6 +34,9 @@ public partial class MobileApp : Application
     private static IMobilePlatformServices _platform = new DefaultMobilePlatformServices();
     private MobileAppServiceProvider? _provider;
     private Owned<MobileAppRoot>? _owned;
+    private MobileHeadlessPlaybackRoot? _headlessRoot;
+    private Task? _headlessRestoreTask;
+    private bool _headlessFavoritesLoadStarted;
     private SerilogLoggerFactory? _logging;
     private HttpClient? _images;
     private BoundedDiskCachedWebImageLoader? _loader;
@@ -44,6 +51,9 @@ public partial class MobileApp : Application
     private long _startupTimestamp;
 
     internal bool IsUiRootInitialized => _owned is not null;
+    internal bool IsHeadlessPlaybackRootInitialized => _headlessRoot is not null;
+    private PlayerViewModel? ActivePlayer => _owned?.Value.ShellViewModel.Player ?? _headlessRoot?.Player;
+    private ISystemMediaSessionService? ActiveMediaSession => _owned?.Value.MediaSession ?? _headlessRoot?.MediaSession;
 
     private const int MobileImageMaxMemoryEntries = 96;
     private const long MobileImageMaxMemoryBytes = 16L * 1024 * 1024;
@@ -119,6 +129,35 @@ public partial class MobileApp : Application
         AttachPlatformLifecycle();
     }
 
+    // Lightweight root for Android headless widget/media-service cold starts: constructs only
+    // KaMusicRuntime + PlayerViewModel + ISystemMediaSessionService, skipping the 18+ UI page VMs.
+    // Shares the same MobileAppServiceProvider so a later EnsureRootInitialized() seamlessly upgrades
+    // to the full UI shell while preserving the running PlayerViewModel and audio session.
+    internal MobileHeadlessPlaybackRoot EnsureHeadlessPlaybackRootInitialized()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_headlessRoot is { } existing)
+            return existing;
+
+        try
+        {
+            EnsureEnvironmentInitialized();
+            _provider ??= new MobileAppServiceProvider();
+            var headless = _provider.CreateHeadlessPlaybackRoot(_logging!, Dispatcher.UIThread, _platform);
+            headless.Player.SetSeamlessTransitionEnabled(false);
+            _headlessRoot = headless;
+            SyncBackgroundExecutionState();
+            Log.Information("移动端无头播放根初始化完成，耗时 {Elapsed} ms",
+                Stopwatch.GetElapsedTime(_startupTimestamp).TotalMilliseconds);
+            return headless;
+        }
+        catch
+        {
+            Shutdown();
+            throw;
+        }
+    }
+
     // The application outlives individual Android activities. No visual belongs to this root.
     public MobileAppRoot EnsureRootInitialized()
     {
@@ -130,21 +169,24 @@ public partial class MobileApp : Application
         {
             EnsureEnvironmentInitialized();
 
-            _images = new HttpClient(KgPrimaryHandler.Create());
-            _loader = new BoundedDiskCachedWebImageLoader(
-                BoundedDiskCachedWebImageLoader.DefaultCacheDirectory,
-                TimeSpan.FromDays(7),
-                _images,
-                maxMemoryEntries: MobileImageMaxMemoryEntries,
-                maxMemoryBytes: MobileImageMaxMemoryBytes,
-                maxDiskBytes: MobileImageMaxDiskBytes,
-                maxDecodedCoverEntries: MobileImageMaxDecodedCoverEntries,
-                maxDecodedCoverBytes: MobileImageMaxDecodedCoverBytes);
-            var previous = ImageLoader.AsyncImageLoader;
-            ImageLoader.AsyncImageLoader = _loader;
-            previous.Dispose();
+            if (_loader is null)
+            {
+                _images = new HttpClient(KgPrimaryHandler.Create());
+                _loader = new BoundedDiskCachedWebImageLoader(
+                    BoundedDiskCachedWebImageLoader.DefaultCacheDirectory,
+                    TimeSpan.FromDays(7),
+                    _images,
+                    maxMemoryEntries: MobileImageMaxMemoryEntries,
+                    maxMemoryBytes: MobileImageMaxMemoryBytes,
+                    maxDiskBytes: MobileImageMaxDiskBytes,
+                    maxDecodedCoverEntries: MobileImageMaxDecodedCoverEntries,
+                    maxDecodedCoverBytes: MobileImageMaxDecodedCoverBytes);
+                var previous = ImageLoader.AsyncImageLoader;
+                ImageLoader.AsyncImageLoader = _loader;
+                previous.Dispose();
+            }
 
-            _provider = new MobileAppServiceProvider();
+            _provider ??= new MobileAppServiceProvider();
             var owned = _provider.CreateRoot(_logging!, Dispatcher.UIThread, _platform);
             _owned = owned;
             var root = owned.Value;
@@ -168,11 +210,20 @@ public partial class MobileApp : Application
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(EnsureHeadlessPlaybackReadyAsync);
 
-        var root = EnsureRootInitialized();
+        if (_owned is { } uiOwned)
+        {
+            var root = uiOwned.Value;
+            EnsureHeadlessBackgroundState();
+            EnsurePlaybackCoreInitialized(root.MediaSession, root.ShellViewModel.Player, root.ShellViewModel.ToastManager, headless: true);
+            await root.ShellViewModel.EnsurePlaybackReadyAsync();
+            return root.ShellViewModel.Player.DisplayedPlayingSong != null;
+        }
+
+        var headless = EnsureHeadlessPlaybackRootInitialized();
         EnsureHeadlessBackgroundState();
-        EnsurePlaybackCoreInitialized(root, headless: true);
-        await root.ShellViewModel.EnsurePlaybackReadyAsync();
-        return root.ShellViewModel.Player.DisplayedPlayingSong != null;
+        EnsurePlaybackCoreInitialized(headless.MediaSession, headless.Player, toastManager: null, headless: true);
+        await EnsureHeadlessQueueRestoredAsync(headless);
+        return headless.Player.DisplayedPlayingSong != null;
     }
 
     public async Task<bool> TryStartWidgetFallbackPlaybackAsync()
@@ -180,45 +231,88 @@ public partial class MobileApp : Application
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(TryStartWidgetFallbackPlaybackAsync);
 
-        var root = EnsureRootInitialized();
-        EnsureHeadlessBackgroundState();
-        EnsurePlaybackCoreInitialized(root, headless: true);
-        var shell = root.ShellViewModel;
-        await shell.EnsurePlaybackReadyAsync();
+        if (_owned is { } uiOwned)
+        {
+            var root = uiOwned.Value;
+            EnsureHeadlessBackgroundState();
+            EnsurePlaybackCoreInitialized(root.MediaSession, root.ShellViewModel.Player, root.ShellViewModel.ToastManager, headless: true);
+            var shell = root.ShellViewModel;
+            await shell.EnsurePlaybackReadyAsync();
 
-        if (shell.Player.DisplayedPlayingSong != null)
+            if (shell.Player.DisplayedPlayingSong != null)
+                return true;
+
+            try
+            {
+                if (shell.DailyRecommend.Songs.Count == 0)
+                    await shell.EnsureDailyRecommendLoadedAsync();
+
+                if (shell.DailyRecommend.Songs.Count > 0)
+                {
+                    await shell.Player.PlaySongAsync(shell.DailyRecommend.Songs[0], shell.DailyRecommend.Songs);
+                    if (shell.Player.IsPlayingAudio)
+                        return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "小组件后台兜底加载每日推荐失败");
+            }
+
+            try
+            {
+                var recent = await shell.Profile.GetRecentSongsAsync();
+                if (recent.Length > 0)
+                {
+                    await shell.Player.PlaySongAsync(recent[0], recent);
+                    if (shell.Player.IsPlayingAudio)
+                        return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "小组件后台兜底加载最近播放失败");
+            }
+
+            return false;
+        }
+
+        var headless = EnsureHeadlessPlaybackRootInitialized();
+        EnsureHeadlessBackgroundState();
+        EnsurePlaybackCoreInitialized(headless.MediaSession, headless.Player, toastManager: null, headless: true);
+        await EnsureHeadlessQueueRestoredAsync(headless);
+
+        if (headless.Player.DisplayedPlayingSong != null)
             return true;
 
         try
         {
-            if (shell.DailyRecommend.Songs.Count == 0)
-                await shell.EnsureDailyRecommendLoadedAsync();
-
-            if (shell.DailyRecommend.Songs.Count > 0)
+            var dailySongs = await LoadHeadlessDailySongsAsync(headless.Runtime);
+            if (dailySongs.Length > 0)
             {
-                await shell.Player.PlaySongAsync(shell.DailyRecommend.Songs[0], shell.DailyRecommend.Songs);
-                if (shell.Player.IsPlayingAudio)
+                await headless.Player.PlaySongAsync(dailySongs[0], dailySongs);
+                if (headless.Player.IsPlayingAudio)
                     return true;
             }
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "小组件后台兜底加载每日推荐失败");
+            Log.Warning(ex, "无头小组件后台兜底加载每日推荐失败");
         }
 
         try
         {
-            var recent = await shell.Profile.GetRecentSongsAsync();
+            var recent = await LoadHeadlessRecentSongsAsync(headless.Runtime);
             if (recent.Length > 0)
             {
-                await shell.Player.PlaySongAsync(recent[0], recent);
-                if (shell.Player.IsPlayingAudio)
+                await headless.Player.PlaySongAsync(recent[0], recent);
+                if (headless.Player.IsPlayingAudio)
                     return true;
             }
         }
         catch (Exception ex)
         {
-            Log.Warning(ex, "小组件后台兜底加载最近播放失败");
+            Log.Warning(ex, "无头小组件后台兜底加载最近播放失败");
         }
 
         return false;
@@ -229,7 +323,7 @@ public partial class MobileApp : Application
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(CyclePlayModeHeadlessAsync);
 
-        if (_owned is null)
+        if (_owned is null && _headlessRoot is null)
         {
             EnsureEnvironmentInitialized();
             EnsureHeadlessBackgroundState();
@@ -242,6 +336,14 @@ public partial class MobileApp : Application
             SettingsManager.Settings.PlaybackMode = nextMode;
             SettingsManager.Save();
             return nextMode == PlayMode.RepeatOne ? 2 : nextMode == PlayMode.Shuffle ? 1 : 0;
+        }
+
+        if (_owned is null && _headlessRoot is { } headless)
+        {
+            EnsureHeadlessBackgroundState();
+            await EnsureHeadlessQueueRestoredAsync(headless);
+            headless.Player.CyclePlayModeCommand.Execute(null);
+            return headless.Player.IsRepeatOneMode ? 2 : headless.Player.IsShuffleMode ? 1 : 0;
         }
 
         var root = EnsureRootInitialized();
@@ -257,8 +359,22 @@ public partial class MobileApp : Application
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(ToggleFavoriteHeadlessAsync);
 
-        if (_owned is null)
+        if (_owned is null && _headlessRoot is null)
             return await ToggleFavoriteWithoutUiGraphAsync();
+
+        if (_owned is null && _headlessRoot is { } headless)
+        {
+            EnsureHeadlessBackgroundState();
+            await EnsureHeadlessQueueRestoredAsync(headless);
+            if (headless.Player.CurrentPlayingSong is not { } current || string.IsNullOrWhiteSpace(current.Hash))
+                return null;
+
+            if (!_platform.IsHeadlessTest && !string.IsNullOrEmpty(headless.Runtime.SessionManager.Session.Token))
+                await headless.Player.LoadLikeListAsync();
+            if (headless.Player.ToggleLikeCommand.CanExecute(null))
+                await headless.Player.ToggleLikeCommand.ExecuteAsync(null);
+            return headless.Player.IsLiked;
+        }
 
         var root = EnsureRootInitialized();
         EnsureHeadlessBackgroundState();
@@ -271,6 +387,148 @@ public partial class MobileApp : Application
         if (shell.Player.ToggleLikeCommand.CanExecute(null))
             await shell.Player.ToggleLikeCommand.ExecuteAsync(null);
         return shell.Player.IsLiked;
+    }
+
+    private Task EnsureHeadlessQueueRestoredAsync(MobileHeadlessPlaybackRoot headless)
+    {
+        if (_platform.IsHeadlessTest)
+            return Task.CompletedTask;
+
+        if (!_headlessFavoritesLoadStarted && !string.IsNullOrEmpty(headless.Runtime.SessionManager.Session.Token))
+        {
+            _headlessFavoritesLoadStarted = true;
+            _ = LoadHeadlessFavoritesSafeAsync(headless.Player);
+        }
+
+        if (_headlessRestoreTask is { IsFaulted: false, IsCanceled: false } existing)
+            return existing;
+
+        Task? created = null;
+        created = RestoreAsync();
+        _headlessRestoreTask = created;
+        return created;
+
+        async Task RestoreAsync()
+        {
+            try
+            {
+                if (!_platform.IsAudioEnabled)
+                    return;
+                if (headless.Player.DisplayPlaybackQueueCount > 0 || headless.Player.CurrentPlayingSong is not null)
+                    return;
+                await headless.Player.RestoreCachedPlaybackQueueAsync();
+                headless.Player.ApplySavedPlaybackModePreference();
+            }
+            catch
+            {
+                if (ReferenceEquals(_headlessRestoreTask, created))
+                    _headlessRestoreTask = null;
+                throw;
+            }
+        }
+    }
+
+    private static async Task LoadHeadlessFavoritesSafeAsync(PlayerViewModel player)
+    {
+        try
+        {
+            await player.LoadLikeListAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "无头播放后台加载收藏列表失败");
+        }
+    }
+
+    private static async Task<SongItem[]> LoadHeadlessDailySongsAsync(KaMusicRuntime runtime)
+    {
+        var orchestrator = new DailyRecommendOrchestrator(
+            () => runtime.KuGou.Recommend,
+            () => runtime.CustomDailyRecommend,
+            () => runtime.LocalDailyRecommend,
+            () => runtime.DailyRecommendCache,
+            () => runtime.SessionManager);
+        var cfg = SettingsManager.Settings.CustomDailyRecommend;
+        var sourceConfig = cfg is null
+            ? null
+            : new DailyRecommendSourceConfig(
+                cfg.Enabled,
+                cfg.IsLocalMode,
+                cfg.Url ?? string.Empty,
+                cfg.BearerToken ?? string.Empty,
+                cfg.DefaultSource ?? "all");
+        var requestedSource = CustomDailyRecommendClient.NormalizeSource(sourceConfig?.DefaultSource);
+        var result = await orchestrator.LoadAsync(
+            sourceConfig,
+            requestedSource,
+            forceRefresh: false,
+            probeAllCustomSources: false);
+        return result.Response?.Songs is { Count: > 0 } ? MapHeadlessDailySongs(result.Response) : [];
+    }
+
+    private static SongItem[] MapHeadlessDailySongs(DailyRecommendResponse response)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var mapped = new List<SongItem>(response.Songs.Count);
+        foreach (var item in response.Songs)
+        {
+            var dedupKey = !string.IsNullOrWhiteSpace(item.Hash)
+                ? $"hash:{item.Hash.Trim().ToUpperInvariant()}"
+                : item.MixSongId > 0
+                    ? $"mix:{item.MixSongId}"
+                    : null;
+            if (dedupKey is not null && !seen.Add(dedupKey))
+                continue;
+
+            mapped.Add(new SongItem
+            {
+                Name = item.Name,
+                Singer = item.SingerName,
+                Hash = item.Hash,
+                AlbumId = item.AlbumId,
+                AlbumAudioId = item.MixSongId,
+                AlbumName = item.AlbumName,
+                AudioId = item.AudioId,
+                Singers = item.Singers,
+                Cover = string.IsNullOrWhiteSpace(item.SizableCover) ? null : item.SizableCover,
+                DurationSeconds = item.Duration
+            });
+        }
+
+        return mapped.ToArray();
+    }
+
+    private static async Task<SongItem[]> LoadHeadlessRecentSongsAsync(KaMusicRuntime runtime, int maxCount = 12)
+    {
+        var range = ListeningRange.Create(ListeningRangeKind.All, DateOnly.FromDateTime(DateTime.Now));
+        var page = await runtime.PlaybackHistory.GetTimelinePageAsync(range, cursor: null, pageSize: Math.Max(maxCount * 3, 24));
+        if (page.Items.Count == 0)
+            return [];
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<SongItem>(Math.Min(maxCount, page.Items.Count));
+        foreach (var entry in page.Items)
+        {
+            var song = ListeningTrackMapper.ToSongItem(entry.Song);
+            if (string.IsNullOrWhiteSpace(song.Hash) &&
+                string.IsNullOrWhiteSpace(song.LocalFilePath) &&
+                string.IsNullOrWhiteSpace(song.RemoteUrl))
+                continue;
+
+            var key = !string.IsNullOrWhiteSpace(entry.Song.SongKey)
+                ? entry.Song.SongKey
+                : !string.IsNullOrWhiteSpace(song.Hash)
+                    ? song.Hash
+                    : song.LocalFilePath ?? song.RemoteUrl ?? song.DisplayTitle;
+            if (!seen.Add(key))
+                continue;
+
+            result.Add(song);
+            if (result.Count >= maxCount)
+                break;
+        }
+
+        return result.ToArray();
     }
 
     private async Task<bool?> ToggleFavoriteWithoutUiGraphAsync()
@@ -334,7 +592,11 @@ public partial class MobileApp : Application
         _platform.OnAppBackgroundStateChanged(true);
     }
 
-    private void EnsurePlaybackCoreInitialized(MobileAppRoot root, bool headless = false)
+    private void EnsurePlaybackCoreInitialized(
+        ISystemMediaSessionService mediaSession,
+        PlayerViewModel player,
+        IKugouToastManager? toastManager,
+        bool headless = false)
     {
         if (_playbackCoreInitialized)
             return;
@@ -348,12 +610,12 @@ public partial class MobileApp : Application
                 _platform.InitializeAudioEngine();
                 _audioStarted = true;
             }
-            root.MediaSession.Initialize(null, root.ShellViewModel.Player);
+            mediaSession.Initialize(null, player);
         }
         catch (Exception error)
         {
             Log.Error(error, "移动端音频或媒体会话初始化失败");
-            root.ShellViewModel.ToastManager.CreateToast().WithTitle("音频初始化失败，播放可能受限")
+            toastManager?.CreateToast().WithTitle("音频初始化失败，播放可能受限")
                 .Dismiss().After(TimeSpan.FromSeconds(4)).Queue();
         }
         if (headless)
@@ -382,7 +644,7 @@ public partial class MobileApp : Application
             if (!ReferenceEquals(_owned?.Value, root))
                 return;
 
-            EnsurePlaybackCoreInitialized(root);
+            EnsurePlaybackCoreInitialized(root.MediaSession, root.ShellViewModel.Player, root.ShellViewModel.ToastManager);
             _ = shell.InitializeAsync();
         }, DispatcherPriority.Loaded);
     }
@@ -518,7 +780,7 @@ public partial class MobileApp : Application
         }
 
         _loader?.TrimMemory(severity);
-        _owned?.Value.ShellViewModel.Player.FlushListeningHistory();
+        ActivePlayer?.FlushListeningHistory();
         MobileBackgroundLifecycle.RequestMemoryTrim(severity);
         if (severity >= MemoryTrimSeverity.Moderate)
             GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
@@ -528,7 +790,7 @@ public partial class MobileApp : Application
     {
         var suspended = _isAppInBackground || !_isScreenInteractive;
         MobileBackgroundLifecycle.SetBackgroundSuspended(suspended);
-        _owned?.Value.ShellViewModel.Player.SetBackgroundExecutionState(
+        ActivePlayer?.SetBackgroundExecutionState(
             isInBackground: _isAppInBackground,
             isScreenInteractive: _isScreenInteractive,
             hasActiveFloatingLyrics: _platform.IsFloatingLyricsOverlayActive,
@@ -551,9 +813,12 @@ public partial class MobileApp : Application
         }
         if (_owned is { } owned)
             owned.Value.ShellViewModel.Navigation.CurrentPageChanged -= OnPageChanged;
-        _owned?.Value.MediaSession.Shutdown();
+        ActiveMediaSession?.Shutdown();
         _owned?.Dispose();
         _owned = null;
+        _headlessRoot = null;
+        _headlessRestoreTask = null;
+        _headlessFavoritesLoadStarted = false;
         _startupScheduled = false;
         _playbackCoreInitialized = false;
         _provider?.Dispose();

@@ -19,7 +19,7 @@
                 Command="{Binding $parent[views:MobileMainView].Shell.Profile.OpenLoginCommand}" />
       </v:VelaEmptyState.ActionContent>
     </v:VelaEmptyState>
-    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10"
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="10"
           IsVisible="{Binding $parent[views:MobileMainView].Shell.Profile.IsLoggedIn}">
       <Border Classes="feature" Margin="16,0" Padding="14">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
@@ -27,14 +27,20 @@
             <Image Stretch="UniformToFill" images:ImageLoader.Source="{Binding Cover}" />
           </Border>
           <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
-            <TextBlock FontWeight="SemiBold" FontSize="18" Text="{Binding Title}" />
-            <TextBlock Classes="caption" FontSize="12" Text="{Binding Subtitle}" />
+            <TextBlock FontWeight="SemiBold" FontSize="{DynamicResource VelaTextLg}" Text="{Binding Title}" />
+            <TextBlock Classes="caption" FontSize="{DynamicResource VelaTextXs}" Text="{Binding Subtitle}" />
           </StackPanel>
-          <Button Grid.Column="2" Classes="ghost" MinHeight="44" Content="刷新" Command="{Binding LoadCloudCommand}" />
+          <Button Grid.Column="2" Classes="ghost" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="刷新" Command="{Binding LoadCloudCommand}" />
         </Grid>
       </Border>
-      <TextBox Grid.Row="1" x:Name="CloudQuery" Margin="16,0" MinHeight="44" PlaceholderText="搜索云盘歌曲、歌手或专辑" />
-      <v:VelaPullToRefresh Grid.Row="2" RefreshCommand="{Binding LoadCloudCommand}" IsRefreshing="{Binding IsLoading, Mode=OneWay}">
+      <TextBox Grid.Row="1" x:Name="CloudQuery" Margin="16,0" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+               PlaceholderText="搜索云盘歌曲、歌手或专辑" />
+      <core:MobileErrorBanner Grid.Row="2" x:Name="CloudErrorBanner" IsVisible="False" Margin="16,0"
+                              Title="云盘数据加载失败" Message="请检查网络连接后重试" RetryText="重试"
+                              RetryCommand="{Binding LoadCloudCommand}"
+                              RetryClicked="OnErrorBannerRetry" />
+      <v:VelaPullToRefresh Grid.Row="3" RefreshCommand="{Binding LoadCloudCommand}" IsRefreshing="{Binding IsLoading, Mode=OneWay}">
         <core:MobileTrackList x:Name="CloudTracks" IsLoading="{Binding IsLoading}" EmptyTitle="暂无匹配的云盘歌曲">
           <core:MobileTrackList.Songs>
             <MultiBinding Converter="{x:Static ext:SongFilter.Matches}">
@@ -45,7 +51,7 @@
           </core:MobileTrackList.Songs>
         </core:MobileTrackList>
       </v:VelaPullToRefresh>
-      <TextBlock Grid.Row="3" Classes="caption" HorizontalAlignment="Center" Margin="0,0,0,8"
+      <TextBlock Grid.Row="4" Classes="caption" HorizontalAlignment="Center" Margin="0,0,0,8"
                  IsVisible="{Binding IsLoadingMore}" Text="正在加载更多歌曲…" />
     </Grid>
   </Grid>

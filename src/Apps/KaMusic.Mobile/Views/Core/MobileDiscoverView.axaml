@@ -16,9 +16,9 @@
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <LinearGradientBrush x:Key="DailyHeroBgBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#7E60ED" Offset="0" />
-            <GradientStop Color="#5843C8" Offset="0.56" />
-            <GradientStop Color="#3B2B85" Offset="1" />
+            <GradientStop Color="#283042" Offset="0" />
+            <GradientStop Color="#1C2230" Offset="0.56" />
+            <GradientStop Color="#121620" Offset="1" />
           </LinearGradientBrush>
           <RadialGradientBrush x:Key="DailyHeroGlowBrush" Center="82%,24%" GradientOrigin="82%,24%" RadiusX="70%" RadiusY="70%">
             <GradientStop Color="#45FFB08A" Offset="0" />
@@ -38,29 +38,24 @@
             <GradientStop Color="#00142C44" Offset="1" />
           </RadialGradientBrush>
           <SolidColorBrush x:Key="FmHeroBorderBrush" Color="#2EFFFFFF" />
-          <SolidColorBrush x:Key="SleeveBackBrushA" Color="#FFE2DFEE" />
+          <SolidColorBrush x:Key="SleeveBackBrushA" Color="#FFE5E7ED" />
           <SolidColorBrush x:Key="SleeveBackBrushB" Color="#FFE8E0CE" />
           <SolidColorBrush x:Key="SleeveBackBorderBrush" Color="#1A0F172A" />
-          <SolidColorBrush x:Key="SpotlightBgBrush" Color="#147747FF" />
-          <SolidColorBrush x:Key="SpotlightBorderBrush" Color="#287747FF" />
           <SolidColorBrush x:Key="RankFirstInkBrush" Color="#D47B0A" />
-          <SolidColorBrush x:Key="RankUpdateBgBrush" Color="#1A7747FF" />
-          <SolidColorBrush x:Key="RankUpdateInkBrush" Color="#6538E6" />
           <SolidColorBrush x:Key="HiResPillBgBrush" Color="#26E89722" />
           <SolidColorBrush x:Key="HiResPillInkBrush" Color="#B26906" />
           <SolidColorBrush x:Key="ShelfDividerBrush" Color="#100F172A" />
-          <SolidColorBrush x:Key="SleeveSurfaceBrush" Color="#FFECEAF6" />
+          <SolidColorBrush x:Key="SleeveSurfaceBrush" Color="#FFECEEF3" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <LinearGradientBrush x:Key="DailyHeroBgBrush" StartPoint="0%,0%" EndPoint="100%,100%">
-            <GradientStop Color="#302154" Offset="0" />
-            <GradientStop Color="#1D1736" Offset="0.56" />
-            <GradientStop Color="#141122" Offset="1" />
+            <GradientStop Color="#1F2430" Offset="0" />
+            <GradientStop Color="#171B24" Offset="0.56" />
+            <GradientStop Color="#10131A" Offset="1" />
           </LinearGradientBrush>
           <RadialGradientBrush x:Key="DailyHeroGlowBrush" Center="80%,26%" GradientOrigin="80%,26%" RadiusX="70%" RadiusY="70%">
-            <GradientStop Color="#38DDAF62" Offset="0" />
-            <GradientStop Color="#186B4BB5" Offset="0.52" />
-            <GradientStop Color="#00141122" Offset="1" />
+            <GradientStop Color="#34DDAF62" Offset="0" />
+            <GradientStop Color="#0010131A" Offset="1" />
           </RadialGradientBrush>
           <SolidColorBrush x:Key="DailyHeroBorderBrush" Color="#28FFFFFF" />
           <SolidColorBrush x:Key="DailyDateInkBrush" Color="#F2C97D" />
@@ -76,18 +71,14 @@
             <GradientStop Color="#000E121C" Offset="1" />
           </RadialGradientBrush>
           <SolidColorBrush x:Key="FmHeroBorderBrush" Color="#22FFFFFF" />
-          <SolidColorBrush x:Key="SleeveBackBrushA" Color="#FF2C293D" />
-          <SolidColorBrush x:Key="SleeveBackBrushB" Color="#FF383032" />
+          <SolidColorBrush x:Key="SleeveBackBrushA" Color="#FF292C36" />
+          <SolidColorBrush x:Key="SleeveBackBrushB" Color="#FF363230" />
           <SolidColorBrush x:Key="SleeveBackBorderBrush" Color="#2AFFFFFF" />
-          <SolidColorBrush x:Key="SpotlightBgBrush" Color="#1F8C6BFF" />
-          <SolidColorBrush x:Key="SpotlightBorderBrush" Color="#369B7BFF" />
           <SolidColorBrush x:Key="RankFirstInkBrush" Color="#F2C97D" />
-          <SolidColorBrush x:Key="RankUpdateBgBrush" Color="#2A8C6BFF" />
-          <SolidColorBrush x:Key="RankUpdateInkBrush" Color="#D0BDFF" />
           <SolidColorBrush x:Key="HiResPillBgBrush" Color="#32DDAF62" />
           <SolidColorBrush x:Key="HiResPillInkBrush" Color="#F5D38E" />
           <SolidColorBrush x:Key="ShelfDividerBrush" Color="#14FFFFFF" />
-          <SolidColorBrush x:Key="SleeveSurfaceBrush" Color="#FF1E1C2E" />
+          <SolidColorBrush x:Key="SleeveSurfaceBrush" Color="#FF1D2028" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -98,9 +89,9 @@
       <Setter Property="Background" Value="{DynamicResource MobileAmbientPillBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="22" />
+      <Setter Property="CornerRadius" Value="{DynamicResource VelaRadiusPill}" />
       <Setter Property="Padding" Value="6,6,14,6" />
-      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
       <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
     </Style>
     <Style Selector="Button.tile.round">
@@ -178,18 +169,33 @@
         <StackPanel Spacing="16">
           <Border Height="{Binding #Header.Bounds.Height}" Margin="0,0,0,-8" />
 
-          <!-- 1. Asymmetric 2:1 Luminous Record Store Hero -->
-          <StackPanel x:Name="ForYou" Spacing="16" DataContext="{Binding $parent[views:MobileMainView].Shell.DailyRecommend}"
-                      x:DataType="vm:DailyRecommendViewModel">
+          <!-- 1. Asymmetric 2:1 Luminous Record Store Hero (+ top inline error banner) -->
+          <StackPanel Spacing="16">
+            <core:MobileErrorBanner x:Name="DiscoverErrorBanner" IsVisible="False"
+                                    Title="发现页内容加载失败" RetryText="重试"
+                                    RetryCommand="{Binding RefreshDiscoveryCommand}"
+                                    RetryClicked="OnErrorBannerRetry" />
+            <StackPanel x:Name="ForYou" Spacing="16" DataContext="{Binding $parent[views:MobileMainView].Shell.DailyRecommend}"
+                        x:DataType="vm:DailyRecommendViewModel">
             <Grid ColumnDefinitions="1.56*,*" ColumnSpacing="11" Height="192">
               <!-- Left Wide Hero: Daily Recommend + Tilted 3-Cover Fan + Date Stamp -->
               <Grid>
                 <Button x:Name="DailyHero" Classes="ghost tile" Padding="0" BorderThickness="0" CornerRadius="24"
                         Command="{Binding $parent[views:MobileMainView].Shell.OpenDailyRecommendCommand}" AutomationProperties.Name="每日推荐">
-                  <Border CornerRadius="24" Height="192" ClipToBounds="True"
+                  <Border CornerRadius="{DynamicResource VelaRadiusPanel}" Height="192" ClipToBounds="True"
                           Background="{DynamicResource DailyHeroBgBrush}"
                           BorderBrush="{DynamicResource DailyHeroBorderBrush}" BorderThickness="1">
                     <Grid>
+                      <Border x:Name="DailyHeroAccentWash" Background="{DynamicResource VelaAccentBrush}"
+                              Opacity="0.46" IsHitTestVisible="False">
+                        <Border.OpacityMask>
+                          <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                            <GradientStop Color="#FFFFFFFF" Offset="0" />
+                            <GradientStop Color="#B8FFFFFF" Offset="0.58" />
+                            <GradientStop Color="#22FFFFFF" Offset="1" />
+                          </LinearGradientBrush>
+                        </Border.OpacityMask>
+                      </Border>
                       <Border Background="{DynamicResource DailyHeroGlowBrush}" IsHitTestVisible="False" />
                       <!-- Subtle decorative vinyl arc -->
                       <Ellipse Width="168" Height="168" Margin="-56,82,0,-66" HorizontalAlignment="Left"
@@ -210,7 +216,7 @@
                       <!-- Tilted 3-cover album fan stack -->
                       <Grid HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,24,14,0" Width="122" Height="78" IsHitTestVisible="False">
                         <Border x:Name="DailyLeftCoverFrame" Width="54" Height="54" CornerRadius="11" ClipToBounds="True"
-                                HorizontalAlignment="Center" VerticalAlignment="Center" Background="#FF2B2348"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Background="#FF222632"
                                 BorderBrush="#3CFFFFFF" BorderThickness="1" IsVisible="False" RenderTransformOrigin="50%,50%">
                           <Border.RenderTransform>
                             <TransformGroup>
@@ -222,7 +228,7 @@
                                  asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={x:Static local:MobileDiscoverView.HeroArtwork}}" />
                         </Border>
                         <Border x:Name="DailyRightCoverFrame" Width="54" Height="54" CornerRadius="11" ClipToBounds="True"
-                                HorizontalAlignment="Center" VerticalAlignment="Center" Background="#FF2B2348"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Background="#FF222632"
                                 BorderBrush="#3CFFFFFF" BorderThickness="1" IsVisible="False" RenderTransformOrigin="50%,50%">
                           <Border.RenderTransform>
                             <TransformGroup>
@@ -234,7 +240,7 @@
                                  asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={x:Static local:MobileDiscoverView.HeroArtwork}}" />
                         </Border>
                         <Border Width="68" Height="68" CornerRadius="13" ClipToBounds="True"
-                                HorizontalAlignment="Center" VerticalAlignment="Center" Background="#FF362C5A"
+                                HorizontalAlignment="Center" VerticalAlignment="Center" Background="#FF292E3C"
                                 BorderBrush="#52FFFFFF" BorderThickness="1" BoxShadow="0 6 16 0 #56000000">
                           <Grid>
                             <PathIcon Width="26" Height="26" Data="{x:Static icons:MobileIcons.MusicNote}" Foreground="#98FFFFFF" />
@@ -259,7 +265,7 @@
                         CommandParameter="{Binding #DailyArtwork.DataContext}" IsHitTestVisible="{Binding !!Songs.Count}"
                         AutomationProperties.Name="播放每日推荐">
                   <Border Classes="disc">
-                    <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="13" Height="15" Margin="2,0,0,0" Foreground="#433466" />
+                    <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="13" Height="15" Margin="2,0,0,0" Foreground="#1C2029" />
                   </Border>
                 </Button>
               </Grid>
@@ -305,9 +311,9 @@
                       <StackPanel Margin="12,0,48,18" Orientation="Horizontal" Spacing="2.5" Height="14" VerticalAlignment="Bottom" IsHitTestVisible="False">
                         <Border Width="2.5" Height="5" CornerRadius="1.5" Background="#564CE6B0" VerticalAlignment="Center" />
                         <Border Width="2.5" Height="11" CornerRadius="1.5" Background="#BB4CE6B0" VerticalAlignment="Center" />
-                        <Border Width="2.5" Height="7" CornerRadius="1.5" Background="#EE7C8CFF" VerticalAlignment="Center" />
+                        <Border Width="2.5" Height="7" CornerRadius="1.5" Background="{DynamicResource VelaAccentBrush}" Opacity="0.9" VerticalAlignment="Center" />
                         <Border Width="2.5" Height="13" CornerRadius="1.5" Background="#EE4CE6B0" VerticalAlignment="Center" />
-                        <Border Width="2.5" Height="6" CornerRadius="1.5" Background="#887C8CFF" VerticalAlignment="Center" />
+                        <Border Width="2.5" Height="6" CornerRadius="1.5" Background="{DynamicResource VelaAccentBrush}" Opacity="0.58" VerticalAlignment="Center" />
                         <Border Width="2.5" Height="10" CornerRadius="1.5" Background="#AA4CE6B0" VerticalAlignment="Center" />
                         <Border Width="2.5" Height="4" CornerRadius="1.5" Background="#48FFFFFF" VerticalAlignment="Center" />
                       </StackPanel>
@@ -324,6 +330,7 @@
                 </Button>
               </Grid>
             </Grid>
+          </StackPanel>
           </StackPanel>
 
           <!-- 2. Curated Playlists: 1:1 Record-Sleeve Showcase (1 Big + 2 Compact) -->
@@ -396,13 +403,16 @@
                     </StackPanel>
                   </StackPanel>
                 </Button>
-                <!-- Direct play button inset cleanly in bottom-right of 122x122 cover -->
-                <Button x:Name="FeaturedPlaylistPlay" Classes="ghost tile round" Width="34" Height="34"
-                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="84,84,0,0"
+                <!-- Direct play button inset cleanly in bottom-right of 122x122 cover with 44dp hit target -->
+                <Button x:Name="FeaturedPlaylistPlay" Classes="ghost tile round"
+                        Width="44" Height="44"
+                        MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+                        MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="79,79,0,0"
                         CommandParameter="{Binding}" AutomationProperties.Name="播放主推歌单"
                         Command="{Binding $parent[local:MobileDiscoverView].((vm:DiscoverViewModel)DataContext).PlayPlaylistCommand}">
                   <Border Width="28" Height="28" CornerRadius="14" Background="White" BoxShadow="0 3 10 0 #48000000">
-                    <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="10" Height="11" Margin="2,0,0,0" Foreground="#1E182B" />
+                    <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="10" Height="11" Margin="2,0,0,0" Foreground="#1C2029" />
                   </Border>
                 </Button>
               </Grid>
@@ -453,8 +463,9 @@
             </Grid>
           </Border>
 
-          <Button Classes="secondary touch" Content="重新加载推荐歌单" Command="{Binding RetryPlaylistsCommand}"
-                  HorizontalAlignment="Stretch" IsVisible="{Binding ShowPlaylistsEmpty}" />
+          <core:MobileErrorBanner x:Name="PlaylistsErrorBanner" IsVisible="{Binding ShowPlaylistsEmpty}"
+                                  Title="推荐歌单加载失败" Message="请检查网络后重试" RetryText="重试"
+                                  RetryCommand="{Binding RetryPlaylistsCommand}" />
 
           <!-- 3. Rankings: Asymmetric 1-Big + 2-Small Bento + Extra Ranks Shelf -->
           <Grid ColumnDefinitions="*,Auto">
@@ -479,8 +490,10 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                   <TextBlock Text="{Binding Name}" FontSize="15.5" FontWeight="Bold" TextTrimming="CharacterEllipsis"
                              VerticalAlignment="Center" />
-                  <Border Grid.Column="1" CornerRadius="9" Padding="7,2" Background="{DynamicResource RankUpdateBgBrush}" VerticalAlignment="Center">
-                    <TextBlock Text="今日更新" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource RankUpdateInkBrush}" />
+                  <Border x:Name="RankUpdateBadge" Grid.Column="1" CornerRadius="9" Padding="7,2"
+                          Background="{DynamicResource VelaAccentSubtleBrush}" VerticalAlignment="Center">
+                    <TextBlock x:Name="RankUpdateLabel" Text="今日更新" FontSize="10" FontWeight="SemiBold"
+                               Foreground="{DynamicResource VelaAccentStrongBrush}" />
                   </Border>
                 </Grid>
                 <Grid ColumnDefinitions="56,*" ColumnSpacing="10">
@@ -560,8 +573,9 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
-          <Button Classes="secondary touch" HorizontalAlignment="Stretch" IsVisible="{Binding ShowRanksEmpty}"
-                  Command="{Binding RetryRanksCommand}" Content="重新加载排行榜" />
+          <core:MobileErrorBanner x:Name="RanksErrorBanner" IsVisible="{Binding ShowRanksEmpty}"
+                                  Title="排行榜加载失败" Message="请检查网络后重试" RetryText="重试"
+                                  RetryCommand="{Binding RetryRanksCommand}" />
 
           <!-- 4. Today's Curated Spotlight + Compact Rows -->
           <Border x:Name="DailyPreview" Classes="bento-card" Padding="10,8,10,10"
@@ -586,7 +600,7 @@
 
               <!-- Featured Spotlight Track (#1) -->
               <Border x:Name="DailySpotlight" IsVisible="False" CornerRadius="16" Padding="2"
-                      Background="{DynamicResource SpotlightBgBrush}" BorderBrush="{DynamicResource SpotlightBorderBrush}"
+                      Background="{DynamicResource VelaAccentSubtleBrush}" BorderBrush="{DynamicResource VelaControlOnSubtleBrush}"
                       BorderThickness="1" x:DataType="vm:SongItem" DataContext="{x:Null}">
                 <Grid ColumnDefinitions="*,44">
                   <Button Classes="ghost tile" Padding="8,7" CommandParameter="{Binding}" AutomationProperties.Name="{Binding DisplayTitle}"
@@ -697,6 +711,9 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
           </ScrollViewer>
+          <core:MobileErrorBanner x:Name="TopCardsErrorBanner" IsVisible="{Binding ShowTopCardsEmpty}"
+                                  Title="探索主题加载失败" Message="请检查网络后重试" RetryText="重试"
+                                  RetryCommand="{Binding RetryTopCardsCommand}" />
         </StackPanel>
       </ScrollViewer>
     </v:VelaPullToRefresh>

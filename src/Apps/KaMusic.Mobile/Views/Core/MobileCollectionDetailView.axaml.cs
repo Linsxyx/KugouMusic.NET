@@ -1,9 +1,11 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using KaMusic.Mobile.Controls.Player;
+using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
@@ -13,6 +15,7 @@ namespace KaMusic.Mobile.Views.Core;
 public partial class MobileCollectionDetailView : UserControl
 {
     private MobilePlaylistDetail? _model;
+    private MobileToastManager? _toastManager;
     private MobileShellViewModel? Shell => this.FindAncestorOfType<MobileMainView>()?.Shell;
 
     public MobileCollectionDetailView() => InitializeComponent();
@@ -21,13 +24,48 @@ public partial class MobileCollectionDetailView : UserControl
     {
         base.OnAttachedToVisualTree(e);
         Connect();
+        ConnectToastManager();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        DisconnectToastManager();
         if (_model is not null)
             _model.Source.PropertyChanged -= OnSourceChanged;
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void ConnectToastManager()
+    {
+        DisconnectToastManager();
+        _toastManager = Shell?.ToastManager;
+        if (_toastManager is not null)
+            _toastManager.ToastQueued += OnToastQueued;
+    }
+
+    private void DisconnectToastManager()
+    {
+        if (_toastManager is not null)
+        {
+            _toastManager.ToastQueued -= OnToastQueued;
+            _toastManager = null;
+        }
+    }
+
+    private void OnToastQueued(NotificationType type, string? title, string? message)
+    {
+        if (type != NotificationType.Error || !IsEffectivelyVisible || _model is null || !_model.CanRetry)
+            return;
+
+        CollectionErrorBanner.Title = string.IsNullOrWhiteSpace(title) ? "歌曲列表加载失败" : title;
+        CollectionErrorBanner.Message = string.IsNullOrWhiteSpace(message) ? "请检查网络连接后重试" : message;
+        CollectionErrorBanner.IsVisible = true;
+    }
+
+    private void OnRetryLoad(object? sender, RoutedEventArgs e)
+    {
+        CollectionErrorBanner.IsVisible = false;
+        _model?.Retry();
     }
 
     protected override void OnDataContextChanged(EventArgs e)
@@ -46,10 +84,13 @@ public partial class MobileCollectionDetailView : UserControl
         if (_model?.Source != source)
         {
             Detail.DataContext = _model = new MobilePlaylistDetail(source);
+            CollectionErrorBanner.IsVisible = false;
             LocateSong();
         }
         source.PropertyChanged += OnSourceChanged;
         _model.Refresh();
+        if (_model.Songs.Count > 0)
+            CollectionErrorBanner.IsVisible = false;
     }
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs e)
@@ -58,7 +99,11 @@ public partial class MobileCollectionDetailView : UserControl
             or nameof(OnlineCollectionDetailViewModel.IsLoading) or nameof(SingerViewModel.IsLoadingAlbumSongs)
             or nameof(SingerViewModel.IsLoadingMoreAlbumSongs) or nameof(SingerViewModel.AlbumDetailTitle)
             or nameof(SingerViewModel.AlbumDetailSubTitle) or nameof(SingerViewModel.AlbumDetailCover))
+        {
             _model?.Refresh();
+            if (_model is { Songs.Count: > 0 })
+                CollectionErrorBanner.IsVisible = false;
+        }
         else if (e.PropertyName == nameof(LocalMusicLibraryViewModel.PendingSongLocateRequest))
             LocateSong();
     }

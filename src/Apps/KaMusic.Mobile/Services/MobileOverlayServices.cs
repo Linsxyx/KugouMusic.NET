@@ -14,6 +14,8 @@ public interface IMobileActionSheetService
 {
     void ShowSheet(Control content, VelaBottomSheetOptions? options = null, Action? onClosed = null);
     void ShowActionSheet(IEnumerable<VelaActionSheetItem> items, Control? header = null, string? cancelText = "取消");
+    void ShowActionSheet(IEnumerable<VelaActionSheetItem> items, Control? header, string? cancelText, int columns,
+        VelaBottomSheetOptions? options = null, Action? onClosed = null);
     void Close();
 }
 
@@ -50,6 +52,10 @@ public sealed class MobileActionSheetService : IMobileActionSheetService
     public void ShowActionSheet(IEnumerable<VelaActionSheetItem> items, Control? header = null,
         string? cancelText = "取消") => _host?.ShowActionSheet(items, header, cancelText);
 
+    public void ShowActionSheet(IEnumerable<VelaActionSheetItem> items, Control? header, string? cancelText,
+        int columns, VelaBottomSheetOptions? options = null, Action? onClosed = null) =>
+        _host?.ShowActionSheet(items, header, cancelText, columns, options, onClosed);
+
     public void Close() => _host?.Close();
 }
 
@@ -57,6 +63,8 @@ public sealed class MobileToastManager : IKugouToastManager
 {
     private VelaToastHost? _host;
     private readonly List<WeakReference<Handle>> _handles = [];
+
+    public event Action<NotificationType, string?, string?>? ToastQueued;
 
     public void AttachHost(VelaToastHost host)
     {
@@ -83,7 +91,10 @@ public sealed class MobileToastManager : IKugouToastManager
         var handle = new Handle();
         void Show()
         {
-            if (_host is null || handle.Dismissed)
+            if (handle.Dismissed)
+                return;
+            ToastQueued?.Invoke(builder.Type, builder.Title, builder.Description);
+            if (_host is null)
                 return;
             var content = builder.CustomContent;
             if (builder.Actions.Count > 0)
@@ -93,7 +104,7 @@ public sealed class MobileToastManager : IKugouToastManager
                     panel.Children.Add(content);
                 foreach (var (label, onClick, dismiss) in builder.Actions)
                 {
-                    var button = label as Button ?? new Button { Content = label, Classes = { "secondary" } };
+                    var button = label as Button ?? new Button { Content = label, Classes = { "secondary" }, MinHeight = 44 };
                     button.Click += (_, _) =>
                     {
                         onClick(handle);
@@ -211,7 +222,7 @@ public sealed class MobileDialogManager(MobileActionSheetService sheets) : IKugo
             var footer = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
             foreach (var (label, onClick, dismiss, classes) in request.Buttons)
             {
-                var button = new Button { Content = label, Margin = new Thickness(4) };
+                var button = new Button { Content = label, Margin = new Thickness(4), MinHeight = 44, MinWidth = 44 };
                 button.Classes.Add(classes.Any(c => c.ToLowerInvariant() is "accent" or "primary")
                     ? "primary" : classes.Any(c => c.ToLowerInvariant() is "basic" or "ghost") ? "ghost" : "secondary");
                 button.Click += (_, _) =>

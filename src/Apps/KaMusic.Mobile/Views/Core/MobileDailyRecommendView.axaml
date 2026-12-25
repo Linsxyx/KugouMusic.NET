@@ -13,29 +13,29 @@
              Background="{DynamicResource VelaSurfaceBrush}" ClipToBounds="True">
   <UserControl.Resources>
     <LinearGradientBrush x:Key="DailyHeroBase" StartPoint="0%,0%" EndPoint="85%,100%">
-      <GradientStop Color="#2B214C" Offset="0" />
-      <GradientStop Color="#191430" Offset="0.56" />
-      <GradientStop Color="#0E0D19" Offset="1" />
+      <GradientStop Color="#1F2430" Offset="0" />
+      <GradientStop Color="#151922" Offset="0.56" />
+      <GradientStop Color="#0D1017" Offset="1" />
     </LinearGradientBrush>
     <RadialGradientBrush x:Key="DailyHeroAura" Center="50%,36%" GradientOrigin="50%,36%" RadiusX="78%" RadiusY="68%">
-      <GradientStop Color="#448C6CFF" Offset="0" />
       <GradientStop Color="#2ADDAF62" Offset="0.48" />
-      <GradientStop Color="#000E0D19" Offset="1" />
+      <GradientStop Color="#000D1017" Offset="1" />
     </RadialGradientBrush>
     <LinearGradientBrush x:Key="DailyHeroScrim" StartPoint="0%,0%" EndPoint="0%,100%">
-      <GradientStop Color="#660E0D19" Offset="0" />
-      <GradientStop Color="#74120F22" Offset="0.52" />
-      <GradientStop Color="#D80E0D19" Offset="1" />
+      <GradientStop Color="#660D1017" Offset="0" />
+      <GradientStop Color="#7411151E" Offset="0.52" />
+      <GradientStop Color="#D80D1017" Offset="1" />
     </LinearGradientBrush>
     <StreamGeometry x:Key="RefreshIcon">M18 6A8 8 0 1 0 19.75 14H17.65A6 6 0 1 1 16.3 7.7L13 11H20V4Z</StreamGeometry>
   </UserControl.Resources>
   <UserControl.Styles>
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/ImmersiveDetailStyles.axaml" />
     <Style Selector="Button.hero-circle">
-      <Setter Property="Width" Value="40" />
-      <Setter Property="Height" Value="40" />
-      <Setter Property="MinWidth" Value="40" />
-      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="CornerRadius" Value="22" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Background" Value="#24FFFFFF" />
       <Setter Property="BorderBrush" Value="#2EFFFFFF" />
@@ -60,9 +60,10 @@
       <Setter Property="Foreground" Value="#DDFFFFFF" />
     </Style>
     <Style Selector="Button.sheet-action">
-      <Setter Property="Height" Value="38" />
-      <Setter Property="MinHeight" Value="38" />
-      <Setter Property="CornerRadius" Value="19" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource VelaRadiusPill}" />
       <Setter Property="Background" Value="{DynamicResource MobileAmbientPillBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
@@ -76,6 +77,14 @@
         <player:AmbientCover Width="{Binding #Backdrop.Bounds.Width}" Height="{Binding #Backdrop.Bounds.Height}"
                              Artwork="{Binding #CenterCover.Source}" Opacity="0.72" />
       </Canvas>
+      <Border Background="{DynamicResource VelaAccentBrush}" Opacity="0.28" IsHitTestVisible="False">
+        <Border.OpacityMask>
+          <RadialGradientBrush Center="50%,36%" GradientOrigin="50%,36%" RadiusX="78%" RadiusY="68%">
+            <GradientStop Color="#FFFFFFFF" Offset="0" />
+            <GradientStop Color="#00FFFFFF" Offset="1" />
+          </RadialGradientBrush>
+        </Border.OpacityMask>
+      </Border>
       <Border Background="{StaticResource DailyHeroAura}" />
       <Border Background="{StaticResource DailyHeroScrim}" />
     </Grid>
@@ -193,23 +202,29 @@
               </Grid>
 
               <!-- Sculpted Rounded Tracklist Sheet Header -->
-              <Border Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="28,28,0,0" Padding="16,10,12,8">
+              <Border Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="{DynamicResource VelaMobileSheetRadius}" Padding="16,10,12,8">
                 <StackPanel Spacing="10">
                   <Border Width="36" Height="4" CornerRadius="2" HorizontalAlignment="Center"
                           Background="{DynamicResource VelaTextSecondaryBrush}" Opacity="0.24" />
+                  <core:MobileErrorBanner x:Name="DailyErrorBanner" IsVisible="False"
+                                          Title="每日推荐加载失败" Message="请检查网络连接后重试" RetryText="重试"
+                                          RetryCommand="{Binding RefreshDailyRecommendationsCommand}"
+                                          RetryClicked="OnErrorBannerRetry" />
                   <Grid ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="10">
-                    <Button x:Name="PlayAll" Classes="primary" Height="40" MinHeight="40" CornerRadius="20" Padding="16,0"
+                    <Button x:Name="PlayAll" Classes="primary" Height="44"
+                            MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                            CornerRadius="{DynamicResource VelaRadiusPill}" Padding="16,0"
                             Command="{Binding #Tracks.PlayAllCommand}" IsEnabled="{Binding !!#Tracks.Songs.Count}"
                             AutomationProperties.Name="播放全部">
                       <StackPanel Orientation="Horizontal" Spacing="8">
                         <PathIcon Width="12" Height="14" Margin="1,0,0,0" Foreground="{DynamicResource VelaAccentForegroundBrush}"
                                   Data="{x:Static player:PlayerIcons.Play}" />
-                        <TextBlock Text="播放全部" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+                        <TextBlock Text="播放全部" FontSize="{DynamicResource VelaTextSm}" FontWeight="Bold" VerticalAlignment="Center" />
                         <TextBlock FontSize="12.5" Opacity="0.86" VerticalAlignment="Center" IsVisible="{Binding !!Songs.Count}"
                                    Text="{Binding Songs.Count, StringFormat='· {0} 首'}" />
                       </StackPanel>
                     </Button>
-                    <Button x:Name="Shuffle" Grid.Column="1" Classes="ghost sheet-action" Width="40" Padding="0"
+                    <Button x:Name="Shuffle" Grid.Column="1" Classes="ghost sheet-action" Width="44" Padding="0"
                             Command="{Binding #Tracks.ShuffleCommand}" IsEnabled="{Binding !!#Tracks.Songs.Count}"
                             AutomationProperties.Name="随机播放">
                       <PathIcon Width="16" Height="16" Data="{x:Static player:PlayerIcons.Shuffle}" />

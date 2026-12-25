@@ -2,9 +2,11 @@ using System.ComponentModel;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using KaMusic.Mobile.Services;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
@@ -35,6 +37,7 @@ public partial class MobileDiscoverView : UserControl
     private DiscoverPlaylist[] _playlistSnapshot = [];
     private DiscoverRankCard[] _rankSnapshot = [];
     private DailyRecommendViewModel? _observedDaily;
+    private MobileToastManager? _toastManager;
 
     public MobileDiscoverView()
     {
@@ -51,13 +54,45 @@ public partial class MobileDiscoverView : UserControl
         base.OnAttachedToVisualTree(e);
         UpdateEditorialDate();
         ConnectDailySource();
+        ConnectToastManager();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        DisconnectToastManager();
         DisconnectDailySource();
         base.OnDetachedFromVisualTree(e);
     }
+
+    private void ConnectToastManager()
+    {
+        DisconnectToastManager();
+        _toastManager = this.FindAncestorOfType<MobileMainView>()?.Shell.ToastManager;
+        if (_toastManager is not null)
+            _toastManager.ToastQueued += OnToastQueued;
+    }
+
+    private void DisconnectToastManager()
+    {
+        if (_toastManager is not null)
+        {
+            _toastManager.ToastQueued -= OnToastQueued;
+            _toastManager = null;
+        }
+    }
+
+    private void OnToastQueued(NotificationType type, string? title, string? message)
+    {
+        if (type != NotificationType.Error || !IsEffectivelyVisible)
+            return;
+
+        DiscoverErrorBanner.Title = string.IsNullOrWhiteSpace(title) ? "发现页内容加载失败" : title;
+        DiscoverErrorBanner.Message = string.IsNullOrWhiteSpace(message) ? "请检查网络连接后重试" : message;
+        DiscoverErrorBanner.IsVisible = true;
+    }
+
+    private void OnErrorBannerRetry(object? sender, RoutedEventArgs e) =>
+        DiscoverErrorBanner.IsVisible = false;
 
     private void ConnectDailySource()
     {
@@ -124,6 +159,8 @@ public partial class MobileDiscoverView : UserControl
 
     private void ShowPlaylists(DiscoverViewModel model)
     {
+        if (model.Playlists.Count > 0)
+            DiscoverErrorBanner.IsVisible = false;
         if (_playlistSnapshot.SequenceEqual(model.Playlists, ReferenceEqualityComparer.Instance))
             return;
         _playlistSnapshot = model.Playlists.ToArray();

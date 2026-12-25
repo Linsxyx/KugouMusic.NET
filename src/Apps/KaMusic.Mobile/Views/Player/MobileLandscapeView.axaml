@@ -24,35 +24,11 @@
   <UserControl.Resources>
     <!-- Keep the action sheet's own actions and dismissal gestures. Four columns
          fit the entire picker above the gesture inset on a landscape phone. -->
-    <DataTemplate x:Key="ThemeSheet">
-      <v:VelaActionSheet CancelText="取消">
+    <DataTemplate x:Key="ThemeSheet" x:DataType="vm:NowPlayingViewModel">
+      <v:VelaActionSheet Columns="4" CancelText="取消" MaxWidth="920">
         <v:VelaActionSheet.HeaderContent>
-          <TextBlock Text="横屏主题" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock Text="横屏主题" FontSize="{DynamicResource VelaTextLg}" FontWeight="SemiBold" />
         </v:VelaActionSheet.HeaderContent>
-        <v:VelaActionSheet.Template>
-          <ControlTemplate>
-            <v:VelaSafeArea Edges="Horizontal">
-              <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" Margin="16,0,16,12" RowSpacing="6" MaxWidth="920">
-                <Border x:Name="PART_Header" VerticalAlignment="Center" Margin="8,0" />
-                <Button x:Name="PART_Cancel" Grid.Column="1" Content="{TemplateBinding CancelText}" Classes="ghost" Height="48" MinWidth="72" CornerRadius="24" />
-                <UniformGrid x:Name="PART_Actions" Grid.Row="1" Grid.ColumnSpan="2" Columns="4">
-                  <UniformGrid.Styles>
-                    <Style Selector="Button">
-                      <Setter Property="Margin" Value="4" />
-                      <Setter Property="MinHeight" Value="52" />
-                      <Setter Property="CornerRadius" Value="16" />
-                      <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
-                      <Setter Property="HorizontalContentAlignment" Value="Center" />
-                    </Style>
-                    <Style Selector="Button:pressed">
-                      <Setter Property="Opacity" Value="0.65" />
-                    </Style>
-                  </UniformGrid.Styles>
-                </UniformGrid>
-              </Grid>
-            </v:VelaSafeArea>
-          </ControlTemplate>
-        </v:VelaActionSheet.Template>
       </v:VelaActionSheet>
     </DataTemplate>
     <DataTemplate x:Key="Pendolo" x:DataType="vm:NowPlayingViewModel">

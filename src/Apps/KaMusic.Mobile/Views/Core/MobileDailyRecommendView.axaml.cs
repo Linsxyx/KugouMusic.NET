@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using KaMusic.Mobile.Controls.Player;
+using KaMusic.Mobile.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 
@@ -12,6 +14,7 @@ namespace KaMusic.Mobile.Views.Core;
 public partial class MobileDailyRecommendView : UserControl
 {
     private static readonly string[] ChineseWeekdays = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+    private MobileToastManager? _toastManager;
 
     public static readonly IMultiValueConverter SubtitleWithCount = new FuncMultiValueConverter<object, string>(values =>
     {
@@ -32,7 +35,44 @@ public partial class MobileDailyRecommendView : UserControl
     {
         base.OnAttachedToVisualTree(e);
         UpdateEditorialDate();
+        ConnectToastManager();
     }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        DisconnectToastManager();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void ConnectToastManager()
+    {
+        DisconnectToastManager();
+        _toastManager = this.FindAncestorOfType<MobileMainView>()?.Shell.ToastManager;
+        if (_toastManager is not null)
+            _toastManager.ToastQueued += OnToastQueued;
+    }
+
+    private void DisconnectToastManager()
+    {
+        if (_toastManager is not null)
+        {
+            _toastManager.ToastQueued -= OnToastQueued;
+            _toastManager = null;
+        }
+    }
+
+    private void OnToastQueued(NotificationType type, string? title, string? message)
+    {
+        if (type is not (NotificationType.Error or NotificationType.Warning) || !IsEffectivelyVisible)
+            return;
+
+        DailyErrorBanner.Title = string.IsNullOrWhiteSpace(title) ? "每日推荐加载失败" : title;
+        DailyErrorBanner.Message = string.IsNullOrWhiteSpace(message) ? "请检查网络连接后重试" : message;
+        DailyErrorBanner.IsVisible = true;
+    }
+
+    private void OnErrorBannerRetry(object? sender, RoutedEventArgs e) =>
+        DailyErrorBanner.IsVisible = false;
 
     private void UpdateEditorialDate()
     {
@@ -43,6 +83,8 @@ public partial class MobileDailyRecommendView : UserControl
 
     private void UpdateHeroCovers(DailyRecommendViewModel model)
     {
+        if (model.Songs.Count > 0)
+            DailyErrorBanner.IsVisible = false;
         var first = model.Songs.ElementAtOrDefault(0);
         var second = model.Songs.ElementAtOrDefault(1);
         var third = model.Songs.ElementAtOrDefault(2);

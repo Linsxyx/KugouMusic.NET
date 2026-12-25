@@ -11,7 +11,8 @@
   <Style Selector="Button.tool">
     <Setter Property="Width" Value="44" />
     <Setter Property="Height" Value="44" />
-    <Setter Property="MinWidth" Value="44" />
+    <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+    <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
     <Setter Property="CornerRadius" Value="22" />
     <Setter Property="Padding" Value="0" />
   </Style>
@@ -19,9 +20,10 @@
     <Setter Property="Foreground" Value="White" />
   </Style>
   <Style Selector="Button.pill">
-    <Setter Property="Height" Value="38" />
-    <Setter Property="MinHeight" Value="0" />
-    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="Height" Value="44" />
+    <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+    <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+    <Setter Property="CornerRadius" Value="{DynamicResource VelaRadiusPill}" />
     <Setter Property="Background" Value="#26FFFFFF" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="Margin" Value="5,0" />

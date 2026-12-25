@@ -33,6 +33,10 @@
         <v:VelaSegmentedItem Content="专辑" />
         <v:VelaSegmentedItem Content="歌手" />
       </v:VelaSegmentedControl>
+      <core:MobileErrorBanner x:Name="SearchErrorBanner" IsVisible="False"
+                              Title="搜索请求失败" Message="请检查网络连接后重试" RetryText="重试"
+                              RetryCommand="{Binding SearchCommand}"
+                              RetryClicked="OnErrorBannerRetry" />
       <TextBlock Classes="byline" Text="{Binding ResultSummary}" IsVisible="{Binding HasSearched}" />
     </StackPanel>
     <Grid Grid.Row="1" Margin="12,0">
@@ -41,7 +45,12 @@
         <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="{Binding IsSearching}" />
         <v:VelaSkeleton Height="52" CornerRadius="12" IsLoading="{Binding IsSearching}" />
       </StackPanel>
-      <v:VelaEmptyState IsVisible="{Binding IsCurrentResultEmpty}" Title="没有找到匹配的结果" Description="试试其他关键词或切换分类" />
+      <v:VelaEmptyState IsVisible="{Binding IsCurrentResultEmpty}" Title="没有找到匹配的结果" Description="试试其他关键词、切换分类或重新搜索">
+        <v:VelaEmptyState.ActionContent>
+          <Button Classes="secondary touch" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                  Content="重新搜索" Command="{Binding SearchCommand}" />
+        </v:VelaEmptyState.ActionContent>
+      </v:VelaEmptyState>
       <Grid IsVisible="{Binding ShowInitialPrompt}" IsHitTestVisible="False">
         <v:VelaEmptyState IsVisible="{Binding !Songs.Count}" Title="想听什么？" Description="输入歌名、歌手或专辑，开始搜索" />
       </Grid>

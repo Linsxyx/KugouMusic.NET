@@ -15,14 +15,12 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-          <LinearGradientBrush x:Key="PassportGlowBrush" StartPoint="100%,0%" EndPoint="20%,100%">
-            <GradientStop Color="#227747FF" Offset="0" />
+          <LinearGradientBrush x:Key="PassportSecondaryGlowBrush" StartPoint="100%,0%" EndPoint="20%,100%">
             <GradientStop Color="#0D18C5AE" Offset="0.55" />
             <GradientStop Color="#00FFFFFF" Offset="1" />
           </LinearGradientBrush>
-          <LinearGradientBrush x:Key="StudioGlowBrush" StartPoint="100%,0%" EndPoint="0%,100%">
+          <LinearGradientBrush x:Key="StudioSecondaryGlowBrush" StartPoint="100%,0%" EndPoint="0%,100%">
             <GradientStop Color="#1A18C5AE" Offset="0" />
-            <GradientStop Color="#167747FF" Offset="0.55" />
             <GradientStop Color="#00FFFFFF" Offset="1" />
           </LinearGradientBrush>
           <SolidColorBrush x:Key="QualityPillBg" Color="#20E89722" />
@@ -32,14 +30,12 @@
           <SolidColorBrush x:Key="SwatchRingBrush" Color="#FF1E1B2E" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <LinearGradientBrush x:Key="PassportGlowBrush" StartPoint="100%,0%" EndPoint="20%,100%">
-            <GradientStop Color="#308C6BFF" Offset="0" />
+          <LinearGradientBrush x:Key="PassportSecondaryGlowBrush" StartPoint="100%,0%" EndPoint="20%,100%">
             <GradientStop Color="#1618C5AE" Offset="0.55" />
             <GradientStop Color="#00FFFFFF" Offset="1" />
           </LinearGradientBrush>
-          <LinearGradientBrush x:Key="StudioGlowBrush" StartPoint="100%,0%" EndPoint="0%,100%">
+          <LinearGradientBrush x:Key="StudioSecondaryGlowBrush" StartPoint="100%,0%" EndPoint="0%,100%">
             <GradientStop Color="#2422D3B8" Offset="0" />
-            <GradientStop Color="#228C6BFF" Offset="0.55" />
             <GradientStop Color="#00FFFFFF" Offset="1" />
           </LinearGradientBrush>
           <SolidColorBrush x:Key="QualityPillBg" Color="#2AE8A02C" />
@@ -96,9 +92,10 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
     <Style Selector="Button.artist-chip">
-      <Setter Property="Padding" Value="4,4,10,4" />
-      <Setter Property="MinHeight" Value="34" />
-      <Setter Property="CornerRadius" Value="17" />
+      <Setter Property="Padding" Value="6,6,12,6" />
+      <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource VelaRadiusPill}" />
       <Setter Property="Background" Value="{DynamicResource MobileAmbientPillBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
@@ -106,10 +103,12 @@
       <Setter Property="Margin" Value="0,0,8,0" />
     </Style>
     <Style Selector="Button.swatch-dot">
-      <Setter Property="Width" Value="34" />
-      <Setter Property="Height" Value="34" />
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
       <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="17" />
+      <Setter Property="CornerRadius" Value="22" />
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
     </Style>
@@ -149,9 +148,17 @@
         <Border Height="{Binding #Header.Bounds.Height}" Margin="0,0,0,-4" />
 
         <!-- 1. Profile Passport Card -->
-        <Border x:Name="PassportCard" Classes="card" CornerRadius="24" ClipToBounds="True">
+        <Border x:Name="PassportCard" Classes="card" CornerRadius="{DynamicResource VelaRadiusPanel}" ClipToBounds="True">
           <Grid>
-            <Border Background="{DynamicResource PassportGlowBrush}" IsHitTestVisible="False" />
+            <Border Background="{DynamicResource VelaAccentBrush}" Opacity="0.16" IsHitTestVisible="False">
+              <Border.OpacityMask>
+                <LinearGradientBrush StartPoint="100%,0%" EndPoint="20%,100%">
+                  <GradientStop Color="#FFFFFFFF" Offset="0" />
+                  <GradientStop Color="#00FFFFFF" Offset="0.72" />
+                </LinearGradientBrush>
+              </Border.OpacityMask>
+            </Border>
+            <Border Background="{DynamicResource PassportSecondaryGlowBrush}" IsHitTestVisible="False" />
             <StackPanel Margin="14,14,14,12" Spacing="12">
               <Grid ColumnDefinitions="64,*,Auto" ColumnSpacing="12">
                 <Image x:Name="Portrait" Width="1" Height="1" Opacity="0" IsHitTestVisible="False"
@@ -256,8 +263,11 @@
                   <TextBlock FontSize="13" FontWeight="SemiBold" Text="播放几首歌，开启听歌足迹" TextTrimming="CharacterEllipsis" />
                   <TextBlock Classes="byline" FontSize="11" Text="自动记录近30天热力图与常听歌手" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
-                <Button Grid.Column="1" Classes="primary" Height="34" MinHeight="34" Padding="13,0" CornerRadius="17"
-                        FontSize="12" Content="去发现好歌" Click="GoDiscover" />
+                <Button Grid.Column="1" Classes="primary"
+                        MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
+                        MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
+                        Padding="14,0" CornerRadius="{DynamicResource VelaRadiusPill}"
+                        FontSize="{DynamicResource VelaTextXs}" Content="去发现好歌" Click="GoDiscover" />
               </Grid>
             </Border>
           </StackPanel>
@@ -269,7 +279,15 @@
                 AutomationProperties.Name="均衡器与音效" AutomationProperties.HelpText="{Binding Settings.AudioEffectsSummary}">
           <Border x:Name="AudioStudioCard" Classes="card" ClipToBounds="True">
             <Grid>
-              <Border Background="{DynamicResource StudioGlowBrush}" IsHitTestVisible="False" />
+              <Border Background="{DynamicResource VelaAccentBrush}" Opacity="0.12" IsHitTestVisible="False">
+                <Border.OpacityMask>
+                  <LinearGradientBrush StartPoint="0%,100%" EndPoint="100%,0%">
+                    <GradientStop Color="#FFFFFFFF" Offset="0" />
+                    <GradientStop Color="#00FFFFFF" Offset="0.7" />
+                  </LinearGradientBrush>
+                </Border.OpacityMask>
+              </Border>
+              <Border Background="{DynamicResource StudioSecondaryGlowBrush}" IsHitTestVisible="False" />
               <StackPanel Margin="14,13,14,12" Spacing="10">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                   <TextBlock Classes="section" FontSize="17" Text="音频工作室" />
@@ -351,7 +369,7 @@
                 </Grid>
                 <ItemsControl x:Name="AccentSwatches" ItemsSource="{Binding Settings.AccentOptions}">
                   <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate>
+                    <ItemsPanelTemplate><UniformGrid Columns="4" /></ItemsPanelTemplate>
                   </ItemsControl.ItemsPanel>
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:AccentOption">

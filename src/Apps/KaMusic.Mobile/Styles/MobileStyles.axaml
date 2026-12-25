@@ -6,21 +6,21 @@
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <LinearGradientBrush x:Key="MobileAmbientTintBrush" StartPoint="0%,0%" EndPoint="80%,100%">
-            <GradientStop Offset="0" Color="#140A59F7" />
-            <GradientStop Offset="0.56" Color="#078F6BEE" />
-            <GradientStop Offset="1" Color="#0EF7A80A" />
+            <GradientStop Offset="0" Color="#100A59F7" />
+            <GradientStop Offset="0.56" Color="#0564748B" />
+            <GradientStop Offset="1" Color="#0CF7A80A" />
           </LinearGradientBrush>
           <SolidColorBrush x:Key="MobileAmbientCardBrush" Color="#B3FFFFFF" />
           <SolidColorBrush x:Key="MobileAmbientCardBorderBrush" Color="#140F172A" />
           <SolidColorBrush x:Key="MobileAmbientPillBrush" Color="#90FFFFFF" />
-          <SolidColorBrush x:Key="MobileDetailBrush" Color="#F6F6FB" />
+          <SolidColorBrush x:Key="MobileDetailBrush" Color="#F7F7FA" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="MobileAmbientTintBrush" Color="#100D0B20" />
+          <SolidColorBrush x:Key="MobileAmbientTintBrush" Color="#1010131A" />
           <SolidColorBrush x:Key="MobileAmbientCardBrush" Color="#14FFFFFF" />
           <SolidColorBrush x:Key="MobileAmbientCardBorderBrush" Color="#1FFFFFFF" />
           <SolidColorBrush x:Key="MobileAmbientPillBrush" Color="#1AFFFFFF" />
-          <SolidColorBrush x:Key="MobileDetailBrush" Color="#21192C" />
+          <SolidColorBrush x:Key="MobileDetailBrush" Color="#18191E" />
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
       <LinearGradientBrush x:Key="LikedGradient" StartPoint="0%,0%" EndPoint="100%,100%">
@@ -52,7 +52,7 @@
     <Setter Property="Margin" Value="{DynamicResource TabContentMargin}" />
   </Style>
   <Style Selector="TextBlock.heading">
-    <Setter Property="FontSize" Value="28" />
+    <Setter Property="FontSize" Value="{DynamicResource VelaText2xl}" />
     <Setter Property="FontWeight" Value="Bold" />
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
@@ -61,13 +61,21 @@
     <Setter Property="TextWrapping" Value="Wrap" />
   </Style>
   <Style Selector="Border.feature">
-    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="CornerRadius" Value="{DynamicResource VelaRadiusPanel}" />
     <Setter Property="Padding" Value="20" />
     <Setter Property="Background" Value="{DynamicResource VelaAccentSubtleBrush}" />
+  </Style>
+  <Style Selector="Border.sheet-header">
+    <Setter Property="CornerRadius" Value="{DynamicResource VelaMobileSheetRadius}" />
+    <Setter Property="Background" Value="{DynamicResource VelaSurfaceBrush}" />
   </Style>
   <Style Selector="Button.row">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Left" />
     <Setter Property="MinHeight" Value="48" />
+  </Style>
+  <Style Selector="Button.touch-min">
+    <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+    <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
   </Style>
 </Styles>

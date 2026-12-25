@@ -144,12 +144,12 @@
       <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
         <TextBlock Classes="caption" Text="{Binding Subtitle}" VerticalAlignment="Center"
                    TextTrimming="CharacterEllipsis" />
-        <Button Grid.Column="1" Classes="secondary" MinHeight="40" Padding="10,0"
+        <Button Grid.Column="1" Classes="secondary" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" Padding="10,0"
                 IsVisible="{Binding CanSyncCloud}" IsEnabled="{Binding !IsUploadingLocalToCloud}"
                 Command="{Binding UploadLocalHistoryToCloudCommand}">
           <TextBlock Text="{Binding CloudUploadButtonText}" TextTrimming="CharacterEllipsis" />
         </Button>
-        <Button Grid.Column="2" Classes="primary" Content="播放全部" MinHeight="40"
+        <Button Grid.Column="2" Classes="primary" Content="播放全部" MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
                 Command="{Binding PlayAllCommand}" IsEnabled="{Binding CanPlayAll}" />
       </Grid>
       <v:VelaPullToRefresh x:Name="TimelineRefresh" Grid.Row="2" IsRefreshing="{Binding IsLoading, Mode=OneWay}">

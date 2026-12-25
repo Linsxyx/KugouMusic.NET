@@ -1,13 +1,25 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
+using KaMusic.Mobile.ViewModels;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
+using Vela.Avalonia.Controls;
 
 namespace KaMusic.Mobile.Views.Player;
 
 public partial class MobilePlaybackQueueSheet : UserControl
 {
+    private static readonly TimeSpan UndoWindow = TimeSpan.FromSeconds(5);
+
+    private readonly DispatcherTimer _undoBannerTimer = new() { Interval = UndoWindow };
+    private UndoClearState? _activeUndo;
+    private bool _confirmingClear;
+
     public static readonly IMultiValueConverter IsSameSongInstance =
         new FuncMultiValueConverter<object?, bool>(values =>
         {
@@ -20,6 +32,7 @@ public partial class MobilePlaybackQueueSheet : UserControl
     public MobilePlaybackQueueSheet()
     {
         InitializeComponent();
+        _undoBannerTimer.Tick += (_, _) => HideUndoBanner();
         Loaded += (_, _) =>
         {
             if (DataContext is PlayerViewModel { CurrentPlayingSong: { } song } player)
@@ -29,6 +42,121 @@ public partial class MobilePlaybackQueueSheet : UserControl
                     Queue.ScrollIntoView(index);
             }
         };
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _undoBannerTimer.Stop();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private async void OnClearQueueClick(object? sender, RoutedEventArgs e)
+    {
+        if (_confirmingClear || DataContext is not PlayerViewModel { HasDisplayPlaybackQueue: true } player)
+            return;
+
+        var mainView = this.FindAncestorOfType<MobileMainView>();
+        var shell = mainView?.Shell;
+        var count = player.DisplayPlaybackQueueCount;
+        var description = $"确定清空当前 {count} 首歌曲吗？清空后可在 5 秒内撤回。";
+
+        _confirmingClear = true;
+        try
+        {
+            bool confirmed;
+            if (this.FindAncestorOfType<VelaDialogHost>() is { } dialogHost)
+            {
+                confirmed = await dialogHost.ShowConfirmAsync(new VelaConfirmDialogOptions
+                {
+                    Title = "清空播放队列？",
+                    Description = description,
+                    ConfirmText = "清空",
+                    CancelText = "取消",
+                    IsDestructive = true,
+                    MaxWidth = 380
+                });
+            }
+            else if (shell is not null)
+            {
+                confirmed = await ShowFallbackConfirmAsync(shell, description);
+            }
+            else
+            {
+                return;
+            }
+
+            if (confirmed && player.HasDisplayPlaybackQueue)
+                ExecuteClearWithUndo(player, shell);
+        }
+        finally
+        {
+            _confirmingClear = false;
+        }
+    }
+
+    private static Task<bool> ShowFallbackConfirmAsync(MobileShellViewModel shell, string description)
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shown = shell.DialogManager.CreateDialog()
+            .WithTitle("清空播放队列？")
+            .WithContent(description)
+            .WithActionButton("取消", _ => tcs.TrySetResult(false), true, "ghost")
+            .WithActionButton("清空", _ => tcs.TrySetResult(true), true, "primary")
+            .OnDismissed(_ => tcs.TrySetResult(false))
+            .TryShow();
+        if (!shown)
+            tcs.TrySetResult(false);
+        return tcs.Task;
+    }
+
+    private void ExecuteClearWithUndo(PlayerViewModel player, MobileShellViewModel? shell)
+    {
+        var snapshot = player.CaptureClearQueueUndoSnapshot();
+        player.ClearQueue();
+        if (snapshot is null || snapshot.IsEmpty)
+            return;
+
+        _activeUndo?.DismissToast();
+        var undoState = new UndoClearState(player, snapshot);
+        _activeUndo = undoState;
+
+        UndoClearText.Text = $"已清空 {snapshot.ItemCount} 首歌曲";
+        UndoClearBanner.IsVisible = true;
+        _undoBannerTimer.Stop();
+        _undoBannerTimer.Start();
+
+        if (shell is not null)
+        {
+            undoState.Toast = shell.ToastManager.CreateToast()
+                .OfType(NotificationType.Information)
+                .WithTitle($"已清空 {snapshot.ItemCount} 首歌曲")
+                .WithActionButton("撤回", toast => { _ = PerformUndoAsync(undoState); }, dismissOnClick: true)
+                .Dismiss().After(UndoWindow)
+                .Queue();
+        }
+    }
+
+    private async void OnUndoClearClick(object? sender, RoutedEventArgs e)
+    {
+        if (_activeUndo is { } undoState)
+            await PerformUndoAsync(undoState);
+    }
+
+    private async Task PerformUndoAsync(UndoClearState undoState)
+    {
+        var snapshot = undoState.TryClaimSnapshot();
+        if (snapshot is null)
+            return;
+
+        HideUndoBanner();
+        undoState.DismissToast();
+        await undoState.Player.RestoreQueueSnapshotAsync(snapshot, resumePlayback: snapshot.EngineSnapshot.WasPlaying);
+    }
+
+    private void HideUndoBanner()
+    {
+        _undoBannerTimer.Stop();
+        UndoClearBanner.IsVisible = false;
     }
 
     private void OnRemoveClick(object? sender, RoutedEventArgs e)
@@ -69,5 +197,22 @@ public partial class MobilePlaybackQueueSheet : UserControl
         }
 
         return -1;
+    }
+
+    private sealed class UndoClearState(PlayerViewModel player, PlaybackQueueUndoSnapshot snapshot)
+    {
+        private PlaybackQueueUndoSnapshot? _snapshot = snapshot;
+
+        public PlayerViewModel Player { get; } = player;
+        public IKugouToast? Toast { get; set; }
+
+        public PlaybackQueueUndoSnapshot? TryClaimSnapshot() => Interlocked.Exchange(ref _snapshot, null);
+
+        public void DismissToast()
+        {
+            var toast = Toast;
+            Toast = null;
+            toast?.Dismiss();
+        }
     }
 }

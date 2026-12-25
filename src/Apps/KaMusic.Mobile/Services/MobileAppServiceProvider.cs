@@ -37,6 +37,10 @@ public sealed partial class MobileAppServiceProvider
             nameof(CreateRoot),
             kind: RootKinds.Internal | RootKinds.Partial | RootKinds.Method)
         .Bind<MobileAppRoot>().To<MobileAppRoot>()
+        .Root<MobileHeadlessPlaybackRoot>(
+            nameof(CreateHeadlessPlaybackRoot),
+            kind: RootKinds.Internal | RootKinds.Partial | RootKinds.Method)
+        .Bind<MobileHeadlessPlaybackRoot>().To<MobileHeadlessPlaybackRoot>()
 
         .RootArg<ILoggerFactory>("loggerFactory")
         .RootArg<Dispatcher>("uiDispatcher")
@@ -139,6 +143,11 @@ public sealed partial class MobileAppServiceProvider
         Dispatcher uiDispatcher,
         IMobilePlatformServices platform);
 
+    internal partial MobileHeadlessPlaybackRoot CreateHeadlessPlaybackRoot(
+        ILoggerFactory loggerFactory,
+        Dispatcher uiDispatcher,
+        IMobilePlatformServices platform);
+
     private static KaMusicRuntime CreateRuntime(
         ILoggerFactory loggerFactory,
         ICorePreferences preferences,
@@ -167,6 +176,11 @@ public sealed partial class MobileAppServiceProvider
         public HttpClient CreateClient(string name) => new(new OfflineHandler(), disposeHandler: true);
     }
 }
+
+public sealed record MobileHeadlessPlaybackRoot(
+    KaMusicRuntime Runtime,
+    PlayerViewModel Player,
+    ISystemMediaSessionService MediaSession);
 
 public sealed record MobileAppRoot(
     MobileShellViewModel ShellViewModel,

@@ -203,6 +203,8 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
     {
         if (!Platform.IsAudioEnabled)
             return;
+        if (Player.DisplayPlaybackQueueCount > 0 || Player.CurrentPlayingSong is not null)
+            return;
         await Player.RestoreCachedPlaybackQueueAsync();
         Player.ApplySavedPlaybackModePreference();
     }

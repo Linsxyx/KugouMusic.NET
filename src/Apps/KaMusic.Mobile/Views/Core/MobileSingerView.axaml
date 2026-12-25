@@ -26,7 +26,8 @@
         <Button x:Name="Back" Classes="ghost tool overlay" Click="GoBack" AutomationProperties.Name="返回">
           <PathIcon Width="12" Height="21" Data="M11 0L13 2L4 12L13 22L11 24L0 12Z" />
         </Button>
-        <TextBox x:Name="SongQuery" Grid.Column="1" IsVisible="False" Height="38" CornerRadius="19"
+        <TextBox x:Name="SongQuery" Grid.Column="1" IsVisible="False"
+                 Height="44" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" CornerRadius="22"
                  Margin="4,0" Padding="12,0" VerticalContentAlignment="Center" TextChanged="OnQueryChanged"
                  PlaceholderText="搜索歌曲或专辑" AutomationProperties.Name="筛选歌曲或专辑" />
         <Button x:Name="Search" Grid.Column="2" Classes="ghost tool overlay" Click="ToggleSearch" AutomationProperties.Name="搜索歌曲或专辑">
@@ -69,7 +70,7 @@
                            FontSize="13" Foreground="#DCFFFFFF" TextTrimming="CharacterEllipsis" />
               </StackPanel>
             </Grid>
-            <UniformGrid x:Name="Pills" Rows="1" Columns="2" Height="38" Margin="13,0,13,20">
+            <UniformGrid x:Name="Pills" Rows="1" Columns="2" Height="44" Margin="13,0,13,20">
               <Button x:Name="Shuffle" Classes="ghost tile pill" Command="{Binding #Tracks.ShuffleCommand}" AutomationProperties.Name="随机播放"
                       IsEnabled="{Binding !!#Tracks.Songs.Count}">
                 <StackPanel><PathIcon Data="{x:Static player:PlayerIcons.Shuffle}" /><TextBlock Text="随机播放" /></StackPanel>
@@ -79,7 +80,7 @@
                 <StackPanel><PathIcon Data="{StaticResource BatchIcon}" /><TextBlock Text="批量管理" /></StackPanel>
               </Button>
             </UniformGrid>
-            <Border Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="24,24,0,0" Padding="0,14,0,4">
+            <Border Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="{DynamicResource VelaMobileSheetRadius}" Padding="0,14,0,4">
               <StackPanel Spacing="8">
                 <!-- AlwaysSelected would write the first tab back while restoring an open album. -->
                 <v:VelaSegmentedControl x:Name="SingerTabs" Classes="tabs" SelectionMode="Single" Margin="16,0" ItemsSource="{Binding SortOptions}"

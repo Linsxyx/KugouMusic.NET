@@ -15,24 +15,22 @@
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
           <LinearGradientBrush x:Key="CrateStageBgBrush" StartPoint="0%,0%" EndPoint="85%,100%">
-            <GradientStop Color="#F4F2FA" Offset="0" />
-            <GradientStop Color="#ECE9F6" Offset="0.58" />
-            <GradientStop Color="#E6E4F2" Offset="1" />
+            <GradientStop Color="#F6F7F9" Offset="0" />
+            <GradientStop Color="#EFF1F5" Offset="0.58" />
+            <GradientStop Color="#E9ECF1" Offset="1" />
           </LinearGradientBrush>
-          <RadialGradientBrush x:Key="CrateSpotlightBrush" Center="50%,0%" GradientOrigin="50%,0%" RadiusX="72%" RadiusY="68%">
-            <GradientStop Color="#367747FF" Offset="0" />
-            <GradientStop Color="#20E59A2C" Offset="0.42" />
-            <GradientStop Color="#00ECE9F6" Offset="1" />
+          <RadialGradientBrush x:Key="CrateWarmGlowBrush" Center="50%,0%" GradientOrigin="50%,0%" RadiusX="72%" RadiusY="68%">
+            <GradientStop Color="#1CE59A2C" Offset="0.38" />
+            <GradientStop Color="#00EFF1F5" Offset="1" />
           </RadialGradientBrush>
           <LinearGradientBrush x:Key="CrateScrimBrush" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Color="#24FFFFFF" Offset="0" />
-            <GradientStop Color="#44F4F2FA" Offset="0.6" />
-            <GradientStop Color="#CCF0EEF8" Offset="1" />
+            <GradientStop Color="#44F6F7F9" Offset="0.6" />
+            <GradientStop Color="#CCEFEFF4" Offset="1" />
           </LinearGradientBrush>
           <SolidColorBrush x:Key="CrateStageBorderBrush" Color="#180F172A" />
-          <SolidColorBrush x:Key="CratePrimaryTextBrush" Color="#181624" />
-          <SolidColorBrush x:Key="CrateSecondaryTextBrush" Color="#6A667E" />
-          <SolidColorBrush x:Key="CrateLyricBrush" Color="#6538E6" />
+          <SolidColorBrush x:Key="CratePrimaryTextBrush" Color="#171923" />
+          <SolidColorBrush x:Key="CrateSecondaryTextBrush" Color="#646A78" />
           <SolidColorBrush x:Key="CrateGoldInkBrush" Color="#B66F0A" />
           <SolidColorBrush x:Key="CratePillBgBrush" Color="#B8FFFFFF" />
           <SolidColorBrush x:Key="CratePillBorderBrush" Color="#1A0F172A" />
@@ -40,38 +38,35 @@
           <SolidColorBrush x:Key="CrateActionBorderBrush" Color="#180F172A" />
           <SolidColorBrush x:Key="CrateGhostOrbBgBrush" Color="#0D0F172A" />
           <SolidColorBrush x:Key="CrateShelfFloorBrush" Color="#160F172A" />
-          <SolidColorBrush x:Key="CrateSleeveBgBrush" Color="#FFECEAF6" />
+          <SolidColorBrush x:Key="CrateSleeveBgBrush" Color="#FFECEEF2" />
           <SolidColorBrush x:Key="CrateSignalIdleBrush" Color="#520F172A" />
           <SolidColorBrush x:Key="RoamRailBgBrush" Color="#120F172A" />
           <SolidColorBrush x:Key="RoamRailBorderBrush" Color="#160F172A" />
           <SolidColorBrush x:Key="RoamRailThumbBrush" Color="#FAFFFFFF" />
-          <SolidColorBrush x:Key="RoamRailThumbBorderBrush" Color="#1E7747FF" />
-          <SolidColorBrush x:Key="RoamRailActiveInkBrush" Color="#181624" />
+          <SolidColorBrush x:Key="RoamRailActiveInkBrush" Color="#171923" />
           <LinearGradientBrush x:Key="SleeveReflectionBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Color="#264C4278" Offset="0" />
-            <GradientStop Color="#004C4278" Offset="1" />
+            <GradientStop Color="#200F172A" Offset="0" />
+            <GradientStop Color="#000F172A" Offset="1" />
           </LinearGradientBrush>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
           <LinearGradientBrush x:Key="CrateStageBgBrush" StartPoint="0%,0%" EndPoint="85%,100%">
-            <GradientStop Color="#141826" Offset="0" />
-            <GradientStop Color="#0D101B" Offset="0.56" />
-            <GradientStop Color="#090C14" Offset="1" />
+            <GradientStop Color="#151924" Offset="0" />
+            <GradientStop Color="#0E111A" Offset="0.56" />
+            <GradientStop Color="#0A0C12" Offset="1" />
           </LinearGradientBrush>
-          <RadialGradientBrush x:Key="CrateSpotlightBrush" Center="50%,0%" GradientOrigin="50%,0%" RadiusX="70%" RadiusY="66%">
-            <GradientStop Color="#52D9A45E" Offset="0" />
-            <GradientStop Color="#228E76D9" Offset="0.48" />
-            <GradientStop Color="#00090C14" Offset="1" />
+          <RadialGradientBrush x:Key="CrateWarmGlowBrush" Center="50%,0%" GradientOrigin="50%,0%" RadiusX="70%" RadiusY="66%">
+            <GradientStop Color="#40D9A45E" Offset="0" />
+            <GradientStop Color="#000A0C12" Offset="1" />
           </RadialGradientBrush>
           <LinearGradientBrush x:Key="CrateScrimBrush" StartPoint="0%,0%" EndPoint="0%,100%">
-            <GradientStop Color="#1E090C14" Offset="0" />
-            <GradientStop Color="#540B0E18" Offset="0.62" />
-            <GradientStop Color="#D6090C14" Offset="1" />
+            <GradientStop Color="#1E0A0C12" Offset="0" />
+            <GradientStop Color="#540C0F18" Offset="0.62" />
+            <GradientStop Color="#D60A0C12" Offset="1" />
           </LinearGradientBrush>
           <SolidColorBrush x:Key="CrateStageBorderBrush" Color="#22FFFFFF" />
-          <SolidColorBrush x:Key="CratePrimaryTextBrush" Color="#F7F6FC" />
-          <SolidColorBrush x:Key="CrateSecondaryTextBrush" Color="#B6B4C6" />
-          <SolidColorBrush x:Key="CrateLyricBrush" Color="#E6C285" />
+          <SolidColorBrush x:Key="CratePrimaryTextBrush" Color="#F7F8FC" />
+          <SolidColorBrush x:Key="CrateSecondaryTextBrush" Color="#B4B8C4" />
           <SolidColorBrush x:Key="CrateGoldInkBrush" Color="#E6BA72" />
           <SolidColorBrush x:Key="CratePillBgBrush" Color="#18FFFFFF" />
           <SolidColorBrush x:Key="CratePillBorderBrush" Color="#26FFFFFF" />
@@ -79,16 +74,15 @@
           <SolidColorBrush x:Key="CrateActionBorderBrush" Color="#26FFFFFF" />
           <SolidColorBrush x:Key="CrateGhostOrbBgBrush" Color="#10FFFFFF" />
           <SolidColorBrush x:Key="CrateShelfFloorBrush" Color="#1CFFFFFF" />
-          <SolidColorBrush x:Key="CrateSleeveBgBrush" Color="#FF1A1E2E" />
+          <SolidColorBrush x:Key="CrateSleeveBgBrush" Color="#FF1B1F2A" />
           <SolidColorBrush x:Key="CrateSignalIdleBrush" Color="#66FFFFFF" />
           <SolidColorBrush x:Key="RoamRailBgBrush" Color="#16FFFFFF" />
           <SolidColorBrush x:Key="RoamRailBorderBrush" Color="#22FFFFFF" />
           <SolidColorBrush x:Key="RoamRailThumbBrush" Color="#2CFFFFFF" />
-          <SolidColorBrush x:Key="RoamRailThumbBorderBrush" Color="#48A88BFF" />
-          <SolidColorBrush x:Key="RoamRailActiveInkBrush" Color="#F9F8FF" />
+          <SolidColorBrush x:Key="RoamRailActiveInkBrush" Color="#F9FAFF" />
           <LinearGradientBrush x:Key="SleeveReflectionBrush" StartPoint="0%,0%" EndPoint="0%,100%">
             <GradientStop Color="#38D9A45E" Offset="0" />
-            <GradientStop Color="#00090C14" Offset="1" />
+            <GradientStop Color="#000A0C12" Offset="1" />
           </LinearGradientBrush>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
@@ -100,22 +94,22 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Player/PlayerStyles.axaml" />
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml" />
     <Style Selector="Button.crate-pill">
-      <Setter Property="MinWidth" Value="38" />
-      <Setter Property="MinHeight" Value="30" />
-      <Setter Property="Height" Value="30" />
-      <Setter Property="CornerRadius" Value="15" />
-      <Setter Property="Padding" Value="11,0" />
+      <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="CornerRadius" Value="{DynamicResource VelaRadiusPill}" />
+      <Setter Property="Padding" Value="12,0" />
       <Setter Property="Background" Value="{DynamicResource CratePillBgBrush}" />
       <Setter Property="BorderBrush" Value="{DynamicResource CratePillBorderBrush}" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="Foreground" Value="{DynamicResource CratePrimaryTextBrush}" />
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource VelaTextXs}" />
       <Setter Property="FontWeight" Value="Medium" />
     </Style>
     <Style Selector="Button.crate-orb">
       <Setter Property="Width" Value="44" />
       <Setter Property="Height" Value="44" />
-      <Setter Property="MinWidth" Value="44" />
+      <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
       <Setter Property="CornerRadius" Value="22" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Background" Value="{DynamicResource CrateActionBgBrush}" />
@@ -124,10 +118,11 @@
       <Setter Property="Foreground" Value="{DynamicResource CratePrimaryTextBrush}" />
     </Style>
     <Style Selector="Button.crate-orb.subtle">
-      <Setter Property="Width" Value="40" />
-      <Setter Property="Height" Value="40" />
-      <Setter Property="MinWidth" Value="40" />
-      <Setter Property="CornerRadius" Value="20" />
+      <Setter Property="Width" Value="44" />
+      <Setter Property="Height" Value="44" />
+      <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
+      <Setter Property="CornerRadius" Value="22" />
       <Setter Property="Background" Value="{DynamicResource CrateGhostOrbBgBrush}" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="Foreground" Value="{DynamicResource CrateSecondaryTextBrush}" />
@@ -160,7 +155,7 @@
     <Style Selector="v|VelaSegmentedControl.roam-rail /template/ Border#PART_Indicator">
       <Setter Property="CornerRadius" Value="18" />
       <Setter Property="Background" Value="{DynamicResource RoamRailThumbBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource RoamRailThumbBorderBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VelaControlOnSubtleBrush}" />
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="v|VelaSegmentedControl.roam-rail v|VelaSegmentedItem">
@@ -218,7 +213,17 @@
                                      IsVisible="{Binding #ChannelCrateArtwork.IsVisible}" Opacity="0.34"
                                      Width="{Binding $parent[Canvas].Bounds.Width}" Height="{Binding $parent[Canvas].Bounds.Height}" />
               </Canvas>
-              <Border Background="{DynamicResource CrateSpotlightBrush}" IsHitTestVisible="False" />
+              <Border x:Name="CrateAccentSpotlight" Background="{DynamicResource VelaAccentBrush}"
+                      Opacity="0.22" IsHitTestVisible="False">
+                <Border.OpacityMask>
+                  <RadialGradientBrush Center="50%,0%" GradientOrigin="50%,0%" RadiusX="72%" RadiusY="68%">
+                    <GradientStop Color="#FFFFFFFF" Offset="0" />
+                    <GradientStop Color="#44FFFFFF" Offset="0.48" />
+                    <GradientStop Color="#00FFFFFF" Offset="1" />
+                  </RadialGradientBrush>
+                </Border.OpacityMask>
+              </Border>
+              <Border Background="{DynamicResource CrateWarmGlowBrush}" IsHitTestVisible="False" />
               <Border Background="{DynamicResource CrateScrimBrush}" IsHitTestVisible="False" />
 
               <StackPanel Margin="14,12,14,16" Spacing="10">
@@ -247,14 +252,15 @@
                 </Grid>
 
                 <!-- Subtle status caption & approaching cue -->
-                <Grid ColumnDefinitions="*,Auto" Margin="2,-2,2,-6" Height="22">
+                <Grid ColumnDefinitions="*,Auto" Margin="2,-4,2,-8" MinHeight="28">
                   <Grid>
                     <TextBlock x:Name="FmStatusText" Classes="track" Text="{Binding FmStatusCaption}" FontSize="11.5"
                                Foreground="{DynamicResource CrateSecondaryTextBrush}" VerticalAlignment="Center" />
                     <TextBlock x:Name="ChannelStatusText" Classes="track" FontSize="11.5" IsVisible="False"
                                Foreground="{DynamicResource CrateSecondaryTextBrush}" VerticalAlignment="Center" />
                   </Grid>
-                  <Button x:Name="NextApproachingCue" Grid.Column="1" Classes="ghost track-action" Padding="6,0"
+                  <Button x:Name="NextApproachingCue" Grid.Column="1" Classes="ghost track-action" Padding="8,0"
+                          MinHeight="{DynamicResource VelaMobileTouchTargetMin}" MinWidth="{DynamicResource VelaMobileTouchTargetMin}"
                           VerticalAlignment="Center" Click="OnNextCrateTrack" IsVisible="False"
                           AutomationProperties.Name="切到下一首">
                     <TextBlock Text="下一首正在靠近  ›" FontSize="11.5" FontWeight="Medium"
@@ -386,7 +392,7 @@
                     <Border IsVisible="{Binding Player.CurrentLyricLine?.Content, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                       <TextBlock x:Name="FmLyric" Classes="track" Text="{Binding Player.CurrentLyricLine?.Content}" FontSize="13"
                                  Margin="0,3,0,0" TextAlignment="Center" IsVisible="{Binding IsFmActive}"
-                                 Foreground="{DynamicResource CrateLyricBrush}" />
+                                 Foreground="{DynamicResource VelaAccentStrongBrush}" />
                     </Border>
                   </StackPanel>
 
@@ -397,7 +403,7 @@
                     <TextBlock x:Name="ChannelTrackArtist" Classes="track" FontSize="13.5"
                                Foreground="{DynamicResource CrateSecondaryTextBrush}" TextAlignment="Center" />
                     <TextBlock x:Name="ChannelTrackHint" Classes="track" FontSize="12.5" Margin="0,2,0,0"
-                               Foreground="{DynamicResource CrateLyricBrush}" TextAlignment="Center" />
+                               Foreground="{DynamicResource VelaAccentStrongBrush}" TextAlignment="Center" />
                   </StackPanel>
                 </Grid>
 
@@ -432,7 +438,7 @@
                             IsVisible="{Binding !IsFmActive}" Command="{Binding PlayPersonalFmCommand}" Content="开启漫游" />
                     <!-- Classic 5-Button Centered Symmetric Transport: Dislike · Prev · (Play/Pause) · Next · Like -->
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                Spacing="14" IsVisible="{Binding IsFmActive}">
+                                Spacing="12" IsVisible="{Binding IsFmActive}">
                       <Button Classes="ghost crate-orb subtle" Command="{Binding DislikePersonalFmCommand}"
                               AutomationProperties.Name="不喜欢并跳过">
                         <PathIcon Data="{StaticResource SkipBanIcon}" Width="19" Height="19" />
