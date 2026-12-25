@@ -1,6 +1,5 @@
 using System;
 using System.ComponentModel;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -12,7 +11,6 @@ using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using KugouAvaloniaPlayer.Views.NowPlayingThemes;
-using ZLinq;
 
 namespace KugouAvaloniaPlayer.Views;
 
@@ -24,7 +22,9 @@ public partial class NowPlayingView : UserControl
     private CancellationTokenSource? _themeUnloadCancellation;
     private CancellationTokenSource? _backgroundBlurCancellation;
     private Bitmap? _cachedBlurredBackground;
-    private byte[]? _encodedBackgroundSource;
+    private BgraPixelSnapshot? _backgroundSourceSnapshot;
+    private Control? _cachedMainGrid;
+    private TranslateTransform? _sharedBackgroundTransform;
     private NowPlayingThemePreset? _loadedThemePreset;
     private Size _lastSharedBackgroundSize;
     private Point _lastSharedBackgroundOffset;
@@ -43,6 +43,7 @@ public partial class NowPlayingView : UserControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _cachedMainGrid = FindMainGridAncestor();
         HookViewModel();
         SynchronizeThemeContent(immediate: true);
         LayoutUpdated += OnLayoutUpdated;
@@ -59,6 +60,7 @@ public partial class NowPlayingView : UserControl
         UnhookViewModel();
         ClearThemeContent();
         LayoutUpdated -= OnLayoutUpdated;
+        _cachedMainGrid = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -70,11 +72,23 @@ public partial class NowPlayingView : UserControl
         UpdateSharedBackgroundFrame();
     }
 
+    private Control? FindMainGridAncestor()
+    {
+        foreach (var ancestor in this.GetVisualAncestors())
+        {
+            if (ancestor is Control control && control.Name == "MainGrid")
+                return control;
+        }
+
+        return null;
+    }
+
     private void UpdateSharedBackgroundFrame()
     {
-        var target = this.GetVisualAncestors()
-            .AsValueEnumerable().OfType<Control>()
-            .FirstOrDefault(control => control.Name == "MainGrid");
+        var target = _cachedMainGrid;
+        if (target == null || !target.IsAttachedToVisualTree())
+            target = _cachedMainGrid = FindMainGridAncestor();
+
         if (target == null || target.Bounds.Width <= 0 || target.Bounds.Height <= 0)
             return;
 
@@ -96,7 +110,16 @@ public partial class NowPlayingView : UserControl
         _lastSharedBackgroundOffset = offset;
         SharedBackgroundFrame.Width = size.Width;
         SharedBackgroundFrame.Height = size.Height;
-        SharedBackgroundFrame.RenderTransform = new TranslateTransform(-offset.X, -offset.Y);
+        if (_sharedBackgroundTransform == null)
+        {
+            _sharedBackgroundTransform = new TranslateTransform(-offset.X, -offset.Y);
+            SharedBackgroundFrame.RenderTransform = _sharedBackgroundTransform;
+        }
+        else
+        {
+            _sharedBackgroundTransform.X = -offset.X;
+            _sharedBackgroundTransform.Y = -offset.Y;
+        }
 
         if (widthChanged)
             QueueBackgroundBlur();
@@ -167,7 +190,7 @@ public partial class NowPlayingView : UserControl
             return;
 
         CancelPendingBackgroundBlur();
-        _encodedBackgroundSource = null;
+        _backgroundSourceSnapshot = null;
 
         if (e.NewValue is not Bitmap bitmap)
         {
@@ -181,11 +204,9 @@ public partial class NowPlayingView : UserControl
 
         try
         {
-            using var stream = new MemoryStream();
-
-            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
-
-            _encodedBackgroundSource = stream.ToArray();
+            _backgroundSourceSnapshot = StaticImageBlurProcessor.CapturePixels(
+                bitmap,
+                maxWidth: StaticImageBlurProcessor.MaxOutputWidth);
             QueueBackgroundBlur(debounce: false);
         }
         catch
@@ -198,7 +219,7 @@ public partial class NowPlayingView : UserControl
 
     private async void QueueBackgroundBlur(bool debounce = true)
     {
-        var source = _encodedBackgroundSource;
+        var source = _backgroundSourceSnapshot;
         var viewModel = _nowPlayingViewModel;
         if (source is null || viewModel?.IsOpen != true)
             return;
@@ -214,20 +235,16 @@ public partial class NowPlayingView : UserControl
 
             var radius = viewModel.BackgroundBlurRadius;
             var displayWidth = Math.Max(1, SharedBackgroundFrame.Bounds.Width);
-            var png = await Task.Run(
-                () => StaticImageBlurProcessor.CreateBlurredPng(source, radius, displayWidth),
+            var blurred = await Task.Run(
+                () => StaticImageBlurProcessor.CreateBlurredPixels(source, radius, displayWidth),
                 cancellation.Token);
             cancellation.Token.ThrowIfCancellationRequested();
 
-            using var stream = new MemoryStream(png, writable: false);
-            var bitmap = new Bitmap(stream);
             if (cancellation.IsCancellationRequested ||
                 !ReferenceEquals(_backgroundBlurCancellation, cancellation))
-            {
-                bitmap.Dispose();
                 return;
-            }
 
+            var bitmap = StaticImageBlurProcessor.CreateWriteableBitmap(blurred);
             var previous = _cachedBlurredBackground;
             _cachedBlurredBackground = bitmap;
             CachedBackgroundImage.Source = bitmap;
@@ -257,7 +274,7 @@ public partial class NowPlayingView : UserControl
 
     private void ClearCachedBackground()
     {
-        _encodedBackgroundSource = null;
+        _backgroundSourceSnapshot = null;
         CachedBackgroundImage.Source = null;
         _cachedBlurredBackground?.Dispose();
         _cachedBlurredBackground = null;

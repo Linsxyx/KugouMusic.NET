@@ -189,8 +189,11 @@ public class LyricView : ItemsControl
     private bool _lifecycleEventsHooked;
     private IActivatableLifetime? _activatableLifetime;
     private bool _isLifetimeBackgrounded;
+    private bool _isHostWindowMinimized;
+    private readonly List<Visual> _visibilityAncestors = [];
 
-    private bool IsBackgroundSuspended => _isLifetimeBackgrounded || LyricRenderingState.IsBackgroundSuspended;
+    private bool IsBackgroundSuspended =>
+        _isLifetimeBackgrounded || LyricRenderingState.IsBackgroundSuspended || _isHostWindowMinimized;
 
     public LyricView()
     {
@@ -436,10 +439,21 @@ public class LyricView : ItemsControl
             _activatableLifetime.Deactivated += OnLifetimeDeactivated;
         }
         LyricRenderingState.BackgroundSuspendedChanged += OnBackgroundSuspendedChanged;
+        foreach (var ancestor in this.GetVisualAncestors())
+        {
+            _visibilityAncestors.Add(ancestor);
+            ancestor.PropertyChanged += OnAncestorPropertyChanged;
+            if (ancestor is Window window && window.WindowState == WindowState.Minimized)
+                _isHostWindowMinimized = true;
+        }
     }
 
     private void DetachBackgroundMonitoring()
     {
+        foreach (var ancestor in _visibilityAncestors)
+            ancestor.PropertyChanged -= OnAncestorPropertyChanged;
+        _visibilityAncestors.Clear();
+        _isHostWindowMinimized = false;
         LyricRenderingState.BackgroundSuspendedChanged -= OnBackgroundSuspendedChanged;
         if (_activatableLifetime is not null)
         {
@@ -448,6 +462,23 @@ public class LyricView : ItemsControl
             _activatableLifetime = null;
         }
         _isLifetimeBackgrounded = false;
+    }
+
+    private void OnAncestorPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty && sender is Window window)
+        {
+            var minimized = window.WindowState == WindowState.Minimized;
+            if (_isHostWindowMinimized == minimized)
+                return;
+
+            _isHostWindowMinimized = minimized;
+            HandleBackgroundStateChanged();
+            return;
+        }
+
+        if (e.Property == IsVisibleProperty)
+            HandleBackgroundStateChanged();
     }
 
     private void OnLifetimeActivated(object? sender, ActivatedEventArgs e)
@@ -468,7 +499,7 @@ public class LyricView : ItemsControl
 
     private void HandleBackgroundStateChanged()
     {
-        if (IsBackgroundSuspended)
+        if (IsBackgroundSuspended || !IsEffectivelyVisible)
         {
             StopAnimationFrames();
             StopPositionClock(syncToPosition: false);
@@ -1347,16 +1378,42 @@ public class LyricView : ItemsControl
             QueueLayoutUpdate();
     }
 
-    private bool ShouldRunPositionClock()
+    internal bool ShouldRunPositionClock()
     {
-        return IsPositionClockRunning &&
-               IsActive &&
-               IsVisible &&
-               !IsBackgroundSuspended &&
-               ItemCount > 0 &&
-               Bounds.Height > 0d &&
-               Bounds.Width > 0d &&
-               TopLevel.GetTopLevel(this) != null;
+        var topLevel = TopLevel.GetTopLevel(this);
+        return EvaluatePositionClockActive(
+            IsPositionClockRunning,
+            IsActive,
+            IsVisible,
+            IsEffectivelyVisible,
+            IsBackgroundSuspended,
+            ItemCount,
+            Bounds.Size,
+            topLevel != null,
+            (topLevel as Window)?.WindowState);
+    }
+
+    internal static bool EvaluatePositionClockActive(
+        bool isPositionClockRunning,
+        bool isActive,
+        bool isVisible,
+        bool isEffectivelyVisible,
+        bool isBackgroundSuspended,
+        int itemCount,
+        Size bounds,
+        bool hasTopLevel,
+        WindowState? hostWindowState)
+    {
+        return isPositionClockRunning &&
+               isActive &&
+               isVisible &&
+               isEffectivelyVisible &&
+               !isBackgroundSuspended &&
+               itemCount > 0 &&
+               bounds.Height > 0d &&
+               bounds.Width > 0d &&
+               hasTopLevel &&
+               hostWindowState != WindowState.Minimized;
     }
 
     private void SyncPositionAnchor()
@@ -1375,7 +1432,7 @@ public class LyricView : ItemsControl
         _positionFrameQueued = false;
         if (!ShouldRunPositionClock())
         {
-            StopPositionClock(syncToPosition: true);
+            StopPositionClock(syncToPosition: !IsBackgroundSuspended && IsEffectivelyVisible);
             return;
         }
 
@@ -1423,18 +1480,20 @@ public class LyricView : ItemsControl
         _hasLastFrameTimestamp = false;
     }
 
-    private bool ShouldRunAnimationFrames()
+    internal bool ShouldRunAnimationFrames()
     {
         if (!EnableAnimation)
             return false;
 
         return IsActive &&
                IsVisible &&
+               IsEffectivelyVisible &&
                !IsBackgroundSuspended &&
                ItemCount > 0 &&
                Bounds.Height > 0d &&
                Bounds.Width > 0d &&
-               TopLevel.GetTopLevel(this) != null;
+               TopLevel.GetTopLevel(this) is { } topLevel &&
+               topLevel is not Window { WindowState: WindowState.Minimized };
     }
 
     private void OnAnimationFrame(TimeSpan timestamp)

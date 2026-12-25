@@ -36,7 +36,8 @@ internal sealed class LumiereSprites : IDisposable
         using (canvas)
         {
             var r = size / 2f;
-            using var paint = new SKPaint { Shader = Radial(r, r, r, (0, 1), (0.18f, 0.72), (0.45f, 0.2), (1, 0)) };
+            using var shader = Radial(r, r, r, (0, 1), (0.18f, 0.72), (0.45f, 0.2), (1, 0));
+            using var paint = new SKPaint { Shader = shader };
             canvas.DrawRect(0, 0, size, size, paint);
         }
         return bitmap;
@@ -48,7 +49,8 @@ internal sealed class LumiereSprites : IDisposable
         using (canvas)
         {
             var r = size / 2f;
-            using (var halo = new SKPaint { Shader = Radial(r, r, r * 0.5f, (0, 1), (0.12f, 0.8), (0.4f, 0.14), (1, 0)) })
+            using (var haloShader = Radial(r, r, r * 0.5f, (0, 1), (0.12f, 0.8), (0.4f, 0.14), (1, 0)))
+            using (var halo = new SKPaint { Shader = haloShader })
                 canvas.DrawRect(0, 0, size, size, halo);
             // Four rays: thin diamonds, bright in the middle and pointed at the tips ('lighter' = additive).
             void Ray(float angle, float length, float thickness, double alpha)
@@ -56,12 +58,13 @@ internal sealed class LumiereSprites : IDisposable
                 canvas.Save();
                 canvas.Translate(r, r);
                 canvas.RotateRadians(angle);
+                using var shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(length, 0),
+                    [White(alpha), White(0)], SKShaderTileMode.Clamp);
                 using var paint = new SKPaint
                 {
                     IsAntialias = true,
                     BlendMode = SKBlendMode.Plus,
-                    Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(length, 0),
-                        [White(alpha), White(0)], SKShaderTileMode.Clamp),
+                    Shader = shader,
                 };
                 using var path = new SKPath();
                 path.MoveTo(0, -thickness);
@@ -83,10 +86,11 @@ internal sealed class LumiereSprites : IDisposable
         using (canvas)
         {
             var r = size / 2f;
+            using var shader = Radial(r, r, r * 0.96f, (0, 0.35), (0.78f, 0.42), (0.9f, 0.75), (1, 0));
             using var paint = new SKPaint
             {
                 IsAntialias = true,
-                Shader = Radial(r, r, r * 0.96f, (0, 0.35), (0.78f, 0.42), (0.9f, 0.75), (1, 0)),
+                Shader = shader,
             };
             canvas.DrawCircle(r, r, r * 0.96f, paint);
         }
@@ -98,17 +102,16 @@ internal sealed class LumiereSprites : IDisposable
         var bitmap = Create(width, height, out var canvas);
         using (canvas)
         {
-            using (var horizontal = new SKPaint
-            {
-                Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(width, 0),
-                    [White(0), White(1), White(0)], [0, 0.5f, 1], SKShaderTileMode.Clamp),
-            })
+            using (var horizontalShader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(width, 0),
+                [White(0), White(1), White(0)], [0, 0.5f, 1], SKShaderTileMode.Clamp))
+            using (var horizontal = new SKPaint { Shader = horizontalShader })
                 canvas.DrawRect(0, 0, width, height, horizontal);
+            using var verticalShader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, height),
+                [White(0), White(1), White(0)], [0, 0.5f, 1], SKShaderTileMode.Clamp);
             using var vertical = new SKPaint
             {
                 BlendMode = SKBlendMode.DstIn,
-                Shader = SKShader.CreateLinearGradient(new SKPoint(0, 0), new SKPoint(0, height),
-                    [White(0), White(1), White(0)], [0, 0.5f, 1], SKShaderTileMode.Clamp),
+                Shader = verticalShader,
             };
             canvas.DrawRect(0, 0, width, height, vertical);
         }

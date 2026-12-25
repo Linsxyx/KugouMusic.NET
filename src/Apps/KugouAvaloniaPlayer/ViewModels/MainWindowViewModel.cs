@@ -139,6 +139,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _isUpdatingSelectedMenuPageFromNavigation;
     private bool _isClosingDesktopLyricForShutdown;
     private bool _isDisposed;
+    private int _customBackgroundVersion;
 
     public string SearchShortcutHint => OperatingSystem.IsMacOS() ? "⌘K" : "Ctrl+K";
 
@@ -217,7 +218,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ActivePage = _dailyRecommendViewModel;
         SelectedMenuPage = _dailyRecommendViewModel;
         IsDesktopLyricEnabled = _desktopLyricWindowService.IsOpen;
-        ApplyCustomBackgroundImage(_uiPreferencesState.Current.AppBackground);
+        ScheduleInitialCustomBackground(_uiPreferencesState.Current.AppBackground);
         BottomPlaybackBarMaterial = (VelaSurfaceMaterial)_uiPreferencesState.Current.BottomPlaybackBarMaterial;
         _uiPreferencesState.PropertyChanged += OnUiPreferencesChanged;
 
@@ -276,6 +277,28 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void ScheduleInitialCustomBackground(AppBackgroundPreferences preferences)
+    {
+        CustomBackgroundOpacity = Math.Clamp(preferences.CustomImageOpacity, 0.1, 1.0);
+        CustomBackgroundBlurRadius = Math.Clamp(preferences.CustomImageBlurRadius, 0.0, 30.0);
+        CustomBackgroundSurfaceStyle = Enum.IsDefined(preferences.SurfaceStyle)
+            ? preferences.SurfaceStyle
+            : CustomBackgroundSurfaceStyle.Clear;
+
+        if (!preferences.UseCustomImage || string.IsNullOrWhiteSpace(preferences.CustomImagePath))
+        {
+            ApplyCustomBackgroundImage(preferences);
+            return;
+        }
+
+        // Defer large custom wallpaper disk I/O + 1920px decode past first frame.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_isDisposed)
+                ApplyCustomBackgroundImage(_uiPreferencesState.Current.AppBackground);
+        }, DispatcherPriority.Loaded);
+    }
+
     private void ApplyCustomBackgroundImage(
         bool useCustomImage,
         string? customImagePath,
@@ -283,19 +306,71 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         double customImageBlurRadius,
         CustomBackgroundSurfaceStyle surfaceStyle)
     {
+        var version = Interlocked.Increment(ref _customBackgroundVersion);
         var clampedOpacity = Math.Clamp(customImageOpacity, 0.1, 1.0);
         var clampedBlur = Math.Clamp(customImageBlurRadius, 0.0, 30.0);
         var normalizedStyle = Enum.IsDefined(surfaceStyle) ? surfaceStyle : CustomBackgroundSurfaceStyle.Clear;
-        var bitmap = ResolveCustomBackgroundBitmap(
-            useCustomImage,
-            customImagePath,
-            out var hasCustomImage,
-            out var previousBitmapToDispose);
 
-        CustomBackgroundImage = bitmap;
         CustomBackgroundOpacity = clampedOpacity;
         CustomBackgroundBlurRadius = clampedBlur;
         CustomBackgroundSurfaceStyle = normalizedStyle;
+
+        if (!useCustomImage || string.IsNullOrWhiteSpace(customImagePath))
+        {
+            var previousToDispose = DetachCachedCustomBackgroundBitmap();
+            ApplyResolvedCustomBackground(null, false, clampedOpacity, previousToDispose);
+            return;
+        }
+
+        var decodeWidth = GetCustomBackgroundDecodeWidth();
+        if (TryGetCachedCustomBackgroundBitmap(customImagePath, decodeWidth, out var cachedBitmap))
+        {
+            ApplyResolvedCustomBackground(cachedBitmap, true, clampedOpacity, null);
+            return;
+        }
+
+        _ = DecodeAndApplyCustomBackgroundAsync(version, customImagePath, decodeWidth, clampedOpacity);
+    }
+
+    private async Task DecodeAndApplyCustomBackgroundAsync(
+        int version,
+        string path,
+        int decodeWidth,
+        double clampedOpacity)
+    {
+        Bitmap? decoded = null;
+        Bitmap? previousBitmapToDispose = null;
+        var hasCustomImage = false;
+
+        try
+        {
+            (decoded, hasCustomImage, previousBitmapToDispose) = await Task.Run(() =>
+                ResolveCustomBackgroundBitmapOffThread(path, decodeWidth, version));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "解码自定义背景图片失败: {Path}", path);
+        }
+
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_isDisposed || Volatile.Read(ref _customBackgroundVersion) != version)
+            {
+                previousBitmapToDispose?.Dispose();
+                return;
+            }
+
+            ApplyResolvedCustomBackground(decoded, hasCustomImage, clampedOpacity, previousBitmapToDispose);
+        });
+    }
+
+    private void ApplyResolvedCustomBackground(
+        Bitmap? bitmap,
+        bool hasCustomImage,
+        double clampedOpacity,
+        Bitmap? previousBitmapToDispose)
+    {
+        CustomBackgroundImage = bitmap;
         IsMiniPlayerOpaque = !hasCustomImage;
 
         var brush = hasCustomImage && bitmap is not null
@@ -314,55 +389,66 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         });
     }
 
-    private static Bitmap? ResolveCustomBackgroundBitmap(
-        bool useCustomImage,
-        string? path,
-        out bool hasCustomImage,
-        out Bitmap? previousBitmapToDispose)
+    private static bool TryGetCachedCustomBackgroundBitmap(string path, int decodeWidth, out Bitmap? bitmap)
     {
-        hasCustomImage = false;
-        previousBitmapToDispose = null;
-
-        if (!useCustomImage || string.IsNullOrWhiteSpace(path) || !System.IO.File.Exists(path))
-        {
-            previousBitmapToDispose = DetachCachedCustomBackgroundBitmap();
-            return null;
-        }
-
-        try
-        {
-            var bitmap = GetOrCreateCustomBackgroundBitmap(path, out previousBitmapToDispose);
-            hasCustomImage = true;
-            return bitmap;
-        }
-        catch
-        {
-            previousBitmapToDispose = DetachCachedCustomBackgroundBitmap();
-            return null;
-        }
-    }
-
-    private static Bitmap GetOrCreateCustomBackgroundBitmap(string path, out Bitmap? previousBitmapToDispose)
-    {
-        var decodeWidth = GetCustomBackgroundDecodeWidth();
-        previousBitmapToDispose = null;
-
         lock (CustomBackgroundImageSync)
         {
             if (_sCachedCustomBackgroundBitmap is not null &&
                 string.Equals(_sCachedCustomBackgroundPath, path, StringComparison.OrdinalIgnoreCase) &&
                 _sCachedCustomBackgroundDecodeWidth == decodeWidth)
             {
-                return _sCachedCustomBackgroundBitmap;
+                bitmap = _sCachedCustomBackgroundBitmap;
+                return true;
             }
+        }
 
+        bitmap = null;
+        return false;
+    }
+
+    private (Bitmap? Bitmap, bool HasCustomImage, Bitmap? PreviousBitmapToDispose) ResolveCustomBackgroundBitmapOffThread(
+        string path,
+        int decodeWidth,
+        int version)
+    {
+        if (Volatile.Read(ref _customBackgroundVersion) != version)
+            return (null, false, null);
+
+        if (!File.Exists(path))
+        {
+            var prev = Volatile.Read(ref _customBackgroundVersion) == version
+                ? DetachCachedCustomBackgroundBitmap()
+                : null;
+            return (null, false, prev);
+        }
+
+        try
+        {
             using var stream = File.OpenRead(path);
             var decoded = Bitmap.DecodeToWidth(stream, decodeWidth);
-            previousBitmapToDispose = _sCachedCustomBackgroundBitmap;
-            _sCachedCustomBackgroundBitmap = decoded;
-            _sCachedCustomBackgroundPath = path;
-            _sCachedCustomBackgroundDecodeWidth = decodeWidth;
-            return decoded;
+
+            lock (CustomBackgroundImageSync)
+            {
+                if (_isDisposed || Volatile.Read(ref _customBackgroundVersion) != version)
+                {
+                    decoded.Dispose();
+                    return (null, false, null);
+                }
+
+                var previousBitmapToDispose = _sCachedCustomBackgroundBitmap;
+                _sCachedCustomBackgroundBitmap = decoded;
+                _sCachedCustomBackgroundPath = path;
+                _sCachedCustomBackgroundDecodeWidth = decodeWidth;
+                return (decoded, true, previousBitmapToDispose);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "读取自定义背景图片失败: {Path}", path);
+            var prev = Volatile.Read(ref _customBackgroundVersion) == version
+                ? DetachCachedCustomBackgroundBitmap()
+                : null;
+            return (null, false, prev);
         }
     }
 
@@ -892,6 +978,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
 
         _isDisposed = true;
+        Interlocked.Increment(ref _customBackgroundVersion);
         _messenger.UnregisterAll(this);
         _uiPreferencesState.PropertyChanged -= OnUiPreferencesChanged;
         _settingViewModel.CheckForUpdateRequested -= OnCheckForUpdateRequested;

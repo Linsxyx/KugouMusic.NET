@@ -1,11 +1,14 @@
 using System;
 using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using AsyncImageLoader;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using KaMusic.Core.Auth;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.Services.GlobalShortcutService;
@@ -31,6 +34,8 @@ public partial class App : Application
     private SerilogLoggerFactory? _loggerFactory;
     private AvaloniaAppServiceProvider? _serviceProvider;
     private BoundedDiskCachedWebImageLoader? _imageLoader;
+    private CancellationTokenSource? _audioInitCts;
+    private Task? _audioInitTask;
 
     public override void Initialize()
     {
@@ -45,20 +50,16 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        CrashReporting.ConfigureLogging();
         CrashReporting.RegisterUiThreadHandler();
         try
         {
             ConfigureImageLoader();
-            SettingsManager.Load();
-            SimpleAudioPlayer.Initialize(SettingsManager.Settings.AudioOutputDeviceId);
 #if KUGOU_WINDOWS
-            if (SimpleAudioPlayer.IsAsioSupported && SettingsManager.Settings.EnableAsioOutput &&
-                !SimpleAudioPlayer.SetAsioOutputDevice(SettingsManager.Settings.AsioOutputDeviceKey, out var asioError))
-            {
-                Log.Warning("无法恢复 ASIO 输出，已使用系统音频输出。{AsioError}", asioError);
-            }
+            SettingsManager.ConfigureProtector(new WindowsDpapiSessionProtector());
+#else
+            SettingsManager.ConfigureProtector(new PassThroughSessionProtector());
 #endif
+            SettingsManager.Load();
 
             _loggerFactory = new SerilogLoggerFactory(Log.Logger, true);
 
@@ -87,6 +88,8 @@ public partial class App : Application
                 DebugSnapshot.Attach(mainWindow, vm);
 #endif
 
+                ScheduleDeferredAudioInitialization();
+
                 void InitializeGlobalShortcuts(object? _, EventArgs __)
                 {
                     mainWindow.Opened -= InitializeGlobalShortcuts;
@@ -114,7 +117,11 @@ public partial class App : Application
 
                 AttachMacApplicationMenuHandlers(vm, mainWindowService);
 #endif
-                desktop.ShutdownRequested += (_, _) => mainWindow.CanClose = true;
+                desktop.ShutdownRequested += (_, _) =>
+                {
+                    mainWindow.CanClose = true;
+                    SettingsManager.FlushPendingSave();
+                };
 
                 InitializeTrayIcon(playerVm, desktop, vm, mainWindowService);
                 desktop.Exit += (s, e) =>
@@ -126,10 +133,12 @@ public partial class App : Application
 #endif
                     globalShortcutService.UnregisterAll();
                     ShutdownTrayIcon();
+                    CancelAndDrainDeferredAudioInit();
                     _imageLoader?.Dispose();
                     ownedRoot.Dispose();
                     _serviceProvider?.Dispose();
                     SimpleAudioPlayer.Free();
+                    SettingsManager.FlushPendingSave();
                     AppDatabase.CloseAllPools();
                     Program.ShutdownStartupCoordinator();
                     _loggerFactory?.Dispose();
@@ -144,6 +153,63 @@ public partial class App : Application
             Log.Fatal(ex, "应用启动失败");
             Log.CloseAndFlush();
             throw;
+        }
+    }
+
+    private void ScheduleDeferredAudioInitialization()
+    {
+        var outputDeviceId = SettingsManager.Settings.AudioOutputDeviceId;
+#if KUGOU_WINDOWS
+        var enableAsioOutput = SettingsManager.Settings.EnableAsioOutput;
+        var asioOutputDeviceKey = SettingsManager.Settings.AsioOutputDeviceKey;
+#endif
+        var cts = new CancellationTokenSource();
+        _audioInitCts = cts;
+
+        // Defer BASS device/plugin initialization past first frame so MainWindow paints immediately.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (cts.IsCancellationRequested)
+                return;
+
+            _audioInitTask = Task.Run(() =>
+            {
+                if (cts.IsCancellationRequested)
+                    return;
+
+                try
+                {
+                    SimpleAudioPlayer.Initialize(outputDeviceId);
+#if KUGOU_WINDOWS
+                    if (!cts.IsCancellationRequested &&
+                        SimpleAudioPlayer.IsAsioSupported && enableAsioOutput &&
+                        !SimpleAudioPlayer.SetAsioOutputDevice(asioOutputDeviceKey, out var asioError))
+                    {
+                        Log.Warning("无法恢复 ASIO 输出，已使用系统音频输出。{AsioError}", asioError);
+                    }
+#endif
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "延迟初始化音频引擎失败");
+                }
+            });
+        }, DispatcherPriority.Loaded);
+    }
+
+    private void CancelAndDrainDeferredAudioInit()
+    {
+        var cts = Interlocked.Exchange(ref _audioInitCts, null);
+        if (cts is not null)
+        {
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+            cts.Dispose();
+        }
+
+        var task = Interlocked.Exchange(ref _audioInitTask, null);
+        if (task is { IsCompleted: false })
+        {
+            try { task.Wait(TimeSpan.FromSeconds(2)); } catch { }
         }
     }
 

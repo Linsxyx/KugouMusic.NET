@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,6 +11,7 @@ using AvaloniaSilkEffects;
 using AvaloniaSilkEffects.Backgrounds;
 using AvaloniaSilkEffects.Engine;
 using KugouAvaloniaPlayer.Models;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 
@@ -237,10 +237,12 @@ public partial class SilkNowPlayingThemeShell : UserControl
 
         try
         {
-            using var stream = new MemoryStream();
-            bitmap.Save(stream, PngBitmapEncoderOptions.Default);
-            var encoded = stream.ToArray();
-            var colors = await Task.Run(() => LatentCoverPalette.ExtractEncoded(encoded));
+            var snapshot = StaticImageBlurProcessor.CapturePixels(bitmap, maxWidth: 128, maxHeight: 128);
+            var colors = await Task.Run(() =>
+            {
+                var rgba = StaticImageBlurProcessor.SampleUnpremulRgba(snapshot, 50, 50);
+                return rgba.Length == 0 ? Array.Empty<EffectColor>() : PaletteExtractor.Extract(rgba);
+            });
             if (_attached && generation == _coverGeneration)
             {
                 _coverColors = colors;

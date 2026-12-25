@@ -50,10 +50,15 @@ public class KaraokeTextBlock : Control
     public static readonly StyledProperty<bool> UsePlayedGradientProperty =
         AvaloniaProperty.Register<KaraokeTextBlock, bool>(nameof(UsePlayedGradient), true);
 
-    private FormattedText? _formattedText;
-    private double _formattedTextMaxWidth = double.NaN;
+    private FormattedText? _unplayedFormattedText;
+    private double _unplayedFormattedTextMaxWidth = double.NaN;
+    private FormattedText? _playedFormattedText;
+    private double _playedFormattedTextMaxWidth = double.NaN;
     private IBrush? _playedBrush;
     private IBrush? _unplayedBrush;
+
+    internal FormattedText? CachedUnplayedFormattedText => _unplayedFormattedText;
+    internal FormattedText? CachedPlayedFormattedText => _playedFormattedText;
 
     static KaraokeTextBlock()
     {
@@ -171,7 +176,7 @@ public class KaraokeTextBlock : Control
     {
         base.OnPropertyChanged(change);
 
-        if (change.Property == ProgressProperty)
+        if (change.Property == ProgressProperty || change.Property == ClipModeProperty)
             return;
 
         if (change.Property == PlayedForegroundProperty ||
@@ -179,20 +184,37 @@ public class KaraokeTextBlock : Control
             change.Property == UsePlayedGradientProperty)
         {
             _playedBrush = null;
+            _playedFormattedText = null;
+            _playedFormattedTextMaxWidth = double.NaN;
             return;
         }
 
-        _formattedText = null;
-        _unplayedBrush = null;
         if (change.Property == ForegroundProperty || change.Property == UnplayedOpacityProperty)
+        {
+            _unplayedBrush = null;
+            _unplayedFormattedText = null;
+            _unplayedFormattedTextMaxWidth = double.NaN;
             return;
+        }
 
-        _playedBrush = null;
+        if (change.Property == TextProperty ||
+            change.Property == FontSizeProperty ||
+            change.Property == FontFamilyProperty ||
+            change.Property == FontWeightProperty ||
+            change.Property == FontStyleProperty ||
+            change.Property == TextAlignmentProperty ||
+            change.Property == TextWrappingProperty)
+        {
+            _unplayedFormattedText = null;
+            _unplayedFormattedTextMaxWidth = double.NaN;
+            _playedFormattedText = null;
+            _playedFormattedTextMaxWidth = double.NaN;
+        }
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var formattedText = GetFormattedText(availableSize.Width);
+        var formattedText = GetUnplayedFormattedText(availableSize.Width);
         return new Size(
             Math.Ceiling(formattedText.WidthIncludingTrailingWhitespace),
             Math.Ceiling(formattedText.Height));
@@ -204,26 +226,26 @@ public class KaraokeTextBlock : Control
         if (string.IsNullOrEmpty(text))
             return;
 
-        var formattedText = GetFormattedText(Bounds.Width);
-        var origin = new Point(0, Math.Max(0, (Bounds.Height - formattedText.Height) / 2));
+        var unplayedText = GetUnplayedFormattedText(Bounds.Width);
+        var origin = new Point(0, Math.Max(0, (Bounds.Height - unplayedText.Height) / 2));
 
         var progress = Math.Clamp(Progress, 0d, 1d);
         if (progress <= 0d)
         {
-            context.DrawText(formattedText, origin);
+            context.DrawText(unplayedText, origin);
             return;
         }
 
         var clipWidth = ClipMode switch
         {
             KaraokeClipMode.ByControlWidth => Bounds.Width * progress,
-            _ => formattedText.WidthIncludingTrailingWhitespace * progress
+            _ => unplayedText.WidthIncludingTrailingWhitespace * progress
         };
 
         clipWidth = Math.Clamp(clipWidth, 0d, Bounds.Width);
         if (clipWidth <= 0d)
         {
-            context.DrawText(formattedText, origin);
+            context.DrawText(unplayedText, origin);
             return;
         }
 
@@ -231,27 +253,55 @@ public class KaraokeTextBlock : Control
         {
             using (context.PushClip(new Rect(clipWidth, 0, Bounds.Width - clipWidth, Bounds.Height)))
             {
-                context.DrawText(formattedText, origin);
+                context.DrawText(unplayedText, origin);
             }
         }
 
-        formattedText.SetForegroundBrush(GetPlayedBrush());
+        var playedText = GetPlayedFormattedText(Bounds.Width);
         using (context.PushClip(new Rect(0, 0, clipWidth, Bounds.Height)))
         {
-            context.DrawText(formattedText, origin);
+            context.DrawText(playedText, origin);
         }
-
-        formattedText.SetForegroundBrush(GetUnplayedBrush());
     }
 
-    private FormattedText GetFormattedText(double maxWidth)
+    internal (FormattedText Unplayed, FormattedText Played) GetOrCreateFormattedTexts(double maxWidth)
     {
-        if (_formattedText != null && Math.Abs(_formattedTextMaxWidth - maxWidth) < 0.1d)
-            return _formattedText;
+        return (GetUnplayedFormattedText(maxWidth), GetPlayedFormattedText(maxWidth));
+    }
 
-        _formattedText = CreateFormattedText(maxWidth, GetUnplayedBrush());
-        _formattedTextMaxWidth = maxWidth;
-        return _formattedText;
+    private FormattedText GetUnplayedFormattedText(double maxWidth)
+    {
+        var effectiveMaxWidth = NormalizeMaxWidth(maxWidth);
+        if (_unplayedFormattedText != null && WidthsMatch(_unplayedFormattedTextMaxWidth, effectiveMaxWidth))
+            return _unplayedFormattedText;
+
+        _unplayedFormattedText = CreateFormattedText(effectiveMaxWidth, GetUnplayedBrush());
+        _unplayedFormattedTextMaxWidth = effectiveMaxWidth;
+        return _unplayedFormattedText;
+    }
+
+    private FormattedText GetPlayedFormattedText(double maxWidth)
+    {
+        var effectiveMaxWidth = NormalizeMaxWidth(maxWidth);
+        if (_playedFormattedText != null && WidthsMatch(_playedFormattedTextMaxWidth, effectiveMaxWidth))
+            return _playedFormattedText;
+
+        _playedFormattedText = CreateFormattedText(effectiveMaxWidth, GetPlayedBrush());
+        _playedFormattedTextMaxWidth = effectiveMaxWidth;
+        return _playedFormattedText;
+    }
+
+    private double NormalizeMaxWidth(double maxWidth)
+    {
+        return TextWrapping != TextWrapping.NoWrap && double.IsFinite(maxWidth) && maxWidth > 0
+            ? maxWidth
+            : double.PositiveInfinity;
+    }
+
+    private static bool WidthsMatch(double cached, double requested)
+    {
+        return (double.IsPositiveInfinity(cached) && double.IsPositiveInfinity(requested)) ||
+               Math.Abs(cached - requested) < 0.1d;
     }
 
     private FormattedText CreateFormattedText(double maxWidth, IBrush foreground)

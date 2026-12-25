@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net;
 using AsyncImageLoader;
 using Avalonia;
 using Avalonia.Controls;
@@ -6,6 +7,9 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Avalonia.Threading;
+using KaMusic.Core;
+using KaMusic.Core.Playback;
+using KaMusic.Core.Storage;
 using KaMusic.Mobile.Services;
 using KaMusic.Mobile.ViewModels;
 using KaMusic.Mobile.Views;
@@ -13,11 +17,11 @@ using KuGou.Net.Infrastructure.Http;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
+using KugouPlayer.ListeningHistory;
 using Pure.DI;
 using Serilog;
 using Serilog.Extensions.Logging;
 using SimpleAudio;
-using KaMusic.Core.Playback;
 
 namespace KaMusic.Mobile;
 
@@ -36,7 +40,10 @@ public partial class MobileApp : Application
     private bool _audioStarted;
     private bool _playbackCoreInitialized;
     private bool _startupScheduled;
+    private bool _themeChangedHooked;
     private long _startupTimestamp;
+
+    internal bool IsUiRootInitialized => _owned is not null;
 
     private const int MobileImageMaxMemoryEntries = 96;
     private const long MobileImageMaxMemoryBytes = 16L * 1024 * 1024;
@@ -51,15 +58,25 @@ public partial class MobileApp : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
-        EnsureRootInitialized();
         if (ApplicationLifetime is IActivityApplicationLifetime activity)
+        {
+            // Android may start the Application purely for a headless widget/service action
+            // with no Activity mounted; avoid constructing the full 18+ UI ViewModels graph
+            // until CreateMainView() or playback activation actually needs it.
             activity.MainViewFactory = CreateMainView;
+        }
         else if (ApplicationLifetime is ISingleViewApplicationLifetime single)
+        {
             single.MainView = CreateMainView();
+        }
         else if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = CreateDesktopWindow(CreateMainView());
             desktop.Exit += (_, _) => Shutdown();
+        }
+        else
+        {
+            EnsureRootInitialized();
         }
         AttachActivatableLifetime();
         base.OnFrameworkInitializationCompleted();
@@ -68,12 +85,11 @@ public partial class MobileApp : Application
     protected virtual Window CreateDesktopWindow(MobileMainView view) =>
         new() { Content = view, Width = 393, Height = 852, Title = "KaMusic" };
 
-    // The application outlives individual Android activities. No visual belongs to this root.
-    public MobileAppRoot EnsureRootInitialized()
+    private void EnsureEnvironmentInitialized()
     {
         Dispatcher.UIThread.VerifyAccess();
-        if (_owned is { } existing)
-            return existing.Value;
+        if (_logging is not null)
+            return;
 
         _startupTimestamp = Stopwatch.GetTimestamp();
         AppStoragePaths.Configure(_platform.DataDirectory, _platform.CacheDirectory);
@@ -87,8 +103,33 @@ public partial class MobileApp : Application
         Log.Logger = log.CreateLogger();
         _logging = new SerilogLoggerFactory(Log.Logger);
 
+        SettingsManager.ConfigureProtector(_platform.CreateSessionProtector());
+        SettingsManager.Load();
+        RequestedThemeVariant = SettingsManager.Settings.AppTheme switch
+        {
+            AppSettings.ThemeDark => ThemeVariant.Dark,
+            AppSettings.ThemeLight => ThemeVariant.Light,
+            _ => ThemeVariant.Default
+        };
+        if (!_themeChangedHooked)
+        {
+            ActualThemeVariantChanged += OnThemeChanged;
+            _themeChangedHooked = true;
+        }
+        AttachPlatformLifecycle();
+    }
+
+    // The application outlives individual Android activities. No visual belongs to this root.
+    public MobileAppRoot EnsureRootInitialized()
+    {
+        Dispatcher.UIThread.VerifyAccess();
+        if (_owned is { } existing)
+            return existing.Value;
+
         try
         {
+            EnsureEnvironmentInitialized();
+
             _images = new HttpClient(KgPrimaryHandler.Create());
             _loader = new BoundedDiskCachedWebImageLoader(
                 BoundedDiskCachedWebImageLoader.DefaultCacheDirectory,
@@ -103,20 +144,11 @@ public partial class MobileApp : Application
             ImageLoader.AsyncImageLoader = _loader;
             previous.Dispose();
 
-            SettingsManager.Load();
-            RequestedThemeVariant = SettingsManager.Settings.AppTheme switch
-            {
-                AppSettings.ThemeDark => ThemeVariant.Dark,
-                AppSettings.ThemeLight => ThemeVariant.Light,
-                _ => ThemeVariant.Default
-            };
-            ActualThemeVariantChanged += OnThemeChanged;
             _provider = new MobileAppServiceProvider();
-            var owned = _provider.CreateRoot(_logging, Dispatcher.UIThread, _platform);
+            var owned = _provider.CreateRoot(_logging!, Dispatcher.UIThread, _platform);
             _owned = owned;
             var root = owned.Value;
             root.ShellViewModel.Navigation.CurrentPageChanged += OnPageChanged;
-            AttachPlatformLifecycle();
             SyncBackgroundExecutionState();
             Log.Information("移动端服务初始化完成，耗时 {Elapsed} ms", Stopwatch.GetElapsedTime(_startupTimestamp).TotalMilliseconds);
             return root;
@@ -197,6 +229,21 @@ public partial class MobileApp : Application
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(CyclePlayModeHeadlessAsync);
 
+        if (_owned is null)
+        {
+            EnsureEnvironmentInitialized();
+            EnsureHeadlessBackgroundState();
+            var nextMode = SettingsManager.Settings.PlaybackMode switch
+            {
+                PlayMode.Normal => PlayMode.Shuffle,
+                PlayMode.Shuffle => PlayMode.RepeatOne,
+                _ => PlayMode.Normal
+            };
+            SettingsManager.Settings.PlaybackMode = nextMode;
+            SettingsManager.Save();
+            return nextMode == PlayMode.RepeatOne ? 2 : nextMode == PlayMode.Shuffle ? 1 : 0;
+        }
+
         var root = EnsureRootInitialized();
         EnsureHeadlessBackgroundState();
         var shell = root.ShellViewModel;
@@ -210,6 +257,9 @@ public partial class MobileApp : Application
         if (!Dispatcher.UIThread.CheckAccess())
             return await Dispatcher.UIThread.InvokeAsync(ToggleFavoriteHeadlessAsync);
 
+        if (_owned is null)
+            return await ToggleFavoriteWithoutUiGraphAsync();
+
         var root = EnsureRootInitialized();
         EnsureHeadlessBackgroundState();
         var shell = root.ShellViewModel;
@@ -221,6 +271,57 @@ public partial class MobileApp : Application
         if (shell.Player.ToggleLikeCommand.CanExecute(null))
             await shell.Player.ToggleLikeCommand.ExecuteAsync(null);
         return shell.Player.IsLiked;
+    }
+
+    private async Task<bool?> ToggleFavoriteWithoutUiGraphAsync()
+    {
+        EnsureEnvironmentInitialized();
+        EnsureHeadlessBackgroundState();
+
+        using var runtime = CreateHeadlessCoreRuntime();
+        var snapshot = runtime.QueueCacheStore.Load();
+        if (snapshot is null || snapshot.Tracks.Count == 0)
+            return null;
+
+        var currentIndex = PlaybackQueueCacheStore.ResolveCurrentIndex(
+            snapshot.Tracks,
+            snapshot.CurrentTrackKey,
+            snapshot.CurrentIndex);
+        if (currentIndex < 0 || currentIndex >= snapshot.Tracks.Count)
+            return null;
+
+        var track = snapshot.Tracks[currentIndex];
+        if (string.IsNullOrWhiteSpace(track.Hash) ||
+            string.IsNullOrEmpty(runtime.SessionManager.Session.Token))
+            return null;
+
+        await runtime.Favorites.EnsureLikeListLoadedAsync();
+        var currentLiked = runtime.Favorites.IsLiked(track.Hash);
+        return await runtime.Favorites.ToggleLikeAsync(track, currentLiked);
+    }
+
+    private KaMusicRuntime CreateHeadlessCoreRuntime() =>
+        new(new KaMusicRuntimeOptions
+        {
+            Storage = CoreStorageContext.Default,
+            Preferences = new SettingsCorePreferences(),
+            SessionProtector = _platform.CreateSessionProtector(),
+            LocalMusicScanner = _platform.CreateLocalMusicScanner(),
+            HttpClientFactory = _platform.IsHeadlessTest ? new HeadlessOfflineHttpClientFactory() : null,
+            KugouHttpMessageHandler = _platform.IsHeadlessTest ? new HeadlessOfflineHandler() : null,
+            LoggerFactory = _logging,
+            ClientName = ListeningClients.Mobile
+        });
+
+    private sealed class HeadlessOfflineHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+    }
+
+    private sealed class HeadlessOfflineHttpClientFactory : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(new HeadlessOfflineHandler(), disposeHandler: true);
     }
 
     private void EnsureHeadlessBackgroundState()
@@ -402,7 +503,10 @@ public partial class MobileApp : Application
         SyncBackgroundExecutionState();
         _platform.OnAppBackgroundStateChanged(isInBackground);
         if (isInBackground)
+        {
+            SettingsManager.FlushPendingSave();
             OnMemoryTrimRequested(MemoryTrimSeverity.UiHidden);
+        }
     }
 
     public void OnMemoryTrimRequested(MemoryTrimSeverity severity)
@@ -440,7 +544,11 @@ public partial class MobileApp : Application
         MobileBackgroundLifecycle.SetBackgroundSuspended(false);
         if (_logging is null)
             return;
-        ActualThemeVariantChanged -= OnThemeChanged;
+        if (_themeChangedHooked)
+        {
+            ActualThemeVariantChanged -= OnThemeChanged;
+            _themeChangedHooked = false;
+        }
         if (_owned is { } owned)
             owned.Value.ShellViewModel.Navigation.CurrentPageChanged -= OnPageChanged;
         _owned?.Value.MediaSession.Shutdown();
@@ -453,9 +561,12 @@ public partial class MobileApp : Application
         if (_audioStarted)
             SimpleAudioPlayer.Free();
         _audioStarted = false;
+        SettingsManager.FlushPendingSave();
         AppDatabase.CloseAllPools();
         _loader?.Dispose();
+        _loader = null;
         _images?.Dispose();
+        _images = null;
         _logging.Dispose();
         _logging = null;
         Log.CloseAndFlush();

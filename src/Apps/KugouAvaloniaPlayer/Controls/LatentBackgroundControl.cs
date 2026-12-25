@@ -1,13 +1,13 @@
 using System;
 using System.ComponentModel;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using AvaloniaSilkEffects;
 using AvaloniaSilkEffects.Backgrounds;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KugouAvaloniaPlayer.Controls;
@@ -15,6 +15,9 @@ namespace KugouAvaloniaPlayer.Controls;
 // Shared shell layer for Fume and Sonnet, not part of either foreground's filters.
 public sealed class LatentBackgroundControl : SilkEffectControl
 {
+    private const int PlayingFrameRate = 60;
+    private const int IdleFrameRate = 15;
+
     public static readonly StyledProperty<PlayerViewModel?> PlayerProperty =
         AvaloniaProperty.Register<LatentBackgroundControl,PlayerViewModel?>(nameof(Player));
     public static readonly StyledProperty<IImage?> CoverProperty =
@@ -33,7 +36,7 @@ public sealed class LatentBackgroundControl : SilkEffectControl
     private int _generation;
     private bool _attached;
 
-    public LatentBackgroundControl() { TargetFrameRate = 60; IsHitTestVisible = false; }
+    public LatentBackgroundControl() { TargetFrameRate = IdleFrameRate; IsHitTestVisible = false; }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
@@ -82,6 +85,11 @@ public sealed class LatentBackgroundControl : SilkEffectControl
     private void UpdateAudio()
     {
         var player = _subscribed;
+        var isPlaying = player?.IsPlayingAudio == true;
+        var desiredFrameRate = isPlaying ? PlayingFrameRate : IdleFrameRate;
+        if (TargetFrameRate != desiredFrameRate)
+            TargetFrameRate = desiredFrameRate;
+
         var bars = player?.NowPlayingVisualizerBars;
         float Band(int start,int end)
         {
@@ -97,7 +105,7 @@ public sealed class LatentBackgroundControl : SilkEffectControl
         }
         var n = bars?.Length ?? 0;
         _background.Audio = new LatentAudio(Band(0,n),Band(0,n/5),Band(n/5,n*2/5),
-            Band(n*2/5,n*3/5),Band(n*3/5,n*4/5),Band(n*4/5,n),player?.IsPlayingAudio != true);
+            Band(n*2/5,n*3/5),Band(n*3/5,n*4/5),Band(n*4/5,n),!isPlaying);
     }
     private void UpdatePalette()
     {
@@ -114,11 +122,13 @@ public sealed class LatentBackgroundControl : SilkEffectControl
         if (!_attached || Cover is not Bitmap bitmap) return;
         try
         {
-            // Snapshot the loader-owned bitmap on the UI thread, never retain/dispose it.
-            using var stream = new MemoryStream();
-            bitmap.Save(stream,PngBitmapEncoderOptions.Default);
-            var encoded = stream.ToArray();
-            var colors = await Task.Run(() => LatentCoverPalette.ExtractEncoded(encoded));
+            // Snapshot detached BGRA pixels on the UI thread (zero PNG encode/decode), never retain/dispose the source bitmap.
+            var snapshot = StaticImageBlurProcessor.CapturePixels(bitmap, maxWidth: 128, maxHeight: 128);
+            var colors = await Task.Run(() =>
+            {
+                var rgba = StaticImageBlurProcessor.SampleUnpremulRgba(snapshot, 50, 50);
+                return rgba.Length == 0 ? Array.Empty<EffectColor>() : PaletteExtractor.Extract(rgba);
+            });
             if (_attached && generation == _generation)
             {
                 _coverColors = colors;

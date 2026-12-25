@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace AvaloniaLyrics;
 
@@ -100,6 +101,11 @@ public class LyricLineControl : UserControl
     private bool _isApplyingPreset;
     private IActivatableLifetime? _activatableLifetime;
     private bool _isLifetimeBackgrounded;
+    private bool _isHostWindowMinimized;
+    private readonly List<Visual> _visibilityAncestors = [];
+
+    private bool IsBackgroundSuspended =>
+        _isLifetimeBackgrounded || LyricRenderingState.IsBackgroundSuspended || _isHostWindowMinimized;
 
     private const FontWeight DefaultFontWeight = FontWeight.Bold;
     private const double TranslationStaticOpacity = 0.82d;
@@ -316,10 +322,28 @@ public class LyricLineControl : UserControl
             return;
         }
 
-        if (change.Property == IsPositionClockRunningProperty || change.Property == IsVisibleProperty)
+        if (change.Property == IsPositionClockRunningProperty)
+        {
+            if (this.IsAttachedToVisualTree())
+            {
+                if (IsPositionClockRunning)
+                    AttachVisibilityMonitoring();
+                else
+                    DetachVisibilityMonitoring();
+            }
+
+            if (!ShouldRunPositionClock())
+                StopPositionClock(syncToPosition: !IsBackgroundSuspended && IsEffectivelyVisible);
+            else
+                EnsurePositionClockRunning();
+
+            return;
+        }
+
+        if (change.Property == IsVisibleProperty)
         {
             if (!ShouldRunPositionClock())
-                StopPositionClock(syncToPosition: true);
+                StopPositionClock(syncToPosition: !IsBackgroundSuspended && IsEffectivelyVisible);
             else
                 EnsurePositionClockRunning();
 
@@ -374,10 +398,13 @@ public class LyricLineControl : UserControl
             _activatableLifetime.Deactivated += OnLifetimeDeactivated;
         }
         LyricRenderingState.BackgroundSuspendedChanged += OnBackgroundSuspendedChanged;
+        if (IsPositionClockRunning)
+            AttachVisibilityMonitoring();
     }
 
     private void DetachBackgroundMonitoring()
     {
+        DetachVisibilityMonitoring();
         LyricRenderingState.BackgroundSuspendedChanged -= OnBackgroundSuspendedChanged;
         if (_activatableLifetime is not null)
         {
@@ -386,6 +413,43 @@ public class LyricLineControl : UserControl
             _activatableLifetime = null;
         }
         _isLifetimeBackgrounded = false;
+    }
+
+    private void AttachVisibilityMonitoring()
+    {
+        DetachVisibilityMonitoring();
+        foreach (var ancestor in this.GetVisualAncestors())
+        {
+            _visibilityAncestors.Add(ancestor);
+            ancestor.PropertyChanged += OnAncestorPropertyChanged;
+            if (ancestor is Window window && window.WindowState == WindowState.Minimized)
+                _isHostWindowMinimized = true;
+        }
+    }
+
+    private void DetachVisibilityMonitoring()
+    {
+        foreach (var ancestor in _visibilityAncestors)
+            ancestor.PropertyChanged -= OnAncestorPropertyChanged;
+        _visibilityAncestors.Clear();
+        _isHostWindowMinimized = false;
+    }
+
+    private void OnAncestorPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Window.WindowStateProperty && sender is Window window)
+        {
+            var minimized = window.WindowState == WindowState.Minimized;
+            if (_isHostWindowMinimized == minimized)
+                return;
+
+            _isHostWindowMinimized = minimized;
+            HandleBackgroundStateChanged();
+            return;
+        }
+
+        if (e.Property == IsVisibleProperty)
+            HandleBackgroundStateChanged();
     }
 
     private void OnLifetimeActivated(object? sender, ActivatedEventArgs e)
@@ -414,7 +478,7 @@ public class LyricLineControl : UserControl
         }
         else
         {
-            StopPositionClock(syncToPosition: !_isLifetimeBackgrounded && !LyricRenderingState.IsBackgroundSuspended);
+            StopPositionClock(syncToPosition: !IsBackgroundSuspended && IsEffectivelyVisible);
         }
     }
 
@@ -516,15 +580,38 @@ public class LyricLineControl : UserControl
         _renderPosition = value;
     }
 
-    private bool ShouldRunPositionClock()
+    internal bool ShouldRunPositionClock()
     {
-        return IsPositionClockRunning &&
-               IsVisible &&
-               !_isLifetimeBackgrounded &&
-               !LyricRenderingState.IsBackgroundSuspended &&
-               ReferenceEquals(Line, ActiveLine) &&
-               _primaryWordVisuals.Count > 0 &&
-               TopLevel.GetTopLevel(this) != null;
+        var topLevel = TopLevel.GetTopLevel(this);
+        return EvaluatePositionClockActive(
+            IsPositionClockRunning,
+            IsVisible,
+            IsEffectivelyVisible,
+            IsBackgroundSuspended,
+            ReferenceEquals(Line, ActiveLine),
+            _primaryWordVisuals.Count,
+            topLevel != null,
+            (topLevel as Window)?.WindowState);
+    }
+
+    internal static bool EvaluatePositionClockActive(
+        bool isPositionClockRunning,
+        bool isVisible,
+        bool isEffectivelyVisible,
+        bool isBackgroundSuspended,
+        bool isActiveLine,
+        int wordVisualCount,
+        bool hasTopLevel,
+        WindowState? hostWindowState)
+    {
+        return isPositionClockRunning &&
+               isVisible &&
+               isEffectivelyVisible &&
+               !isBackgroundSuspended &&
+               isActiveLine &&
+               wordVisualCount > 0 &&
+               hasTopLevel &&
+               hostWindowState != WindowState.Minimized;
     }
 
     private void EnsurePositionClockRunning()
@@ -555,7 +642,7 @@ public class LyricLineControl : UserControl
         _positionFrameQueued = false;
         if (!ShouldRunPositionClock())
         {
-            StopPositionClock(syncToPosition: true);
+            StopPositionClock(syncToPosition: !IsBackgroundSuspended && IsEffectivelyVisible);
             return;
         }
 

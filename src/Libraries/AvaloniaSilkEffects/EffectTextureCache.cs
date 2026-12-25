@@ -101,6 +101,8 @@ public sealed class EffectTextureCache : IDisposable
                 // 如果没有提供采样文本，或该字体包含文本中的首个非空字符，则直接采用
                 if (string.IsNullOrEmpty(sampleText) || ContainsGlyph(matched, sampleText))
                     return matched;
+
+                DisposeResolvedTypeface(matched);
             }
         }
 
@@ -143,14 +145,26 @@ public sealed class EffectTextureCache : IDisposable
         return true;
     }
 
+    internal static void DisposeResolvedTypeface(SKTypeface? typeface)
+    {
+        if (typeface is not null && !ReferenceEquals(typeface, SKTypeface.Default))
+            typeface.Dispose();
+    }
+
+    private readonly struct OwnedTypeface(SKTypeface typeface) : IDisposable
+    {
+        public SKTypeface Typeface { get; } = typeface;
+        public void Dispose() => DisposeResolvedTypeface(Typeface);
+    }
+
     public static Vector2 MeasureText(string text, string fontFamily, float fontSize, int fontWeight)
     {
         if (string.IsNullOrEmpty(text))
             return Vector2.Zero;
 
         var style = fontWeight >= 700 ? SKFontStyle.Bold : SKFontStyle.Normal;
-        using var typeface = ResolveTypeface(fontFamily, style, text);
-        using var font = new SKFont(typeface, fontSize);
+        using var typefaceScope = new OwnedTypeface(ResolveTypeface(fontFamily, style, text));
+        using var font = new SKFont(typefaceScope.Typeface, fontSize);
 
         var width = font.MeasureText(text);
         font.GetFontMetrics(out var metrics);
@@ -259,8 +273,8 @@ public sealed class EffectTextureCache : IDisposable
     private unsafe EffectTexture RasterizeText(TextTextureKey key)
     {
         var style = key.FontWeight >= 700 ? SKFontStyle.Bold : SKFontStyle.Normal;
-        using var typeface = ResolveTypeface(key.FontFamily, style, key.Text);
-        using var font = new SKFont(typeface, key.FontSize * key.RasterScale)
+        using var typefaceScope = new OwnedTypeface(ResolveTypeface(key.FontFamily, style, key.Text));
+        using var font = new SKFont(typefaceScope.Typeface, key.FontSize * key.RasterScale)
         {
             Edging = SKFontEdging.Antialias,
             Subpixel = true,
@@ -304,8 +318,8 @@ public sealed class EffectTextureCache : IDisposable
     private unsafe EffectTexture RasterizeTextLayer(LayeredTextTextureKey key)
     {
         var style = key.FontWeight >= 700 ? SKFontStyle.Bold : SKFontStyle.Normal;
-        using var typeface = ResolveTypeface(key.FontFamily, style, key.Text);
-        using var font = new SKFont(typeface, key.FontSize * key.RasterScale)
+        using var typefaceScope = new OwnedTypeface(ResolveTypeface(key.FontFamily, style, key.Text));
+        using var font = new SKFont(typefaceScope.Typeface, key.FontSize * key.RasterScale)
         {
             Edging = SKFontEdging.Antialias,
             Subpixel = true,
@@ -328,11 +342,12 @@ public sealed class EffectTextureCache : IDisposable
 
         if (key.GlowColor.A > 0 && key.GlowSigma > 0)
         {
+            using var maskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, blurPhysical);
             using var glow = new SKPaint
             {
                 IsAntialias = true,
                 Color = ToSkColor(key.GlowColor),
-                MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, blurPhysical),
+                MaskFilter = maskFilter,
             };
             canvas.DrawText(key.Text, padding, y, font, glow);
         }

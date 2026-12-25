@@ -94,11 +94,15 @@ public sealed class AmbientCover : Image
 
         try
         {
-            var blurred = await Task.Run(() => CreateBackdrop(cover));
+            // Snapshot detached BGRA pixels on the UI thread so the live UI Bitmap is never touched off-thread
+            // and no PNG encode/decode round-trip runs.
+            var snapshot = StaticImageBlurProcessor.CapturePixels(cover, maxWidth: 128, maxHeight: 128);
+            var blurredPixels = await Task.Run(() => StaticImageBlurProcessor.CreateBlurredPixels(snapshot, 52, 393));
             if (generation != _generation)
-                blurred.Dispose();
-            else
-                Replace(cover, blurred);
+                return;
+
+            var blurred = StaticImageBlurProcessor.CreateWriteableBitmap(blurredPixels);
+            Replace(cover, blurred);
         }
         catch (Exception error)
         {
@@ -106,18 +110,5 @@ public sealed class AmbientCover : Image
                 Replace(null, null);
             Serilog.Log.Debug(error, "无法生成封面背景");
         }
-    }
-
-    private static Bitmap CreateBackdrop(Bitmap cover)
-    {
-        var pixels = cover.PixelSize;
-        var scale = Math.Min(1, 128d / Math.Max(pixels.Width, pixels.Height));
-        var size = new PixelSize(Math.Max(1, (int)(pixels.Width * scale)), Math.Max(1, (int)(pixels.Height * scale)));
-        using var preview = cover.CreateScaledBitmap(size, BitmapInterpolationMode.LowQuality);
-        using var data = new MemoryStream();
-        preview.Save(data, PngBitmapEncoderOptions.Default);
-        var png = StaticImageBlurProcessor.CreateBlurredPng(data.ToArray(), 52, 393);
-        using var stream = new MemoryStream(png, writable: false);
-        return new Bitmap(stream);
     }
 }

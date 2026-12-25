@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
 using AvaloniaSilkEffects;
@@ -24,8 +25,26 @@ public sealed class PendoloVisualizerControl : Control
     public int MaxFrameRate { get; set; }
 
     private const double ArcAngleRadians = 100d * Math.PI / 180d;
+    private const int MaxBrushCacheEntries = 128;
+    private const int MaxPenCacheEntries = 128;
+    private const int MaxGearGeometryCacheEntries = 16;
+    private const int MaxHairspringGeometryCacheEntries = 8;
     private static readonly TimeSpan ManualAnchorTimeout = TimeSpan.FromSeconds(3);
-    private static readonly Cursor LyricHandCursor = new(StandardCursorType.Hand);
+    private static Cursor? _lyricHandCursor;
+    private static readonly double[] WatchFaceRingMultipliers = [0.3, 0.6, 0.85, 1.15, 1.4];
+    private static readonly IImmutableBrush WatchFaceGlassBrush = new RadialGradientBrush
+    {
+        Center = new RelativePoint(0.36, 0.32, RelativeUnit.Relative),
+        GradientOrigin = new RelativePoint(0.3, 0.25, RelativeUnit.Relative),
+        RadiusX = new RelativeScalar(0.7, RelativeUnit.Relative),
+        RadiusY = new RelativeScalar(0.7, RelativeUnit.Relative),
+        GradientStops =
+        [
+            new GradientStop(Color.Parse("#78375055"), 0),
+            new GradientStop(Color.Parse("#4A2E454D"), 0.58),
+            new GradientStop(Color.Parse("#12263742"), 1)
+        ]
+    }.ToImmutable();
 
     public static readonly StyledProperty<Color> LyricColorProperty =
         AvaloniaProperty.Register<PendoloVisualizerControl, Color>(nameof(LyricColor), Colors.White);
@@ -121,6 +140,14 @@ public sealed class PendoloVisualizerControl : Control
     private MouseParallax3D? _parallax;
     private readonly PendoloTextCache _textCache = new();
     private readonly PendoloGearCache _gearCache = new();
+    private readonly Dictionary<uint, ImmutableSolidColorBrush> _brushCache = [];
+    private readonly Dictionary<(uint Color, double Thickness), ImmutablePen> _penCache = [];
+    private readonly Dictionary<(double Radius, int Teeth, double Depth), StreamGeometry> _gearGeometryCache = [];
+    private readonly Dictionary<(double StartRadius, double EndRadius, double Coils), StreamGeometry> _hairspringGeometryCache = [];
+
+    internal int CachedBrushCount => _brushCache.Count;
+    internal int CachedPenCount => _penCache.Count;
+    internal int CachedGearGeometryCount => _gearGeometryCache.Count;
 
     static PendoloVisualizerControl()
     {
@@ -279,6 +306,10 @@ public sealed class PendoloVisualizerControl : Control
         _parallax?.Detach();
         _textCache.Clear();
         _gearCache.Clear();
+        _brushCache.Clear();
+        _penCache.Clear();
+        _gearGeometryCache.Clear();
+        _hairspringGeometryCache.Clear();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -466,7 +497,7 @@ public sealed class PendoloVisualizerControl : Control
     {
         base.OnPointerMoved(e);
         Cursor = TryGetLyricHitTarget(e.GetPosition(this), out _)
-            ? LyricHandCursor
+            ? (_lyricHandCursor ??= new Cursor(StandardCursorType.Hand))
             : Cursor.Default;
     }
 
@@ -727,7 +758,7 @@ public sealed class PendoloVisualizerControl : Control
         DrawJewel(context, idlerCenter, 0.65);
 
         var focalEnd = lyricRadius - Math.Max(14, baseRadius * 0.025);
-        var axisPen = new Pen(new SolidColorBrush(gearAccentStrong), 2);
+        var axisPen = GetPen(gearAccentStrong, 2);
         context.DrawLine(
             axisPen,
             new Point(center.X + baseRadius * 0.8, center.Y),
@@ -744,22 +775,9 @@ public sealed class PendoloVisualizerControl : Control
         Color primary15,
         Color accent)
     {
-        var glass = new RadialGradientBrush
-        {
-            Center = new RelativePoint(0.36, 0.32, RelativeUnit.Relative),
-            GradientOrigin = new RelativePoint(0.3, 0.25, RelativeUnit.Relative),
-            RadiusX = new RelativeScalar(0.7, RelativeUnit.Relative),
-            RadiusY = new RelativeScalar(0.7, RelativeUnit.Relative),
-            GradientStops =
-            [
-                new GradientStop(Color.Parse("#78375055"), 0),
-                new GradientStop(Color.Parse("#4A2E454D"), 0.58),
-                new GradientStop(Color.Parse("#12263742"), 1)
-            ]
-        };
-        context.DrawEllipse(glass, null, center, baseRadius * 1.15, baseRadius * 1.15);
+        context.DrawEllipse(WatchFaceGlassBrush, null, center, baseRadius * 1.15, baseRadius * 1.15);
 
-        foreach (var multiplier in new[] { 0.3, 0.6, 0.85, 1.15, 1.4 })
+        foreach (var multiplier in WatchFaceRingMultipliers)
             DrawCircle(context, center, baseRadius * multiplier, primary15, 1);
 
         for (var index = 0; index < 60; index++)
@@ -1013,6 +1031,86 @@ public sealed class PendoloVisualizerControl : Control
         context.DrawText(text, new Point(center.X + lyricRadius, center.Y - text.Height / 2));
     }
 
+    internal ImmutableSolidColorBrush GetBrush(Color color)
+    {
+        var key = color.ToUInt32();
+        if (_brushCache.TryGetValue(key, out var cached))
+            return cached;
+
+        if (_brushCache.Count >= MaxBrushCacheEntries)
+            _brushCache.Clear();
+
+        var brush = new ImmutableSolidColorBrush(color);
+        _brushCache.Add(key, brush);
+        return brush;
+    }
+
+    internal ImmutablePen GetPen(Color color, double thickness)
+    {
+        var key = (color.ToUInt32(), thickness);
+        if (_penCache.TryGetValue(key, out var cached))
+            return cached;
+
+        if (_penCache.Count >= MaxPenCacheEntries)
+            _penCache.Clear();
+
+        var pen = new ImmutablePen(GetBrush(color), thickness);
+        _penCache.Add(key, pen);
+        return pen;
+    }
+
+    internal StreamGeometry GetGearGeometry(double radius, int teeth, double toothDepth)
+    {
+        var key = (radius, teeth, toothDepth);
+        if (_gearGeometryCache.TryGetValue(key, out var cached))
+            return cached;
+
+        if (_gearGeometryCache.Count >= MaxGearGeometryCacheEntries)
+            _gearGeometryCache.Clear();
+
+        var points = _gearCache.Get(radius, teeth, toothDepth);
+        var geometry = new StreamGeometry();
+        if (points.Length > 0)
+        {
+            using var ctx = geometry.Open();
+            ctx.BeginFigure(points[0], isFilled: false);
+            for (var index = 1; index < points.Length; index++)
+                ctx.LineTo(points[index]);
+            ctx.EndFigure(isClosed: true);
+        }
+
+        _gearGeometryCache.Add(key, geometry);
+        return geometry;
+    }
+
+    private StreamGeometry GetHairspringGeometry(double startRadius, double endRadius, double coils)
+    {
+        var key = (startRadius, endRadius, coils);
+        if (_hairspringGeometryCache.TryGetValue(key, out var cached))
+            return cached;
+
+        if (_hairspringGeometryCache.Count >= MaxHairspringGeometryCacheEntries)
+            _hairspringGeometryCache.Clear();
+
+        var steps = Math.Max(1, (int)(coils * 60));
+        var geometry = new StreamGeometry();
+        using (var ctx = geometry.Open())
+        {
+            ctx.BeginFigure(new Point(startRadius, 0), isFilled: false);
+            for (var index = 1; index <= steps; index++)
+            {
+                var progress = index / (double)steps;
+                var angle = progress * coils * Math.PI * 2;
+                var radius = startRadius + (endRadius - startRadius) * Math.Pow(progress, 0.9);
+                ctx.LineTo(new Point(Math.Cos(angle) * radius, Math.Sin(angle) * radius));
+            }
+            ctx.EndFigure(isClosed: false);
+        }
+
+        _hairspringGeometryCache.Add(key, geometry);
+        return geometry;
+    }
+
     private void DrawGear(
         DrawingContext context,
         Point center,
@@ -1024,23 +1122,21 @@ public sealed class PendoloVisualizerControl : Control
         double lineWidth,
         bool fill = false)
     {
-        var pen = new Pen(new SolidColorBrush(color), lineWidth);
-        var fillBrush = fill ? new SolidColorBrush(WithAlpha(color, 15)) : null;
+        var pen = GetPen(color, lineWidth);
         var innerRadius = Math.Max(2, radius - toothDepth);
-        var points = _gearCache.Get(radius, teeth, toothDepth);
 
-        if (fillBrush != null)
+        if (fill)
         {
             // The translucent inner plate is enough to give the wireframe assembly depth.
-            context.DrawEllipse(fillBrush, null, center, innerRadius, innerRadius);
+            context.DrawEllipse(GetBrush(WithAlpha(color, 15)), null, center, innerRadius, innerRadius);
         }
 
+        var geometry = GetGearGeometry(radius, teeth, toothDepth);
         using (context.PushTransform(Matrix.CreateRotation(rotation) * Matrix.CreateTranslation(center.X, center.Y)))
-            for (var index = 0; index < points.Length; index++)
-                context.DrawLine(pen, points[index], points[(index + 1) % points.Length]);
+            context.DrawGeometry(null, pen, geometry);
     }
 
-    private static void DrawSpokedWheel(
+    private void DrawSpokedWheel(
         DrawingContext context,
         Point center,
         double hubRadius,
@@ -1052,7 +1148,7 @@ public sealed class PendoloVisualizerControl : Control
     {
         DrawCircle(context, center, hubRadius, color, lineWidth);
         DrawCircle(context, center, rimRadius, color, lineWidth);
-        var pen = new Pen(new SolidColorBrush(color), lineWidth);
+        var pen = GetPen(color, lineWidth);
         var middleRadius = (hubRadius + rimRadius) * 0.5;
         var holeRadius = (rimRadius - hubRadius) * 0.22;
 
@@ -1072,7 +1168,7 @@ public sealed class PendoloVisualizerControl : Control
         }
     }
 
-    private static void DrawHairspring(
+    private void DrawHairspring(
         DrawingContext context,
         Point center,
         double startRadius,
@@ -1081,21 +1177,13 @@ public sealed class PendoloVisualizerControl : Control
         double rotation,
         Color color)
     {
-        var pen = new Pen(new SolidColorBrush(color), 0.8);
-        var steps = (int)(coils * 60);
-        var previous = PolarPoint(center, startRadius, rotation);
-        for (var index = 1; index <= steps; index++)
-        {
-            var progress = index / (double)steps;
-            var angle = rotation + progress * coils * Math.PI * 2;
-            var radius = startRadius + (endRadius - startRadius) * Math.Pow(progress, 0.9);
-            var current = PolarPoint(center, radius, angle);
-            context.DrawLine(pen, previous, current);
-            previous = current;
-        }
+        var pen = GetPen(color, 0.8);
+        var geometry = GetHairspringGeometry(startRadius, endRadius, coils);
+        using (context.PushTransform(Matrix.CreateRotation(rotation) * Matrix.CreateTranslation(center.X, center.Y)))
+            context.DrawGeometry(null, pen, geometry);
     }
 
-    private static void DrawGenevaStripes(
+    private void DrawGenevaStripes(
         DrawingContext context,
         Point center,
         double radius,
@@ -1104,7 +1192,7 @@ public sealed class PendoloVisualizerControl : Control
     {
         using (context.PushTransform(Matrix.CreateRotation(rotation, center)))
         {
-            var pen = new Pen(new SolidColorBrush(color), 0.7);
+            var pen = GetPen(color, 0.7);
             var span = radius * 1.6;
             for (var index = 1; index <= 9; index++)
             {
@@ -1124,15 +1212,15 @@ public sealed class PendoloVisualizerControl : Control
         DrawCircle(context, center, 2.5 * scale, WithAlpha(AccentColor, 72), 0.8);
     }
 
-    private static void DrawArrowHead(DrawingContext context, Point tipBase, Color color)
+    private void DrawArrowHead(DrawingContext context, Point tipBase, Color color)
     {
-        var pen = new Pen(new SolidColorBrush(color), 2);
+        var pen = GetPen(color, 2);
         context.DrawLine(pen, new Point(tipBase.X, tipBase.Y - 4), new Point(tipBase.X + 8, tipBase.Y));
         context.DrawLine(pen, new Point(tipBase.X + 8, tipBase.Y), new Point(tipBase.X, tipBase.Y + 4));
         context.DrawLine(pen, new Point(tipBase.X, tipBase.Y + 4), new Point(tipBase.X, tipBase.Y - 4));
     }
 
-    private static void DrawCircle(
+    private void DrawCircle(
         DrawingContext context,
         Point center,
         double radius,
@@ -1141,13 +1229,13 @@ public sealed class PendoloVisualizerControl : Control
     {
         context.DrawEllipse(
             null,
-            new Pen(new SolidColorBrush(color), lineWidth),
+            GetPen(color, lineWidth),
             center,
             radius,
             radius);
     }
 
-    private static void DrawRadialLine(
+    private void DrawRadialLine(
         DrawingContext context,
         Point center,
         double startRadius,
@@ -1157,7 +1245,7 @@ public sealed class PendoloVisualizerControl : Control
         double width)
     {
         context.DrawLine(
-            new Pen(new SolidColorBrush(color), width),
+            GetPen(color, width),
             PolarPoint(center, startRadius, angle),
             PolarPoint(center, endRadius, angle));
     }
