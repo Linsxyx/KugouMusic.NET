@@ -54,6 +54,9 @@ jobs:
       - name: Test listening history
         run: dotnet test src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj -c Release
 
+      - name: Test WebAPI security & contracts
+        run: dotnet test src/Tests/KgWebApi.Tests/KgWebApi.Tests.csproj -c Release
+
       - name: Test mobile UI & services
         run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
 

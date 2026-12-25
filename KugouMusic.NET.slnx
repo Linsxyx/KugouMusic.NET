@@ -14,6 +14,7 @@
   <Project Path="src/Libraries/SimpleAudio/SimpleAudio.csproj" />
   <Project Path="src/Tests/KaMusic.Tests/KaMusic.Tests.csproj" />
   <Project Path="src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj" />
+  <Project Path="src/Tests/KgWebApi.Tests/KgWebApi.Tests.csproj" />
   <Project Path="src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj" />
   <Project Path="src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj" />
 </Solution>
