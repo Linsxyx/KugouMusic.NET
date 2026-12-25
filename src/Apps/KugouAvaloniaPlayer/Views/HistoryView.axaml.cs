@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using KugouAvaloniaPlayer.Controls;
 using KugouAvaloniaPlayer.ViewModels;
+using Serilog;
 using Vela.Avalonia.Controls;
 
 namespace KugouAvaloniaPlayer.Views;
@@ -125,16 +126,36 @@ public partial class HistoryView : UserControl
 
     private async void ClearRangeHold_OnConfirmed(object? sender, EventArgs e)
     {
-        if (ViewModel is { } vm)
-            await vm.ClearCurrentRangeAsync();
-        FinishClear(sender);
+        try
+        {
+            if (ViewModel is { } vm)
+                await vm.ClearCurrentRangeAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "清空当前时间范围的听歌历史失败");
+        }
+        finally
+        {
+            FinishClear(sender);
+        }
     }
 
     private async void ClearAllHold_OnConfirmed(object? sender, EventArgs e)
     {
-        if (ViewModel is { } vm)
-            await vm.ClearAllAsync();
-        FinishClear(sender);
+        try
+        {
+            if (ViewModel is { } vm)
+                await vm.ClearAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "清空全部听歌历史失败");
+        }
+        finally
+        {
+            FinishClear(sender);
+        }
     }
 
     /// <summary>清空完成后复位长按按钮并收起弹层。</summary>

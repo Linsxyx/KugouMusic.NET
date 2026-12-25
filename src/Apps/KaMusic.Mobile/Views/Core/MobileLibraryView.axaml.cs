@@ -6,6 +6,7 @@ using Avalonia.VisualTree;
 using KaMusic.Mobile.ViewModels;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
+using Serilog;
 
 namespace KaMusic.Mobile.Views.Core;
 
@@ -133,23 +134,33 @@ public partial class MobileLibraryView : UserControl
 
     private async void OpenLiked(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MyPlaylistsViewModel model || Shell is not { } shell)
-            return;
-        if (Liked.CommandParameter is not PlaylistItem && !shell.Profile.IsLoggedIn)
+        try
         {
-            shell.Profile.OpenLoginCommand.Execute(null);
-            return;
+            if (DataContext is not MyPlaylistsViewModel model || Shell is not { } shell)
+                return;
+            if (Liked.CommandParameter is not PlaylistItem && !shell.Profile.IsLoggedIn)
+            {
+                shell.Profile.OpenLoginCommand.Execute(null);
+                return;
+            }
+            if (Liked.CommandParameter is not PlaylistItem)
+            {
+                var load = model.LoadAllPlaylistsCommand;
+                await (load.ExecutionTask is { IsCompleted: false } pending ? pending : load.ExecuteAsync(null));
+            }
+            if (Liked.CommandParameter is not PlaylistItem liked || shell.Navigation.CurrentPage != model ||
+                !model.OpenPlaylistCommand.CanExecute(liked))
+                return;
+            await model.OpenPlaylistCommand.ExecuteAsync(liked);
+            if (sender == PlayLiked && model.SelectedPlaylist == liked && model.IsShowingSongs && model.SelectedPlaylistSongs.Count > 0)
+                await shell.Player.ReplacePlaybackQueueAsync(model.SelectedPlaylistSongs.ToArray());
         }
-        if (Liked.CommandParameter is not PlaylistItem)
+        catch (OperationCanceledException)
         {
-            var load = model.LoadAllPlaylistsCommand;
-            await (load.ExecutionTask is { IsCompleted: false } pending ? pending : load.ExecuteAsync(null));
         }
-        if (Liked.CommandParameter is not PlaylistItem liked || shell.Navigation.CurrentPage != model ||
-            !model.OpenPlaylistCommand.CanExecute(liked))
-            return;
-        await model.OpenPlaylistCommand.ExecuteAsync(liked);
-        if (sender == PlayLiked && model.SelectedPlaylist == liked && model.IsShowingSongs && model.SelectedPlaylistSongs.Count > 0)
-            await shell.Player.ReplacePlaybackQueueAsync(model.SelectedPlaylistSongs.ToArray());
+        catch (Exception ex)
+        {
+            Log.Error(ex, "打开或播放我喜欢歌单失败");
+        }
     }
 }

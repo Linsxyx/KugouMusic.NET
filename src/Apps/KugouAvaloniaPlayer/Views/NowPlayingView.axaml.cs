@@ -479,7 +479,9 @@ public partial class NowPlayingView : UserControl
         _loadedThemePreset = preset;
     }
 
-    private async void ScheduleThemeUnload()
+    private void ScheduleThemeUnload() => _ = ScheduleThemeUnloadAsync();
+
+    private async Task ScheduleThemeUnloadAsync()
     {
         CancelPendingThemeUnload();
 
@@ -504,6 +506,10 @@ public partial class NowPlayingView : UserControl
         }
         catch (OperationCanceledException)
         {
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "延迟卸载 NowPlaying 主题视图失败");
         }
         finally
         {

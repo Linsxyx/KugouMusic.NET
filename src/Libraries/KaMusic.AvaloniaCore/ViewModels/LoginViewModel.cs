@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using ZLinq;
 using System.Threading;
 using System.Threading.Tasks;
+using Avalonia;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -47,9 +48,18 @@ public partial class LoginViewModel(
 
     [ObservableProperty] public partial string? QrCodeImageUrl { get; set; }
 
+    private readonly Lock _countdownLock = new();
+    private CancellationTokenSource? _countdownCts;
+    private Task? _countdownTask;
+    private int _countdownVersion;
+    private int _disposed;
     private string? _qrCodeKey;
     private CancellationTokenSource? _qrPollingCts;
     private int _qrRequestVersion;
+
+    internal TimeSpan CountdownInterval { get; set; } = TimeSpan.FromSeconds(1);
+    internal int CountdownInitialSeconds { get; set; } = 60;
+    internal Task? ActiveCountdownTask => Volatile.Read(ref _countdownTask);
     [ObservableProperty] public partial string QrStatusMessage { get; set; } = "请使用酷狗音乐概念版App扫码";
 
     [ObservableProperty] public partial string StatusMessage { get; set; } = "";
@@ -197,7 +207,11 @@ public partial class LoginViewModel(
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
         StopQrPolling();
+        StopCountdown();
         GC.SuppressFinalize(this);
     }
 
@@ -226,36 +240,51 @@ public partial class LoginViewModel(
     [RelayCommand]
     private async Task SendCode()
     {
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
+
+        var uiContext = SynchronizationContext.Current;
         if (string.IsNullOrWhiteSpace(Mobile) || Mobile.Length != 11)
         {
-            StatusMessage = "请输入正确的手机号";
+            await RunOnUiThreadAsync(() => StatusMessage = "请输入正确的手机号", uiContext);
             return;
         }
 
-        IsSendingCode = true;
-        StatusMessage = "正在发送验证码...";
+        await RunOnUiThreadAsync(() =>
+        {
+            IsSendingCode = true;
+            StatusMessage = "正在发送验证码...";
+        }, uiContext);
 
         try
         {
             var result = await authClient.SendCodeAsync(Mobile);
+            if (Volatile.Read(ref _disposed) != 0)
+                return;
+
             if (result is not null && result.Status == 1)
             {
-                StatusMessage = "验证码已发送";
-                StartCountdown();
+                await RunOnUiThreadAsync(() =>
+                {
+                    StatusMessage = "验证码已发送";
+                    StartCountdown(uiContext);
+                }, uiContext);
             }
             else
             {
                 var msg = result?.ErrorCode;
-                StatusMessage = $"发送失败: {msg}";
+                await RunOnUiThreadAsync(() => StatusMessage = $"发送失败: {msg}", uiContext);
             }
         }
         catch (Exception ex)
         {
-            StatusMessage = $"发送出错: {ex.Message}";
+            if (Volatile.Read(ref _disposed) == 0)
+                await RunOnUiThreadAsync(() => StatusMessage = $"发送出错: {ex.Message}", uiContext);
         }
         finally
         {
-            IsSendingCode = false;
+            if (Volatile.Read(ref _disposed) == 0)
+                await RunOnUiThreadAsync(() => IsSendingCode = false, uiContext);
         }
     }
 
@@ -365,24 +394,202 @@ public partial class LoginViewModel(
         HasLoginAccountChoices = false;
     }
 
-    private void StartCountdown()
+    private void StartCountdown(SynchronizationContext? uiContext = null)
     {
-        Countdown = 60;
-        _ = Task.Run(async () =>
+        CancellationTokenSource? previous;
+        CancellationTokenSource next;
+        CancellationToken token;
+        int version;
+
+        lock (_countdownLock)
         {
-            try
+            previous = _countdownCts;
+            _countdownCts = null;
+            version = ++_countdownVersion;
+
+            if (Volatile.Read(ref _disposed) != 0)
             {
-                while (Countdown > 0)
+                CancelAndDisposeCts(previous);
+                return;
+            }
+
+            next = new CancellationTokenSource();
+            token = next.Token;
+            _countdownCts = next;
+        }
+
+        CancelAndDisposeCts(previous);
+
+        var initialSeconds = Math.Max(0, CountdownInitialSeconds);
+        Countdown = initialSeconds;
+        if (initialSeconds == 0)
+        {
+            ReleaseCountdownCts(next);
+            return;
+        }
+
+        var capturedContext = uiContext ?? SynchronizationContext.Current;
+        var interval = CountdownInterval;
+        Volatile.Write(ref _countdownTask, RunCountdownAsync(next, token, version, interval, capturedContext));
+    }
+
+    private void StopCountdown()
+    {
+        CancellationTokenSource? previous;
+        lock (_countdownLock)
+        {
+            _countdownVersion++;
+            previous = _countdownCts;
+            _countdownCts = null;
+        }
+
+        CancelAndDisposeCts(previous);
+    }
+
+    private async Task RunCountdownAsync(
+        CancellationTokenSource cts,
+        CancellationToken token,
+        int version,
+        TimeSpan interval,
+        SynchronizationContext? uiContext)
+    {
+        try
+        {
+            while (!token.IsCancellationRequested &&
+                   Volatile.Read(ref _disposed) == 0 &&
+                   Volatile.Read(ref _countdownVersion) == version)
+            {
+                if (interval > TimeSpan.Zero)
+                    await Task.Delay(interval, token).ConfigureAwait(false);
+                else
+                    await Task.Yield();
+
+                if (token.IsCancellationRequested ||
+                    Volatile.Read(ref _disposed) != 0 ||
+                    Volatile.Read(ref _countdownVersion) != version)
                 {
-                    await Task.Delay(1000);
-                    Countdown--;
+                    break;
                 }
+
+                var remaining = await RunOnUiThreadAsync(() =>
+                {
+                    if (Volatile.Read(ref _disposed) != 0 ||
+                        Volatile.Read(ref _countdownVersion) != version)
+                    {
+                        return 0;
+                    }
+
+                    if (Countdown > 0)
+                        Countdown--;
+
+                    return Countdown;
+                }, uiContext, token).ConfigureAwait(false);
+
+                if (remaining <= 0)
+                    break;
             }
-            catch (Exception ex)
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "验证码倒计时任务异常退出");
+        }
+        finally
+        {
+            ReleaseCountdownCts(cts);
+        }
+    }
+
+    private void ReleaseCountdownCts(CancellationTokenSource cts)
+    {
+        CancellationTokenSource? owned = null;
+        lock (_countdownLock)
+        {
+            if (ReferenceEquals(_countdownCts, cts))
             {
-                logger.LogError(ex, "验证码倒计时任务异常退出");
+                _countdownCts = null;
+                owned = cts;
             }
-        });
+        }
+
+        owned?.Dispose();
+    }
+
+    private static void CancelAndDisposeCts(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        cts.Dispose();
+    }
+
+    private static Task RunOnUiThreadAsync(
+        Action action,
+        SynchronizationContext? fallbackContext = null,
+        CancellationToken cancellationToken = default)
+    {
+        return RunOnUiThreadAsync(() =>
+        {
+            action();
+            return true;
+        }, fallbackContext, cancellationToken);
+    }
+
+    private static async Task<T> RunOnUiThreadAsync<T>(
+        Func<T> func,
+        SynchronizationContext? fallbackContext = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        if (Application.Current is not null)
+        {
+            if (Dispatcher.UIThread.CheckAccess())
+                return func();
+
+            return await Dispatcher.UIThread.InvokeAsync(func, DispatcherPriority.Normal, cancellationToken);
+        }
+
+        if (fallbackContext is not null && !ReferenceEquals(SynchronizationContext.Current, fallbackContext))
+        {
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration = cancellationToken.Register(
+                static state => ((TaskCompletionSource<T>)state!).TrySetCanceled(),
+                tcs);
+            fallbackContext.Post(_ =>
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    tcs.TrySetCanceled(cancellationToken);
+                    return;
+                }
+
+                try
+                {
+                    tcs.TrySetResult(func());
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+            }, null);
+            return await tcs.Task.ConfigureAwait(false);
+        }
+
+        return func();
     }
 }
 

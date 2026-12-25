@@ -1,3 +1,5 @@
+using System;
+using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
 using SimpleAudio;
 
@@ -53,5 +55,47 @@ public sealed class PlaybackSettingsService(PlayerViewModel player)
         SettingsManager.Settings.AudioChannelMode = value;
         SettingsManager.Save();
         player.SetChannelMode(value);
+    }
+
+    /// <summary>校验已保存的音频输出设备是否可用；不可用时回退为系统默认设备。</summary>
+    public bool ValidateConfiguredOutputDevice(Func<int, bool>? isDeviceAvailable = null) =>
+        SettingsManager.ValidateAudioOutputDevice(isDeviceAvailable ?? SimpleAudioPlayer.IsOutputDeviceAvailable);
+
+    /// <summary>应用并持久化音频输出设备选择；目标设备不可用或切换失败时回退到系统默认设备。</summary>
+    public bool SetOutputDevice(int deviceId, Func<int, bool>? isDeviceAvailable = null)
+    {
+        var validator = isDeviceAvailable ?? SimpleAudioPlayer.IsOutputDeviceAvailable;
+        var isTargetAvailable = deviceId == AppSettings.SystemDefaultAudioOutputDeviceId;
+        if (!isTargetAvailable && deviceId > AppSettings.SystemDefaultAudioOutputDeviceId)
+        {
+            try
+            {
+                isTargetAvailable = validator(deviceId);
+            }
+            catch
+            {
+                isTargetAvailable = false;
+            }
+        }
+
+        var targetDeviceId = isTargetAvailable
+            ? deviceId
+            : AppSettings.SystemDefaultAudioOutputDeviceId;
+
+        if (player.SetOutputDevice(targetDeviceId))
+        {
+            SettingsManager.Settings.AudioOutputDeviceId = targetDeviceId;
+            SettingsManager.Save();
+            return targetDeviceId == deviceId;
+        }
+
+        if (targetDeviceId != AppSettings.SystemDefaultAudioOutputDeviceId &&
+            player.SetOutputDevice(AppSettings.SystemDefaultAudioOutputDeviceId))
+        {
+            SettingsManager.Settings.AudioOutputDeviceId = AppSettings.SystemDefaultAudioOutputDeviceId;
+            SettingsManager.Save();
+        }
+
+        return false;
     }
 }

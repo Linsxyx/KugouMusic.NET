@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using KaMusic.Mobile.ViewModels;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
+using Serilog;
 using Vela.Avalonia.Controls;
 
 namespace KaMusic.Mobile.Views.Player;
@@ -88,6 +89,13 @@ public partial class MobilePlaybackQueueSheet : UserControl
             if (confirmed && player.HasDisplayPlaybackQueue)
                 ExecuteClearWithUndo(player, shell);
         }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "清空播放队列失败");
+        }
         finally
         {
             _confirmingClear = false;
@@ -138,8 +146,19 @@ public partial class MobilePlaybackQueueSheet : UserControl
 
     private async void OnUndoClearClick(object? sender, RoutedEventArgs e)
     {
-        if (_activeUndo is { } undoState)
-            await PerformUndoAsync(undoState);
+        try
+        {
+            if (_activeUndo is { } undoState)
+                await PerformUndoAsync(undoState);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "撤回清空播放队列失败");
+            HideUndoBanner();
+        }
     }
 
     private async Task PerformUndoAsync(UndoClearState undoState)
@@ -148,9 +167,24 @@ public partial class MobilePlaybackQueueSheet : UserControl
         if (snapshot is null)
             return;
 
-        HideUndoBanner();
-        undoState.DismissToast();
-        await undoState.Player.RestoreQueueSnapshotAsync(snapshot, resumePlayback: snapshot.EngineSnapshot.WasPlaying);
+        try
+        {
+            HideUndoBanner();
+            undoState.DismissToast();
+            await undoState.Player.RestoreQueueSnapshotAsync(snapshot, resumePlayback: snapshot.EngineSnapshot.WasPlaying);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "恢复已清空的播放队列失败");
+        }
+        finally
+        {
+            if (ReferenceEquals(_activeUndo, undoState))
+                _activeUndo = null;
+        }
     }
 
     private void HideUndoBanner()

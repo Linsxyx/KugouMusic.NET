@@ -51,6 +51,7 @@ public static class SettingsManager
     private static bool _hasPendingSave;
     private static long _saveVersion;
     private static ISessionProtector _sessionProtector = new PassThroughSessionProtector();
+    private static Func<int, bool>? _outputDeviceAvailabilityValidator;
 
     private static string SettingsPath => Path.Combine(AppStoragePaths.DataDirectory, "AvaloniaPlayerSettings.json");
 
@@ -71,6 +72,28 @@ public static class SettingsManager
         {
             _sessionProtector = protector ?? new PassThroughSessionProtector();
             UnprotectLoadedSecrets(Settings, _sessionProtector);
+        }
+    }
+
+    /// <summary>
+    ///     配置可选的音频输出设备可用性校验器。默认未配置，以保证纯配置加载与单元测试不隐式探测底层音频硬件。
+    /// </summary>
+    public static void ConfigureOutputDeviceValidator(Func<int, bool>? validator)
+    {
+        lock (SaveGate)
+        {
+            _outputDeviceAvailabilityValidator = validator;
+        }
+    }
+
+    /// <summary>
+    ///     使用指定校验器（或已配置的默认校验器）校验当前音频输出设备设置；不可用时回退到系统默认设备并返回是否发生了回退。
+    /// </summary>
+    public static bool ValidateAudioOutputDevice(Func<int, bool>? validator = null)
+    {
+        lock (SaveGate)
+        {
+            return NormalizeAudioOutputDevice(Settings, validator ?? _outputDeviceAvailabilityValidator);
         }
     }
 
@@ -95,7 +118,7 @@ public static class SettingsManager
 
                 Settings = JsonSerializer.Deserialize(json, JsonContext.AppSettings) ?? new AppSettings();
                 UnprotectLoadedSecrets(Settings, _sessionProtector);
-                NormalizeSettings();
+                NormalizeSettingsLocked(Settings, _outputDeviceAvailabilityValidator);
             }
             catch (Exception ex)
             {
@@ -437,53 +460,89 @@ public static class SettingsManager
         }
     }
 
-    private static void NormalizeSettings()
+    internal static void NormalizeSettings()
     {
-        Settings.LocalMusicFolders ??= new List<string>();
-        Settings.LocalPlaylistMetas ??= new Dictionary<string, LocalPlaylistMeta>();
-        Settings.JellyfinServers ??= new Dictionary<string, JellyfinServerSettings>();
-        Settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
-        Settings.CustomDailyRecommend.Mode = CustomDailyRecommendSettings.NormalizeMode(
-            Settings.CustomDailyRecommend.Mode);
-        Settings.CustomDailyRecommend.Url = Settings.CustomDailyRecommend.Url?.Trim() ?? string.Empty;
-        Settings.CustomDailyRecommend.BearerToken = Settings.CustomDailyRecommend.BearerToken?.Trim() ?? string.Empty;
-        Settings.CustomDailyRecommend.DefaultSource = CustomDailyRecommendClient.NormalizeSource(
-            Settings.CustomDailyRecommend.DefaultSource);
-        Settings.GlobalShortcuts ??= new GlobalShortcutSettings();
-        Settings.MainWindowState ??= new MainWindowStateSettings();
-        Settings.DesktopLyricWindowPosition ??= new DesktopLyricWindowPositionSettings();
-        Settings.VerticalDesktopLyricWindowPosition ??= new DesktopLyricWindowPositionSettings();
-        Settings.WaylandDesktopLyricPosition ??= new();
-        Settings.WaylandVerticalDesktopLyricPosition ??= new();
-        Settings.AppTheme = NormalizeAppTheme(Settings.AppTheme);
-        if (!Enum.IsDefined(Settings.MainWindowState.State))
-            Settings.MainWindowState.State = SavedMainWindowState.Normal;
-        if (!Enum.IsDefined(Settings.PlaybackMode))
-            Settings.PlaybackMode = PlayMode.Normal;
-        if (!Enum.IsDefined(Settings.UserPlaylistSongSortMode))
-            Settings.UserPlaylistSongSortMode = PlaylistSongSortMode.Default;
-        if (!Enum.IsDefined(Settings.LocalPlaylistSongSortMode))
-            Settings.LocalPlaylistSongSortMode = PlaylistSongSortMode.Default;
-        if (!Settings.HasDesktopLyricAlignmentPreference || !Enum.IsDefined(Settings.DesktopLyricAlignment))
-            Settings.DesktopLyricAlignment = LyricAlignmentOption.Center;
-        if (!Enum.IsDefined(Settings.DesktopLyricLayoutMode))
-            Settings.DesktopLyricLayoutMode = DesktopLyricLayoutMode.Horizontal;
-        Settings.CustomBackgroundImagePath = string.IsNullOrWhiteSpace(Settings.CustomBackgroundImagePath)
+        lock (SaveGate)
+        {
+            NormalizeSettingsLocked(Settings, _outputDeviceAvailabilityValidator);
+        }
+    }
+
+    private static void NormalizeSettingsLocked(AppSettings settings, Func<int, bool>? outputDeviceValidator)
+    {
+        settings.LocalMusicFolders ??= new List<string>();
+        settings.LocalPlaylistMetas ??= new Dictionary<string, LocalPlaylistMeta>();
+        settings.JellyfinServers ??= new Dictionary<string, JellyfinServerSettings>();
+        settings.CustomDailyRecommend ??= new CustomDailyRecommendSettings();
+        settings.CustomDailyRecommend.Mode = CustomDailyRecommendSettings.NormalizeMode(
+            settings.CustomDailyRecommend.Mode);
+        settings.CustomDailyRecommend.Url = settings.CustomDailyRecommend.Url?.Trim() ?? string.Empty;
+        settings.CustomDailyRecommend.BearerToken = settings.CustomDailyRecommend.BearerToken?.Trim() ?? string.Empty;
+        settings.CustomDailyRecommend.DefaultSource = CustomDailyRecommendClient.NormalizeSource(
+            settings.CustomDailyRecommend.DefaultSource);
+        settings.GlobalShortcuts ??= new GlobalShortcutSettings();
+        settings.MainWindowState ??= new MainWindowStateSettings();
+        settings.DesktopLyricWindowPosition ??= new DesktopLyricWindowPositionSettings();
+        settings.VerticalDesktopLyricWindowPosition ??= new DesktopLyricWindowPositionSettings();
+        settings.WaylandDesktopLyricPosition ??= new();
+        settings.WaylandVerticalDesktopLyricPosition ??= new();
+        settings.AppTheme = NormalizeAppTheme(settings.AppTheme);
+        if (!Enum.IsDefined(settings.MainWindowState.State))
+            settings.MainWindowState.State = SavedMainWindowState.Normal;
+        if (!Enum.IsDefined(settings.PlaybackMode))
+            settings.PlaybackMode = PlayMode.Normal;
+        if (!Enum.IsDefined(settings.UserPlaylistSongSortMode))
+            settings.UserPlaylistSongSortMode = PlaylistSongSortMode.Default;
+        if (!Enum.IsDefined(settings.LocalPlaylistSongSortMode))
+            settings.LocalPlaylistSongSortMode = PlaylistSongSortMode.Default;
+        if (!settings.HasDesktopLyricAlignmentPreference || !Enum.IsDefined(settings.DesktopLyricAlignment))
+            settings.DesktopLyricAlignment = LyricAlignmentOption.Center;
+        if (!Enum.IsDefined(settings.DesktopLyricLayoutMode))
+            settings.DesktopLyricLayoutMode = DesktopLyricLayoutMode.Horizontal;
+        settings.CustomBackgroundImagePath = string.IsNullOrWhiteSpace(settings.CustomBackgroundImagePath)
             ? null
-            : Settings.CustomBackgroundImagePath;
-        Settings.CustomBackgroundImageOpacity = Math.Clamp(Settings.CustomBackgroundImageOpacity, 0.1, 1.0);
-        Settings.CustomBackgroundImageBlurRadius = Math.Clamp(Settings.CustomBackgroundImageBlurRadius, 0.0, 30.0);
-        if (!Enum.IsDefined(Settings.CustomBackgroundSurfaceStyle))
-            Settings.CustomBackgroundSurfaceStyle = CustomBackgroundSurfaceStyle.Clear;
-        if (!Enum.IsDefined(Settings.BottomPlaybackBarMaterial))
-            Settings.BottomPlaybackBarMaterial = PlaybackBarMaterial.LiquidGlass;
-        Settings.MusicVolume = Math.Clamp(Settings.MusicVolume, 0f, 1f);
-        Settings.PlaybackSpeed = Math.Clamp(Settings.PlaybackSpeed, 0.5f, 2.0f);
-        if (!SimpleAudioPlayer.IsOutputDeviceAvailable(Settings.AudioOutputDeviceId))
-            Settings.AudioOutputDeviceId = AppSettings.SystemDefaultAudioOutputDeviceId;
-        if (!Enum.IsDefined(Settings.AudioChannelMode))
-            Settings.AudioChannelMode = AudioChannelMode.Auto;
-        Settings.CustomEqGains = NormalizeCustomEqGains(Settings.CustomEqGains);
+            : settings.CustomBackgroundImagePath;
+        settings.CustomBackgroundImageOpacity = Math.Clamp(settings.CustomBackgroundImageOpacity, 0.1, 1.0);
+        settings.CustomBackgroundImageBlurRadius = Math.Clamp(settings.CustomBackgroundImageBlurRadius, 0.0, 30.0);
+        if (!Enum.IsDefined(settings.CustomBackgroundSurfaceStyle))
+            settings.CustomBackgroundSurfaceStyle = CustomBackgroundSurfaceStyle.Clear;
+        if (!Enum.IsDefined(settings.BottomPlaybackBarMaterial))
+            settings.BottomPlaybackBarMaterial = PlaybackBarMaterial.LiquidGlass;
+        settings.MusicVolume = Math.Clamp(settings.MusicVolume, 0f, 1f);
+        settings.PlaybackSpeed = Math.Clamp(settings.PlaybackSpeed, 0.5f, 2.0f);
+        NormalizeAudioOutputDevice(settings, outputDeviceValidator);
+        if (!Enum.IsDefined(settings.AudioChannelMode))
+            settings.AudioChannelMode = AudioChannelMode.Auto;
+        settings.CustomEqGains = NormalizeCustomEqGains(settings.CustomEqGains);
+    }
+
+    private static bool NormalizeAudioOutputDevice(AppSettings settings, Func<int, bool>? validator)
+    {
+        if (settings.AudioOutputDeviceId < AppSettings.SystemDefaultAudioOutputDeviceId)
+        {
+            settings.AudioOutputDeviceId = AppSettings.SystemDefaultAudioOutputDeviceId;
+            return true;
+        }
+
+        if (settings.AudioOutputDeviceId == AppSettings.SystemDefaultAudioOutputDeviceId || validator is null)
+            return false;
+
+        try
+        {
+            if (!validator(settings.AudioOutputDeviceId))
+            {
+                settings.AudioOutputDeviceId = AppSettings.SystemDefaultAudioOutputDeviceId;
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "校验音频输出设备 {DeviceId} 可用性失败，已回退到系统默认设备。", settings.AudioOutputDeviceId);
+            settings.AudioOutputDeviceId = AppSettings.SystemDefaultAudioOutputDeviceId;
+            return true;
+        }
+
+        return false;
     }
 
     private static float[] NormalizeCustomEqGains(float[]? gains)
