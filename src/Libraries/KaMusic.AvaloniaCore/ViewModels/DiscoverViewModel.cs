@@ -464,6 +464,7 @@ public partial class DiscoverViewModel : PageViewModelBase
         }
         catch (Exception ex)
         {
+            _logger.LogWarning(ex, "收藏歌单失败 globalId={GlobalId}", playlist.GlobalId);
             _toastManager.CreateToast()
                 .OfType(NotificationType.Error)
                 .WithTitle("收藏失败")
@@ -575,7 +576,7 @@ public partial class DiscoverViewModel : PageViewModelBase
         {
             if (version == _playlistLoadVersion && channelVersion == _playlistsChannelVersion)
                 ShowWarning("加载推荐歌单失败", ex.Message);
-            _logger.LogWarning("加载推荐歌单失败,{ex}",ex.Message);
+            _logger.LogWarning(ex, "加载推荐歌单失败 categoryId={CategoryId}", categoryId);
         }
         finally
         {
@@ -696,10 +697,14 @@ public partial class DiscoverViewModel : PageViewModelBase
             if (songItems.Count > 0)
                 SelectedDetailSongs.AddRange(songItems);
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "加载歌单歌曲失败 playlist={Playlist} page={Page}", selection.GlobalId, _songPage);
             if (IsCurrent())
+            {
                 _songPage--;
+                ShowWarning("加载歌单歌曲失败", ex.Message);
+            }
         }
         finally
         {

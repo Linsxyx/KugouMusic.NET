@@ -60,8 +60,14 @@ auto applyUpdate(const std::string &line) -> void {
 }
 
 auto WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) -> int {
-    CoInitializeEx(nullptr, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
-    Plugin::getInstance();
+    const HRESULT comHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
+    auto &plugin = Plugin::getInstance();
+    if (!plugin.hasSingleInstanceLock()) {
+        if (SUCCEEDED(comHr)) {
+            CoUninitialize();
+        }
+        return 1;
+    }
 
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -69,5 +75,9 @@ auto WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) -> int {
         applyUpdate(line);
     }
 
-    ExitProcess(0);
+    Plugin::shutdown();
+    if (SUCCEEDED(comHr)) {
+        CoUninitialize();
+    }
+    return 0;
 }

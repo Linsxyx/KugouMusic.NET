@@ -41,9 +41,13 @@ public sealed class PersonalFmService : IDisposable
         RecommendClient discoveryClient,
         LocalDailyRecommendService localRecService,
         ILogger<PersonalFmService> logger)
-        : this(new PersonalFmEngine(discoveryClient, localRecService), ownsEngine: true)
+        : this(
+            new PersonalFmEngine(
+                discoveryClient,
+                localRecService,
+                new LoggerForwarder<PersonalFmEngine>(logger)),
+            ownsEngine: true)
     {
-        _ = logger;
     }
 
     private PersonalFmService(PersonalFmEngine engine, bool ownsEngine)

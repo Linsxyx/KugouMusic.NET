@@ -12,8 +12,6 @@
     <ApplicationDisplayVersion Condition="'$(BUILD_VERSION)' != ''">$([System.Text.RegularExpressions.Regex]::Replace('$(Version)', '[-+].*$', ''))</ApplicationDisplayVersion>
     <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">1.0.0</ApplicationDisplayVersion>
     <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <!-- Typed Avalonia bindings pass function pointers between generic methods.
          Using the same interpreter on both sides avoids Mono's gsharedvt trampoline crash. -->
     <UseInterpreter>true</UseInterpreter>
@@ -25,7 +23,7 @@
     <PackageReference Include="Avalonia.iOS" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
     <PackageReference Include="Avalonia.Skia" />
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" VersionOverride="3.0.5" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
   </ItemGroup>
 
   <ItemGroup>

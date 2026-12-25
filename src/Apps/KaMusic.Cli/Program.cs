@@ -41,6 +41,7 @@ internal static class Program
             SimpleAudioPlayer.Initialize();
             audioInitialized = true;
             await using var app = new TerminalApp();
+            using var signals = RegisterShutdownSignals(app);
             await app.RunAsync();
             updateRequested = app.UpdateRequested;
         }
@@ -65,12 +66,68 @@ internal static class Program
             return 0;
         }
 
-        if (Environment.GetEnvironmentVariable("KAMUSIC_NPM_WRAPPER") == "1")
+        var installSource = TerminalUpdateService.DetectInstallSource();
+        if (installSource == CliInstallSource.NpmWrapper)
         {
             return TerminalUpdateService.UpdateExitCode;
         }
 
-        return RunDirectNpmUpdate();
+        if (installSource == CliInstallSource.NpmDirect)
+        {
+            return RunDirectNpmUpdate();
+        }
+
+        Console.WriteLine($"[kamusic] 当前为独立二进制安装，请前往 GitHub Releases 下载最新版本：{TerminalUpdateService.ReleasesUrl}");
+        Console.WriteLine("[kamusic] 如需启用命令内自动更新，也可通过 npm 安装：npm install -g @linsxyx/kamusic@latest");
+        return 0;
+    }
+
+    private static IDisposable RegisterShutdownSignals(TerminalApp app)
+    {
+        var shutdownCount = 0;
+
+        void RequestGracefulExit(string signalName)
+        {
+            if (Interlocked.Increment(ref shutdownCount) == 1)
+            {
+                CliLog.Info("Program", $"收到退出信号 {signalName}，开始优雅退出并恢复终端状态");
+                app.RequestShutdown(signalName);
+            }
+        }
+
+        void OnCancelKeyPress(object? _, ConsoleCancelEventArgs e)
+        {
+            if (Volatile.Read(ref shutdownCount) == 0)
+            {
+                e.Cancel = true;
+                RequestGracefulExit(e.SpecialKey.ToString());
+            }
+        }
+
+        Console.CancelKeyPress += OnCancelKeyPress;
+
+        var sigTerm = TryCreatePosixSignal(PosixSignal.SIGTERM, () => RequestGracefulExit("SIGTERM"));
+        var sigHup = OperatingSystem.IsWindows()
+            ? null
+            : TryCreatePosixSignal(PosixSignal.SIGHUP, () => RequestGracefulExit("SIGHUP"));
+
+        return new SignalRegistrationScope(OnCancelKeyPress, sigTerm, sigHup);
+    }
+
+    private static PosixSignalRegistration? TryCreatePosixSignal(PosixSignal signal, Action onSignal)
+    {
+        try
+        {
+            return PosixSignalRegistration.Create(signal, context =>
+            {
+                context.Cancel = true;
+                onSignal();
+            });
+        }
+        catch (PlatformNotSupportedException)
+        {
+            return null;
+        }
     }
 
     private static int RunDirectNpmUpdate()
@@ -88,5 +145,18 @@ internal static class Program
         using var proc = Process.Start(psi);
         proc?.WaitForExit();
         return proc?.ExitCode ?? 1;
+    }
+
+    private sealed class SignalRegistrationScope(
+        ConsoleCancelEventHandler cancelHandler,
+        PosixSignalRegistration? sigTerm,
+        PosixSignalRegistration? sigHup) : IDisposable
+    {
+        public void Dispose()
+        {
+            Console.CancelKeyPress -= cancelHandler;
+            sigTerm?.Dispose();
+            sigHup?.Dispose();
+        }
     }
 }

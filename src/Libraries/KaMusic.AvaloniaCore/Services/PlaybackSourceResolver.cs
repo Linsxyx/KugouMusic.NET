@@ -25,9 +25,13 @@ public sealed class PlaybackSourceResolver(ITrackSourceResolver coreResolver) : 
         KgSessionManager sessionManager,
         IJellyfinClient jellyfinClient,
         ILogger<PlaybackSourceResolver> logger)
-        : this(new TrackSourceResolver(songClient, userClient, sessionManager, jellyfinClient))
+        : this(new TrackSourceResolver(
+            songClient,
+            userClient,
+            sessionManager,
+            jellyfinClient,
+            new LoggerForwarder<TrackSourceResolver>(logger)))
     {
-        _ = logger;
     }
 
     public async Task<PlaybackSourceResult> ResolveAsync(

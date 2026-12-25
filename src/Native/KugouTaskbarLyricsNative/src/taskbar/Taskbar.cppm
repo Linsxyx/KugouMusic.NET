@@ -20,6 +20,9 @@ private:
     Microsoft::WRL::ComPtr<Handler> handler{};
     Microsoft::WRL::ComPtr<IUIAutomation> automation{};
     Microsoft::WRL::ComPtr<IUIAutomationElement> root{};
+    HANDLE stopWatchEvent = nullptr;
+    std::thread watchThread;
+    bool comInitialized = false;
 
     auto createConditionByProperty(PROPERTYID propertyId, const wchar_t *value) const -> Microsoft::WRL::ComPtr<IUIAutomationCondition> {
         VARIANT var{};
@@ -35,11 +38,35 @@ private:
 
 public:
     Taskbar() {
-        CoInitializeEx(nullptr, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
+        const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
+        this->comInitialized = SUCCEEDED(hr);
     }
 
     ~Taskbar() {
-        CoUninitialize();
+        this->shutdown();
+        if (this->comInitialized) {
+            CoUninitialize();
+            this->comInitialized = false;
+        }
+    }
+
+    auto shutdown() -> void {
+        if (this->stopWatchEvent) {
+            SetEvent(this->stopWatchEvent);
+        }
+        if (this->watchThread.joinable()) {
+            this->watchThread.join();
+        }
+        if (this->stopWatchEvent) {
+            CloseHandle(this->stopWatchEvent);
+            this->stopWatchEvent = nullptr;
+        }
+        if (this->automation && this->root && this->handler) {
+            this->automation->RemoveStructureChangedEventHandler(this->root.Get(), this->handler.Get());
+        }
+        this->handler.Reset();
+        this->root.Reset();
+        this->automation.Reset();
     }
 
     auto initialize() -> void {
@@ -72,15 +99,19 @@ public:
     }
 
     auto setListener(const Taskbar::Callback &callback) -> void {
-        this->handler = new Handler(callback);
+        this->handler.Attach(new Handler(callback));
         // 只有在 root 和 automation 都有效时才添加事件监听器
         if (this->root && this->automation) {
             this->automation->AddStructureChangedEventHandler(this->root.Get(), TreeScope_Descendants, nullptr, this->handler.Get());
         }
-        // 注册表监听独立运行
-        std::thread([callback] {
-            Registry::onWatch(callback);
-        }).detach();
+        // 注册表监听受 stopWatchEvent 控制，退出时可干净 join。
+        if (!this->watchThread.joinable()) {
+            this->stopWatchEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+            HANDLE stopEvent = this->stopWatchEvent;
+            this->watchThread = std::thread([callback, stopEvent] {
+                Registry::watchLoop(callback, stopEvent);
+            });
+        }
     }
 
     auto getRectForTaskbarFrame() const -> RECT {

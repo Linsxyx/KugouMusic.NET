@@ -125,10 +125,17 @@ internal sealed class TerminalApp : IAsyncDisposable
     private bool _exitConfirmOpen;
     private bool _exitConfirmSelected = true;
     private bool _isImmersive;
-    private bool _exitRequested;
+    private volatile bool _exitRequested;
     private bool _dirty = true;
 
     public bool UpdateRequested { get; private set; }
+
+    public void RequestShutdown(string reason)
+    {
+        _ = reason;
+        _exitRequested = true;
+        _dispatcher.Wake();
+    }
 
     public TerminalApp()
     {
@@ -382,6 +389,13 @@ internal sealed class TerminalApp : IAsyncDisposable
     {
         if (_updater.HasUpdate)
         {
+            if (!_updater.SupportsInPlaceNpmUpdate)
+            {
+                _status = $"发现新版本 v{_updater.LatestVersion}，当前为独立二进制，请前往 {TerminalUpdateService.ReleasesUrl} 下载更新";
+                RequestRender();
+                return;
+            }
+
             UpdateRequested = true;
             _exitRequested = true;
             return;
@@ -3469,6 +3483,7 @@ internal sealed class TerminalApp : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _renderer.Dispose();
         _input?.Dispose();
         _login.Dispose();
         _images.Dispose();
@@ -3476,7 +3491,6 @@ internal sealed class TerminalApp : IAsyncDisposable
         await DrainPlaybackHistoryAsync();
         _personalFm.Dispose();
         _clients.Dispose();
-        _renderer.Dispose();
     }
 
     // 等待听歌记录最后一次结算落库；数据库被长时间锁住时最多等几秒，避免退出卡死。
@@ -3484,7 +3498,7 @@ internal sealed class TerminalApp : IAsyncDisposable
     {
         try
         {
-            await _clients.Runtime.PlaybackHistory.DrainAsync().WaitAsync(TimeSpan.FromSeconds(8));
+            await _clients.Runtime.PlaybackHistory.DrainAsync().WaitAsync(TimeSpan.FromSeconds(3));
         }
         catch (TimeoutException)
         {

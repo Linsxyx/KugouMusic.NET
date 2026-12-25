@@ -1,10 +1,12 @@
 module;
 
 #include <Windows.h>
-#include <thread>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <mutex>
+#include <thread>
 
 export module plugin.Plugin;
 
@@ -21,78 +23,140 @@ public:
     bool isWin10Mode = false;
 
 private:
-    std::atomic_bool refreshPending{false};
+    std::mutex windowMutex;
+    std::thread windowThread;
+    DWORD windowThreadId = 0;
+    std::atomic<bool> ready{false};
+    std::atomic<bool> stopping{false};
+    std::atomic<bool> refreshPending{false};
+    std::atomic<bool> layoutPending{false};
     std::mutex refreshMutex;
     std::chrono::steady_clock::time_point lastRefreshTime;
     static constexpr int MIN_REFRESH_INTERVAL_MS = 50; // 最小刷新间隔：50ms (20fps)
 
-    Plugin() : lastRefreshTime(std::chrono::steady_clock::now()) {
-        this->mutex = CreateMutex(nullptr, true, L"Global\\Taskbar-Lyrics-Musicfox");
-        if (GetLastError() == ERROR_ALREADY_EXISTS) {
-            CloseHandle(this->mutex);
-            this->mutex = nullptr;
+    Plugin() : lastRefreshTime(std::chrono::steady_clock::now() - std::chrono::milliseconds(MIN_REFRESH_INTERVAL_MS)) {
+        this->mutex = CreateMutexW(nullptr, TRUE, L"Local\\KaMusic-Taskbar-Lyrics");
+        if (!this->mutex || GetLastError() == ERROR_ALREADY_EXISTS) {
+            if (this->mutex) {
+                CloseHandle(this->mutex);
+                this->mutex = nullptr;
+            }
         } else {
             this->initialize();
         }
     }
 
     ~Plugin() {
+        this->shutdownInstance();
+    }
+
+    auto initialize() -> void {
+        WindowsVersion::initialize();
+        this->isWin10Mode = WindowsVersion::isWindows10();
+
+        this->windowThread = std::thread([this] {
+            {
+                std::lock_guard lock(this->windowMutex);
+                this->windowThreadId = GetCurrentThreadId();
+                if (this->stopping.load(std::memory_order_acquire)) {
+                    return;
+                }
+            }
+
+            if (this->isWin10Mode) {
+                auto ownedWindow = std::make_unique<WindowWin10>();
+                ownedWindow->create();
+                if (!ownedWindow->isReady()) {
+                    return;
+                }
+
+                bool shouldRun = true;
+                {
+                    std::lock_guard lock(this->windowMutex);
+                    if (this->stopping.load(std::memory_order_acquire)) {
+                        shouldRun = false;
+                    } else {
+                        this->windowWin10 = ownedWindow.get();
+                        this->ready.store(true, std::memory_order_release);
+                    }
+                }
+
+                if (shouldRun) {
+                    if (this->layoutPending.exchange(false, std::memory_order_acq_rel)) {
+                        ownedWindow->postUpdateLayout();
+                    }
+                    if (this->refreshPending.exchange(false, std::memory_order_acq_rel)) {
+                        ownedWindow->postRefresh();
+                    }
+                    ownedWindow->runner();
+                }
+
+                {
+                    std::lock_guard lock(this->windowMutex);
+                    this->ready.store(false, std::memory_order_release);
+                    this->windowWin10 = nullptr;
+                }
+            } else {
+                auto ownedWindow = std::make_unique<Window>();
+                ownedWindow->create();
+                if (!ownedWindow->isReady()) {
+                    return;
+                }
+
+                bool shouldRun = true;
+                {
+                    std::lock_guard lock(this->windowMutex);
+                    if (this->stopping.load(std::memory_order_acquire)) {
+                        shouldRun = false;
+                    } else {
+                        this->window = ownedWindow.get();
+                        this->ready.store(true, std::memory_order_release);
+                    }
+                }
+
+                if (shouldRun) {
+                    if (this->layoutPending.exchange(false, std::memory_order_acq_rel)) {
+                        ownedWindow->postUpdateLayout();
+                    }
+                    if (this->refreshPending.exchange(false, std::memory_order_acq_rel)) {
+                        ownedWindow->postRefresh();
+                    }
+                    ownedWindow->runner();
+                }
+
+                {
+                    std::lock_guard lock(this->windowMutex);
+                    this->ready.store(false, std::memory_order_release);
+                    this->window = nullptr;
+                }
+            }
+        });
+    }
+
+    auto shutdownInstance() -> void {
+        this->stopping.store(true, std::memory_order_release);
+        this->ready.store(false, std::memory_order_release);
+
+        {
+            std::lock_guard lock(this->windowMutex);
+            if (this->isWin10Mode && this->windowWin10 && this->windowWin10->isReady()) {
+                this->windowWin10->postClose();
+            } else if (!this->isWin10Mode && this->window && this->window->isReady()) {
+                this->window->postClose();
+            } else if (this->windowThreadId != 0) {
+                PostThreadMessageW(this->windowThreadId, WM_QUIT, 0, 0);
+            }
+        }
+
+        if (this->windowThread.joinable()) {
+            this->windowThread.join();
+        }
+
         if (this->mutex) {
             ReleaseMutex(this->mutex);
             CloseHandle(this->mutex);
             this->mutex = nullptr;
         }
-        if (this->window) {
-            delete this->window;
-            this->window = nullptr;
-        }
-        if (this->windowWin10) {
-            delete this->windowWin10;
-            this->windowWin10 = nullptr;
-        }
-    }
-
-    auto initialize() -> void {
-        // 初始化 Windows 版本检测
-        WindowsVersion::initialize();
-        
-        // 判断是否为 Windows 10
-        isWin10Mode = WindowsVersion::isWindows10();
-        
-        std::thread([this] {
-            if (isWin10Mode) {
-                // Windows 10
-                this->windowWin10 = new WindowWin10();
-                this->windowWin10->create();
-
-                // 等待 window 就绪
-                for (int i = 0; i < 500 && !this->windowWin10->isReady(); ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                }
-
-                if (this->refreshPending.exchange(false)) {
-                    this->windowWin10->postRefresh();
-                }
-
-                this->windowWin10->runner();
-            } else {
-                // Windows 11: 使用原有 UI Automation 方式
-                this->window = new Window();
-                this->window->create();
-
-                // 等待 window 就绪（有 HWND）——短轮询
-                for (int i = 0; i < 500 && !this->window->isReady(); ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-                }
-
-                // 如果在 window 未就绪时有刷新请求，主动触发一次
-                if (this->refreshPending.exchange(false)) {
-                    this->window->postRefresh();
-                }
-
-                this->window->runner();
-            }
-        }).detach();
     }
 
 public:
@@ -101,45 +165,72 @@ public:
         return instance;
     }
 
-    // 线程安全的刷新请求接口：若 window 就绪则发消息刷新，否则标记为待刷新
-    // 使用节流机制防止过度刷新
+    auto hasSingleInstanceLock() const -> bool {
+        return this->mutex != nullptr;
+    }
+
+    static auto shutdown() -> void {
+        Plugin::getInstance().shutdownInstance();
+    }
+
+    // 线程安全的刷新请求接口：若 window 就绪则发消息刷新，否则标记为待刷新；
+    // 节流期间通过窗口线程定时投递延迟刷新，确保尾帧歌词不会丢失。
     static auto refresh() -> void {
         auto &inst = Plugin::getInstance();
+        if (!inst.hasSingleInstanceLock() || inst.stopping.load(std::memory_order_acquire)) {
+            return;
+        }
 
-        // 根据模式选择不同的窗口实例
-        bool isReady = inst.isWin10Mode ? 
-            (inst.windowWin10 && inst.windowWin10->isReady()) :
-            (inst.window && inst.window->isReady());
+        if (!inst.ready.load(std::memory_order_acquire)) {
+            inst.refreshPending.store(true, std::memory_order_release);
+            return;
+        }
 
-        if (isReady) {
-            // 使用节流：检查距离上次刷新是否已过最小间隔
-            std::lock_guard<std::mutex> lock(inst.refreshMutex);
-            auto now = std::chrono::steady_clock::now();
-            auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - inst.lastRefreshTime).count();
+        std::lock_guard refreshLock(inst.refreshMutex);
+        auto now = std::chrono::steady_clock::now();
+        auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - inst.lastRefreshTime).count();
 
-            if (elapsed >= MIN_REFRESH_INTERVAL_MS) {
-                // 已过最小间隔，立即刷新
-                if (inst.isWin10Mode) {
-                    inst.windowWin10->postRefresh();
-                } else {
-                    inst.window->postRefresh();
-                }
-                inst.lastRefreshTime = now;
-            } else {
-                // 未达到最小间隔，标记为待刷新（会在下次有机会时刷新）
-                inst.refreshPending.store(true, std::memory_order_relaxed);
+        std::lock_guard windowLock(inst.windowMutex);
+        if (!inst.ready.load(std::memory_order_acquire)) {
+            inst.refreshPending.store(true, std::memory_order_release);
+            return;
+        }
+
+        if (elapsed >= MIN_REFRESH_INTERVAL_MS) {
+            inst.refreshPending.store(false, std::memory_order_release);
+            if (inst.isWin10Mode && inst.windowWin10 && inst.windowWin10->isReady()) {
+                inst.windowWin10->postRefresh();
+            } else if (!inst.isWin10Mode && inst.window && inst.window->isReady()) {
+                inst.window->postRefresh();
             }
+            inst.lastRefreshTime = now;
         } else {
-            // 窗口未就绪，标记为待刷新
-            inst.refreshPending.store(true, std::memory_order_relaxed);
+            inst.refreshPending.store(true, std::memory_order_release);
+            const auto delayMs = static_cast<UINT>(
+                std::clamp<long long>(MIN_REFRESH_INTERVAL_MS - elapsed, 1, MIN_REFRESH_INTERVAL_MS));
+            if (inst.isWin10Mode && inst.windowWin10 && inst.windowWin10->isReady()) {
+                inst.windowWin10->postScheduleRefresh(delayMs);
+            } else if (!inst.isWin10Mode && inst.window && inst.window->isReady()) {
+                inst.window->postScheduleRefresh(delayMs);
+            }
         }
     }
 
     static auto updateLayout() -> void {
         auto &inst = Plugin::getInstance();
+        if (!inst.hasSingleInstanceLock() || inst.stopping.load(std::memory_order_acquire)) {
+            return;
+        }
+
+        std::lock_guard windowLock(inst.windowMutex);
+        if (!inst.ready.load(std::memory_order_acquire)) {
+            inst.layoutPending.store(true, std::memory_order_release);
+            return;
+        }
+
         if (inst.isWin10Mode) {
             if (inst.windowWin10 && inst.windowWin10->isReady()) {
-                inst.windowWin10->updateLayout();
+                inst.windowWin10->postUpdateLayout();
             }
         } else if (inst.window && inst.window->isReady()) {
             inst.window->postUpdateLayout();

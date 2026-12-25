@@ -50,9 +50,9 @@ internal sealed class TerminalDataService(
         {
             await clients.Runtime.Favorites.EnsureLikeListLoadedAsync(force);
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore background like list loading error
+            CliLog.Warn("DataService", "后台加载我喜欢列表失败", ex);
         }
     }
 
@@ -88,8 +88,9 @@ internal sealed class TerminalDataService(
                 })
                 .ToList();
         }
-        catch
+        catch (Exception ex)
         {
+            CliLog.Warn("DataService", "获取用户自建歌单失败", ex);
             return [];
         }
     }
@@ -167,9 +168,9 @@ internal sealed class TerminalDataService(
                 avatar = detailResp.Cover;
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // Ignore detail fetch error
+            CliLog.Warn("DataService", $"获取歌手详情失败 authorId={authorId}", ex);
         }
 
         return new TerminalSingerDetail
@@ -196,8 +197,9 @@ internal sealed class TerminalDataService(
                 .Select(MapSingerSong)
                 .ToList();
         }
-        catch
+        catch (Exception ex)
         {
+            CliLog.Warn("DataService", $"获取歌手单曲失败 authorId={authorId} sort={sort} page={page}", ex);
             return [];
         }
     }
@@ -225,8 +227,9 @@ internal sealed class TerminalDataService(
                 })
                 .ToList();
         }
-        catch
+        catch (Exception ex)
         {
+            CliLog.Warn("DataService", $"获取歌手专辑失败 authorId={authorId} page={page}", ex);
             return [];
         }
     }
@@ -241,8 +244,9 @@ internal sealed class TerminalDataService(
             var results = await clients.Search.SearchAuthorAsync(singerName.Trim(), pageSize: 15);
             return results ?? [];
         }
-        catch
+        catch (Exception ex)
         {
+            CliLog.Warn("DataService", "搜索歌手失败", ex);
             return [];
         }
     }
@@ -317,9 +321,9 @@ internal sealed class TerminalDataService(
                 isOverplay: finished,
                 remainSongCount: 0);
         }
-        catch
+        catch (Exception ex)
         {
-            // FM feedback should not interrupt playback.
+            CliLog.Warn("PersonalFm", $"上报私人 FM 行为失败 action={action} hash={song.Hash}", ex);
         }
     }
 
@@ -375,8 +379,9 @@ internal sealed class TerminalDataService(
                     PreloadedSongs = songs
                 };
             }
-            catch
+            catch (Exception ex)
             {
+                CliLog.Warn("DataService", $"加载推荐卡失败 cardId={def.CardId}", ex);
                 return null;
             }
         });
@@ -466,9 +471,9 @@ internal sealed class TerminalDataService(
                 }
             }
         }
-        catch
+        catch (Exception ex)
         {
-            // 标签加载失败时保留默认"全部推荐"。
+            CliLog.Warn("DataService", "加载歌单分类标签失败，已回退默认分类", ex);
         }
 
         return list;
@@ -684,8 +689,9 @@ internal sealed class TerminalDataService(
                 VipType = vipLabel
             };
         }
-        catch
+        catch (Exception ex)
         {
+            CliLog.Warn("DataService", $"获取用户资料失败 userId={session.UserId}", ex);
             return new TerminalUserProfile
             {
                 IsLoggedIn = true,

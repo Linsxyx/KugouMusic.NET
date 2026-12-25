@@ -38,7 +38,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-test-nuget-
 
@@ -50,6 +50,12 @@ jobs:
 
       - name: Test audio engine
         run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release
+
+      - name: Test listening history
+        run: dotnet test src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj -c Release
+
+      - name: Test mobile UI & services
+        run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
 
       - name: Run CLI self-test
         run: dotnet run --project src/Apps/KaMusic.Cli/KaMusic.Cli.csproj -c Release --no-build -- --self-test
@@ -72,7 +78,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-win-x64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          key: ${{ runner.os }}-win-x64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-win-x64-nuget-
 
@@ -145,7 +151,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-osx-arm64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          key: ${{ runner.os }}-osx-arm64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-osx-arm64-nuget-
 
@@ -219,7 +225,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: linux-linux-x64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          key: linux-linux-x64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
           restore-keys: |
             linux-linux-x64-nuget-
 

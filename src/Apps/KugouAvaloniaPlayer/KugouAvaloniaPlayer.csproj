@@ -5,7 +5,6 @@
         <TargetFramework Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">net10.0-windows10.0.19041.0</TargetFramework>
         <AssemblyName>KugouAvaloniaPlayer</AssemblyName>
         <PackageId>KugouAvaloniaPlayer</PackageId>
-        <Nullable>enable</Nullable>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
         <ApplicationIcon>Assets\ka-music.ico</ApplicationIcon>
@@ -60,7 +59,7 @@
         <AvaloniaResource Include="Assets\**" Exclude="Assets\**\*.svg;Assets\Test.ico"/>
         <!-- Preserve the original avares paths for saved covers and desktop XAML. -->
         <AvaloniaResource Include="../../Libraries/KaMusic.AvaloniaCore/Assets/*" Link="Assets/%(Filename)%(Extension)" />
-        <EmbeddedResource Include="Shaders\SukiAmbientBubble.sksl" />
+        <EmbeddedResource Include="../../Libraries/KaMusic.AvaloniaCore/Assets/Shaders/SukiAmbientBubble.sksl" Link="Shaders/SukiAmbientBubble.sksl" />
     </ItemGroup>
 
     <ItemGroup>
@@ -78,9 +77,8 @@
         <PackageReference Include="CommunityToolkit.Mvvm"/>
         <PackageReference Include="MemoryPack" />
         <PackageReference Include="Microsoft.Data.Sqlite" Condition="'$(UseSystemSqlite)' != 'true'" />
-        <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Condition="'$(UseSystemSqlite)' != 'true'" />
+        <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Condition="'$(UseSystemSqlite)' != 'true'" />
         <PackageReference Include="Microsoft.Data.Sqlite.Core" Condition="'$(UseSystemSqlite)' == 'true'" />
-        <PackageReference Include="SQLitePCLRaw.bundle_sqlite3" Condition="'$(UseSystemSqlite)' == 'true'" />
         <!-- Keep the system SQLite provider explicitly versioned. -->
         <PackageReference Include="SQLitePCLRaw.provider.sqlite3" Condition="'$(UseSystemSqlite)' == 'true'" />
         <PackageReference Include="Pure.DI">

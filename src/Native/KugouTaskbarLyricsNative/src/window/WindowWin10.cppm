@@ -5,6 +5,7 @@ module;
 #include <d2d1.h>
 #include <dwrite.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <fstream>
@@ -39,19 +40,22 @@ typedef HRESULT(WINAPI* pfnAccessibleChildren)(IAccessible* paccContainer, LONG 
 
 export class WindowWin10 {
 private:
-    HWND hwnd = nullptr;
+    std::atomic<HWND> hwnd{nullptr};
     HWND taskbarHwnd = nullptr;
     HWND taskListHwnd = nullptr;
     HWND trayNotifyHwnd = nullptr;
     HMODULE hOleacc = nullptr;
     pfnAccessibleObjectFromWindow AccessibleObjectFromWindowFunc = nullptr;
     pfnAccessibleChildren AccessibleChildrenFunc = nullptr;
+    bool delayedRefreshScheduled = false;
     
     int lyricsWidth = 300;  // 歌词区域宽度
     int taskIconsWidth = 0;  // 任务图标总宽度
     
     static constexpr UINT WM_APP_REFRESH = WM_APP + 1;
     static constexpr UINT WM_APP_UPDATE_LAYOUT = WM_APP + 2;
+    static constexpr UINT WM_APP_SCHEDULE_REFRESH = WM_APP + 3;
+    static constexpr UINT_PTR DELAYED_REFRESH_TIMER_ID = 3;
 
     static auto CALLBACK WindowProc(const HWND hwnd, const UINT message, const WPARAM wParam, const LPARAM lParam) -> LRESULT {
         if (message == WM_CREATE) [[unlikely]] {
@@ -61,12 +65,24 @@ private:
         }
         if (const auto that = reinterpret_cast<WindowWin10*>(GetWindowLongPtr(hwnd, GWLP_USERDATA))) [[likely]] {
             if (message == WM_APP_REFRESH) {
+                if (that->delayedRefreshScheduled) {
+                    KillTimer(hwnd, DELAYED_REFRESH_TIMER_ID);
+                    that->delayedRefreshScheduled = false;
+                }
                 that->refresh();
                 return 0;
             }
             if (message == WM_APP_UPDATE_LAYOUT) {
                 that->updateTaskListPosition();
                 that->updateWindowPosition();
+                return 0;
+            }
+            if (message == WM_APP_SCHEDULE_REFRESH) {
+                if (!that->delayedRefreshScheduled) {
+                    that->delayedRefreshScheduled = true;
+                    const auto delayMs = wParam > 0 ? static_cast<UINT>(wParam) : 50U;
+                    SetTimer(hwnd, DELAYED_REFRESH_TIMER_ID, delayMs, nullptr);
+                }
                 return 0;
             }
             return that->handleMessage(hwnd, message, wParam, lParam);
@@ -77,7 +93,7 @@ private:
     auto handleMessage(const HWND hwnd, const UINT message, const WPARAM wParam, const LPARAM lParam) -> LRESULT {
         switch (message) {
             case WM_CREATE: {
-                this->hwnd = hwnd;
+                this->hwnd.store(hwnd, std::memory_order_release);
                 this->renderer.onCreate(hwnd);
                 logWin10("WM_CREATE - window created");
                 break;
@@ -111,7 +127,26 @@ private:
                     // 歌词滚动tick
                     this->renderer.tick();
                     InvalidateRect(hwnd, nullptr, FALSE);
+                } else if (wParam == DELAYED_REFRESH_TIMER_ID) {
+                    KillTimer(hwnd, DELAYED_REFRESH_TIMER_ID);
+                    this->delayedRefreshScheduled = false;
+                    this->refresh();
                 }
+                break;
+            }
+            case WM_CLOSE: {
+                DestroyWindow(hwnd);
+                break;
+            }
+            case WM_DESTROY: {
+                KillTimer(hwnd, 1);
+                KillTimer(hwnd, 2);
+                if (this->delayedRefreshScheduled) {
+                    KillTimer(hwnd, DELAYED_REFRESH_TIMER_ID);
+                    this->delayedRefreshScheduled = false;
+                }
+                this->hwnd.store(nullptr, std::memory_order_release);
+                PostQuitMessage(0);
                 break;
             }
             default: return DefWindowProc(hwnd, message, wParam, lParam);
@@ -737,7 +772,7 @@ public:
         }
 
         const auto dll_instance = GetModuleHandleW(nullptr);
-        const auto class_name = L"taskbar_lyrics_musicfox_win10";
+        const auto class_name = L"taskbar_lyrics_kamusic_win10";
         
         WNDCLASSEXW wc = {};
         wc.cbSize = sizeof(WNDCLASSEXW);
@@ -754,7 +789,7 @@ public:
         int taskbarHeight = taskbarRect.bottom - taskbarRect.top;
 
         // 创建分层窗口（WS_POPUP + SetParent方式，因为WS_CHILD不能用WS_EX_LAYERED）
-        hwnd = CreateWindowExW(
+        HWND createdHwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
             class_name,
             nullptr,
@@ -769,16 +804,17 @@ public:
             this
         );
 
-        if (!hwnd) {
+        if (!createdHwnd) {
             DWORD error = GetLastError();
             logWin10("create() - CreateWindowEx failed, error: " + std::to_string(error));
             return;
         }
+        this->hwnd.store(createdHwnd, std::memory_order_release);
 
         logWin10("create() - window created successfully");
 
         // SetParent 到任务栏（创建后设置父窗口）
-        SetParent(hwnd, taskbarHwnd);
+        SetParent(createdHwnd, taskbarHwnd);
         logWin10("create() - SetParent completed");
 
         if (taskListHwnd) {
@@ -787,24 +823,25 @@ public:
         updateWindowPosition();
 
         // 设置分层窗口属性：使用透明色键 RGB(0,0,1)
-        SetLayeredWindowAttributes(hwnd, RGB(0, 0, 1), 0, LWA_COLORKEY);
+        SetLayeredWindowAttributes(createdHwnd, RGB(0, 0, 1), 0, LWA_COLORKEY);
         logWin10("create() - SetLayeredWindowAttributes with colorkey RGB(0,0,1)");
         
         // 显示窗口
-        ShowWindow(hwnd, SW_SHOW);
-        UpdateWindow(hwnd);
+        ShowWindow(createdHwnd, SW_SHOW);
+        UpdateWindow(createdHwnd);
         
         logWin10("create() - window shown, layered window ready");
         
         // 设置定时器：1=更新布局(2秒), 2=歌词滚动(50ms)
-        SetTimer(hwnd, 1, 2000, nullptr);
-        SetTimer(hwnd, 2, 50, nullptr);
+        SetTimer(createdHwnd, 1, 2000, nullptr);
+        SetTimer(createdHwnd, 2, 50, nullptr);
 
         logWin10("create() - initialization completed");
     }
 
     auto updateWindowPosition() -> void {
-        if (!hwnd || !taskbarHwnd || !trayNotifyHwnd) return;
+        const auto currentHwnd = this->hwnd.load(std::memory_order_acquire);
+        if (!currentHwnd || !taskbarHwnd || !trayNotifyHwnd) return;
 
         RECT taskbarRect{}, trayRect{}, taskListRect{};
         GetWindowRect(taskbarHwnd, &taskbarRect);
@@ -844,60 +881,77 @@ public:
                  ", width: " + std::to_string(currentWidth) +
                  ", height: " + std::to_string(taskbarHeight));
 
-        SetWindowPos(hwnd, nullptr, xPos, 0, currentWidth, taskbarHeight,
+        SetWindowPos(currentHwnd, nullptr, xPos, 0, currentWidth, taskbarHeight,
                      SWP_NOZORDER | SWP_NOACTIVATE);
 
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, 
+        SetWindowPos(currentHwnd, HWND_TOPMOST, 0, 0, 0, 0, 
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
 
     auto runner() -> void {
         MSG msg{};
-        while (GetMessage(&msg, nullptr, 0, 0)) {
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
             TranslateMessage(&msg);
-            DispatchMessage(&msg);
+            DispatchMessageW(&msg);
         }
     }
 
     auto refresh() -> void {
-        if (this->hwnd) {
+        if (const auto currentHwnd = this->hwnd.load(std::memory_order_acquire)) {
             // 检查窗口状态
-            BOOL isVisible = IsWindowVisible(hwnd);
+            BOOL isVisible = IsWindowVisible(currentHwnd);
             RECT rc;
-            GetWindowRect(hwnd, &rc);
+            GetWindowRect(currentHwnd, &rc);
             logWin10("refresh() - isVisible=" + std::to_string(isVisible) + 
                      ", pos=(" + std::to_string(rc.left) + "," + std::to_string(rc.top) + 
                      "), size=" + std::to_string(rc.right - rc.left) + "x" + std::to_string(rc.bottom - rc.top));
             
             logWin10("refresh() - calling InvalidateRect");
             // 强制重绘
-            InvalidateRect(hwnd, nullptr, TRUE);
-            UpdateWindow(hwnd);
+            InvalidateRect(currentHwnd, nullptr, TRUE);
+            UpdateWindow(currentHwnd);
         }
     }
 
     auto isReady() const -> bool {
-        return this->hwnd != nullptr;
+        return this->hwnd.load(std::memory_order_acquire) != nullptr;
     }
 
     auto postRefresh() -> void {
-        if (this->hwnd) {
-            PostMessage(this->hwnd, WM_APP_REFRESH, 0, 0);
+        if (const auto currentHwnd = this->hwnd.load(std::memory_order_acquire)) {
+            PostMessageW(currentHwnd, WM_APP_REFRESH, 0, 0);
+        }
+    }
+
+    auto postScheduleRefresh(UINT delayMs) -> void {
+        if (const auto currentHwnd = this->hwnd.load(std::memory_order_acquire)) {
+            PostMessageW(currentHwnd, WM_APP_SCHEDULE_REFRESH, static_cast<WPARAM>(delayMs), 0);
+        }
+    }
+
+    auto postUpdateLayout() -> void {
+        if (const auto currentHwnd = this->hwnd.load(std::memory_order_acquire)) {
+            PostMessageW(currentHwnd, WM_APP_UPDATE_LAYOUT, 0, 0);
         }
     }
 
     auto updateLayout() -> void {
-        if (this->hwnd) {
-            PostMessage(this->hwnd, WM_APP_UPDATE_LAYOUT, 0, 0);
+        this->postUpdateLayout();
+    }
+
+    auto postClose() -> void {
+        if (const auto currentHwnd = this->hwnd.load(std::memory_order_acquire)) {
+            PostMessageW(currentHwnd, WM_CLOSE, 0, 0);
         }
     }
 
     ~WindowWin10() {
-        if (hwnd) {
-            DestroyWindow(hwnd);
+        if (const auto currentHwnd = this->hwnd.exchange(nullptr, std::memory_order_acq_rel)) {
+            DestroyWindow(currentHwnd);
         }
         if (hOleacc) {
             FreeLibrary(hOleacc);
+            hOleacc = nullptr;
         }
     }
 };

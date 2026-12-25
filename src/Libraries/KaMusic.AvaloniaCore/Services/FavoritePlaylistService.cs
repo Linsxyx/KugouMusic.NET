@@ -67,12 +67,12 @@ public sealed class FavoritePlaylistService
                 userClient,
                 playlistClient,
                 sessionManager,
-                userCreatedPlaylistCacheService),
+                userCreatedPlaylistCacheService,
+                logger: new LoggerForwarder<FavoriteLibraryService>(logger)),
             toastManager,
             dialogManager,
             uiDispatcher)
     {
-        _ = logger;
     }
 
     public Task LoadLikeListAsync() => _library.LoadLikeListAsync();

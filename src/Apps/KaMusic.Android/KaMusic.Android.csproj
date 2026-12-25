@@ -11,8 +11,6 @@
     <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == '' and '$(BUILD_VERSION)' != ''">$(Version)</ApplicationDisplayVersion>
     <ApplicationDisplayVersion Condition="'$(ApplicationDisplayVersion)' == ''">1.0.0</ApplicationDisplayVersion>
     <ApplicationVersion Condition="'$(ApplicationVersion)' == ''">1</ApplicationVersion>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
     <RuntimeIdentifiers Condition="'$(RuntimeIdentifiers)' == '' and '$(RuntimeIdentifier)' == ''">android-arm64;android-arm;android-x64</RuntimeIdentifiers>
     <!-- Keep the debug APK independently installable with adb. -->
     <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
@@ -46,8 +44,7 @@
     <PackageReference Include="Avalonia.Android" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
     <PackageReference Include="Avalonia.Skia" />
-    <!-- The shared 2.1.11 bundle pulls an affected Android native build (NU1903). -->
-    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" VersionOverride="3.0.5" />
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" />
   </ItemGroup>
 
   <ItemGroup>

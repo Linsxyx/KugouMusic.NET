@@ -157,6 +157,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         }
         catch (Exception ex)
         {
+            _logger.LogWarning(ex, "加载歌单分类标签失败");
             ShowWarning("加载标签失败", ex.Message);
         }
         finally
@@ -267,7 +268,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         {
             if (version == _playlistLoadVersion)
                 ShowWarning("加载推荐歌单失败", ex.Message);
-            _logger.LogWarning("加载推荐歌单失败,{ex}",ex.Message);
+            _logger.LogWarning(ex, "加载主题推荐歌单失败 tagId={TagId}", tagId);
         }
         finally
         {
@@ -316,6 +317,7 @@ public partial class DiscoverTagViewModel : PageViewModelBase
         }
         catch (Exception ex)
         {
+            _logger.LogWarning(ex, "收藏主题歌单失败 globalId={GlobalId}", playlist.GlobalId);
             _toastManager.CreateToast()
                 .OfType(NotificationType.Error)
                 .WithTitle("收藏失败")
@@ -392,10 +394,14 @@ public partial class DiscoverTagViewModel : PageViewModelBase
             if (songItems.Count > 0)
                 SelectedPlaylistSongs.AddRange(songItems);
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "加载主题歌单歌曲失败 playlist={Playlist} page={Page}", selection.GlobalId, _songPage);
             if (IsCurrent())
+            {
                 _songPage--;
+                ShowWarning("加载歌单歌曲失败", ex.Message);
+            }
         }
         finally
         {

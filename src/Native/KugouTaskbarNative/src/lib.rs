@@ -15,9 +15,9 @@ use windows::Win32::UI::Shell::{
     THUMBBUTTON, THUMBBUTTONFLAGS, TaskbarList,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, DefWindowProcW, DestroyIcon, GetPropW, HICON, IMAGE_ICON, LR_LOADFROMFILE,
-    LoadImageW, RegisterWindowMessageW, RemovePropW, SetPropW, SetWindowLongPtrW, GWLP_WNDPROC,
-    WM_COMMAND, WM_NCDESTROY, WNDPROC,
+    CallWindowProcW, DefWindowProcW, DestroyIcon, GetPropW, GetWindowLongPtrW, HICON, IMAGE_ICON,
+    LR_LOADFROMFILE, LoadImageW, RegisterWindowMessageW, RemovePropW, SetPropW, SetWindowLongPtrW,
+    GWLP_WNDPROC, WM_COMMAND, WM_NCDESTROY, WNDPROC,
 };
 
 const KG_BUTTON_PREVIOUS: u32 = 1001;
@@ -98,7 +98,10 @@ impl Drop for KgTaskbarToolbar {
                 }
 
                 if self.original_wnd_proc != 0 {
-                    let _ = SetWindowLongPtrW(self.hwnd, GWLP_WNDPROC, self.original_wnd_proc);
+                    let current_wnd_proc = GetWindowLongPtrW(self.hwnd, GWLP_WNDPROC);
+                    if current_wnd_proc == taskbar_toolbar_wnd_proc as *const () as isize {
+                        let _ = SetWindowLongPtrW(self.hwnd, GWLP_WNDPROC, self.original_wnd_proc);
+                    }
                     self.original_wnd_proc = 0;
                 }
             }
@@ -256,35 +259,48 @@ unsafe extern "system" fn taskbar_toolbar_wnd_proc(
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
     }
 
-    let toolbar = unsafe { &mut *(toolbar_handle.0 as *mut KgTaskbarToolbar) };
+    let (prev_wnd_proc, click_dispatch) = {
+        let toolbar = unsafe { &mut *(toolbar_handle.0 as *mut KgTaskbarToolbar) };
+        let prev = toolbar.original_wnd_proc;
+        let mut dispatch: Option<(KgTaskbarButtonClickCallback, u32, *mut c_void)> = None;
 
-    if msg == toolbar.taskbar_button_created_message {
-        if add_buttons(toolbar).is_ok() {
-            toolbar.buttons_added = true;
-        }
-    } else if msg == WM_COMMAND {
-        let notification = ((wparam.0 >> 16) & 0xffff) as u16;
-        let button_id = (wparam.0 & 0xffff) as u32;
-        if notification == THBN_CLICKED_CODE
-            && matches!(
-                button_id,
-                KG_BUTTON_PREVIOUS | KG_BUTTON_PLAYPAUSE | KG_BUTTON_NEXT | KG_BUTTON_LIKE
-            )
-        {
-            if let Some(callback) = toolbar.callback {
-                unsafe { callback(button_id, toolbar.user_data) };
+        if msg == toolbar.taskbar_button_created_message {
+            if add_buttons(toolbar).is_ok() {
+                toolbar.buttons_added = true;
             }
+        } else if msg == WM_COMMAND {
+            let notification = ((wparam.0 >> 16) & 0xffff) as u16;
+            let button_id = (wparam.0 & 0xffff) as u32;
+            if notification == THBN_CLICKED_CODE
+                && matches!(
+                    button_id,
+                    KG_BUTTON_PREVIOUS | KG_BUTTON_PLAYPAUSE | KG_BUTTON_NEXT | KG_BUTTON_LIKE
+                )
+            {
+                if let Some(callback) = toolbar.callback {
+                    dispatch = Some((callback, button_id, toolbar.user_data));
+                }
+            }
+        } else if msg == WM_NCDESTROY {
+            if prev != 0 {
+                let current_wnd_proc = unsafe { GetWindowLongPtrW(hwnd, GWLP_WNDPROC) };
+                if current_wnd_proc == taskbar_toolbar_wnd_proc as *const () as isize {
+                    let _ = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, prev) };
+                }
+                toolbar.original_wnd_proc = 0;
+            }
+            let _ = unsafe { RemovePropW(hwnd, w!("KugouTaskbarToolbar.Instance")) };
         }
-    } else if msg == WM_NCDESTROY {
-        if toolbar.original_wnd_proc != 0 {
-            let _ = unsafe { SetWindowLongPtrW(hwnd, GWLP_WNDPROC, toolbar.original_wnd_proc) };
-            toolbar.original_wnd_proc = 0;
-        }
-        let _ = unsafe { RemovePropW(hwnd, w!("KugouTaskbarToolbar.Instance")) };
+
+        (prev, dispatch)
+    };
+
+    if let Some((callback, button_id, user_data)) = click_dispatch {
+        unsafe { callback(button_id, user_data) };
     }
 
-    if toolbar.original_wnd_proc != 0 {
-        unsafe { CallWindowProcW(original_wnd_proc(toolbar.original_wnd_proc), hwnd, msg, wparam, lparam) }
+    if prev_wnd_proc != 0 {
+        unsafe { CallWindowProcW(original_wnd_proc(prev_wnd_proc), hwnd, msg, wparam, lparam) }
     } else {
         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
     }

@@ -16,8 +16,16 @@ internal sealed record MobileRelease(
     internal const string MirrorFeedUrl = "https://update.kamusic.org/android/releases.json";
     internal const string MirrorDownloadBaseUrl = "https://update.kamusic.org/android/";
 
-    internal static MobileRelease? FindUpdate(JsonElement feed, SemVersion current, IReadOnlyList<string> abis)
+    internal static MobileRelease? FindUpdate(JsonElement feed, SemVersion current, IReadOnlyList<string> abis) =>
+        FindUpdate(feed, current, abis, out _);
+
+    internal static MobileRelease? FindUpdate(
+        JsonElement feed,
+        SemVersion current,
+        IReadOnlyList<string> abis,
+        out bool rejectedMissingMirrorSha256)
     {
+        rejectedMissingMirrorSha256 = false;
         if (feed.ValueKind != JsonValueKind.Array)
             return null;
 
@@ -33,7 +41,7 @@ internal sealed record MobileRelease(
                 (!current.IsPrerelease && (version.IsPrerelease || IsTrue(item, "prerelease"))) ||
                 version.ComparePrecedenceTo(best) <= 0 ||
                 !item.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array ||
-                MatchAsset(assets, abis) is not { } asset)
+                MatchAsset(assets, abis, ref rejectedMissingMirrorSha256) is not { } asset)
                 continue;
 
             // A newer desktop-only release must not hide a compatible Android release.
@@ -50,7 +58,7 @@ internal sealed record MobileRelease(
         return result;
     }
 
-    private static ApkAsset? MatchAsset(JsonElement assets, IReadOnlyList<string> abis)
+    private static ApkAsset? MatchAsset(JsonElement assets, IReadOnlyList<string> abis, ref bool rejectedMissingMirrorSha256)
     {
         foreach (var abi in abis)
         {
@@ -64,10 +72,6 @@ internal sealed record MobileRelease(
                     !IsAllowedDownloadUrl(url))
                     continue;
 
-                var sha256 = ParseOptionalSha256(asset, out var shaValid);
-                if (!shaValid)
-                    continue;
-
                 var file = name.ToLowerInvariant();
                 var matches = abi switch
                 {
@@ -76,30 +80,87 @@ internal sealed record MobileRelease(
                         (file.Contains("armeabi-v7a") || file.Contains("arm32") || file.EndsWith("-arm.apk", StringComparison.Ordinal)),
                     _ => false
                 };
-                if (matches)
-                    return new ApkAsset(
-                        name,
-                        url,
-                        asset.TryGetProperty("size", out var size) &&
-                        size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var bytes) ? bytes : 0,
-                        sha256);
+                if (!matches)
+                    continue;
+
+                var sha256 = ParseOptionalSha256(asset, out var shaValid);
+                if (!shaValid)
+                {
+                    if (IsMirrorDownloadUrl(url))
+                        rejectedMissingMirrorSha256 = true;
+                    continue;
+                }
+
+                // R2 mirror APKs must carry a valid non-empty SHA256 digest before download/installation.
+                if (IsMirrorDownloadUrl(url) && string.IsNullOrEmpty(sha256))
+                {
+                    rejectedMissingMirrorSha256 = true;
+                    continue;
+                }
+
+                return new ApkAsset(
+                    name,
+                    url,
+                    asset.TryGetProperty("size", out var size) &&
+                    size.ValueKind == JsonValueKind.Number && size.TryGetInt64(out var bytes) ? bytes : 0,
+                    sha256);
             }
         }
         return null;
     }
 
-    internal static bool IsAllowedDownloadUrl(string url)
+    internal static bool IsAllowedDownloadUrl(string url) =>
+        IsMirrorDownloadUrl(url) || IsGitHubDownloadUrl(url);
+
+    internal static bool IsMirrorDownloadUrl(string url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-            !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-            !string.IsNullOrEmpty(uri.UserInfo) ||
-            uri.AbsolutePath.Contains("..", StringComparison.Ordinal))
+        if (!TryParseSafeHttpsUri(url, out var uri))
             return false;
 
-        return (string.Equals(uri.Host, "update.kamusic.org", StringComparison.OrdinalIgnoreCase) &&
-                uri.AbsolutePath.StartsWith("/android/", StringComparison.OrdinalIgnoreCase)) ||
-               (string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) &&
-                url.StartsWith(ReleasesUrl + "/download/", StringComparison.OrdinalIgnoreCase));
+        return string.Equals(uri.Host, "update.kamusic.org", StringComparison.OrdinalIgnoreCase) &&
+               uri.AbsolutePath.StartsWith("/android/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsGitHubDownloadUrl(string url)
+    {
+        if (!TryParseSafeHttpsUri(url, out var uri))
+            return false;
+
+        return string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) &&
+               url.StartsWith(ReleasesUrl + "/download/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool TryParseSafeHttpsUri(string url, out Uri uri)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var parsed) ||
+            !string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
+            !string.IsNullOrEmpty(parsed.UserInfo) ||
+            parsed.AbsolutePath.Contains("..", StringComparison.Ordinal))
+        {
+            uri = null!;
+            return false;
+        }
+
+        uri = parsed;
+        return true;
+    }
+
+    internal static bool IsValidSha256(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+
+        var raw = value.Trim();
+        if (raw.Length != 64)
+            return false;
+
+        foreach (var ch in raw)
+        {
+            if (!Uri.IsHexDigit(ch))
+                return false;
+        }
+
+        return true;
     }
 
     private static string? ParseOptionalSha256(JsonElement asset, out bool valid)
@@ -120,18 +181,10 @@ internal sealed record MobileRelease(
             valid = true;
             return null;
         }
-        if (raw.Length != 64)
+        if (!IsValidSha256(raw))
         {
             valid = false;
             return null;
-        }
-        foreach (var ch in raw)
-        {
-            if (!Uri.IsHexDigit(ch))
-            {
-                valid = false;
-                return null;
-            }
         }
         valid = true;
         return raw.ToUpperInvariant();
@@ -144,4 +197,7 @@ internal sealed record MobileRelease(
         item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
 }
 
-internal sealed record ApkAsset(string Name, string Url, long Size, string? Sha256 = null);
+internal sealed record ApkAsset(string Name, string Url, long Size, string? Sha256 = null)
+{
+    internal bool RequiresSha256 => MobileRelease.IsMirrorDownloadUrl(Url);
+}

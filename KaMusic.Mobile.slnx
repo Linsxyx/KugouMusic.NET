@@ -1,0 +1,16 @@
+<Solution>
+  <Project Path="src/Apps/KaMusic.Mobile/KaMusic.Mobile.csproj" />
+  <Project Path="src/Apps/KaMusic.Android/KaMusic.Android.csproj" />
+  <Project Path="src/Apps/KaMusic.iOS/KaMusic.iOS.csproj" />
+  <Project Path="src/Apps/KaMusic.Mobile.DesktopPreview/KaMusic.Mobile.DesktopPreview.csproj" />
+  <Project Path="src/Libraries/AvaloniaLyrics/AvaloniaLyrics.csproj" />
+  <Project Path="src/Libraries/AvaloniaSilkEffects/AvaloniaSilkEffects.csproj" />
+  <Project Path="src/Libraries/KaMusic.AvaloniaCore/KaMusic.AvaloniaCore.csproj" />
+  <Project Path="src/Libraries/KaMusic.Core/KaMusic.Core.csproj" />
+  <Project Path="src/Libraries/KaMusic.LocalRec/KaMusic.LocalRec.csproj" />
+  <Project Path="src/Libraries/KaMusic.NowPlayingThemes/KaMusic.NowPlayingThemes.csproj" />
+  <Project Path="src/Libraries/KuGou.Net/KuGou.Net.csproj" />
+  <Project Path="src/Libraries/KugouPlayer.ListeningHistory/KugouPlayer.ListeningHistory.csproj" />
+  <Project Path="src/Libraries/SimpleAudio/SimpleAudio.csproj" />
+  <Project Path="src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj" />
+</Solution>

@@ -288,8 +288,9 @@ public sealed class MobileUpdateTests
     {
         var bytes = new byte[2048];
         Random.Shared.NextBytes(bytes);
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         using var host = new Host(Release("v5.0.10", [Arm64], bytes.Length));
-        host.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length)];
+        host.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length, sha)];
         host.Http.MirrorDownloadStatus = HttpStatusCode.ServiceUnavailable;
         host.Http.ContentFactory = _ => new ByteArrayContent(bytes);
 
@@ -308,10 +309,11 @@ public sealed class MobileUpdateTests
     {
         var bytes = new byte[2048];
         Random.Shared.NextBytes(bytes);
+        var sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         using var host = new Host();
         host.Http.Status = HttpStatusCode.Forbidden;
         host.Http.MirrorStatus = HttpStatusCode.OK;
-        host.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length)];
+        host.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length, sha)];
         host.Http.ContentFactory = _ => new ByteArrayContent(bytes);
 
         var check = host.Service.CheckForUpdatesAsync();
@@ -321,6 +323,46 @@ public sealed class MobileUpdateTests
         Assert.Equal(UpdateCheckState.Available, (await check).State);
         Assert.Equal([$"{MirrorBase}/v5.0.10/{Arm64}"], host.Http.DownloadUrls);
         Assert.Single(host.Platform.Installs);
+    }
+
+    [AvaloniaFact]
+    public async Task RejectsR2ReleaseWithoutSha256AndFallsBackToGitHubOrPromptsManualUpdate()
+    {
+        var bytes = new byte[2048];
+        Random.Shared.NextBytes(bytes);
+
+        // When GitHub is also available, an R2 entry missing SHA256 is rejected and GitHub is used directly.
+        using (var withFallback = new Host(Release("v5.0.10", [Arm64], bytes.Length)))
+        {
+            withFallback.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length, sha256: null)];
+            withFallback.Http.ContentFactory = _ => new ByteArrayContent(bytes);
+
+            var check = withFallback.Service.CheckForUpdatesAsync();
+            withFallback.Layout();
+            Assert.True(withFallback.Dialog.IsDialogOpen);
+            withFallback.Click("立即下载并安装");
+            Assert.Equal(UpdateCheckState.Available, (await check).State);
+            Assert.Equal([$"{Releases}/download/v5.0.10/{Arm64}"], withFallback.Http.DownloadUrls);
+            Assert.Single(withFallback.Platform.Installs);
+        }
+
+        // When only R2 is reachable and SHA256 is missing, installation is refused with a GitHub/manual prompt.
+        using (var r2Only = new Host())
+        {
+            r2Only.Http.Status = HttpStatusCode.Forbidden;
+            r2Only.Http.MirrorStatus = HttpStatusCode.OK;
+            r2Only.Http.MirrorReleases = [MirrorRelease("v5.0.10", [Arm64], bytes.Length, sha256: null)];
+            r2Only.Http.ContentFactory = _ => new ByteArrayContent(bytes);
+
+            var result = await r2Only.Service.CheckForUpdatesAsync();
+            Assert.Equal(UpdateCheckState.Failed, result.State);
+            Assert.Contains("SHA256", result.Message);
+            Assert.Contains("GitHub", result.Message);
+            Assert.True(r2Only.Service.CanOpenRelease);
+            Assert.False(r2Only.Dialog.IsDialogOpen);
+            Assert.Empty(r2Only.Http.DownloadUrls);
+            Assert.Empty(r2Only.Platform.Installs);
+        }
     }
 
     [AvaloniaFact]

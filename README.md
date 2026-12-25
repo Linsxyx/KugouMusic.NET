@@ -252,7 +252,6 @@ xattr -dr com.apple.quarantine /Applications/KugouAvaloniaPlayer.app
 - `src/Libraries/SimpleAudio`：基于 ManagedBass 的跨平台音频播放、多声道适配、系统音频采集与智能过渡层
 - `src/Libraries/AvaloniaLyrics`：Avalonia 歌词渲染控件库
 - `src/Libraries/KugouPlayer.ListeningHistory`：本地播放历史存储、听歌统计与云端同步模块
-- `src/Native/KuGou.Net.Native`：将 `KuGou.Net` 导出为 NativeAOT 友好的 C ABI（支持 Android `.so` 与 iOS `XCFramework`）
 - `src/Native/KugouWaylandLyrics`：Linux 原生 Wayland 桌面歌词辅助程序（Rust + GTK4 + `gtk4-layer-shell`）
 - `src/Native/KugouTaskbarNative`：Windows 任务栏缩略图工具栏原生动态库（Rust）
 - `src/Native/KugouTaskbarLyricsNative`：Windows 任务栏歌词原生组件（C++20 / DirectComposition）
@@ -358,7 +357,6 @@ KugouMusic.NET
 │  │  ├─ AvaloniaLyrics                # Avalonia 歌词控件
 │  │  └─ KugouPlayer.ListeningHistory  # 播放历史统计与云端同步
 │  ├─ Native
-│  │  ├─ KuGou.Net.Native              # NativeAOT C ABI 导出层
 │  │  ├─ KugouWaylandLyrics            # Linux Wayland 原生桌面歌词 (Rust/GTK4)
 │  │  ├─ KugouTaskbarNative            # Windows 任务栏缩略图工具栏 (Rust)
 │  │  └─ KugouTaskbarLyricsNative      # Windows 任务栏歌词 (C++20)

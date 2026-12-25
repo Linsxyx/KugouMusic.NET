@@ -12,9 +12,8 @@ namespace KugouAvaloniaPlayer.Services;
 public sealed class PlaybackQueueCacheService(PlaybackQueueCacheStore store)
 {
     internal PlaybackQueueCacheService(ILogger<PlaybackQueueCacheService> logger)
-        : this(new PlaybackQueueCacheStore())
+        : this(new PlaybackQueueCacheStore(logger: new LoggerForwarder<PlaybackQueueCacheStore>(logger)))
     {
-        _ = logger;
     }
     public PlaybackQueueCacheSnapshot? Load()
     {

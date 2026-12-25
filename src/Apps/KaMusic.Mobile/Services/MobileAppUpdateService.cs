@@ -18,6 +18,7 @@ public sealed partial class MobileAppUpdateService(
     private const int CloudflareR2Priority = 1;
     private const int GitHubPriority = 0;
     private static readonly TimeSpan SecondarySourceGracePeriod = TimeSpan.FromSeconds(4);
+    internal const string MissingMirrorSha256Message = "R2 镜像安装包缺少有效的 SHA256 校验，已拒绝安装，请回退 GitHub Release 或手动更新。";
 
     private readonly SemaphoreSlim _operation = new(1, 1);
     private string _releaseUrl = MobileRelease.ReleasesUrl;
@@ -68,6 +69,13 @@ public sealed partial class MobileAppUpdateService(
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
                 using var client = clients.CreateClient(nameof(MobileAppUpdateService));
                 candidates = await CheckAllSourcesAsync(client, current, timeout.Token);
+            }
+            catch (MissingMirrorChecksumException ex)
+            {
+                Log.Warning(ex, "R2 镜像更新源缺少合法 SHA256 校验和");
+                return silent
+                    ? new(UpdateCheckState.Failed, ex.Message)
+                    : Report(UpdateCheckState.Failed, ex.Message, showNoUpdateToast);
             }
             catch (Exception ex)
             {
@@ -140,7 +148,7 @@ public sealed partial class MobileAppUpdateService(
                 if (result.Source is not null)
                     available.Add(result.Source);
             }
-            else if (result.Error is not null)
+            else if (result.Error is not null && (lastError is null || result.Error is MissingMirrorChecksumException))
             {
                 lastError = result.Error;
             }
@@ -162,7 +170,19 @@ public sealed partial class MobileAppUpdateService(
         try
         {
             using var feed = await fetchFeed(cancellationToken).ConfigureAwait(false);
-            var release = MobileRelease.FindUpdate(feed.RootElement, current, platform.SupportedAbis);
+            var release = MobileRelease.FindUpdate(
+                feed.RootElement,
+                current,
+                platform.SupportedAbis,
+                out var rejectedMissingMirrorSha256);
+            if (release is null && rejectedMissingMirrorSha256)
+            {
+                Log.Warning("{SourceName} 移动端更新源中的 APK 缺少合法 SHA256 校验和，已拒绝该镜像资产", sourceName);
+                return new SourceCheckResult(
+                    Succeeded: false,
+                    Source: null,
+                    Error: new MissingMirrorChecksumException(MissingMirrorSha256Message));
+            }
             return new SourceCheckResult(
                 Succeeded: true,
                 Source: release is null ? null : new MobileUpdateSource(sourceName, release, priority),
@@ -215,6 +235,8 @@ public sealed partial class MobileAppUpdateService(
     private sealed record MobileUpdateSource(string SourceName, MobileRelease Release, int Priority);
 
     private sealed record SourceCheckResult(bool Succeeded, MobileUpdateSource? Source, Exception? Error);
+
+    private sealed class MissingMirrorChecksumException(string message) : IOException(message);
 
     private Task<UpdateAction> PromptAsync(SemVersion current, MobileRelease release)
     {
@@ -291,6 +313,11 @@ public sealed partial class MobileAppUpdateService(
             if (lastException is not null || PendingInstallApkPath is null)
                 throw lastException ?? new InvalidOperationException("所有更新源下载均失败。");
         }
+        catch (MissingMirrorChecksumException ex)
+        {
+            Log.Warning(ex, "拒绝安装缺少 SHA256 校验和的 R2 安装包");
+            return Report(UpdateCheckState.Failed, ex.Message, true);
+        }
         catch (Exception ex)
         {
             Log.Warning(ex, "下载 Android 安装包失败");
@@ -306,6 +333,9 @@ public sealed partial class MobileAppUpdateService(
     private static async Task<string> DownloadAsync(HttpClient client, ApkAsset asset, string directory,
         IProgress<(long Bytes, long Total, int Percent)> progress, CancellationToken token)
     {
+        if (asset.RequiresSha256 && !MobileRelease.IsValidSha256(asset.Sha256))
+            throw new MissingMirrorChecksumException(MissingMirrorSha256Message);
+
         Directory.CreateDirectory(directory);
         foreach (var file in Directory.EnumerateFiles(directory))
             if (Path.GetExtension(file) is ".apk" or ".part")

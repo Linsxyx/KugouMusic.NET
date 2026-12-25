@@ -6,6 +6,7 @@ using KugouAvaloniaPlayer.Services.SystemMediaSession;
 using KugouAvaloniaPlayer.ViewModels;
 using MediaPlayer;
 using Serilog;
+using UIKit;
 
 namespace KaMusic.iOS.Services;
 
@@ -16,6 +17,7 @@ internal sealed class IosSystemMediaSessionService(IosAudioSessionManager audio)
     private SongItem? _song;
     private CancellationTokenSource? _load;
     private MPMediaItemArtwork? _artwork;
+    private UIImage? _artworkImage;
     private bool _playing;
     private double _duration, _position, _publishedPosition;
     private float _rate;
@@ -108,8 +110,17 @@ internal sealed class IosSystemMediaSessionService(IosAudioSessionManager audio)
         _load?.Cancel();
         _load?.Dispose();
         _load = null;
-        _artwork?.Dispose();
+
+        var previousArtwork = _artwork;
+        var previousImage = _artworkImage;
         _artwork = null;
+        _artworkImage = null;
+
+        if (previousArtwork != null || previousImage != null)
+            Publish();
+
+        previousArtwork?.Dispose();
+        previousImage?.Dispose();
     }
 
     private async Task ReloadArtworkAsync()
@@ -129,9 +140,14 @@ internal sealed class IosSystemMediaSessionService(IosAudioSessionManager audio)
                 image.Dispose();
                 return;
             }
-            // The system may request the image again after the track changes.
+
+            var previousArtwork = _artwork;
+            var previousImage = _artworkImage;
+            _artworkImage = image;
             _artwork = new MPMediaItemArtwork(image.Size, _ => image);
             Publish();
+            previousArtwork?.Dispose();
+            previousImage?.Dispose();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error)

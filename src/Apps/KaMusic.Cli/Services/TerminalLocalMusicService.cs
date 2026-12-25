@@ -29,12 +29,7 @@ internal sealed class TerminalLocalMusicService
 #if KUGOU_SYSTEM_SQLITE
     static TerminalLocalMusicService()
     {
-        System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(
-            typeof(SQLitePCL.SQLite3Provider_sqlite3).Assembly,
-            (name, assembly, searchPath) => name == "sqlite3"
-                ? System.Runtime.InteropServices.NativeLibrary.Load("libsqlite3.so.0", assembly, searchPath)
-                : IntPtr.Zero);
-        SQLitePCL.Batteries_V2.Init();
+        SqliteNativeResolver.InitializeSystemSqlite(new SQLitePCL.SQLite3Provider_sqlite3());
     }
 #endif
 
