@@ -633,11 +633,15 @@ public sealed class ExtendedViewsTests
         await settings.RefreshCacheSizesCommand.ExecuteAsync(null);
         Assert.Equal("1 KB", settings.ImageCacheSize);
         Assert.Equal("3 KB", settings.AudioCacheSize);
-        await settings.ClearImageCacheCommand.ExecuteAsync(null);
+        var clearImage = settings.ClearImageCacheCommand.ExecuteAsync(null);
+        host.ConfirmDialog("清理缓存");
+        await clearImage;
         Assert.False(File.Exists(image));
         Assert.True(File.Exists(stream));
         Assert.Equal("0 B", settings.ImageCacheSize);
-        await settings.ClearAudioCacheCommand.ExecuteAsync(null);
+        var clearAudio = settings.ClearAudioCacheCommand.ExecuteAsync(null);
+        host.ConfirmDialog("清理缓存");
+        await clearAudio;
         Assert.False(File.Exists(stream));
         Assert.False(File.Exists(pipe));
         Assert.True(File.Exists(analysis));
@@ -820,6 +824,17 @@ public sealed class ExtendedViewsTests
             var button = label.FindAncestorOfType<Button>()!;
             Assert.True(button.Bounds.Height >= 44);
             Assert.True(label.Bounds.Width <= button.Bounds.Width);
+            Tap(button);
+        }
+
+        public void ConfirmDialog(string confirmText)
+        {
+            Layout();
+            var dialogHost = Find<VelaDialogHost>();
+            Assert.True(dialogHost.IsDialogOpen);
+            var button = Assert.Single(
+                dialogHost.GetVisualDescendants().OfType<Button>(),
+                b => Equals(b.Content, confirmText) && b.Classes.Contains("danger"));
             Tap(button);
         }
 

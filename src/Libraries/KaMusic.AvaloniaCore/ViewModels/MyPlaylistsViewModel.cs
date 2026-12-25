@@ -41,6 +41,7 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
     private readonly AlbumClient _albumClient;
     private readonly PlaylistClient _playlistClient;
     private readonly IKugouToastManager _toastManager;
+    private readonly IKugouDialogManager _dialogManager;
     private readonly UserClient _userClient;
 
     private int _currentPage = 1;
@@ -80,6 +81,7 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
         FavoritePlaylistService favoritePlaylistService,
         UserCreatedPlaylistCacheService userCreatedPlaylistCacheService,
         IKugouToastManager toastManager,
+        IKugouDialogManager dialogManager,
         ICreatePlaylistDialogService createPlaylistDialogService,
         IExternalPlaylistImportService externalPlaylistImportService,
         INavigationService navigationService,
@@ -93,6 +95,7 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
         _favoritePlaylistService = favoritePlaylistService;
         _userCreatedPlaylistCacheService = userCreatedPlaylistCacheService;
         _toastManager = toastManager;
+        _dialogManager = dialogManager;
         _createPlaylistDialogService = createPlaylistDialogService;
         _externalPlaylistImportService = externalPlaylistImportService;
         _navigationService = navigationService;
@@ -752,7 +755,16 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
     [RelayCommand]
     private async Task DeleteOnlinePlaylist(PlaylistItem? item)
     {
-        if (item == null || (item.Type != PlaylistType.Online && item.Type != PlaylistType.Album)) return;
+        if (_isDisposed || item == null || (item.Type != PlaylistType.Online && item.Type != PlaylistType.Album)) return;
+
+        var isAlbum = item.Type == PlaylistType.Album;
+        var confirmed = await _dialogManager.ConfirmDestructiveAsync(
+            isAlbum ? "取消收藏专辑？" : "删除歌单？",
+            isAlbum
+                ? $"确定要取消收藏专辑「{item.Name}」吗？"
+                : $"确定要删除歌单「{item.Name}」吗？删除后将无法恢复。",
+            isAlbum ? "取消收藏" : "删除歌单");
+        if (!confirmed || _isDisposed) return;
 
         try
         {
@@ -840,19 +852,29 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
     [RelayCommand]
     private async Task RemoveSongFromPlaylist(SongItem? song)
     {
-        if (song == null || SelectedPlaylist?.Type != PlaylistType.Online) return;
+        var playlist = SelectedPlaylist;
+        if (_isDisposed || song == null || playlist?.Type != PlaylistType.Online) return;
+
+        var confirmed = await _dialogManager.ConfirmDestructiveAsync(
+            "从歌单移除歌曲？",
+            $"确定要从歌单「{playlist.Name}」中移除「{song.Name}」吗？",
+            "移除");
+        if (!confirmed || _isDisposed) return;
 
         try
         {
             var result =
-                await _playlistClient.RemoveSongsAsync(SelectedPlaylist.ListId.ToString(), new[] { song.FileId });
+                await _playlistClient.RemoveSongsAsync(playlist.ListId.ToString(), new[] { song.FileId });
             if (result != null)
             {
-                _selectedPlaylistSongsDefaultOrder.Remove(song);
-                SelectedPlaylistSongs.Remove(song);
+                if (ReferenceEquals(SelectedPlaylist, playlist) || SelectedPlaylist?.ListId == playlist.ListId)
+                {
+                    _selectedPlaylistSongsDefaultOrder.Remove(song);
+                    SelectedPlaylistSongs.Remove(song);
+                }
                 // 更新歌单歌曲数量
-                if (SelectedPlaylist.Count > 0)
-                    SelectedPlaylist.Count--;
+                if (playlist.Count > 0)
+                    playlist.Count--;
 
                 _toastManager.CreateToast()
                     .OfType(NotificationType.Success)

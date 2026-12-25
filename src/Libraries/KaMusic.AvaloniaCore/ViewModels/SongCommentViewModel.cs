@@ -32,6 +32,7 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     private readonly SongClient _songClient;
     private readonly KgSessionManager _sessionManager;
     private readonly IKugouToastManager _toastManager;
+    private readonly IKugouDialogManager _dialogManager;
     private readonly IMessenger _messenger;
     private readonly ILogger<SongCommentViewModel> _logger;
 
@@ -56,6 +57,7 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
         SongClient songClient,
         KgSessionManager sessionManager,
         IKugouToastManager toastManager,
+        IKugouDialogManager dialogManager,
         IMessenger messenger,
         ILogger<SongCommentViewModel> logger)
     {
@@ -64,6 +66,7 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
         _songClient = songClient;
         _sessionManager = sessionManager;
         _toastManager = toastManager;
+        _dialogManager = dialogManager;
         _messenger = messenger;
         _logger = logger;
 
@@ -789,17 +792,29 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task DeleteCommentAsync(CommentItemViewModel? item)
     {
-        if (item is null || !item.CanDelete || string.IsNullOrWhiteSpace(item.CommentId))
+        if (_disposed || item is null || !item.CanDelete || string.IsNullOrWhiteSpace(item.CommentId))
+            return;
+
+        var specialId = !string.IsNullOrWhiteSpace(item.SpecialId) ? item.SpecialId : _resolvedSpecialId;
+        var mixSongId = _resolvedMixSongId;
+        var songKey = _boundSongKey;
+
+        var confirmed = await _dialogManager.ConfirmDestructiveAsync(
+            item.IsFloorReply ? "删除回复？" : "删除评论？",
+            item.IsFloorReply
+                ? "确定要删除这条回复吗？删除后将无法恢复。"
+                : "确定要删除这条评论吗？删除后将无法恢复。",
+            item.IsFloorReply ? "删除回复" : "删除评论");
+        if (!confirmed || _disposed)
             return;
 
         try
         {
-            var specialId = !string.IsNullOrWhiteSpace(item.SpecialId) ? item.SpecialId : _resolvedSpecialId;
             var tid = item.IsFloorReply ? item.Tid : null;
             var result = await _commentClient.DeleteCommentAsync(
                 item.CommentId,
                 specialId,
-                _resolvedMixSongId,
+                mixSongId,
                 tid,
                 string.IsNullOrWhiteSpace(item.PoolCode) ? null : item.PoolCode);
 
@@ -824,10 +839,10 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
                 _seenCommentIds.Remove(item.CommentId);
                 HasComments = Comments.Count > 0;
                 HasStarComments = StarComments.Count > 0;
-                if (TotalCount > 0)
+                if (string.Equals(_boundSongKey, songKey, StringComparison.Ordinal) && TotalCount > 0)
                 {
                     TotalCount--;
-                    CacheCommentCount(_boundSongKey, TotalCount);
+                    CacheCommentCount(songKey, TotalCount);
                 }
             }
 

@@ -206,7 +206,10 @@ public sealed class KugouDialogManager : IKugouDialogManager
         void ShowOnUi()
         {
             if (_host is null)
+            {
+                onDismissed?.Invoke(dialog);
                 return;
+            }
 
             var model = viewModelFactory is not null ? viewModelFactory(dialog) : content;
             var resolved = model switch
@@ -243,25 +246,38 @@ public sealed class KugouDialogManager : IKugouDialogManager
                     Spacing = 10,
                 };
 
+                Button? cancelButton = null;
+                var hasDangerButton = false;
+
                 foreach (var (btnContent, onClick, dismissAfter, classes) in buttons)
                 {
+                    var isDanger = Array.Exists(classes, c =>
+                        c.Equals("Danger", StringComparison.OrdinalIgnoreCase) ||
+                        c.Equals("Destructive", StringComparison.OrdinalIgnoreCase));
                     var isAccent = Array.Exists(classes, c =>
                         c.Equals("Accent", StringComparison.OrdinalIgnoreCase) ||
                         c.Equals("Primary", StringComparison.OrdinalIgnoreCase));
                     var isBasic = Array.Exists(classes, c =>
-                        c.Equals("Basic", StringComparison.OrdinalIgnoreCase));
+                        c.Equals("Basic", StringComparison.OrdinalIgnoreCase) ||
+                        c.Equals("Ghost", StringComparison.OrdinalIgnoreCase));
 
+                    var variant = isDanger ? "danger" : isAccent ? "primary" : isBasic ? "ghost" : "secondary";
                     var btn = new Button
                     {
-                        Classes = { isAccent ? "primary" : isBasic ? "ghost" : "secondary", "sm" },
+                        Classes = { variant, "sm" },
                         Content = btnContent,
                         MinWidth = 76,
                     };
                     foreach (var cls in classes)
                     {
-                        if (!string.IsNullOrWhiteSpace(cls))
+                        if (!string.IsNullOrWhiteSpace(cls) && !btn.Classes.Contains(cls))
                             btn.Classes.Add(cls);
                     }
+
+                    if (isDanger)
+                        hasDangerButton = true;
+                    if (cancelButton is null && btn.Classes.Contains("EscapeDialogCancelButton"))
+                        cancelButton = btn;
 
                     btn.Click += (_, _) =>
                     {
@@ -271,6 +287,13 @@ public sealed class KugouDialogManager : IKugouDialogManager
                     };
 
                     footer.Children.Add(btn);
+                }
+
+                if (hasDangerButton && cancelButton is not null)
+                {
+                    var safeCancelButton = cancelButton;
+                    safeCancelButton.AttachedToVisualTree += (_, _) =>
+                        Dispatcher.UIThread.Post(() => safeCancelButton.Focus(), DispatcherPriority.Loaded);
                 }
 
                 wrapper.Children.Add(footer);

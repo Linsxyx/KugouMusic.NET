@@ -11,7 +11,7 @@ using KugouAvaloniaPlayer.ViewModels;
 namespace KaMusic.Mobile.ViewModels;
 
 public sealed partial class MobileProfileViewModel(
-    MobileNavigationService navigation, ILoginDialogService loginDialog, LoginClient loginClient,
+    MobileNavigationService navigation, ILoginDialogService loginDialog, IKugouDialogManager dialogs, LoginClient loginClient,
     KgSessionManager session, IMessenger messenger, LoginViewModel login, HistoryViewModel history, EqSettingsViewModel equalizer,
     UserCloudViewModel cloud, LocalMusicLibraryViewModel local, MobileSettingsViewModel settings) : PageViewModelBase
 {
@@ -88,8 +88,15 @@ public sealed partial class MobileProfileViewModel(
     [RelayCommand] private void OpenSettings() => navigation.PushPage(Settings);
 
     [RelayCommand]
-    private void Logout()
+    private async Task LogoutAsync()
     {
+        var confirmed = await dialogs.ConfirmDestructiveAsync(
+            "退出当前账户？",
+            "退出后可重新登录，本地音乐记录和个人设置会保留。",
+            "退出登录");
+        if (!confirmed)
+            return;
+
         loginClient.LogOutAsync();
         messenger.Send(new AuthStateChangedEvent(false));
     }

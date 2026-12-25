@@ -185,7 +185,7 @@ public sealed class DeferredPageLoadTests : IDisposable
         var user = new UserClient(transport, session);
         var messenger = new WeakReferenceMessenger();
         var cache = new UserCreatedPlaylistCacheService();
-        using var library = new MyPlaylistsViewModel(user, null!, null!, null!, cache, null!, null!, null!,
+        using var library = new MyPlaylistsViewModel(user, null!, null!, null!, cache, null!, null!, null!, null!,
             null!, messenger, NullLogger<MyPlaylistsViewModel>.Instance, new PageLoadOptions { DeferInitialLoad = true });
 
         cache.Update([new() { Name = "旧账户" }]);

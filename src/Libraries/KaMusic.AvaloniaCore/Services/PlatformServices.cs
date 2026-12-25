@@ -1,11 +1,41 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Avalonia.Controls.Notifications;
 using KugouAvaloniaPlayer.Models;
 using KaMusic.Core.Library;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KugouAvaloniaPlayer.Services;
+
+public static class KugouDialogManagerConfirmationExtensions
+{
+    public static Task<bool> ConfirmDestructiveAsync(
+        this IKugouDialogManager? dialogManager,
+        string title,
+        string message,
+        string confirmText,
+        string cancelText = "取消")
+    {
+        if (dialogManager is null)
+            return Task.FromResult(false);
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shown = dialogManager.CreateDialog()
+            .OfType(NotificationType.Error)
+            .WithTitle(title)
+            .WithContent(message)
+            .WithActionButton(cancelText, _ => tcs.TrySetResult(false), true, "ghost", "EscapeDialogCancelButton")
+            .WithActionButton(confirmText, _ => tcs.TrySetResult(true), true, "danger")
+            .OnDismissed(_ => tcs.TrySetResult(false))
+            .TryShow();
+
+        if (!shown)
+            tcs.TrySetResult(false);
+
+        return tcs.Task;
+    }
+}
 
 public interface IFolderPickerService
 {

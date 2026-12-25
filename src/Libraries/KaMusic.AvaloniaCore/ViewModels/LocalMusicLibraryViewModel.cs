@@ -38,6 +38,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     private readonly ITrackPlaylistSearchDialogService _trackPlaylistSearchDialogService;
     private readonly ILogger<LocalMusicLibraryViewModel> _logger;
     private readonly IKugouToastManager _toastManager;
+    private readonly IKugouDialogManager _dialogManager;
     private readonly List<SongItem> _selectedPlaylistSongsDefaultOrder = new();
 
     [ObservableProperty]
@@ -123,6 +124,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         IPlaybackCommands playbackCommands,
         ITrackPlaylistSearchDialogService trackPlaylistSearchDialogService,
         IKugouToastManager toastManager,
+        IKugouDialogManager dialogManager,
         ILogger<LocalMusicLibraryViewModel> logger,
         PageLoadOptions? pageLoadOptions = null)
     {
@@ -134,6 +136,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         _playbackCommands = playbackCommands;
         _trackPlaylistSearchDialogService = trackPlaylistSearchDialogService;
         _toastManager = toastManager;
+        _dialogManager = dialogManager;
         _logger = logger;
         CurrentSortText = GetSortText(SettingsManager.Settings.LocalPlaylistSongSortMode);
 
@@ -426,6 +429,13 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         if (!long.TryParse(item.Id, out var playlistId))
             return;
 
+        var confirmed = await _dialogManager.ConfirmDestructiveAsync(
+            "删除本地歌单？",
+            $"确定要删除本地歌单「{item.Name}」吗？此操作仅移除歌单记录，不会删除磁盘上的音频文件。",
+            "删除歌单");
+        if (!confirmed)
+            return;
+
         try
         {
             await _localMusicLibraryService.DeletePlaylistAsync(playlistId);
@@ -525,25 +535,36 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     [RelayCommand]
     private async Task RemoveSongFromPlaylist(SongItem? song)
     {
-        if (song == null || SelectedPlaylist?.Type != PlaylistType.Local || song.LocalTrackId <= 0)
+        var playlist = SelectedPlaylist;
+        if (song == null || playlist?.Type != PlaylistType.Local || song.LocalTrackId <= 0)
             return;
 
-        if (!long.TryParse(SelectedPlaylist.Id, out var playlistId))
+        if (!long.TryParse(playlist.Id, out var playlistId))
+            return;
+
+        var confirmed = await _dialogManager.ConfirmDestructiveAsync(
+            "从本地歌单移除歌曲？",
+            $"确定要从本地歌单「{playlist.Name}」中移除「{song.Name}」吗？磁盘上的原音频文件不会被删除。",
+            "移除");
+        if (!confirmed)
             return;
 
         await _localMusicLibraryService.RemoveTrackFromPlaylistAsync(playlistId, song.LocalTrackId);
 
-        _selectedPlaylistSongsDefaultOrder.Remove(song);
-        SelectedPlaylistSongs.Remove(song);
-        if (SelectedPlaylist.Count > 0)
-            SelectedPlaylist.Count--;
-        SelectedPlaylist.Subtitle = $"{SelectedPlaylist.Count} 首歌曲";
+        if (ReferenceEquals(SelectedPlaylist, playlist))
+        {
+            _selectedPlaylistSongsDefaultOrder.Remove(song);
+            SelectedPlaylistSongs.Remove(song);
+        }
+        if (playlist.Count > 0)
+            playlist.Count--;
+        playlist.Subtitle = $"{playlist.Count} 首歌曲";
 
-        var sidebarItem = LocalLibraryPlaylists.AsValueEnumerable().FirstOrDefault(x => x.Id == SelectedPlaylist.Id);
+        var sidebarItem = LocalLibraryPlaylists.AsValueEnumerable().FirstOrDefault(x => x.Id == playlist.Id);
         if (sidebarItem != null)
         {
-            sidebarItem.Count = SelectedPlaylist.Count;
-            sidebarItem.Subtitle = SelectedPlaylist.Subtitle;
+            sidebarItem.Count = playlist.Count;
+            sidebarItem.Subtitle = playlist.Subtitle;
         }
         RefreshLibraryDerivedState();
 

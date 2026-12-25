@@ -223,8 +223,20 @@ public sealed class MobileDialogManager(MobileActionSheetService sheets) : IKugo
             foreach (var (label, onClick, dismiss, classes) in request.Buttons)
             {
                 var button = new Button { Content = label, Margin = new Thickness(4), MinHeight = 44, MinWidth = 44 };
-                button.Classes.Add(classes.Any(c => c.ToLowerInvariant() is "accent" or "primary")
-                    ? "primary" : classes.Any(c => c.ToLowerInvariant() is "basic" or "ghost") ? "ghost" : "secondary");
+                var variant = classes.Any(c =>
+                    c.Equals("danger", StringComparison.OrdinalIgnoreCase) ||
+                    c.Equals("destructive", StringComparison.OrdinalIgnoreCase))
+                    ? "danger"
+                    : classes.Any(c =>
+                        c.Equals("accent", StringComparison.OrdinalIgnoreCase) ||
+                        c.Equals("primary", StringComparison.OrdinalIgnoreCase))
+                        ? "primary"
+                        : classes.Any(c =>
+                            c.Equals("basic", StringComparison.OrdinalIgnoreCase) ||
+                            c.Equals("ghost", StringComparison.OrdinalIgnoreCase))
+                            ? "ghost"
+                            : "secondary";
+                button.Classes.Add(variant);
                 button.Click += (_, _) =>
                 {
                     onClick(dialog);
