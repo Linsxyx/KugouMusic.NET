@@ -502,6 +502,7 @@ public partial class DailyRecommendViewModel : PageViewModelBase, IDisposable
         PersonalFm.PropertyChanged -= OnPersonalFmPropertyChanged;
         PersonalFm.Dispose();
         CancelAndDisposeDailyLoad();
+        GC.SuppressFinalize(this);
     }
 
     private void ShowToast(string title, string content, NotificationType type)

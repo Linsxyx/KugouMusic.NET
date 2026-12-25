@@ -382,6 +382,10 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         public void Touch(long sequence) => Volatile.Write(ref _lastAccessedSeq, sequence);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1001:Types that own disposable fields should be disposable",
+        Justification = "Ref-counted in-flight coordinator disposes _cts under _gate once RunAsync completes and cancellation finishes.")]
     private sealed class InflightAnalysis
     {
         private readonly Lock _gate = new();

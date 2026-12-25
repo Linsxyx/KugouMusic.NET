@@ -990,6 +990,7 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDisposable
         _refreshPlaylistsCts?.Dispose();
         _refreshPlaylistsCts = null;
         _messenger.UnregisterAll(this);
+        GC.SuppressFinalize(this);
     }
 
 }

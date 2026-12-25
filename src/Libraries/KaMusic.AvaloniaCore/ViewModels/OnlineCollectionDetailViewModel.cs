@@ -376,5 +376,6 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, IDispo
     public void Dispose()
     {
         _isDisposed = true;
+        GC.SuppressFinalize(this);
     }
 }

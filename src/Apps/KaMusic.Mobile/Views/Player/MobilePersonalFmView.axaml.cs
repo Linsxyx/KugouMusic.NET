@@ -424,7 +424,7 @@ public partial class MobilePersonalFmView : UserControl
     {
         var channelsLoadingOrEmpty = _discover is not null &&
                                      (_discover.IsTopCardsLoading && _discover.TopCards.Count == 0 || _discover.ShowTopCardsEmpty);
-        var upcomingCount = _daily?.UpcomingFmSongs.Count() ?? 0;
+        var upcomingCount = _daily?.UpcomingFmSongs.Length ?? 0;
 
         if (_isPersonalCrate)
         {

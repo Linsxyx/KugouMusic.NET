@@ -358,6 +358,10 @@ public static class TrackVolumeNormalizer
         return length <= 0 ? 0 : Bass.ChannelBytes2Seconds(handle, length);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1001:Types that own disposable fields should be disposable",
+        Justification = "Ref-counted in-flight coordinator disposes _cts under _gate once RunAsync completes and cancellation finishes.")]
     private sealed class InflightEstimate
     {
         private readonly Lock _gate = new();

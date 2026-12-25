@@ -31,6 +31,10 @@ public sealed class LikePlaylistTrackSnapshot
 ///     收藏与歌单写入服务：管理“我喜欢”双层缓存、账号代次防串号、单曲串行 ToggleGate 与歌单加歌，
 ///     所有外部交互错误与提示以结构化 <see cref="OperationResult" /> 返回，不直接依赖任何弹窗或 Toast。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Only owns an in-memory SemaphoreSlim without AvailableWaitHandle; intentionally not disposed to avoid ObjectDisposedException on in-flight async operations.")]
 public sealed class FavoriteLibraryService(
     UserClient userClient,
     PlaylistClient playlistClient,
@@ -81,11 +85,13 @@ public sealed class FavoriteLibraryService(
 
     private readonly record struct AccountContext(string UserId, long Generation);
 
-    private sealed class ToggleGate
+    private sealed class ToggleGate : IDisposable
     {
         public readonly SemaphoreSlim Semaphore = new(1, 1);
         public int References;
         public (long Generation, bool Liked)? LastChange;
+
+        public void Dispose() => Semaphore.Dispose();
     }
 
     private AccountContext EnsureAccountContextLocked()
@@ -424,7 +430,7 @@ public sealed class FavoriteLibraryService(
                 if (--gate.References == 0)
                 {
                     _toggleGates.Remove(hash);
-                    gate.Semaphore.Dispose();
+                    gate.Dispose();
                 }
             }
         }

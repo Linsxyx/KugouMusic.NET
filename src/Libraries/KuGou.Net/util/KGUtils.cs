@@ -60,6 +60,10 @@ public static class KgUtils
     /// <summary>
     ///     对原始字节计算 MD5，返回小写 Hex 字符串
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security",
+        "CA5351:Do Not Use Broken Cryptographic Algorithms",
+        Justification = "MD5 is mandated by upstream KuGou API request signing and device MID protocols.")]
     public static string Md5(ReadOnlySpan<byte> data)
     {
         Span<byte> hash = stackalloc byte[MD5.HashSizeInBytes];

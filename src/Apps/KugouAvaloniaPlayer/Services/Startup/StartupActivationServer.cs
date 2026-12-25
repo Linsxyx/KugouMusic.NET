@@ -97,7 +97,7 @@ internal sealed class StartupActivationServer(
                 await server.WaitForConnectionAsync(cancellationToken);
 
                 using var reader = new StreamReader(server, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, 1024, leaveOpen: true);
-                var json = await reader.ReadToEndAsync();
+                var json = await reader.ReadToEndAsync(cancellationToken);
                 var request = JsonSerializer.Deserialize(
                     json,
                     StartupActivationJsonContext.Default.StartupActivationRequest);

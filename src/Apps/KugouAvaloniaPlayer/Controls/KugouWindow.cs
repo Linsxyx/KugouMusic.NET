@@ -17,7 +17,7 @@ namespace KugouAvaloniaPlayer.Controls;
 /// Application window chrome used by KA Music. It deliberately keeps only the
 /// cross-platform window behavior that the player needs.
 /// </summary>
-public class KugouWindow : Window
+public partial class KugouWindow : Window
 {
     private static readonly TimeSpan MacDoubleClickInterval = TimeSpan.FromMilliseconds(500);
     private const double MacDoubleClickMaxDistance = 4;
@@ -303,7 +303,7 @@ public class KugouWindow : Window
             "NorthEast" => WindowEdge.NorthEast,
             "SouthWest" => WindowEdge.SouthWest,
             "SouthEast" => WindowEdge.SouthEast,
-            _ => throw new ArgumentOutOfRangeException(nameof(edge), edge, null)
+            _ => throw new ArgumentOutOfRangeException(nameof(sender), edge, "Unsupported resize grip edge.")
         };
 
         BeginResizeDrag(windowEdge, e);
@@ -356,8 +356,8 @@ public class KugouWindow : Window
     private static void SendVoid(IntPtr receiver, string selector, IntPtr value) =>
         objc_msgSend_void_IntPtr(receiver, sel_registerName(selector), value);
 
-    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName")]
-    private static extern IntPtr sel_registerName(string name);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "sel_registerName", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr sel_registerName(string name);
 
     [return: MarshalAs(UnmanagedType.I1)]
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]

@@ -37,6 +37,10 @@ public sealed partial class YtMusicLocalSource(Func<HttpClient> httpClientFactor
     public string Name => LocalRecPlatforms.YtMusic;
     public string DisplayName => LocalRecPlatforms.GetDisplayName(LocalRecPlatforms.YtMusic);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security",
+        "CA5350:Do Not Use Weak Cryptographic Algorithms",
+        Justification = "SHA-1 is mandated by the upstream YouTube Music SAPISIDHASH authorization protocol.")]
     public static string ComputeSapisidHash(string cookie, long? unixSeconds = null)
     {
         var match = SapisidRegex().Match(cookie ?? string.Empty);

@@ -26,6 +26,10 @@ internal readonly record struct KomaVectorVertex(
     Vector3 Position,
     Vector4 Color);
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "GPU resources are owned by the OpenGL context and released in DisposeGpuResources().")]
 public sealed class KomaEffectScene : EffectScene
 {
     private static readonly GpuVertexLayout GlyphLayout = GpuVertexLayout.For<KomaGlyphVertex>(

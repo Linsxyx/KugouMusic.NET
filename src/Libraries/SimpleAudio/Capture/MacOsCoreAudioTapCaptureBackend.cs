@@ -8,7 +8,7 @@ namespace SimpleAudio.Capture;
 /// AudioHardwareCreateProcessTap + AudioHardwareCreateAggregateDevice），无需安装虚拟声卡。
 /// </summary>
 [SupportedOSPlatform("macos")]
-public sealed class MacOsCoreAudioTapCaptureBackend : IAudioCaptureBackend
+public sealed partial class MacOsCoreAudioTapCaptureBackend : IAudioCaptureBackend
 {
     public const string BackendIdentifier = "CoreAudioTap";
     public const int SystemTapDeviceId = -100;
@@ -300,7 +300,7 @@ public sealed class MacOsCoreAudioTapCaptureBackend : IAudioCaptureBackend
             }
 
             Volatile.Write(ref stopRequested, 1);
-            AudioDeviceStop(aggregateDeviceId, ioProcId);
+            _ = AudioDeviceStop(aggregateDeviceId, ioProcId);
             ioProcStarted = false;
             GC.KeepAlive(ioProc);
 
@@ -441,11 +441,11 @@ public sealed class MacOsCoreAudioTapCaptureBackend : IAudioCaptureBackend
     [DllImport(CoreAudioLib)]
     private static extern int AudioDeviceStop(uint inDevice, IntPtr inProcId);
 
-    [DllImport(ObjCLib)]
-    private static extern IntPtr objc_getClass(string name);
+    [LibraryImport(ObjCLib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr objc_getClass(string name);
 
-    [DllImport(ObjCLib)]
-    private static extern IntPtr sel_registerName(string name);
+    [LibraryImport(ObjCLib, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr sel_registerName(string name);
 
     [DllImport(ObjCLib, EntryPoint = "objc_msgSend")]
     private static extern IntPtr objc_msgSend(IntPtr receiver, IntPtr selector);

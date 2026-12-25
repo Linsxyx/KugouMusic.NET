@@ -116,9 +116,9 @@ public sealed class LumiereOpenGlTests
         }
         finally
         {
-            CGLSetCurrentContext(previous);
-            if (native != 0) CGLDestroyContext(native);
-            CGLDestroyPixelFormat(format);
+            _ = CGLSetCurrentContext(previous);
+            if (native != 0) _ = CGLDestroyContext(native);
+            _ = CGLDestroyPixelFormat(format);
         }
     }
 

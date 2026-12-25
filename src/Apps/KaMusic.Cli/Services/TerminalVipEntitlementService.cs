@@ -29,6 +29,10 @@ internal readonly record struct TerminalVipEntitlementResult(
 /// <summary>
 ///     终端版 VIP 权益与播放账号恢复适配壳：每日 VIP 领取与升级委托至 <see cref="IVipEntitlementService" />。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Only owns an in-memory SemaphoreSlim without AvailableWaitHandle; intentionally not disposed to avoid ObjectDisposedException on in-flight async operations.")]
 internal sealed class TerminalVipEntitlementService(TerminalKugouClients clients)
 {
     private static readonly TimeSpan RecoveryCooldown = TimeSpan.FromMinutes(1);

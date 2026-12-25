@@ -148,6 +148,10 @@ public sealed class RemoteAudioPlaybackSource : IDisposable
 }
 
 // 负责单个有限远程音频文件的后台顺序落盘、进度广播与引用计数生命周期管理。
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Reference-counted download session disposes its stream and CTS in RunDownloadLoopAsync finally or DisposeBeforeStart().")]
 internal sealed class ProgressiveDownloadSession
 {
     private const int CopyBufferSize = 64 * 1024;

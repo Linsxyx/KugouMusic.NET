@@ -787,6 +787,7 @@ public partial class SimpleAudioPlayer : IDisposable
     public void Dispose()
     {
         Stop();
+        GC.SuppressFinalize(this);
     }
 
     private void UpdateActualVolume()

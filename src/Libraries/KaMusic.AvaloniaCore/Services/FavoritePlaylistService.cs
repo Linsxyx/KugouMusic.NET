@@ -31,6 +31,10 @@ public sealed class LikePlaylistCacheSnapshot
 ///     Avalonia 收藏与加歌单交互适配层：核心“我喜欢”缓存、账号防串号、单曲串行 ToggleGate 与歌单写入全部委托给
 ///     <see cref="FavoriteLibraryService" />，本类仅负责 Avalonia 对话框、进度窗与 Toast 展示。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Only owns an in-memory SemaphoreSlim without AvailableWaitHandle; intentionally not disposed to avoid ObjectDisposedException on in-flight async operations.")]
 public sealed class FavoritePlaylistService
 {
     private readonly FavoriteLibraryService _library;

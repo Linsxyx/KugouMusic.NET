@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Buffers.Binary;
 
 namespace SimpleAudio.Capture;
@@ -23,7 +24,7 @@ public sealed class PcmResampler
     private bool _hasPreviousFrame;
     private double _sourcePosition;
 
-    private readonly MemoryStream _output = new();
+    private readonly ArrayBufferWriter<byte> _output = new();
     private double _sumSquares;
     private long _outputSampleCount;
     private float _peakAmplitude;
@@ -63,7 +64,7 @@ public sealed class PcmResampler
 
     public int TargetSampleRate => _targetSampleRate;
     public int TargetChannels => _targetChannels;
-    public long OutputByteCount => _output.Length;
+    public long OutputByteCount => _output.WrittenCount;
     public float PeakAmplitude => _peakAmplitude;
     public float RmsAmplitude => _outputSampleCount > 0
         ? (float)Math.Sqrt(_sumSquares / _outputSampleCount)
@@ -149,20 +150,16 @@ public sealed class PcmResampler
     public void PadSilenceToByteCount(int targetByteCount)
     {
         var alignedTarget = targetByteCount - (targetByteCount % (_targetChannels * sizeof(short)));
-        var missing = alignedTarget - (int)_output.Length;
+        var missing = alignedTarget - _output.WrittenCount;
         if (missing <= 0)
         {
             return;
         }
 
-        var zeros = new byte[Math.Min(missing, 4096)];
-        while (missing > 0)
-        {
-            var chunk = Math.Min(missing, zeros.Length);
-            _output.Write(zeros, 0, chunk);
-            _outputSampleCount += chunk / sizeof(short);
-            missing -= chunk;
-        }
+        var span = _output.GetSpan(missing);
+        span[..missing].Clear();
+        _output.Advance(missing);
+        _outputSampleCount += missing / sizeof(short);
     }
 
     /// <summary>
@@ -170,14 +167,14 @@ public sealed class PcmResampler
     /// </summary>
     public byte[] ToArray(int? maxBytes = null)
     {
-        var data = _output.ToArray();
-        if (maxBytes is int limit && limit > 0 && data.Length > limit)
+        var written = _output.WrittenSpan;
+        if (maxBytes is int limit && limit > 0 && written.Length > limit)
         {
             var aligned = limit - (limit % (_targetChannels * sizeof(short)));
-            return data[..aligned];
+            return written[..aligned].ToArray();
         }
 
-        return data;
+        return written.ToArray();
     }
 
     private void MixToTargetChannels(ReadOnlySpan<float> sourceFrame, Span<float> targetFrame)
@@ -240,7 +237,7 @@ public sealed class PcmResampler
 
     private void WriteOutputFrame(ReadOnlySpan<float> frame)
     {
-        Span<byte> sampleBytes = stackalloc byte[sizeof(short)];
+        var dest = _output.GetSpan(frame.Length * sizeof(short));
         for (var ch = 0; ch < frame.Length; ch++)
         {
             var clamped = Math.Clamp(frame[ch], -1f, 1f);
@@ -259,9 +256,10 @@ public sealed class PcmResampler
                     ? short.MinValue
                     : (short)MathF.Round(clamped * 32767f);
 
-            BinaryPrimitives.WriteInt16LittleEndian(sampleBytes, pcm16);
-            _output.Write(sampleBytes);
+            BinaryPrimitives.WriteInt16LittleEndian(dest.Slice(ch * sizeof(short), sizeof(short)), pcm16);
         }
+
+        _output.Advance(frame.Length * sizeof(short));
     }
 
     private struct BiquadLowPass

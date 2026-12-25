@@ -19,7 +19,7 @@ public partial class LoginViewModel(
     RegisterClient deviceClient,
     IMessenger messenger,
     ILogger<LoginViewModel> logger)
-    : ObservableObject
+    : ObservableObject, IDisposable
 {
     [ObservableProperty] public partial string Code { get; set; } = "";
 
@@ -193,6 +193,12 @@ public partial class LoginViewModel(
                 logger.LogError(ex, "二维码登录轮询任务异常退出");
             }
         }, token);
+    }
+
+    public void Dispose()
+    {
+        StopQrPolling();
+        GC.SuppressFinalize(this);
     }
 
     public void StopQrPolling()

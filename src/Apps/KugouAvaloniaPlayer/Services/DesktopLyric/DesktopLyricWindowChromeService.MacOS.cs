@@ -26,8 +26,8 @@ public sealed partial class DesktopLyricWindowChromeService : IDesktopLyricWindo
         objc_msgSend_UIntPtr_arg(nsWindow, SelSetCollectionBehavior, nextBehavior);
     }
 
-    [DllImport("/usr/lib/libobjc.A.dylib")]
-    private static extern IntPtr sel_registerName(string name);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr sel_registerName(string name);
 
     [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static partial UIntPtr objc_msgSend_UIntPtr(IntPtr receiver, IntPtr selector);

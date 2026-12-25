@@ -71,8 +71,8 @@ public sealed class LinuxPulseAudioCaptureBackend : IAudioCaptureBackend
             throw new InvalidOperationException("无法启动 parec，请检查 libpulse 是否已安装。", ex);
         }
 
-        // 同时排空 stderr，防止子进程因错误管道写满而阻塞。
-        var errorTask = process.StandardError.ReadToEndAsync();
+        // 同时排空 stderr，防止子进程因错误管道写满而阻塞；退出清理阶段仍需读完，不随 cancellationToken 取消。
+        var errorTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
         using var timeout = new CancellationTokenSource(duration + TimeSpan.FromSeconds(3));
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
@@ -124,7 +124,7 @@ public sealed class LinuxPulseAudioCaptureBackend : IAudioCaptureBackend
                 try { process.Kill(entireProcessTree: true); }
                 catch (InvalidOperationException) { } // 进程可能恰好自行退出。
             }
-            await process.WaitForExitAsync().ConfigureAwait(false);
+            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             await errorTask.ConfigureAwait(false);
         }
     }

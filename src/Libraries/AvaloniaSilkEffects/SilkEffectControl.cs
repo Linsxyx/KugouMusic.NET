@@ -21,6 +21,10 @@ public sealed class EffectInitializationFailedEventArgs(string message, Exceptio
 /// <summary>
 /// Hosts an <see cref="IEffectScene"/> rendered with OpenGL through Avalonia's <see cref="OpenGlControlBase"/>.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Avalonia OpenGlControlBase lifetime is framework-managed; GPU device is released in OnOpenGlDeinit/OnOpenGlLost.")]
 public class SilkEffectControl : OpenGlControlBase
 {
     public static readonly StyledProperty<IEffectScene?> SceneProperty =

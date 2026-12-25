@@ -156,6 +156,10 @@ public sealed class LocalRecTests
     }
 
     [Fact]
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security",
+        "CA5350:Do Not Use Weak Cryptographic Algorithms",
+        Justification = "Test vector verifies SHA-1 SAPISIDHASH required by YouTube Music protocol.")]
     public void YtMusicProtocol_ForgivingHeaderParserSapisidHashAndShelfFilter()
     {
         const long ts = 1700000000;

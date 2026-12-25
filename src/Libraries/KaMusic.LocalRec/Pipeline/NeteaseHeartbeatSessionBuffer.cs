@@ -11,6 +11,10 @@ namespace KaMusic.LocalRec.Pipeline;
 ///     rotates red-heart seeds cleanly when drained, falls back to personal radio (v1/radio/get) when the user
 ///     has no liked songs, and matches only the requested small batch (e.g. 5 tracks) against KuGou on demand.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Only owns an in-memory SemaphoreSlim without AvailableWaitHandle; intentionally not disposed to avoid ObjectDisposedException on in-flight async operations.")]
 public sealed class NeteaseHeartbeatSessionBuffer(
     INeteaseHeartbeatClient client,
     KugouLocalTrackMatcher matcher,

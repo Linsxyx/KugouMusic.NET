@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace KugouAvaloniaPlayer.Services.SystemMediaSession;
 
-public sealed class SystemMediaSessionService(
+public sealed partial class SystemMediaSessionService(
     IHttpClientFactory httpClientFactory,
     ILogger<SystemMediaSessionService> logger) : ISystemMediaSessionService
 {
@@ -677,21 +677,21 @@ public sealed class SystemMediaSessionService(
         public nuint Size;
     }
 
-    [DllImport("/usr/lib/libobjc.A.dylib")]
-    private static extern IntPtr objc_getClass(string name);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr objc_getClass(string name);
 
-    [DllImport("/usr/lib/libobjc.A.dylib")]
-    private static extern IntPtr sel_registerName(string name);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr sel_registerName(string name);
 
-    [DllImport("/usr/lib/libobjc.A.dylib")]
-    private static extern IntPtr objc_allocateClassPair(IntPtr superclass, string name, IntPtr extraBytes);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr objc_allocateClassPair(IntPtr superclass, string name, IntPtr extraBytes);
 
     [DllImport("/usr/lib/libobjc.A.dylib")]
     private static extern void objc_registerClassPair(IntPtr cls);
 
-    [DllImport("/usr/lib/libobjc.A.dylib")]
+    [LibraryImport("/usr/lib/libobjc.A.dylib", StringMarshalling = StringMarshalling.Utf8)]
     [return: MarshalAs(UnmanagedType.I1)]
-    private static extern bool class_addMethod(IntPtr cls, IntPtr name, IntPtr imp, string types);
+    private static partial bool class_addMethod(IntPtr cls, IntPtr name, IntPtr imp, string types);
 
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static extern IntPtr objc_msgSend(IntPtr receiver, IntPtr selector);
@@ -729,10 +729,10 @@ public sealed class SystemMediaSessionService(
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static extern void objc_msgSend_long(IntPtr receiver, IntPtr selector, long arg1);
 
-    [DllImport("/usr/lib/libSystem.dylib")]
-    private static extern IntPtr dlopen(string? path, int mode);
+    [LibraryImport("/usr/lib/libSystem.dylib", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr dlopen(string? path, int mode);
 
-    [DllImport("/usr/lib/libSystem.dylib")]
-    private static extern IntPtr dlsym(IntPtr handle, string symbol);
+    [LibraryImport("/usr/lib/libSystem.dylib", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr dlsym(IntPtr handle, string symbol);
 }
 #endif

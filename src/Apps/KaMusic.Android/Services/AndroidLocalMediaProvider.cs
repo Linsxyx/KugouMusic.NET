@@ -84,7 +84,7 @@ internal sealed class AndroidLocalMediaProvider : ILocalMediaProvider
         }
 
         var name = Column("_display_name") ?? document.LastPathSegment ?? "音频";
-        long.TryParse(Column("_size"), out var size);
+        var size = long.TryParse(Column("_size"), out var parsedSize) ? parsedSize : 0L;
         if (!long.TryParse(Column("last_modified"), out var modified) &&
             long.TryParse(Column("date_modified"), out var seconds))
             modified = seconds * 1000;

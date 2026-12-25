@@ -872,6 +872,7 @@ public partial class PersonalFmCardViewModel : ObservableObject, IDisposable
         _player.PropertyChanged -= OnPlayerPropertyChanged;
         CancelAndDisposeFmPreviewLoad();
         CancelAndDisposeHomeHeartbeatLoad();
+        GC.SuppressFinalize(this);
     }
 
     private void ShowToast(string title, string content, NotificationType type)

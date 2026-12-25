@@ -3491,6 +3491,7 @@ internal sealed class TerminalApp : IAsyncDisposable
         await DrainPlaybackHistoryAsync();
         _personalFm.Dispose();
         _clients.Dispose();
+        _dispatcher.Dispose();
     }
 
     // 等待听歌记录最后一次结算落库；数据库被长时间锁住时最多等几秒，避免退出卡死。

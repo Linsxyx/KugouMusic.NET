@@ -4,18 +4,22 @@ namespace KaMusic.Cli.Tui;
 
 // 单线程 UI 调度器：await 之后的续体都回到主循环线程执行，UI 状态无需加锁。
 
-internal sealed class UiDispatcher : SynchronizationContext
+internal sealed class UiDispatcher : SynchronizationContext, IDisposable
 {
     private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
     private readonly AutoResetEvent _signal = new(false);
     private readonly int _threadId = Environment.CurrentManagedThreadId;
+    private int _disposed;
 
     public event Action<Exception>? UnhandledException;
 
     public override void Post(SendOrPostCallback d, object? state)
     {
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
+
         _queue.Enqueue((d, state));
-        _signal.Set();
+        TrySignal();
     }
 
     public override void Send(SendOrPostCallback d, object? state)
@@ -25,6 +29,9 @@ internal sealed class UiDispatcher : SynchronizationContext
             d(state);
             return;
         }
+
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
 
         using var done = new ManualResetEventSlim(false);
         Post(_ =>
@@ -48,7 +55,7 @@ internal sealed class UiDispatcher : SynchronizationContext
     /// <summary>
     ///     唤醒主循环（例如后台图片加载完成后请求重绘）。
     /// </summary>
-    public void Wake() => _signal.Set();
+    public void Wake() => TrySignal();
 
     /// <summary>
     ///     执行当前队列中的全部回调，返回是否执行过任何回调。
@@ -72,5 +79,39 @@ internal sealed class UiDispatcher : SynchronizationContext
         return any;
     }
 
-    public void Wait(int milliseconds) => _signal.WaitOne(milliseconds);
+    public void Wait(int milliseconds)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
+
+        try
+        {
+            _signal.WaitOne(milliseconds);
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
+        _signal.Dispose();
+    }
+
+    private void TrySignal()
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
+
+        try
+        {
+            _signal.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
 }

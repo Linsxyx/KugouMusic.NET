@@ -24,6 +24,10 @@ using Vela.Avalonia.Tokens;
 
 namespace KugouAvaloniaPlayer;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Avalonia Application lifetime is framework-managed; owned resources are disposed on desktop.Exit.")]
 public partial class App : Application
 {
 #if KUGOU_SYSTEM_SQLITE

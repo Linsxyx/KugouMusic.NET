@@ -19,6 +19,10 @@ using Log = Serilog.Log;
 
 namespace KaMusic.Android.Services;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Process-lifetime Android singleton; overlay views and runnables are released in DetachOverlay().")]
 internal sealed class AndroidFloatingLyricService
 {
     private const string PrefsName = "kamusic_floating_lyrics";

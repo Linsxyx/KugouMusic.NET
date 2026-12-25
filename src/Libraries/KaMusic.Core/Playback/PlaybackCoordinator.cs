@@ -121,10 +121,10 @@ public sealed class PlaybackCoordinator(ILogger<PlaybackCoordinator>? logger = n
                     return false;
 
                 InvalidatePendingLoads();
-                _logger.LogWarning(
-                    prepareOnly ? "预加载歌曲超时: {SongName}, timeout={Timeout}s" : "加载歌曲超时: {SongName}, timeout={Timeout}s",
-                    songName,
-                    timeout.TotalSeconds);
+                if (prepareOnly)
+                    _logger.LogWarning("预加载歌曲超时: {SongName}, timeout={Timeout}s", songName, timeout.TotalSeconds);
+                else
+                    _logger.LogWarning("加载歌曲超时: {SongName}, timeout={Timeout}s", songName, timeout.TotalSeconds);
                 return false;
             }
 

@@ -62,6 +62,10 @@ public sealed record SourceTrack
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security",
+        "CA5350:Do Not Use Weak Cryptographic Algorithms",
+        Justification = "Non-cryptographic cache key digest preserved as SHA-1 for compatibility with existing LocalRecStore rows.")]
     public string CacheKeyHash => Convert.ToHexStringLower(SHA1.HashData(Encoding.UTF8.GetBytes(CacheKey)));
 }
 

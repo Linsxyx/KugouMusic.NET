@@ -112,7 +112,7 @@ public sealed partial class GlobalShortcutService
         if (!_macRegistrations.Remove(action, out var hotKeyRef) || hotKeyRef == IntPtr.Zero)
             return;
 
-        UnregisterEventHotKey(hotKeyRef);
+        _ = UnregisterEventHotKey(hotKeyRef);
     }
 
     private static int HandleMacHotKeyEvent(IntPtr nextHandler, IntPtr theEvent, IntPtr userData)

@@ -27,6 +27,10 @@ public sealed class LumiereSceneOptions
 /// release a retired scene). The dark field sits under everything and never transitions; the frame overlay sits on top.
 /// A track change builds the new song's current scene while the old one still draws, then switches.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "GPU resources are owned by the OpenGL context and released in DisposeGpuResources().")]
 public sealed class LumiereEffectScene(LumiereSongContext song, LumiereSceneOptions? options = null) : EffectScene
 {
     /// <summary>How long before the last line ends the credits card is built.</summary>

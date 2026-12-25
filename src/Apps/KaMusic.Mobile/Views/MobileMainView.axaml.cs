@@ -242,7 +242,7 @@ public partial class MobileMainView : UserControl
             1 => new MobilePersonalFmView { DataContext = shell.DailyRecommend },
             2 => MobileViewLocator.Create(shell.Library),
             3 => MobileViewLocator.Create(shell.Profile),
-            _ => throw new ArgumentOutOfRangeException(nameof(index))
+            _ => throw new ArgumentOutOfRangeException(nameof(shell), index, "Unsupported mobile tab index.")
         });
 
         // DetailProgress owns the dock while the tab scroller is offscreen.

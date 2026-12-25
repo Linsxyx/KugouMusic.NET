@@ -23,8 +23,8 @@ public sealed partial class DesktopLyricMousePassthroughService : IDesktopLyricM
         objc_msgSend_bool(nsWindow, SelSetIgnoresMouseEvents, layout.Mode != DesktopLyricHitTestMode.FullWindow);
     }
 
-    [DllImport("/usr/lib/libobjc.A.dylib")]
-    private static extern IntPtr sel_registerName(string name);
+    [LibraryImport("/usr/lib/libobjc.A.dylib", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial IntPtr sel_registerName(string name);
 
     [LibraryImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static partial void objc_msgSend_bool(IntPtr receiver, IntPtr selector, [MarshalAs(UnmanagedType.I1)] bool arg1);

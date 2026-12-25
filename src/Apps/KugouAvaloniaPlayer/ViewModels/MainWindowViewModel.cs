@@ -669,7 +669,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex)
         {
-            _logger.Log(logLevel, ex, failureMessage);
+            _logger.Log(logLevel, ex, "{FailureMessage}", failureMessage);
         }
     }
 
@@ -986,6 +986,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _navigationService.CurrentPageChanged -= OnNavigationCurrentPageChanged;
         PlaylistsViewModel.Items.CollectionChanged -= OnPlaylistItemsChanged;
         PlaylistsViewModel.PropertyChanged -= OnPlaylistViewModelPropertyChanged;
+        GC.SuppressFinalize(this);
     }
 
 }

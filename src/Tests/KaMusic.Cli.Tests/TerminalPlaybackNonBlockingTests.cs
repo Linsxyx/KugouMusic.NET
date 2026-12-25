@@ -22,7 +22,7 @@ public sealed class TerminalPlaybackNonBlockingTests
         };
 
         var previous = SynchronizationContext.Current;
-        var dispatcher = new UiDispatcher();
+        using var dispatcher = new UiDispatcher();
         SynchronizationContext.SetSynchronizationContext(dispatcher);
         try
         {
@@ -83,7 +83,7 @@ public sealed class TerminalPlaybackNonBlockingTests
             await lockCmd.ExecuteNonQueryAsync();
 
             var previous = SynchronizationContext.Current;
-            var dispatcher = new UiDispatcher();
+            using var dispatcher = new UiDispatcher();
             Task<IReadOnlyList<TerminalPlaylistItem>> queryTask;
             var sw = Stopwatch.StartNew();
             SynchronizationContext.SetSynchronizationContext(dispatcher);

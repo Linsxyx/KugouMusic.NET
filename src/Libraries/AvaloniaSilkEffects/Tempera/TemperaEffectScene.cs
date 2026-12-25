@@ -27,6 +27,10 @@ public sealed class TemperaSceneOptions
 /// scene and shot from absolute time, and renders: scenes (each through its own post chain when it has one), the credits
 /// card, then the corner marks and the wipe block. The canvas stays transparent, so the cut-outs show the host background.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "GPU resources are owned by the OpenGL context and released in DisposeGpuResources().")]
 public sealed class TemperaEffectScene(TemperaSongContext song, TemperaSceneOptions? options = null) : EffectScene
 {
     /// <summary>How long before the final paragraph ends the credits card is built.</summary>

@@ -95,6 +95,7 @@ public partial class HorizontalDesktopLyricLayoutViewModel : ViewModelBase, IDes
         CurrentRenderLyricLine = null;
         TopLyricLine = null;
         BottomLyricLine = null;
+        GC.SuppressFinalize(this);
     }
 
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -291,6 +292,7 @@ public partial class VerticalDesktopLyricLayoutViewModel : ViewModelBase, IDeskt
         Owner.Player.PropertyChanged -= OnPlayerPropertyChanged;
         CurrentLine = null;
         NextLine = null;
+        GC.SuppressFinalize(this);
     }
 
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)

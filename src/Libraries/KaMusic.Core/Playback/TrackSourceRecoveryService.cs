@@ -19,6 +19,10 @@ public interface ITrackSourceRecoveryService
 /// <summary>
 ///     播放音源解析与账号/VIP 自动恢复服务（带可注入时钟与 1 分钟冷却期）。
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Only owns an in-memory SemaphoreSlim without AvailableWaitHandle; intentionally not disposed to avoid ObjectDisposedException on in-flight async operations.")]
 public sealed class TrackSourceRecoveryService(
     ITrackSourceResolver sourceResolver,
     KgSessionManager sessionManager,

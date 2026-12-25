@@ -154,12 +154,16 @@ public sealed class EngineOpenGlTests
         }
         finally
         {
-            CGLSetCurrentContext(previous);
-            if (native != 0) CGLDestroyContext(native);
-            CGLDestroyPixelFormat(format);
+            _ = CGLSetCurrentContext(previous);
+            if (native != 0) _ = CGLDestroyContext(native);
+            _ = CGLDestroyPixelFormat(format);
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design",
+        "CA1001:Types that own disposable fields should be disposable",
+        Justification = "GPU resources are owned by the OpenGL context and released in DisposeGpuResources().")]
     private sealed class InstancedProbeScene : EffectScene
     {
         private InstancedPrimitives3D? _instanced;

@@ -786,7 +786,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
                 return;
 
             PrepareNextPortraitLayer(url);
-        }, DispatcherPriority.Render);
+        }, DispatcherPriority.Render, cancellationToken);
 
         await Task.Delay(PortraitPrepareDelay, cancellationToken);
 
@@ -796,7 +796,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
                 return;
 
             CommitNextPortraitLayer();
-        }, DispatcherPriority.Render);
+        }, DispatcherPriority.Render, cancellationToken);
 
         await Task.Delay(PortraitFadeDuration, cancellationToken);
     }

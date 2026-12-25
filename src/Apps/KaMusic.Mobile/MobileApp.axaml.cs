@@ -29,6 +29,10 @@ using SimpleAudio;
 
 namespace KaMusic.Mobile;
 
+[System.Diagnostics.CodeAnalysis.SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Avalonia Application lifetime is framework-managed; owned resources are disposed in Shutdown().")]
 public partial class MobileApp : Application
 {
     private static IMobilePlatformServices _platform = new DefaultMobilePlatformServices();

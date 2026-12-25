@@ -192,7 +192,7 @@ internal sealed class AsioOutput(AsioOutputDevice device, int mixer)
     }
 
     [SupportedOSPlatform("windows")]
-    public static void Pause(int stream) => MixerNative.SetFlags(stream, SourcePause, SourcePause);
+    public static void Pause(int stream) => _ = MixerNative.SetFlags(stream, SourcePause, SourcePause);
 
     [SupportedOSPlatform("windows")]
     public static long GetPosition(int stream) => MixerNative.GetPosition(stream, 0);

@@ -614,6 +614,7 @@ public partial class SingerViewModel : PageViewModelBase, IDisposable
         Songs.Clear();
         Albums.Clear();
         AlbumSongs.Clear();
+        GC.SuppressFinalize(this);
     }
 }
 

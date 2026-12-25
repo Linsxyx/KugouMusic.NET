@@ -239,6 +239,7 @@ public partial class DesktopLyricViewModel : ViewModelBase, IDisposable
         ActiveLayout = null;
         activeLayout?.Dispose();
         _uiPreferencesState.PropertyChanged -= OnUiPreferencesChanged;
+        GC.SuppressFinalize(this);
     }
 
     private void OnUiPreferencesChanged(object? sender, PropertyChangedEventArgs e)

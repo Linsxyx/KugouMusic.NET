@@ -241,6 +241,10 @@ public sealed class QqMusicPlaylistParseStrategy(
             $"{{\"req_0\":{{\"module\":\"music.srfDissInfo.aiDissInfo\",\"method\":\"uniform_get_Dissinfo\",\"param\":{{\"disstid\":{playlistId},\"enc_host_uin\":\"\",\"tag\":1,\"userinfo\":1,\"song_begin\":{songBegin},\"song_num\":{songNum}}}}},\"comm\":{{\"g_tk\":5381,\"uin\":0,\"format\":\"json\",\"platform\":\"{platform}\"}}}}";
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security",
+        "CA5351:Do Not Use Broken Cryptographic Algorithms",
+        Justification = "MD5 is mandated by the upstream QQ Music playlist request signing protocol.")]
     private static string BuildQqSign(string param)
     {
         var l1 = new[] { 212, 45, 80, 68, 195, 163, 163, 203, 157, 220, 254, 91, 204, 79, 104, 6 };

@@ -107,6 +107,10 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
         return h & 0x7FFF_FFFF;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security",
+        "CA5350:Do Not Use Weak Cryptographic Algorithms",
+        Justification = "SHA-1 is mandated by the upstream QQ Music zzcSign API protocol.")]
     public static string ZzcSign(string payload)
     {
         var digest = SHA1.HashData(Encoding.UTF8.GetBytes(payload));

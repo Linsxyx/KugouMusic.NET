@@ -55,6 +55,10 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
     public string Name => LocalRecPlatforms.Netease;
     public string DisplayName => LocalRecPlatforms.GetDisplayName(LocalRecPlatforms.Netease);
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Security",
+        "CA5351:Do Not Use Broken Cryptographic Algorithms",
+        Justification = "MD5 is mandated by the upstream NetEase Cloud Music EAPI protocol.")]
     public static string EapiEncrypt(string apiPath, string payloadJson)
     {
         var digestInput = $"nobody{apiPath}use{payloadJson}md5forencrypt";
