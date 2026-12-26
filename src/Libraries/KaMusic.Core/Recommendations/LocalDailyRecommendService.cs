@@ -226,7 +226,12 @@ public sealed class LocalDailyRecommendService
     public void MarkNeteaseHeartbeatDisliked(string? sourceId, string? kugouHash) =>
         _heartbeatBuffer.MarkDisliked(sourceId, kugouHash);
 
-    public void ResetNeteaseHeartbeatBuffer() => _heartbeatBuffer.Reset();
+    public void ResetNeteaseHeartbeatBuffer(bool clearPersistedHistory = false)
+    {
+        _heartbeatBuffer.Reset();
+        if (clearPersistedHistory)
+            _store.ClearHeartbeatRecent();
+    }
 
     public string BuildBoundSignature()
     {
@@ -306,7 +311,7 @@ public sealed class LocalDailyRecommendService
 
         _store.DeleteCredential(norm);
         if (norm == LocalRecPlatforms.Netease)
-            ResetNeteaseHeartbeatBuffer();
+            ResetNeteaseHeartbeatBuffer(clearPersistedHistory: true);
         _dailyCache.Remove(BuildLocalCacheKey(norm));
         _dailyCache.Remove(BuildLocalCacheKey("all"));
     }

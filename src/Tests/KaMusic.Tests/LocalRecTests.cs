@@ -566,11 +566,13 @@ public sealed class LocalRecTests
     private sealed class StubNeteaseHeartbeatClient(
         NeteaseHeartbeatProfile profile,
         Func<long, string, List<NeteaseHeartbeatTrack>> intelligenceFactory,
-        Func<List<NeteaseHeartbeatTrack>>? radioFallbackFactory = null) : INeteaseHeartbeatClient
+        Func<List<NeteaseHeartbeatTrack>>? radioFallbackFactory = null,
+        Func<IReadOnlyList<string>, List<SourceTrack>>? songDetailsFactory = null) : INeteaseHeartbeatClient
     {
         public int ProfileCalls { get; private set; }
         public List<string> RequestedSeeds { get; } = [];
         public int RadioFallbackCalls { get; private set; }
+        public int SongDetailCalls { get; private set; }
 
         public Task<NeteaseHeartbeatProfile> FetchHeartbeatProfileAsync(PlatformCredential credential, CancellationToken ct = default)
         {
@@ -592,6 +594,15 @@ public sealed class LocalRecTests
         {
             RadioFallbackCalls++;
             return Task.FromResult(radioFallbackFactory?.Invoke() ?? []);
+        }
+
+        public Task<List<SourceTrack>> FetchSongDetailsByIdsAsync(
+            PlatformCredential credential,
+            IReadOnlyList<string> songIds,
+            CancellationToken ct = default)
+        {
+            SongDetailCalls++;
+            return Task.FromResult(songDetailsFactory?.Invoke(songIds) ?? []);
         }
     }
 
@@ -686,14 +697,14 @@ public sealed class LocalRecTests
         var buffer = new NeteaseHeartbeatSessionBuffer(stubClient, matcher, randomIndexProvider: _ => 0);
         var cred = new PlatformCredential { Platform = LocalRecPlatforms.Netease, RawSecret = "MUSIC_U=ok", UpdatedAtUnix = 100 };
 
-        // 1. Mixed batch 1: fetches profile + 1 intelligence list (12 raw tracks), matches on demand (~8 candidates) and returns 5
+        // 1. Mixed batch 1: fetches profile + 1 intelligence list (12 raw tracks), matches on demand (~8 candidates) and returns 5 (1:2 cadence: 2 liked + 3 rec)
         var mixed1 = await buffer.NextMatchedBatchAsync(cred, freshOnly: false, desiredCount: 5);
         Assert.Equal(5, mixed1.Count);
         Assert.Equal(1, stubClient.ProfileCalls);
         Assert.Single(stubClient.RequestedSeeds);
         Assert.Equal("liked-1", stubClient.RequestedSeeds[0]);
-        Assert.Contains(mixed1, s => s.SourceId == "liked-1");
-        Assert.Contains(mixed1, s => s.SourceId.StartsWith("liked-1-rec-"));
+        Assert.Equal(2, mixed1.Count(s => profile.LikedSongIdSet.Contains(s.SourceId)));
+        Assert.Equal(3, mixed1.Count(s => s.SourceId.StartsWith("liked-1-rec-")));
         Assert.InRange(searchCount, 5, 8);
 
         // 2. Mixed batch 2: drains buffer without refetching profile; zero overlap with batch 1
@@ -876,5 +887,115 @@ public sealed class LocalRecTests
         Assert.NotNull(upcoming);
         Assert.True(fmService.AdvanceForAutoTransition(upcoming));
         Assert.Equal(upcoming!.Hash, fmService.GetDisplaySongs(1)[0].Hash);
+
+        // Dislike must NOT nuke the buffered seed pool when plenty of tracks remain
+        Assert.Single(stubClient.RequestedSeeds);
+    }
+
+    [Fact]
+    public async Task NeteaseHeartbeatBuffer_MixedSamplesFullLikedListInOneToTwoRatioAndPersistsCooldownAcrossRestarts()
+    {
+        var likedIds = Enumerable.Range(1, 60).Select(i => i.ToString()).ToList();
+        var profile = new NeteaseHeartbeatProfile(
+            UserId: 9009,
+            LikePlaylistId: 5555,
+            LikedSongIds: likedIds,
+            LikedSongIdSet: new HashSet<string>(likedIds, StringComparer.Ordinal));
+
+        // Simulate NetEase's real sticky bias: intelligence/list ALWAYS returns only top 3 liked + same 24 rec tracks in fixed order
+        var stubClient = new StubNeteaseHeartbeatClient(
+            profile,
+            (_, _) =>
+            {
+                var list = new List<NeteaseHeartbeatTrack>(27);
+                for (var i = 1; i <= 3; i++)
+                {
+                    list.Add(new NeteaseHeartbeatTrack(
+                        new SourceTrack
+                        {
+                            Platform = LocalRecPlatforms.Netease,
+                            ExternalId = i.ToString(),
+                            Title = $"StickyTopLiked{i}",
+                            Artists = ["LikedArtist"],
+                            DurationSec = 200
+                        },
+                        IsRecommended: false));
+                }
+
+                for (var i = 1; i <= 24; i++)
+                {
+                    list.Add(new NeteaseHeartbeatTrack(
+                        new SourceTrack
+                        {
+                            Platform = LocalRecPlatforms.Netease,
+                            ExternalId = $"rec-{i}",
+                            Title = $"StickyRec{i}",
+                            Artists = ["RecArtist"],
+                            DurationSec = 200
+                        },
+                        IsRecommended: true));
+                }
+
+                return list;
+            },
+            songDetailsFactory: ids => ids.Select(id => new SourceTrack
+            {
+                Platform = LocalRecPlatforms.Netease,
+                ExternalId = id,
+                Title = $"FullLiked{id}",
+                Artists = ["LikedArtist"],
+                DurationSec = 200
+            }).ToList());
+
+        var sharedKv = new InMemoryKvStore();
+        var store1 = new LocalRecStore(sharedKv);
+        var matcher1 = CreateTitleEchoMatcher(store1);
+        var rng1 = new Random(42);
+        var nowUnix = 1_750_000_000L;
+        var buffer1 = new NeteaseHeartbeatSessionBuffer(stubClient, matcher1, max => rng1.Next(max), () => nowUnix);
+        var cred = new PlatformCredential { Platform = LocalRecPlatforms.Netease, RawSecret = "MUSIC_U=sticky", UpdatedAtUnix = 500 };
+
+        // Session 1: draw 12 tracks (2 batches of 6) in Mixed mode
+        var session1 = new List<DailyRecommendSong>();
+        session1.AddRange(await buffer1.NextMatchedBatchAsync(cred, freshOnly: false, desiredCount: 6));
+        session1.AddRange(await buffer1.NextMatchedBatchAsync(cred, freshOnly: false, desiredCount: 6));
+        Assert.Equal(12, session1.Count);
+        Assert.True(stubClient.SongDetailCalls >= 1);
+
+        // Verify strict 1:2 cadence: slot 0,3,6,9 are Liked; all others are Recommended
+        for (var i = 0; i < session1.Count; i++)
+        {
+            var isLiked = profile.LikedSongIdSet.Contains(session1[i].SourceId);
+            Assert.Equal(i % 3 == 0, isLiked);
+        }
+
+        // Must sample middle/tail liked tracks (id > 10) that intelligence/list NEVER returned!
+        var session1LikedNumericIds = session1
+            .Where(s => profile.LikedSongIdSet.Contains(s.SourceId))
+            .Select(s => int.Parse(s.SourceId))
+            .ToList();
+        Assert.Equal(4, session1LikedNumericIds.Count);
+        Assert.Contains(session1LikedNumericIds, id => id > 10);
+
+        // Session 2 (simulating App Restart with brand-new buffer on same persisted LocalRecStore):
+        var store2 = new LocalRecStore(sharedKv);
+        var matcher2 = CreateTitleEchoMatcher(store2);
+        var rng2 = new Random(42); // even with identical RNG seed!
+        var buffer2 = new NeteaseHeartbeatSessionBuffer(stubClient, matcher2, max => rng2.Next(max), () => nowUnix + 3600);
+
+        var session2Mixed = await buffer2.NextMatchedBatchAsync(cred, freshOnly: false, desiredCount: 6);
+        Assert.Equal(6, session2Mixed.Count);
+        var session1Ids = session1.Select(s => s.SourceId).ToHashSet(StringComparer.Ordinal);
+        // Zero repeats across restart thanks to persisted 7-day cooldown!
+        Assert.All(session2Mixed, s => Assert.DoesNotContain(s.SourceId, session1Ids));
+
+        // FreshOnly mode in Session 2 also avoids Session 1's emitted recommended tracks and excludes all liked tracks
+        var session2Fresh = await buffer2.NextMatchedBatchAsync(cred, freshOnly: true, desiredCount: 6);
+        Assert.Equal(6, session2Fresh.Count);
+        Assert.All(session2Fresh, s =>
+        {
+            Assert.DoesNotContain(s.SourceId, profile.LikedSongIdSet);
+            Assert.DoesNotContain(s.SourceId, session1Ids);
+        });
     }
 }

@@ -11,6 +11,8 @@ namespace KaMusic.LocalRec.Json;
 [JsonSerializable(typeof(TrackMatchCacheEntry))]
 [JsonSerializable(typeof(CooldownDayRecord))]
 [JsonSerializable(typeof(List<CooldownDayRecord>))]
+[JsonSerializable(typeof(HeartbeatRecentEntry))]
+[JsonSerializable(typeof(List<HeartbeatRecentEntry>))]
 [JsonSerializable(typeof(DailyRecommendSong))]
 [JsonSerializable(typeof(DailyRecommendResponse))]
 [JsonSerializable(typeof(SingerLite))]

@@ -23,6 +23,8 @@ public interface INeteaseHeartbeatClient
     Task<NeteaseHeartbeatProfile> FetchHeartbeatProfileAsync(PlatformCredential credential, CancellationToken ct = default);
     Task<List<NeteaseHeartbeatTrack>> FetchIntelligenceListAsync(PlatformCredential credential, long playlistId, string seedSongId, CancellationToken ct = default);
     Task<List<NeteaseHeartbeatTrack>> FetchPersonalRadioFallbackAsync(PlatformCredential credential, CancellationToken ct = default);
+    Task<List<SourceTrack>> FetchSongDetailsByIdsAsync(PlatformCredential credential, IReadOnlyList<string> songIds, CancellationToken ct = default) =>
+        Task.FromResult<List<SourceTrack>>([]);
 }
 
 /// <summary>
@@ -562,6 +564,87 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
 
             return result;
         }
+    }
+
+    public async Task<List<SourceTrack>> FetchSongDetailsByIdsAsync(
+        PlatformCredential credential,
+        IReadOnlyList<string> songIds,
+        CancellationToken ct = default)
+    {
+        var cookie = NormalizeCookieInput(credential.RawSecret);
+        if (string.IsNullOrWhiteSpace(cookie) || songIds.Count == 0)
+            return [];
+
+        var validIds = new List<string>(songIds.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in songIds)
+        {
+            var trimmed = (raw ?? string.Empty).Trim();
+            if (long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numericId)
+                && numericId > 0
+                && seen.Add(trimmed))
+            {
+                validIds.Add(trimmed);
+            }
+        }
+
+        if (validIds.Count == 0)
+            return [];
+
+        const int chunkSize = 100;
+        var byId = new Dictionary<string, SourceTrack>(validIds.Count, StringComparer.Ordinal);
+
+        for (var offset = 0; offset < validIds.Count; offset += chunkSize)
+        {
+            var count = Math.Min(chunkSize, validIds.Count - offset);
+            var sb = new StringBuilder(count * 16 + 4);
+            sb.Append('[');
+            for (var i = 0; i < count; i++)
+            {
+                if (i > 0)
+                    sb.Append(',');
+                sb.Append("{\"id\":");
+                sb.Append(validIds[offset + i]);
+                sb.Append('}');
+            }
+            sb.Append(']');
+
+            var payload = $"{{\"c\":\"{EscapeJson(sb.ToString())}\"}}";
+            var (doc, _) = await WeapiPostAsync(
+                "https://music.163.com/weapi/v3/song/detail",
+                payload,
+                cookie,
+                ct);
+
+            using (doc)
+            {
+                var root = doc.RootElement;
+                var code = root.TryGetProperty("code", out var c) && c.TryGetInt32(out var ci) ? ci : -1;
+                if (code == 301)
+                    throw new InvalidOperationException("网易云登录状态已过期，请重新绑定。");
+                if (code != 200)
+                    continue;
+
+                if (!root.TryGetProperty("songs", out var songsEl) || songsEl.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                foreach (var item in songsEl.EnumerateArray())
+                {
+                    var track = ParseNeteaseSongNode(item, "网易云红心歌单", "我喜欢的音乐");
+                    if (track != null && !string.IsNullOrEmpty(track.ExternalId))
+                        byId[track.ExternalId] = track;
+                }
+            }
+        }
+
+        var ordered = new List<SourceTrack>(byId.Count);
+        foreach (var id in validIds)
+        {
+            if (byId.TryGetValue(id, out var track))
+                ordered.Add(track);
+        }
+
+        return ordered;
     }
 
     private static SourceTrack? ParseNeteaseSongNode(JsonElement item, string feedName, string defaultReason)

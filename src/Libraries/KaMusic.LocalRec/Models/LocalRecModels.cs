@@ -159,6 +159,15 @@ public sealed class CooldownDayRecord
     public List<string> Hashes { get; set; } = [];
 }
 
+public sealed class HeartbeatRecentEntry
+{
+    [JsonPropertyName("id")]
+    public string SourceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("ts")]
+    public long LastEmittedUnix { get; set; }
+}
+
 public sealed record LocalRecProgress(
     string Phase,
     int MatchedCount,

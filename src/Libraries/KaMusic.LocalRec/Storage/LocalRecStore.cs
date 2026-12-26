@@ -44,6 +44,9 @@ public sealed class LocalRecStore(
     public const string CredentialScope = "local_rec_cred";
     public const string MatchCacheScope = "local_rec_match";
     public const string CooldownScope = "local_rec_cooldown";
+    public const string HeartbeatRecentKey = "netease_heartbeat_recent";
+    public const long DefaultHeartbeatCooldownSeconds = 7L * 86400L;
+    public const int DefaultHeartbeatMaxRecentEntries = 300;
 
     internal const int MatchPurgeWriteThreshold = 64;
     internal const long MatchPurgeCooldownMs = 300_000;
@@ -377,6 +380,79 @@ public sealed class LocalRecStore(
 
         var json = JsonSerializer.Serialize(records, LocalRecJsonContext.Default.ListCooldownDayRecord);
         backend.Save(CooldownScope, norm, json);
+    }
+
+    public Dictionary<string, long> LoadHeartbeatRecent(
+        long maxAgeSeconds = DefaultHeartbeatCooldownSeconds,
+        long? nowUnixOverride = null)
+    {
+        var result = new Dictionary<string, long>(StringComparer.Ordinal);
+        var json = backend.Load(CooldownScope, HeartbeatRecentKey);
+        if (string.IsNullOrWhiteSpace(json))
+            return result;
+
+        try
+        {
+            var entries = JsonSerializer.Deserialize(json, LocalRecJsonContext.Default.ListHeartbeatRecentEntry);
+            if (entries == null || entries.Count == 0)
+                return result;
+
+            var nowUnix = nowUnixOverride ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            foreach (var entry in entries)
+            {
+                if (string.IsNullOrWhiteSpace(entry.SourceId) || entry.LastEmittedUnix <= 0)
+                    continue;
+                if (maxAgeSeconds > 0 && nowUnix - entry.LastEmittedUnix > maxAgeSeconds)
+                    continue;
+
+                var sid = entry.SourceId.Trim();
+                if (!result.TryGetValue(sid, out var existing) || entry.LastEmittedUnix > existing)
+                    result[sid] = entry.LastEmittedUnix;
+            }
+        }
+        catch
+        {
+        }
+
+        return result;
+    }
+
+    public void RecordHeartbeatRecent(
+        IEnumerable<string> sourceIds,
+        int maxEntries = DefaultHeartbeatMaxRecentEntries,
+        long maxAgeSeconds = DefaultHeartbeatCooldownSeconds,
+        long? nowUnixOverride = null)
+    {
+        var nowUnix = nowUnixOverride ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var merged = LoadHeartbeatRecent(maxAgeSeconds, nowUnix);
+        var changed = false;
+
+        foreach (var rawId in sourceIds)
+        {
+            if (string.IsNullOrWhiteSpace(rawId))
+                continue;
+            merged[rawId.Trim()] = nowUnix;
+            changed = true;
+        }
+
+        if (!changed)
+            return;
+
+        var list = new List<HeartbeatRecentEntry>(merged.Count);
+        foreach (var kv in merged)
+            list.Add(new HeartbeatRecentEntry { SourceId = kv.Key, LastEmittedUnix = kv.Value });
+
+        list.Sort(static (a, b) => b.LastEmittedUnix.CompareTo(a.LastEmittedUnix));
+        if (maxEntries > 0 && list.Count > maxEntries)
+            list.RemoveRange(maxEntries, list.Count - maxEntries);
+
+        var json = JsonSerializer.Serialize(list, LocalRecJsonContext.Default.ListHeartbeatRecentEntry);
+        backend.Save(CooldownScope, HeartbeatRecentKey, json);
+    }
+
+    public void ClearHeartbeatRecent()
+    {
+        backend.Delete(CooldownScope, HeartbeatRecentKey);
     }
 
     private List<CooldownDayRecord> LoadCooldownRecords(string platform)

@@ -143,11 +143,11 @@ public sealed class PersonalFmEngine(
                 MarkNeteaseTrackDislikedCore(current);
                 string? fetchError = null;
                 if (_session.UpcomingTracks.Count == 0)
-                    fetchError = await ReplenishNeteaseSynchronouslyLockedAsync(forceNewSeed: true);
+                    fetchError = await ReplenishNeteaseSynchronouslyLockedAsync(forceNewSeed: false);
 
                 var result = AdvanceCore(trackFinished: false, unavailableOverride: fetchError);
                 if (result.Success)
-                    TriggerNeteaseReplenishIfLowLocked(forceNewSeed: true);
+                    TriggerNeteaseReplenishIfLowLocked(forceNewSeed: false);
                 return result;
             }
 
