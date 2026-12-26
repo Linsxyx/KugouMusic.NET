@@ -186,7 +186,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     model.interaction.x = if model.state.vertical {
                         width - 280
                     } else {
-                        (width - 1024) / 2
+                        ((width - render::horizontal_content_width(width).round() as i32) / 2)
+                            .max(0)
                     };
                     model.interaction.y = if model.state.vertical {
                         80

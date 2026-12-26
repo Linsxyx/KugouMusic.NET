@@ -18,6 +18,7 @@
             <Setter Property="RomanizationForeground" Value="{Binding Owner.TranslationLineForeground}" />
             <Setter Property="TextAlignment" Value="{Binding Owner.LyricTextAlignment}" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="OverflowMode" Value="ScrollSingleLine" />
         </Style>
     </UserControl.Styles>
 

@@ -1,8 +1,22 @@
 //! One entry per visible horizontal row. Timing is deliberately not cached:
-//! a seek or a corrected word timestamp changes the clip, not the lettering.
+//! a seek or a corrected word timestamp changes the highlight clip and horizontal scroll,
+//! not the rasterized lettering.
 use super::{Rect, aligned_x, layout, paint};
 use crate::protocol::Line;
 use gtk::{cairo, pango};
+
+const OVERFLOW_EPSILON: f64 = 0.5;
+const WORD_FOLLOW_ANCHOR_RATIO: f64 = 0.45;
+const START_HOLD_RATIO: f64 = 0.20;
+const END_HOLD_RATIO: f64 = 0.15;
+const MAX_START_HOLD_MS: f64 = 1200.0;
+const MAX_END_HOLD_MS: f64 = 1000.0;
+const MAX_REGULAR_LINE_DURATION_MS: f64 = 10_000.0;
+const MIN_FALLBACK_SCROLL_SPEED_PX_PER_SEC: f64 = 55.0;
+const DEFAULT_EDGE_FADE_WIDTH: f64 = 28.0;
+const MAX_EDGE_FADE_VIEWPORT_RATIO: f64 = 0.25;
+const VERTICAL_CLIP_SLACK: f64 = 6.0;
+const HORIZONTAL_STROKE_SLACK: f64 = 3.0;
 
 pub(super) struct Row<'a> {
     pub text: &'a str,
@@ -29,36 +43,82 @@ struct Prepared {
     translation: bool,
     layout: pango::Layout,
     x: f64,
-    fit: f64,
+    content_width: f64,
+    overflow: f64,
     height: f64,
     base: Option<Layer>,
     highlight: Option<Layer>,
 }
 
 impl RowCache {
-    pub fn draw(&mut self, cr: &cairo::Context, row: Row<'_>, active: Option<(&Line, f64)>) {
+    pub fn draw(
+        &mut self,
+        cr: &cairo::Context,
+        row: Row<'_>,
+        highlight: Option<(&Line, f64)>,
+        timing: Option<(&Line, f64)>,
+    ) {
         if self.0.as_ref().is_some_and(|p| !p.matches(&row)) {
             self.0 = None;
         }
         let p = self.0.get_or_insert_with(|| Prepared::new(cr, &row));
-        let opacity = if row.translation { 1.0 } else { 0.4 };
-        p.show(cr, p.base.as_ref(), opacity);
-        if let Some((line, position)) = active {
-            let (start, end, fraction) = line.progress(position);
-            let x = |byte| p.layout.index_to_pos(byte as i32).x() as f64 / pango::SCALE as f64;
-            let start_x = x(start);
-            let edge = start_x + (x(end) - start_x) * fraction;
-            let _ = cr.save();
-            cr.rectangle(
-                p.x - 2.0 * p.fit,
-                row.bounds.y - 2.0 * p.fit,
-                (edge + 2.0) * p.fit,
-                (p.height + 4.0) * p.fit,
-            );
-            cr.clip();
-            p.show(cr, p.highlight.as_ref(), 1.0);
-            let _ = cr.restore();
+        if p.overflow <= 0.0 {
+            p.paint_row(cr, highlight);
+            return;
         }
+
+        let scroll = p.scroll_offset(timing);
+        let (left_fade, right_fade) = edge_fade_widths(scroll, p.content_width, row.bounds.width);
+        let clip_left = if left_fade > 0.0 {
+            row.bounds.x
+        } else {
+            row.bounds.x - HORIZONTAL_STROKE_SLACK
+        };
+        let clip_right = if right_fade > 0.0 {
+            row.bounds.x + row.bounds.width
+        } else {
+            row.bounds.x + row.bounds.width + HORIZONTAL_STROKE_SLACK
+        };
+
+        let _ = cr.save();
+        cr.rectangle(
+            clip_left,
+            row.bounds.y - VERTICAL_CLIP_SLACK,
+            (clip_right - clip_left).max(0.0),
+            p.height + VERTICAL_CLIP_SLACK * 2.0,
+        );
+        cr.clip();
+
+        if left_fade <= 0.0 && right_fade <= 0.0 {
+            cr.translate(-scroll, 0.0);
+            p.paint_row(cr, highlight);
+        } else {
+            cr.push_group();
+            cr.translate(-scroll, 0.0);
+            p.paint_row(cr, highlight);
+            let _ = cr.pop_group_to_source();
+
+            let vw = row.bounds.width.max(1.0);
+            let left_ratio = (left_fade / vw).clamp(0.0, 0.45);
+            let right_ratio = (right_fade / vw).clamp(0.0, 0.45);
+            let gradient =
+                cairo::LinearGradient::new(row.bounds.x, 0.0, row.bounds.x + row.bounds.width, 0.0);
+            if left_ratio > 0.0 {
+                gradient.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.0);
+                gradient.add_color_stop_rgba(left_ratio, 1.0, 1.0, 1.0, 1.0);
+            } else {
+                gradient.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 1.0);
+            }
+            if right_ratio > 0.0 {
+                gradient.add_color_stop_rgba(1.0 - right_ratio, 1.0, 1.0, 1.0, 1.0);
+                gradient.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0);
+            } else {
+                gradient.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 1.0);
+            }
+            let _ = cr.mask(&gradient);
+        }
+
+        let _ = cr.restore();
     }
 }
 
@@ -77,13 +137,13 @@ impl Prepared {
     fn new(cr: &cairo::Context, row: &Row<'_>) -> Self {
         let layout = layout(cr, row.text, row.font, row.size);
         let (width, height) = layout.pixel_size();
-        let fit = (row.bounds.width / width.max(1) as f64).min(1.0);
-        let x = aligned_x(
-            row.alignment,
-            row.bounds.x,
-            row.bounds.width,
-            width as f64 * fit,
-        );
+        let content_width = width as f64;
+        let overflow = overflow_width(content_width, row.bounds.width);
+        let x = if overflow > 0.0 {
+            row.bounds.x
+        } else {
+            aligned_x(row.alignment, row.bounds.x, row.bounds.width, content_width)
+        };
         let mut p = Self {
             text: row.text.into(),
             font: row.font.into(),
@@ -95,7 +155,8 @@ impl Prepared {
             translation: row.translation,
             layout,
             x,
-            fit,
+            content_width,
+            overflow,
             height: height as f64,
             base: None,
             highlight: None,
@@ -107,10 +168,55 @@ impl Prepared {
         p
     }
 
+    fn paint_row(&self, cr: &cairo::Context, highlight: Option<(&Line, f64)>) {
+        let opacity = if self.translation { 1.0 } else { 0.4 };
+        self.show(cr, self.base.as_ref(), opacity);
+        if let Some((line, position)) = highlight {
+            let edge = self.highlight_edge(line, position);
+            let _ = cr.save();
+            cr.rectangle(
+                self.x - 2.0,
+                self.bounds.y - 2.0,
+                edge + 2.0,
+                self.height + 4.0,
+            );
+            cr.clip();
+            self.show(cr, self.highlight.as_ref(), 1.0);
+            let _ = cr.restore();
+        }
+    }
+
+    fn highlight_edge(&self, line: &Line, position: f64) -> f64 {
+        let (start, end, fraction) = line.progress(position);
+        let x = |byte| self.layout.index_to_pos(byte as i32).x() as f64 / pango::SCALE as f64;
+        let start_x = x(start);
+        start_x + (x(end) - start_x) * fraction
+    }
+
+    fn scroll_offset(&self, timing: Option<(&Line, f64)>) -> f64 {
+        if self.overflow <= 0.0 {
+            return 0.0;
+        }
+        let Some((line, position)) = timing else {
+            return 0.0;
+        };
+        if !self.translation && line.has_word_timings() {
+            let edge = self.highlight_edge(line, position);
+            word_follow_offset(edge, self.content_width, self.bounds.width)
+        } else {
+            timed_line_offset(
+                position,
+                line.start_ms,
+                line.duration_ms,
+                self.content_width,
+                self.bounds.width,
+            )
+        }
+    }
+
     fn vector(&self, cr: &cairo::Context, opacity: f64) {
         let _ = cr.save();
         cr.translate(self.x, self.bounds.y);
-        cr.scale(self.fit, self.fit);
         cr.move_to(0.0, 0.0);
         paint(cr, &self.layout, &self.color, opacity);
         let _ = cr.restore();
@@ -121,10 +227,10 @@ impl Prepared {
         // the text, to device pixels to preserve fractional line baselines.
         let (ink, _) = self.layout.pixel_extents();
         let scale = self.scale as f64;
-        let x = ((self.x + ink.x() as f64 * self.fit - 3.0) * scale).floor();
-        let y = ((self.bounds.y + ink.y() as f64 * self.fit - 3.0) * scale).floor();
-        let width = ((ink.width() as f64 * self.fit + 6.0) * scale).ceil() + 1.0;
-        let height = ((ink.height() as f64 * self.fit + 6.0) * scale).ceil() + 1.0;
+        let x = ((self.x + ink.x() as f64 - 3.0) * scale).floor();
+        let y = ((self.bounds.y + ink.y() as f64 - 3.0) * scale).floor();
+        let width = ((ink.width() as f64 + 6.0) * scale).ceil() + 1.0;
+        let height = ((ink.height() as f64 + 6.0) * scale).ceil() + 1.0;
         // At most four ARGB layers, each at most 4 MiB. Keep vector rendering
         // available for pathological layouts or allocation failures.
         if scale <= 0.0 || width * height > 1_048_576.0 {
@@ -170,6 +276,79 @@ struct Layer {
     surface: cairo::ImageSurface,
     x: f64,
     y: f64,
+}
+
+fn overflow_width(content_width: f64, viewport_width: f64) -> f64 {
+    if !content_width.is_finite() || !viewport_width.is_finite() || viewport_width <= 0.0 {
+        return 0.0;
+    }
+    let overflow = content_width - viewport_width;
+    if overflow > OVERFLOW_EPSILON {
+        overflow
+    } else {
+        0.0
+    }
+}
+
+fn word_follow_offset(cursor_x: f64, content_width: f64, viewport_width: f64) -> f64 {
+    let overflow = overflow_width(content_width, viewport_width);
+    if overflow <= 0.0 || !cursor_x.is_finite() {
+        return 0.0;
+    }
+    let anchor = viewport_width * WORD_FOLLOW_ANCHOR_RATIO;
+    (cursor_x - anchor).clamp(0.0, overflow)
+}
+
+fn timed_line_offset(
+    position_ms: f64,
+    start_ms: f64,
+    duration_ms: f64,
+    content_width: f64,
+    viewport_width: f64,
+) -> f64 {
+    let overflow = overflow_width(content_width, viewport_width);
+    if overflow <= 0.0 || !duration_ms.is_finite() || duration_ms <= 0.0 {
+        return 0.0;
+    }
+    let max_effective = MAX_REGULAR_LINE_DURATION_MS.max(
+        overflow / MIN_FALLBACK_SCROLL_SPEED_PX_PER_SEC * 1000.0
+            + MAX_START_HOLD_MS
+            + MAX_END_HOLD_MS,
+    );
+    let effective = duration_ms.min(max_effective);
+    let start_hold = (effective * START_HOLD_RATIO).min(MAX_START_HOLD_MS);
+    let end_hold = (effective * END_HOLD_RATIO).min(MAX_END_HOLD_MS);
+    let scroll_span = effective - start_hold - end_hold;
+    let elapsed = position_ms - start_ms;
+    if elapsed <= start_hold {
+        return 0.0;
+    }
+    if scroll_span <= 0.0 || elapsed >= effective - end_hold {
+        return overflow;
+    }
+    let t = ((elapsed - start_hold) / scroll_span).clamp(0.0, 1.0);
+    let eased = t * t * (3.0 - 2.0 * t);
+    overflow * eased
+}
+
+fn edge_fade_widths(scroll_offset: f64, content_width: f64, viewport_width: f64) -> (f64, f64) {
+    let overflow = overflow_width(content_width, viewport_width);
+    if overflow <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let clamped = if scroll_offset.is_finite() {
+        scroll_offset.clamp(0.0, overflow)
+    } else {
+        0.0
+    };
+    let cap = DEFAULT_EDGE_FADE_WIDTH.min(viewport_width * MAX_EDGE_FADE_VIEWPORT_RATIO);
+    if cap <= 0.0 {
+        return (0.0, 0.0);
+    }
+    (
+        clamped.clamp(0.0, cap),
+        (overflow - clamped).clamp(0.0, cap),
+    )
 }
 
 #[cfg(test)]
@@ -219,6 +398,40 @@ mod tests {
             font_size: 42.0,
             ..State::default()
         }
+    }
+
+    #[test]
+    fn word_follow_and_timed_scroll_math_match_bounds() {
+        assert_eq!(word_follow_offset(100.0, 800.0, 1000.0), 0.0);
+        assert_eq!(word_follow_offset(400.0, 1400.0, 1000.0), 0.0);
+        assert_eq!(word_follow_offset(650.0, 1400.0, 1000.0), 200.0);
+        assert_eq!(word_follow_offset(1300.0, 1400.0, 1000.0), 400.0);
+
+        assert_eq!(
+            timed_line_offset(1000.0, 1000.0, 4000.0, 1400.0, 1000.0),
+            0.0
+        );
+        assert_eq!(
+            timed_line_offset(1800.0, 1000.0, 4000.0, 1400.0, 1000.0),
+            0.0
+        );
+        let mid = timed_line_offset(3100.0, 1000.0, 4000.0, 1400.0, 1000.0);
+        assert!((mid - 200.0).abs() < 1e-6);
+        assert_eq!(
+            timed_line_offset(4400.0, 1000.0, 4000.0, 1400.0, 1000.0),
+            400.0
+        );
+        assert_eq!(timed_line_offset(5000.0, 1000.0, 0.0, 1400.0, 1000.0), 0.0);
+
+        // Long interlude LRC caps effective duration rather than stalling for 6 seconds.
+        assert!(timed_line_offset(6000.0, 1000.0, 30_000.0, 1300.0, 1000.0) > 100.0);
+
+        assert_eq!(edge_fade_widths(0.0, 800.0, 1000.0), (0.0, 0.0));
+        assert_eq!(edge_fade_widths(0.0, 1400.0, 1000.0), (0.0, 28.0));
+        assert_eq!(edge_fade_widths(12.0, 1400.0, 1000.0), (12.0, 28.0));
+        assert_eq!(edge_fade_widths(200.0, 1400.0, 1000.0), (28.0, 28.0));
+        assert_eq!(edge_fade_widths(390.0, 1400.0, 1000.0), (28.0, 10.0));
+        assert_eq!(edge_fade_widths(400.0, 1400.0, 1000.0), (28.0, 0.0));
     }
 
     #[test]
@@ -298,6 +511,30 @@ mod tests {
     }
 
     #[test]
+    fn overflowing_line_scrolls_across_time_while_reusing_raster_cache() {
+        let mut state = sample();
+        state.double_line = false;
+        state.translation = true;
+        state.current = Some(Line {
+            text: "超长单行歌词不缩字不换行，按时间平滑往后滚动并带动态边缘渐隐。".repeat(2),
+            translation:
+                "Long translation line that also scrolls smoothly without wrapping or shrinking."
+                    .repeat(2),
+            start_ms: 0.0,
+            duration_ms: 4000.0,
+            words: Vec::new(),
+        });
+        let mut renderer = Renderer::default();
+        let early = pixels(&mut renderer, &state, 200.0, 1);
+        let layout = renderer.rows[0].0.as_ref().unwrap().layout.clone();
+        let late = pixels(&mut renderer, &state, 3600.0, 1);
+        assert!(early != late);
+        assert_eq!(renderer.rows[0].0.as_ref().unwrap().layout, layout);
+        assert!(renderer.rows[0].0.as_ref().unwrap().overflow > 0.0);
+        assert!(renderer.rows[1].0.as_ref().unwrap().overflow > 0.0);
+    }
+
+    #[test]
     fn cached_rows_match_a_fresh_draw_after_input_changes() {
         let mut state = sample();
         let mut renderer = Renderer::default();
@@ -310,7 +547,7 @@ mod tests {
         state.index = 1;
         std::mem::swap(&mut state.current, &mut state.next);
         compare(&state, 1);
-        state.current.as_mut().unwrap().text = "长句需要缩放，保留描边和高亮位置。".repeat(3);
+        state.current.as_mut().unwrap().text = "长句需要滚动，保留描边、渐隐和高亮位置。".repeat(3);
         compare(&state, 1);
         state.color = "#9999DDFF".into();
         compare(&state, 1);

@@ -26,6 +26,23 @@ pub struct Geometry {
     pub hotspot: Rect,
 }
 
+pub const HORIZONTAL_MIN_WIDTH: f64 = 760.0;
+pub const HORIZONTAL_MAX_WIDTH: f64 = 1440.0;
+pub const HORIZONTAL_SCREEN_RATIO: f64 = 0.80;
+pub const HORIZONTAL_SCREEN_MARGIN: f64 = 24.0;
+
+pub fn horizontal_content_width(output_width: i32) -> f64 {
+    let width = output_width as f64;
+    if !width.is_finite() || width <= 0.0 {
+        return HORIZONTAL_MIN_WIDTH;
+    }
+    let max_fit = (width - HORIZONTAL_SCREEN_MARGIN).max(1.0);
+    let preferred = (width * HORIZONTAL_SCREEN_RATIO)
+        .round()
+        .clamp(HORIZONTAL_MIN_WIDTH, HORIZONTAL_MAX_WIDTH);
+    preferred.min(max_fit)
+}
+
 pub fn geometry(state: &State, width: i32, height: i32, x: i32, y: i32) -> Geometry {
     let font = state.font_size;
     let content_width = if state.vertical {
@@ -35,7 +52,7 @@ pub fn geometry(state: &State, width: i32, height: i32, x: i32, y: i32) -> Geome
             120.0
         }
     } else {
-        1024.0_f64.min(width as f64)
+        horizontal_content_width(width)
     };
     let content_height = if state.vertical {
         620.0_f64.min(height as f64)
@@ -156,7 +173,9 @@ impl Renderer {
                     scale,
                     translation,
                 };
-                cache.draw(cr, row, active.then_some((line, position_ms)));
+                let highlight = active.then_some((line, position_ms));
+                let timing = (active || translation).then_some((line, position_ms));
+                cache.draw(cr, row, highlight, timing);
             }
         }
         let _ = cr.restore();
@@ -295,9 +314,20 @@ mod tests {
     fn placement_is_clamped_to_output_and_hotspot_remains_reachable() {
         let state = State::default();
         let g = geometry(&state, 800, 600, 4000, -100);
-        assert_eq!(g.content.x, 24.0);
+        assert_eq!(g.content.width, 760.0);
+        assert_eq!(g.content.x, 40.0);
         assert_eq!(g.content.y, 0.0);
         assert!(g.hotspot.x >= 0.0 && g.hotspot.x + g.hotspot.width <= 800.0);
+    }
+
+    #[test]
+    fn horizontal_width_scales_with_output_and_clamps_bounds() {
+        assert_eq!(horizontal_content_width(600), 576.0);
+        assert_eq!(horizontal_content_width(800), 760.0);
+        assert_eq!(horizontal_content_width(1280), 1024.0);
+        assert_eq!(horizontal_content_width(1440), 1152.0);
+        assert_eq!(horizontal_content_width(1920), 1440.0);
+        assert_eq!(horizontal_content_width(2560), 1440.0);
     }
 
     #[test]

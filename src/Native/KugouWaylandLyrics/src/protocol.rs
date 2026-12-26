@@ -23,16 +23,19 @@ pub struct Line {
 }
 
 impl Line {
-    // Pango indexes text in UTF-8 bytes. Keep graphemes and shaped text intact;
-    // interpolate the current word's visual clip rather than splitting strings.
-    pub fn progress(&self, position_ms: f64) -> (usize, usize, f64) {
-        if self.words.is_empty()
-            || self
+    pub fn has_word_timings(&self) -> bool {
+        !self.words.is_empty()
+            && self
                 .words
                 .iter()
                 .flat_map(|word| word.text.bytes())
-                .ne(self.text.bytes())
-        {
+                .eq(self.text.bytes())
+    }
+
+    // Pango indexes text in UTF-8 bytes. Keep graphemes and shaped text intact;
+    // interpolate the current word's visual clip rather than splitting strings.
+    pub fn progress(&self, position_ms: f64) -> (usize, usize, f64) {
+        if !self.has_word_timings() {
             return (
                 0,
                 self.text.len(),

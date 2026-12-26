@@ -12,10 +12,15 @@ public class AlignedWrapPanel : Panel
             nameof(HorizontalContentAlignment),
             HorizontalAlignment.Left);
 
+    public static readonly StyledProperty<bool> AllowWrappingProperty =
+        AvaloniaProperty.Register<AlignedWrapPanel, bool>(
+            nameof(AllowWrapping),
+            true);
+
     static AlignedWrapPanel()
     {
-        AffectsMeasure<AlignedWrapPanel>(HorizontalContentAlignmentProperty);
-        AffectsArrange<AlignedWrapPanel>(HorizontalContentAlignmentProperty);
+        AffectsMeasure<AlignedWrapPanel>(HorizontalContentAlignmentProperty, AllowWrappingProperty);
+        AffectsArrange<AlignedWrapPanel>(HorizontalContentAlignmentProperty, AllowWrappingProperty);
     }
 
     public HorizontalAlignment HorizontalContentAlignment
@@ -24,9 +29,15 @@ public class AlignedWrapPanel : Panel
         set => SetValue(HorizontalContentAlignmentProperty, value);
     }
 
+    public bool AllowWrapping
+    {
+        get => GetValue(AllowWrappingProperty);
+        set => SetValue(AllowWrappingProperty, value);
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        var constraintWidth = double.IsFinite(availableSize.Width)
+        var constraintWidth = AllowWrapping && double.IsFinite(availableSize.Width)
             ? availableSize.Width
             : double.PositiveInfinity;
         var lineWidth = 0d;
@@ -38,7 +49,8 @@ public class AlignedWrapPanel : Panel
         {
             child.Measure(new Size(constraintWidth, availableSize.Height));
             var childSize = child.DesiredSize;
-            var shouldWrap = lineWidth > 0d &&
+            var shouldWrap = AllowWrapping &&
+                             lineWidth > 0d &&
                              double.IsFinite(constraintWidth) &&
                              lineWidth + childSize.Width > constraintWidth;
 
@@ -72,7 +84,7 @@ public class AlignedWrapPanel : Panel
         foreach (var child in Children)
         {
             var childSize = child.DesiredSize;
-            var shouldWrap = line.Count > 0 && lineWidth + childSize.Width > finalSize.Width;
+            var shouldWrap = AllowWrapping && line.Count > 0 && lineWidth + childSize.Width > finalSize.Width;
 
             if (shouldWrap)
             {

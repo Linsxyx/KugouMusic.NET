@@ -245,8 +245,13 @@ public sealed class DesktopLyricWindowService(
             DataContext = lyricViewModel
         };
         _activeLayoutMode = lyricViewModel.LayoutMode;
-        ApplyWindowSize(lyricWindow, lyricViewModel);
-        RestoreLyricWindowPosition(lyricWindow, _activeLayoutMode);
+        var initialScreen = GetTargetScreenForSavedPosition(lyricWindow, _activeLayoutMode);
+        ApplyWindowSize(lyricWindow, lyricViewModel, initialScreen);
+        if (RestoreLyricWindowPosition(lyricWindow, _activeLayoutMode) &&
+            _activeLayoutMode == DesktopLyricLayoutMode.Horizontal)
+        {
+            ClampWindowToWorkingArea(lyricWindow);
+        }
 
         PropertyChangedEventHandler onLyricViewModelPropertyChanged = (_, e) =>
         {
@@ -293,7 +298,26 @@ public sealed class DesktopLyricWindowService(
         lyricWindow.Opened += (_, _) =>
         {
             desktopLyricWindowChromeService.HideFromWindowSwitcher(lyricWindow);
+            if (lyricViewModel.LayoutMode == DesktopLyricLayoutMode.Horizontal)
+            {
+                var previousWidth = lyricWindow.Width;
+                ApplyWindowSize(lyricWindow, lyricViewModel);
+                if (Math.Abs(lyricWindow.Width - previousWidth) > 1d)
+                {
+                    _isSynchronizingWindowPositions = true;
+                    try
+                    {
+                        ClampWindowToWorkingArea(lyricWindow);
+                    }
+                    finally
+                    {
+                        _isSynchronizingWindowPositions = false;
+                    }
+                }
+            }
+
             UpdateHitTestState(lyricWindow, lyricViewModel);
+            SyncOverlayPositionFromLyricWindow();
         };
         lyricWindow.PositionChanged += (_, _) =>
         {
@@ -421,7 +445,10 @@ public sealed class DesktopLyricWindowService(
 
     private static PixelRect GetCollapsedIconRegion(Window lyricWindow)
     {
-        var width = (int)Math.Ceiling(lyricWindow.Bounds.Width);
+        var effectiveWidth = double.IsFinite(lyricWindow.Width) && lyricWindow.Width > 0d
+            ? lyricWindow.Width
+            : lyricWindow.Bounds.Width;
+        var width = (int)Math.Ceiling(effectiveWidth);
         var x = Math.Max((width - CollapsedIconSize) / 2, 0);
         var top = lyricWindow.DataContext is DesktopLyricViewModel { AreControlsBelow: true } vm
             ? Math.Max(0, (int)Math.Round(lyricWindow.Height - vm.ControlBarHeight + CollapsedIconTopMargin))
@@ -451,8 +478,14 @@ public sealed class DesktopLyricWindowService(
         _isSynchronizingWindowPositions = true;
         try
         {
-            ApplyWindowSize(lyricWindow, lyricViewModel);
-            if (!RestoreLyricWindowPosition(lyricWindow, _activeLayoutMode))
+            var targetScreen = GetTargetScreenForSavedPosition(lyricWindow, _activeLayoutMode);
+            ApplyWindowSize(lyricWindow, lyricViewModel, targetScreen);
+            if (RestoreLyricWindowPosition(lyricWindow, _activeLayoutMode))
+            {
+                if (_activeLayoutMode == DesktopLyricLayoutMode.Horizontal)
+                    ClampWindowToWorkingArea(lyricWindow);
+            }
+            else
             {
                 lyricWindow.Position = new PixelPoint(
                     previousCenter.X - (int)Math.Round(lyricWindow.Width * lyricWindow.RenderScaling / 2d),
@@ -470,19 +503,26 @@ public sealed class DesktopLyricWindowService(
         SyncOverlayPositionFromLyricWindow();
     }
 
-    private static void ApplyWindowSize(DesktopLyricWindow lyricWindow, DesktopLyricViewModel lyricViewModel)
+    private static void ApplyWindowSize(
+        DesktopLyricWindow lyricWindow,
+        DesktopLyricViewModel lyricViewModel,
+        Screen? preferredScreen = null)
     {
+        var screen = preferredScreen ?? GetScreenForWindow(lyricWindow);
+        var scaling = screen?.Scaling ?? lyricWindow.RenderScaling;
+        if (!double.IsFinite(scaling) || scaling <= 0d)
+            scaling = 1d;
+
+        var workWidth = screen == null ? 1280d : screen.WorkingArea.Width / scaling;
+        var workHeight = screen == null ? 900d : screen.WorkingArea.Height / scaling;
+
         if (lyricViewModel.LayoutMode == DesktopLyricLayoutMode.Horizontal)
         {
-            lyricWindow.Width = 1024;
+            lyricWindow.Width = DesktopLyricWindowLayoutHelper.CalculateHorizontalWindowWidth(workWidth);
             lyricWindow.Height = lyricViewModel.WindowHeight;
             return;
         }
 
-        var screen = GetScreenForWindow(lyricWindow);
-        var scaling = screen?.Scaling ?? lyricWindow.RenderScaling;
-        var workWidth = screen == null ? 1280d : screen.WorkingArea.Width / scaling;
-        var workHeight = screen == null ? 900d : screen.WorkingArea.Height / scaling;
         var maximumHeight = Math.Max(360d, workHeight - 48d);
         var targetHeight = Math.Clamp(workHeight * 0.78d, 520d, 800d);
         lyricWindow.Height = Math.Min(targetHeight, maximumHeight);
@@ -491,6 +531,25 @@ public sealed class DesktopLyricWindowService(
             lyricViewModel.VerticalDesiredWidth,
             DesktopLyricViewModel.VerticalBaseWindowWidth,
             Math.Max(DesktopLyricViewModel.VerticalBaseWindowWidth, workWidth - 48d));
+    }
+
+    private static Screen? GetTargetScreenForSavedPosition(Window lyricWindow, DesktopLyricLayoutMode mode)
+    {
+        var position = GetPositionSettings(mode);
+        if (position.HasValue)
+        {
+            var offset = lyricWindow.DataContext is DesktopLyricViewModel { AreControlsBelow: true }
+                ? (int)Math.Round((mode == DesktopLyricLayoutMode.Vertical ? 112 : 64) * lyricWindow.RenderScaling)
+                : 0;
+            var savedPoint = new PixelPoint(position.X, position.Y + offset);
+            foreach (var screen in lyricWindow.Screens.All)
+            {
+                if (screen.WorkingArea.Contains(savedPoint) || screen.Bounds.Contains(savedPoint))
+                    return screen;
+            }
+        }
+
+        return GetScreenForWindow(lyricWindow);
     }
 
     private static void CaptureLyricWindowPosition(Window lyricWindow, DesktopLyricLayoutMode mode)
