@@ -23,6 +23,7 @@ public sealed class CloudListeningSyncService : IDisposable
     private static readonly TimeSpan BatchUploadDelay = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan GradeRefreshMinInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan CloudHistorySyncMinInterval = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan ShutdownCsccFlushTimeout = TimeSpan.FromMilliseconds(1500);
 
     private readonly ReportClient _reportClient;
     private readonly UserClient _userClient;
@@ -158,6 +159,8 @@ public sealed class CloudListeningSyncService : IDisposable
         _ = _csccCoordinator.Flush(CsccListeningSessionCoordinator.StateCompleted);
     }
 
+    internal long GradeLedgerSeconds => _gradeCoordinator.GradeLedgerSeconds;
+
     internal Task FlushCsccAsync(string state = CsccListeningSessionCoordinator.StateInterrupted) =>
         _csccCoordinator.Flush(state);
 
@@ -236,11 +239,10 @@ public sealed class CloudListeningSyncService : IDisposable
             {
                 var effectiveSeconds = grade.EffectiveListenSeconds;
                 if (effectiveSeconds is >= 0)
+                {
                     _gradeCoordinator.AlignLedgerFromServer(accountKey, effectiveSeconds.Value);
-
-                var alignedSeconds = Math.Max(effectiveSeconds ?? 0, _gradeCoordinator.GradeLedgerSeconds);
-                if (alignedSeconds > 0 || effectiveSeconds.HasValue)
-                    grade.TotalListenSeconds = alignedSeconds;
+                    grade.TotalListenSeconds = effectiveSeconds.Value;
+                }
 
                 lock (_stateGate)
                 {
@@ -248,6 +250,14 @@ public sealed class CloudListeningSyncService : IDisposable
                     _gradeAccountKey = accountKey;
                     _lastGradeRefreshAt = DateTimeOffset.UtcNow;
                 }
+
+                _logger.LogDebug(
+                    "云端听歌等级刷新完成: effectiveSec={EffectiveSec}, ledgerSec={LedgerSec}, grade={Grade}, point={CurrentPoint}/{NextPoint}",
+                    effectiveSeconds,
+                    _gradeCoordinator.GradeLedgerSeconds,
+                    grade.Grade,
+                    grade.CurrentPoint,
+                    grade.NextGradePoint);
 
                 GradeInfoChanged?.Invoke(this, EventArgs.Empty);
                 return grade;
@@ -940,7 +950,14 @@ public sealed class CloudListeningSyncService : IDisposable
     {
         var result = await _reportClient.ReportListenEventAsync("start", mixSongId).ConfigureAwait(false);
         if (result.Accepted)
+        {
             _logger.LogDebug("CSCC start 上报成功: mixSongId={MixSongId}", mixSongId);
+        }
+        else
+        {
+            _logger.LogWarning("CSCC start 上报失败: mixSongId={MixSongId}, stage={Stage}, status={Status}, errorCode={ErrorCode}, message={Message}",
+                mixSongId, result.Stage, result.Status, result.ErrorCode, result.Message);
+        }
         return result.Accepted;
     }
 
@@ -948,8 +965,15 @@ public sealed class CloudListeningSyncService : IDisposable
     {
         var result = await _reportClient.ReportListenEventAsync("end", mixSongId, durationMs, state).ConfigureAwait(false);
         if (result.Accepted)
+        {
             _logger.LogDebug("CSCC end 上报成功: mixSongId={MixSongId}, durationMs={DurationMs}, state={State}",
                 mixSongId, durationMs, state);
+        }
+        else
+        {
+            _logger.LogWarning("CSCC end 上报失败: mixSongId={MixSongId}, durationMs={DurationMs}, state={State}, stage={Stage}, status={Status}, errorCode={ErrorCode}, message={Message}",
+                mixSongId, durationMs, state, result.Stage, result.Status, result.ErrorCode, result.Message);
+        }
         return result.Accepted;
     }
 
@@ -958,17 +982,31 @@ public sealed class CloudListeningSyncService : IDisposable
         var grade = await _reportClient.GetGradeInfoAsync().ConfigureAwait(false);
         var effectiveSeconds = grade?.EffectiveListenSeconds;
         if (grade is not { IsSuccess: true } || effectiveSeconds is not >= 0)
+        {
+            _logger.LogWarning(
+                "查询听歌等级基线返回异常: status={Status}, errorCode={ErrorCode}, dSec={DSec}, durationMin={DurationMin}",
+                grade?.Status, grade?.ErrorCode, grade?.TotalListenSeconds, grade?.DurationSeconds);
             return null;
+        }
 
         var accountKey = ResolveAccountKey();
         if (!string.IsNullOrEmpty(accountKey))
         {
+            var updatedGrade = grade with { TotalListenSeconds = effectiveSeconds.Value };
+            bool changed;
             lock (_stateGate)
             {
-                _currentGrade = grade with { TotalListenSeconds = effectiveSeconds.Value };
+                changed = _currentGrade is null ||
+                          _currentGrade.TotalListenSeconds != updatedGrade.TotalListenSeconds ||
+                          _currentGrade.Grade != updatedGrade.Grade ||
+                          _currentGrade.CurrentPoint != updatedGrade.CurrentPoint;
+                _currentGrade = updatedGrade;
                 _gradeAccountKey = accountKey;
                 _lastGradeRefreshAt = DateTimeOffset.UtcNow;
             }
+
+            if (changed)
+                GradeInfoChanged?.Invoke(this, EventArgs.Empty);
         }
 
         return effectiveSeconds.Value;
@@ -977,6 +1015,14 @@ public sealed class CloudListeningSyncService : IDisposable
     private async Task<bool> ReportGradeProgressAsync(long dSec, int diffSec)
     {
         var result = await _reportClient.ReportGradeProgressAsync(dSec, diffSec).ConfigureAwait(false);
+        _logger.LogDebug(
+            "云端听歌时长上报回执: requestDSec={RequestDSec}, diffSec={DiffSec}, accepted={Accepted}, status={Status}, errorCode={ErrorCode}, responseEffectiveSec={ResponseEffectiveSec}",
+            dSec,
+            diffSec,
+            result.Accepted,
+            result.Status,
+            result.ErrorCode,
+            result.ServerEffectiveSeconds);
         return result.Accepted;
     }
 
@@ -990,25 +1036,9 @@ public sealed class CloudListeningSyncService : IDisposable
 
     private void HandleLedgerUpdated(long updatedTotalSeconds)
     {
-        lock (_stateGate)
-        {
-            if (_currentGrade is not null)
-            {
-                _currentGrade = _currentGrade with { TotalListenSeconds = updatedTotalSeconds };
-            }
-            else
-            {
-                _currentGrade = new GradeInfoModel
-                {
-                    Status = 1,
-                    ErrorCode = 0,
-                    TotalListenSeconds = updatedTotalSeconds
-                };
-            }
-        }
-
-        _logger.LogDebug("云端听歌等级时长同步成功: totalSeconds={TotalSeconds}", updatedTotalSeconds);
-        GradeInfoChanged?.Invoke(this, EventArgs.Empty);
+        // UI 保持展示服务端确认值（由 FetchServerTotalSecondsAsync / RefreshGradeInfoAsync 驱动），
+        // 此处仅记录后台单调上报账本推进，不在前端叠加乐观值。
+        _logger.LogDebug("云端听歌等级上报账本推进: ledgerSeconds={TotalSeconds}", updatedTotalSeconds);
     }
 
     private void ClearCachedGrade()
@@ -1030,6 +1060,17 @@ public sealed class CloudListeningSyncService : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
             return;
+
+        try
+        {
+            // 退出前先把在途/当前曲目的 CSCC end 结算送出（在 ThreadPool 等待避免 UI 同步上下文死锁，限时防止阻塞关闭）。
+            Task.Run(() => _csccCoordinator.Flush(CsccListeningSessionCoordinator.StateInterrupted))
+                .Wait(ShutdownCsccFlushTimeout);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "退出时等待 CSCC 结算完成超时或异常。");
+        }
 
         _csccCoordinator.Dispose();
     }

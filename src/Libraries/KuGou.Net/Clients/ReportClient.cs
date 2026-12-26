@@ -133,7 +133,7 @@ public class ReportClient
             eventType,
             durationMs,
             state,
-            deviceModel);
+            deviceModel).ConfigureAwait(false);
     }
 
     public async Task<JsonElement?> GetLatestSongsAsync(int pageSize = 30)
@@ -171,7 +171,16 @@ public class ReportClient
             errCode = ec2;
 
         var accepted = status is not 0 && (status is null || status < 400) && (!errCode.HasValue || errCode.Value == 0);
-        return new GradeProgressReportResult(accepted, status, errCode, json);
+        var parsed = KgApiResponseParser.Parse(json, AppJsonContext.Default.GradeInfoModel);
+        return new GradeProgressReportResult(
+            accepted,
+            status,
+            errCode,
+            json,
+            ServerTotalSeconds: parsed?.TotalListenSeconds,
+            ServerDurationMinutes: parsed?.DurationSeconds,
+            ServerGrade: parsed?.Grade,
+            ServerCurrentPoint: parsed?.CurrentPoint);
     }
 
     public async Task<JsonElement?> AddListenTimeAsync(long? dSec = null, int? diffSec = null)

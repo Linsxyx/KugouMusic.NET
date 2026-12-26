@@ -68,7 +68,20 @@ public readonly record struct GradeProgressReportResult(
     bool Accepted,
     int? Status,
     int? ErrorCode,
-    JsonElement? Raw = null);
+    JsonElement? Raw = null,
+    long? ServerTotalSeconds = null,
+    long? ServerDurationMinutes = null,
+    int? ServerGrade = null,
+    long? ServerCurrentPoint = null)
+{
+    /// <summary>服务端本次响应携带的归一化累计秒数（优先 d_sec，缺失时回退 duration × 60）。</summary>
+    public long? ServerEffectiveSeconds =>
+        ServerTotalSeconds is >= 0
+            ? ServerTotalSeconds
+            : ServerDurationMinutes is >= 0
+                ? ServerDurationMinutes * 60L
+                : null;
+}
 
 /// <summary>
 ///     CSCC 真实播放事件上报结果（d.kugou.com /v3/qrydid -> /v2/gen -> /v2/post）。

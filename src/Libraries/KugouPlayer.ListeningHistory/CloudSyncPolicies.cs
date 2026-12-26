@@ -169,9 +169,11 @@ public sealed class CsccListeningSessionCoordinator
     private void StartSegmentLocked(string accountKey, long mixSongId)
     {
         var previous = _queue;
-        var started = RunStartAfterAsync(previous, accountKey, mixSongId);
+        var segment = new Segment(accountKey, mixSongId);
+        var started = RunStartAfterAsync(previous, segment);
+        segment.StartedTask = started;
         _queue = started.ContinueWith(static _ => { }, TaskScheduler.Default);
-        _segment = new Segment(accountKey, mixSongId, started);
+        _segment = segment;
     }
 
     private void FlushLocked(string state)
@@ -187,27 +189,29 @@ public sealed class CsccListeningSessionCoordinator
         _queue = RunEndAfterAsync(previous, completed, durationMs, resolvedState);
     }
 
-    private async Task<bool> RunStartAfterAsync(Task previous, string accountKey, long mixSongId)
+    private async Task<bool> RunStartAfterAsync(Task previous, Segment segment)
     {
         await AwaitQuietlyAsync(previous).ConfigureAwait(false);
-        if (!IsAccountActive(accountKey))
+        if (!IsAccountActive(segment.AccountKey))
             return false;
 
         await WaitForEventGapAsync().ConfigureAwait(false);
-        if (!IsAccountActive(accountKey))
+        if (!IsAccountActive(segment.AccountKey))
             return false;
 
         MarkEventSent();
         try
         {
-            var ok = await _sendStartAsync(mixSongId).ConfigureAwait(false);
+            var ok = await _sendStartAsync(segment.MixSongId).ConfigureAwait(false);
+            segment.MarkStartCompleted(_clock());
             if (!ok)
-                _onWarning?.Invoke($"CSCC start 事件被服务端拒绝 (mixSongId={mixSongId})，不自动重放。", null);
+                _onWarning?.Invoke($"CSCC start 事件被服务端拒绝 (mixSongId={segment.MixSongId})，不自动重放。", null);
             return ok;
         }
         catch (Exception ex)
         {
-            _onWarning?.Invoke($"CSCC start 事件上报异常 (mixSongId={mixSongId})，不自动重放。", ex);
+            segment.MarkStartCompleted(_clock());
+            _onWarning?.Invoke($"CSCC start 事件上报异常 (mixSongId={segment.MixSongId})，不自动重放。", ex);
             return false;
         }
     }
@@ -224,17 +228,31 @@ public sealed class CsccListeningSessionCoordinator
         if (!IsAccountActive(completed.AccountKey))
             return;
 
-        MarkEventSent();
+        var endSentAt = MarkEventSent();
+        var effectiveDurationMs = ClampDurationToSessionWindow(completed, durationMs, endSentAt);
         try
         {
-            var ok = await _sendEndAsync(completed.MixSongId, durationMs, state).ConfigureAwait(false);
+            var ok = await _sendEndAsync(completed.MixSongId, effectiveDurationMs, state).ConfigureAwait(false);
             if (!ok)
-                _onWarning?.Invoke($"CSCC end 事件被服务端拒绝 (mixSongId={completed.MixSongId}, durationMs={durationMs}, state={state})，不自动重放。", null);
+                _onWarning?.Invoke($"CSCC end 事件被服务端拒绝 (mixSongId={completed.MixSongId}, durationMs={effectiveDurationMs}, state={state})，不自动重放。", null);
         }
         catch (Exception ex)
         {
-            _onWarning?.Invoke($"CSCC end 事件上报异常 (mixSongId={completed.MixSongId}, durationMs={durationMs}, state={state})，不自动重放。", ex);
+            _onWarning?.Invoke($"CSCC end 事件上报异常 (mixSongId={completed.MixSongId}, durationMs={effectiveDurationMs}, state={state})，不自动重放。", ex);
         }
+    }
+
+    private static long ClampDurationToSessionWindow(Segment completed, long durationMs, double endSentAt)
+    {
+        if (durationMs <= 0 || !completed.TryGetStartCompletedAt(out var startCompletedAt))
+            return Math.Max(0L, durationMs);
+
+        var elapsedSeconds = endSentAt - startCompletedAt;
+        if (!double.IsFinite(elapsedSeconds))
+            return Math.Max(0L, durationMs);
+
+        var maxElapsedMs = Math.Max(0L, (long)Math.Floor(elapsedSeconds * 1000.0 + 1e-6));
+        return Math.Min(durationMs, maxElapsedMs);
     }
 
     private async Task WaitForEventGapAsync()
@@ -261,10 +279,14 @@ public sealed class CsccListeningSessionCoordinator
         }
     }
 
-    private void MarkEventSent()
+    private double MarkEventSent()
     {
         lock (_gate)
-            _lastEventAt = _clock();
+        {
+            var now = _clock();
+            _lastEventAt = now;
+            return now;
+        }
     }
 
     private bool IsAccountActive(string accountKey)
@@ -293,12 +315,23 @@ public sealed class CsccListeningSessionCoordinator
         }
     }
 
-    private sealed class Segment(string accountKey, long mixSongId, Task<bool> startedTask)
+    private sealed class Segment(string accountKey, long mixSongId)
     {
+        private double _startCompletedAt = double.NaN;
+
         public string AccountKey { get; } = accountKey;
         public long MixSongId { get; } = mixSongId;
-        public Task<bool> StartedTask { get; } = startedTask;
+        public Task<bool> StartedTask { get; set; } = Task.FromResult(false);
         public double AccumulatedMs { get; set; }
+
+        public void MarkStartCompleted(double timestamp) =>
+            Volatile.Write(ref _startCompletedAt, timestamp);
+
+        public bool TryGetStartCompletedAt(out double timestamp)
+        {
+            timestamp = Volatile.Read(ref _startCompletedAt);
+            return double.IsFinite(timestamp);
+        }
     }
 }
 
@@ -306,7 +339,7 @@ public sealed class CsccListeningSessionCoordinator
 ///     听歌等级时长同步状态机：
 ///     <list type="bullet">
 ///         <item>复用实听毫秒数，每满 60 秒按固定 60 秒整数上报，避免零碎或重复入账。</item>
-///         <item>维护单调递增的本地账本 <see cref="GradeLedgerSeconds" />，防止服务端结算延迟导致旧值覆盖新值。</item>
+///         <item>维护单调递增的本地账本 <see cref="GradeLedgerSeconds" />，防止服务端结算延迟（约 15 分钟批次）导致旧值覆盖新值。</item>
 ///         <item>服务端明确拒绝时保留待上报时长等待下轮重试；网络超时/不确定时直接冲减防双计。</item>
 ///     </list>
 /// </summary>
@@ -460,7 +493,7 @@ public sealed class CloudGradeSyncCoordinator
                 if (!string.Equals(SyncAccountLocked(), accountKey, StringComparison.Ordinal))
                     return false;
 
-                // 服务端结算有延迟：仅当服务端值大于本地账本时抬高基线，绝不回退。
+                // 服务端按批次延迟结算：以单调递增的本地账本为准，仅当服务端已确认值超过账本时才抬高（只升不降）。
                 if (latest.Value > _gradeLedger)
                     _gradeLedger = latest.Value;
 

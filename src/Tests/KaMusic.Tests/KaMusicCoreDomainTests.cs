@@ -461,7 +461,37 @@ public sealed class KaMusicCoreDomainTests : IDisposable
         Assert.Contains("duration=60000", transport.DecryptedPostEvents[1]);
         Assert.Contains("state=完整播放", transport.DecryptedPostEvents[1]);
         Assert.True(transport.CountByPath("/v2/get_grade_info") >= 2);
-        Assert.Equal(3660L, cloudSync.CurrentGrade?.TotalListenSeconds);
+        // UI 展示值保持服务端真实确认值（不叠加本地乐观值），后台上报账本保持单调递增
+        Assert.Equal(3600L, cloudSync.CurrentGrade?.TotalListenSeconds);
+        Assert.Equal(3660L, cloudSync.GradeLedgerSeconds);
+
+        // 上报接口直接解析服务端返回的 d_sec / 等级信息供诊断与对账
+        var directReport = await new ReportClient(rawReportApi, session).ReportGradeProgressAsync(3600, 60);
+        Assert.True(directReport.Accepted);
+        Assert.Equal(3600L, directReport.ServerTotalSeconds);
+        Assert.Equal(3600L, directReport.ServerEffectiveSeconds);
+        Assert.Equal(5, directReport.ServerGrade);
+
+        // 退出释放前必须把在途曲目的 CSCC end（中断播放）送出，避免最后一首歌丢失
+        var closingTrack = new Track
+        {
+            Hash = "SYNC2",
+            Name = "Closing Track",
+            Singer = "Sync Artist",
+            AlbumAudioId = 889900,
+            DurationSeconds = 180
+        };
+        cloudSync.OnTrackStarted(closingTrack);
+        now += 15.0;
+        cloudSync.OnListenTimeCredited(TrackListeningMapper.ToListeningTrack(closingTrack)!, 15_000);
+        cloudSync.Dispose();
+
+        Assert.Equal(4, transport.CountByPath("/v2/post"));
+        Assert.Contains("mixsongid=889900", transport.DecryptedPostEvents[2]);
+        Assert.Contains("type_id=20431", transport.DecryptedPostEvents[2]);
+        Assert.Contains("mixsongid=889900", transport.DecryptedPostEvents[3]);
+        Assert.Contains("type_id=4", transport.DecryptedPostEvents[3]);
+        Assert.Contains("state=中断播放", transport.DecryptedPostEvents[3]);
     }
 
     [Fact]

@@ -86,6 +86,9 @@ public static class KgCrypto
         var pem = isLite ? Constants.PublicLiteRasKey : Constants.PublicRasKey;
         var dataBytes = Encoding.UTF8.GetBytes(data);
 
+        if (dataBytes.Length > 128)
+            throw new ArgumentException($"RSA NoPadding 明文超长（{dataBytes.Length} > 128 bytes）。", nameof(data));
+
         var paddedData = new byte[128];
         Array.Copy(dataBytes, 0, paddedData, 0, dataBytes.Length);
 
