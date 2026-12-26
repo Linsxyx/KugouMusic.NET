@@ -99,18 +99,50 @@ public sealed class StorageAndSecretHardeningTests : IDisposable
             await scanEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             // 扫描文件夹阻塞期间，其他 SQLite 写操作必须能够立即成功，证明写事务尚未开启。
+            // 1. 使用短 busy_timeout（250ms）直连写入 kv_store：若扫描期间持有了 SQLite 写锁，
+            //    会确定性触发 SQLITE_BUSY（SqliteException），而非依赖脆弱的磁盘墙钟阈值。
+            using (var probeConn = storage.CreateConnection())
+            {
+                using (var pragmaCmd = probeConn.CreateCommand())
+                {
+                    pragmaCmd.CommandText = "PRAGMA busy_timeout = 250;";
+                    pragmaCmd.ExecuteNonQuery();
+                }
+
+                using var insertCmd = probeConn.CreateCommand();
+                insertCmd.CommandTimeout = 1;
+                insertCmd.CommandText =
+                    """
+                    INSERT INTO kv_store (scope, key, value, updated_at)
+                    VALUES ($scope, $key, $value, $updatedAt);
+                    """;
+                insertCmd.Parameters.AddWithValue("$scope", "concurrent-check");
+                insertCmd.Parameters.AddWithValue("$key", "lock-probe");
+                insertCmd.Parameters.AddWithValue("$value", "ok");
+                insertCmd.Parameters.AddWithValue("$updatedAt", CoreStorageContext.FormatDateTime(DateTime.UtcNow));
+                Assert.Equal(1, insertCmd.ExecuteNonQuery());
+            }
+
+            // 2. 验证应用层并发 KV 写入与新建歌单均可在扫描暂停期间完成并持久化。
             var kv = new SqliteKvStore(storage);
-            var sw = Stopwatch.StartNew();
-            for (var i = 0; i < 20; i++)
+            for (var i = 0; i < 5; i++)
             {
                 kv.SaveValue("concurrent-check", $"k{i}", $"v{i}");
             }
 
             var manualPlaylist = await service.CreatePlaylistAsync("扫描期间并发新建");
-            sw.Stop();
+            Assert.Equal("ok", kv.LoadValue("concurrent-check", "lock-probe"));
+            for (var i = 0; i < 5; i++)
+            {
+                Assert.Equal($"v{i}", kv.LoadValue("concurrent-check", $"k{i}"));
+            }
 
-            Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2), $"扫描期间并发写入被阻塞了 {sw.Elapsed.TotalMilliseconds:F0}ms");
             Assert.Equal("扫描期间并发新建", manualPlaylist.Name);
+            var playlistsDuringScan = await service.GetPlaylistsAsync();
+            Assert.Contains(playlistsDuringScan, p => p.Id == manualPlaylist.Id && p.Name == "扫描期间并发新建");
+
+            // 3. 在放行扫描前明确断言导入任务仍在扫描门闩处等待，证明所有写入均发生在扫描期间。
+            Assert.False(importTask.IsCompleted);
 
             allowScanFinish.TrySetResult();
             var imported = await importTask.WaitAsync(TimeSpan.FromSeconds(5));

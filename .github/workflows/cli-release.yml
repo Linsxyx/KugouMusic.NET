@@ -30,7 +30,7 @@ jobs:
           - os: windows-latest
             rid: win-arm64
             name: win-arm64
-          - os: macos-latest
+          - os: macos-15
             rid: osx-arm64
             name: osx-arm64
           - os: macos-15-intel

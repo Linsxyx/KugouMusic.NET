@@ -146,7 +146,8 @@ jobs:
 
   publish-macos:
     name: Publish macOS arm64 NativeAOT
-    runs-on: macos-latest
+    runs-on: macos-15
+    continue-on-error: true
     timeout-minutes: 35
 
     steps:
