@@ -249,6 +249,55 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
     }
 
     [Fact]
+    public async Task FloatingLyricPosition_AdvancesWhileMainWindowIsHiddenWithoutRefreshingItsProgress()
+    {
+        using var harness = CreateHarness();
+        var player = harness.Player;
+        var song = Song("H1", "Floating lyrics");
+        await player.PlaySongAsync(song, [song]);
+
+        var positions = new List<TimeSpan>();
+        player.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PlayerViewModel.FloatingLyricPosition))
+                positions.Add(player.FloatingLyricPosition);
+        };
+
+        player.SetBackgroundExecutionState(isInBackground: true, hasActiveFloatingLyrics: true);
+        var frozenPosition = player.CurrentPosition;
+        foreach (var second in new[] { 2, 4 })
+        {
+            positions.Clear();
+            harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(second));
+            InvokeTimerTick(player);
+            var position = Assert.Single(positions);
+            Assert.InRange(position.TotalSeconds, second - 0.1, second + 0.5);
+            Assert.Equal(frozenPosition, player.CurrentPosition);
+        }
+
+        positions.Clear();
+        player.SetBackgroundExecutionState(isInBackground: true, hasBackgroundLineLyricConsumer: true);
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(6));
+        InvokeTimerTick(player);
+        Assert.Empty(positions);
+
+        player.SetBackgroundExecutionState(isInBackground: true, hasActiveFloatingLyrics: true);
+        Assert.InRange(player.FloatingLyricPosition.TotalSeconds, 5.9, 6.5);
+        player.SetBackgroundExecutionState(isInBackground: true, isScreenInteractive: false, hasActiveFloatingLyrics: true);
+        positions.Clear();
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(7));
+        InvokeTimerTick(player);
+        Assert.Empty(positions);
+
+        player.SetBackgroundExecutionState(isInBackground: false, hasActiveFloatingLyrics: true);
+        positions.Clear();
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(8));
+        InvokeTimerTick(player);
+        Assert.InRange(Assert.Single(positions).TotalSeconds, 7.9, 8.5);
+        Assert.Equal(player.CurrentPosition, player.FloatingLyricPosition);
+    }
+
+    [Fact]
     public async Task PlayerViewModel_VisualizerFftIsGatedWhenNoConsumerIsActive()
     {
         using var harness = CreateHarness();

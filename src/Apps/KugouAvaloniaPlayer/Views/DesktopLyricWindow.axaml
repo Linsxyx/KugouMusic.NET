@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
-             xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+        xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+        xmlns:vela="using:Vela.Avalonia.Controls"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -32,11 +33,14 @@
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="CornerRadius" Value="12" />
         </Style>
-        <Style Selector="kc|KugouGlassCard#ControlCard">
-            <Setter Property="Width" Value="716" />
+        <Style Selector="vela|VelaGlassCard.LyricControlBar">
+            <!-- 透明歌词窗口内没有可模糊的桌面内容，保留 Vela 的染色层和高光边缘。 -->
+            <Setter Property="BlurRadius" Value="0" />
+            <Setter Property="TintLevel" Value="HighContrast" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusControl}" />
+            <Setter Property="CardShadow" Value="{DynamicResource VelaShadowResting}" />
+            <Setter Property="Margin" Value="0,8,0,0" />
             <Setter Property="Opacity" Value="0" />
-            <Setter Property="IsOpaque" Value="False" />
-            <Setter Property="ClipToBounds" Value="True" />
             <Setter Property="RenderTransformOrigin" Value="0.5,0" />
             <Setter Property="RenderTransform" Value="translateY(-6px)" />
             <Setter Property="Transitions">
@@ -46,11 +50,13 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="kc|KugouGlassCard#ControlCard.expanded">
+        <Style Selector="vela|VelaGlassCard.LyricControlBar.expanded">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="RenderTransform" Value="translateY(0)" />
         </Style>
-        <Style Selector="kc|KugouGlassCard#ControlCard.locked"><Setter Property="Opacity" Value="0" /></Style>
+        <Style Selector="vela|VelaGlassCard.LyricControlBar.locked">
+            <Setter Property="Opacity" Value="0" />
+        </Style>
         <Style Selector="StackPanel#LeftControls">
             <Setter Property="Opacity" Value="1" />
             <Setter Property="RenderTransformOrigin" Value="1,0.5" />

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+             xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:lyrics="clr-namespace:AvaloniaLyrics;assembly=AvaloniaLyrics"
@@ -23,16 +24,15 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*,Auto">
-        <Grid Grid.Row="{Binding Owner.ControlBarRow}" Width="716" Height="{Binding Owner.ControlBarHeight}" Background="Transparent"
-              HorizontalAlignment="Center" VerticalAlignment="Top">
-            <kc:KugouGlassCard Name="ControlCard"
-                            Classes.expanded="{Binding Owner.IsControlBarExpanded}"
-                            Classes.locked="{Binding Owner.IsLocked}"
-                            IsHitTestVisible="{Binding Owner.IsControlBarExpanded}"
-                            Padding="12,10" Margin="0,8,0,0"
-                            Background="#8C4F4F4F" BorderBrush="#26FFFFFF" BorderThickness="1"
-                            PointerPressed="OnControlSurfacePointerPressed">
-                <Grid ColumnDefinitions="Auto,*,Auto,*,Auto" ColumnSpacing="12">
+        <ThemeVariantScope RequestedThemeVariant="Dark" Grid.Row="{Binding Owner.ControlBarRow}"
+                           Width="716" Height="{Binding Owner.ControlBarHeight}"
+                           HorizontalAlignment="Center" VerticalAlignment="Top">
+            <vela:VelaGlassCard Name="ControlCard" Classes="LyricControlBar"
+                                Classes.expanded="{Binding Owner.IsControlBarExpanded}"
+                                Classes.locked="{Binding Owner.IsLocked}"
+                                IsHitTestVisible="{Binding Owner.IsControlBarExpanded}"
+                                Padding="12,10" PointerPressed="OnControlSurfacePointerPressed">
+                <Grid ColumnDefinitions="Auto,*,Auto,*,Auto" ColumnSpacing="12" Background="Transparent">
                     <StackPanel Name="LeftControls" Grid.Column="0"
                                 Classes.locked="{Binding Owner.IsLocked}"
                                 Orientation="Horizontal" VerticalAlignment="Center" Spacing="8">
@@ -91,8 +91,8 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-            </kc:KugouGlassCard>
-        </Grid>
+            </vela:VelaGlassCard>
+        </ThemeVariantScope>
 
         <Grid Grid.Row="1" IsHitTestVisible="False" Margin="32,0">
             <StackPanel VerticalAlignment="Center" HorizontalAlignment="Stretch"
@@ -100,7 +100,7 @@
                 <lyrics:LyricLineControl Classes="DesktopLyricLine"
                                          Line="{Binding CurrentRenderLyricLine}"
                                          ActiveLine="{Binding SingleLineActiveLine}"
-                                         Position="{Binding Owner.Player.CurrentPosition}"
+                                         Position="{Binding Owner.Player.FloatingLyricPosition}"
                                          IsPositionClockRunning="{Binding Owner.Player.IsPlayingAudio}"
                                          ShowTranslation="{Binding Owner.IsDesktopTranslationActuallyVisible}"
                                          ShowRomanization="False"
@@ -118,7 +118,7 @@
                        RenderTransform="{Binding TopLaneTranslateY, Converter={StaticResource WordLiftTransformConverter}}">
                     <lyrics:LyricLineControl Classes="DesktopLyricLine" Line="{Binding TopLyricLine}"
                                              ActiveLine="{Binding TopActiveLine}"
-                                             Position="{Binding Owner.Player.CurrentPosition}"
+                                             Position="{Binding Owner.Player.FloatingLyricPosition}"
                                              IsPositionClockRunning="{Binding Owner.Player.IsPlayingAudio}"
                                              ShowTranslation="False" ShowRomanization="False"
                                              WordRenderMode="{Binding TopLaneWordRenderMode}">
@@ -132,7 +132,7 @@
                        RenderTransform="{Binding BottomLaneTranslateY, Converter={StaticResource WordLiftTransformConverter}}">
                     <lyrics:LyricLineControl Classes="DesktopLyricLine" Line="{Binding BottomLyricLine}"
                                              ActiveLine="{Binding BottomActiveLine}"
-                                             Position="{Binding Owner.Player.CurrentPosition}"
+                                             Position="{Binding Owner.Player.FloatingLyricPosition}"
                                              IsPositionClockRunning="{Binding Owner.Player.IsPlayingAudio}"
                                              ShowTranslation="False" ShowRomanization="False"
                                              WordRenderMode="{Binding BottomLaneWordRenderMode}">

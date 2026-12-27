@@ -36,16 +36,20 @@ public partial class PlayerViewModel
         if (!tick.Processed || tick.IsStopped)
             return;
 
-        _lastKnownPositionSeconds = tick.PositionSeconds;
         IsBuffering = tick.IsBuffering;
 
         tickPolicy = ResolvePlaybackTickPolicy(tick.NeedsTransitionPreload, tick.NeedsTransitionSamples);
         ApplyPlaybackTimerInterval(tickPolicy.Interval);
 
         if (tickPolicy.SuppressUiPositionUpdates)
+        {
+            SetLastKnownPosition(tick.PositionSeconds);
             _systemMediaSessionService.UpdateTimeline(tick.PositionSeconds, TotalDurationSeconds);
+        }
         else
+        {
             SetCurrentPositionSilently(tick.PositionSeconds);
+        }
 
         if (runVisualizer && analysisSnapshot is { } snapshot)
             UpdateNowPlayingVisualizer(snapshot);
@@ -95,7 +99,7 @@ public partial class PlayerViewModel
         if (nowSuspended && !wasSyncingLyrics && nextPolicy.SyncLyrics)
         {
             var posSeconds = ReadAuthoritativePositionSeconds();
-            _lastKnownPositionSeconds = posSeconds;
+            SetLastKnownPosition(posSeconds);
             if (!_isDelayingVisualSwitch)
                 SyncCurrentLyricFromPosition(posSeconds * 1000, preserveExistingText: true);
             _systemMediaSessionService.UpdateTimeline(posSeconds, TotalDurationSeconds);
@@ -117,7 +121,7 @@ public partial class PlayerViewModel
     private void SyncForegroundPlaybackState()
     {
         var posSeconds = ReadAuthoritativePositionSeconds();
-        _lastKnownPositionSeconds = posSeconds;
+        SetLastKnownPosition(posSeconds);
         if (!IsDraggingProgress && !_engine.HasPendingSeek)
         {
             SetCurrentPositionSilently(posSeconds);
@@ -180,9 +184,20 @@ public partial class PlayerViewModel
         RequestSeek(clamped);
     }
 
+    private void SetLastKnownPosition(double seconds)
+    {
+        if (_lastKnownPositionSeconds == seconds)
+            return;
+
+        _lastKnownPositionSeconds = seconds;
+        // 后台只校准可见悬浮歌词的逐字时钟，保持主窗口进度条和播放页暂停刷新。
+        if (IsBackgroundSuspended && _isScreenInteractive && _hasActiveFloatingLyrics)
+            OnPropertyChanged(nameof(FloatingLyricPosition));
+    }
+
     private void SetCurrentPositionSilently(double seconds)
     {
-        _lastKnownPositionSeconds = seconds;
+        SetLastKnownPosition(seconds);
         _engine.SetCurrentPositionForHost(seconds);
         _suppressSeekOnPositionChange = true;
         try
@@ -215,6 +230,9 @@ public partial class PlayerViewModel
 
     partial void OnCurrentPositionSecondsChanged(double value)
     {
+        if (!IsBackgroundSuspended && _hasActiveFloatingLyrics)
+            OnPropertyChanged(nameof(FloatingLyricPosition));
+
         if (IsDraggingProgress)
             return;
 

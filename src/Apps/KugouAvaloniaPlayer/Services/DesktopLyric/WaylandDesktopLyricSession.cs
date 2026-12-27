@@ -135,7 +135,7 @@ internal sealed class WaylandDesktopLyricSession : IDisposable
         LyricLine? GetLine(int i) => i >= 0 && i < player.RenderLyricLines.Count ? player.RenderLyricLines[i] : null;
         return new WaylandLyricState
         {
-            PositionMs = player.CurrentPositionSeconds * 1000,
+            PositionMs = player.FloatingLyricPosition.TotalMilliseconds,
             Playing = player.IsPlayingAudio,
             Speed = player.PlaybackSpeed,
             Index = index,

@@ -1,5 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:kc="clr-namespace:KugouAvaloniaPlayer.Controls"
+             xmlns:vela="using:Vela.Avalonia.Controls"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:KugouAvaloniaPlayer.ViewModels"
              xmlns:lyrics="clr-namespace:AvaloniaLyrics;assembly=AvaloniaLyrics"
@@ -7,24 +8,6 @@
              x:DataType="vm:VerticalDesktopLyricLayoutViewModel"
              LayoutUpdated="OnLayoutUpdated">
     <UserControl.Styles>
-        <Style Selector="kc|KugouGlassCard#VerticalControlCard">
-            <Setter Property="Opacity" Value="0" />
-            <Setter Property="RenderTransformOrigin" Value="0.5,0" />
-            <Setter Property="RenderTransform" Value="translateY(-6px)" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.22" />
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.22" Easing="CubicEaseOut" />
-                </Transitions>
-            </Setter>
-        </Style>
-        <Style Selector="kc|KugouGlassCard#VerticalControlCard.expanded">
-            <Setter Property="Opacity" Value="1" />
-            <Setter Property="RenderTransform" Value="translateY(0)" />
-        </Style>
-        <Style Selector="kc|KugouGlassCard#VerticalControlCard.locked">
-            <Setter Property="Opacity" Value="0" />
-        </Style>
         <Style Selector="lyrics|VerticalLyricLineControl.VerticalDesktopLyricLine">
             <Setter Property="FontFamily" Value="{Binding Owner.LyricFontFamily}" />
             <Setter Property="PrimaryFontSize" Value="{Binding Owner.FontSize}" />
@@ -38,15 +21,14 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*,Auto">
-        <Grid Grid.Row="{Binding Owner.ControlBarRow}" Height="{Binding Owner.ControlBarHeight}" Margin="12,0" Background="Transparent">
-            <kc:KugouGlassCard Name="VerticalControlCard"
-                            Classes.expanded="{Binding Owner.IsControlBarExpanded}"
-                            Classes.locked="{Binding Owner.IsLocked}"
-                            IsHitTestVisible="{Binding Owner.IsControlBarExpanded}"
-                            Padding="10,8" Margin="0,8,0,0"
-                            Background="#8C4F4F4F" BorderBrush="#26FFFFFF" BorderThickness="1"
-                            PointerPressed="OnControlSurfacePointerPressed">
-                <Grid RowDefinitions="Auto,Auto" RowSpacing="4">
+        <ThemeVariantScope RequestedThemeVariant="Dark" Grid.Row="{Binding Owner.ControlBarRow}"
+                           Height="{Binding Owner.ControlBarHeight}" Margin="12,0">
+            <vela:VelaGlassCard Name="VerticalControlCard" Classes="LyricControlBar"
+                                Classes.expanded="{Binding Owner.IsControlBarExpanded}"
+                                Classes.locked="{Binding Owner.IsLocked}"
+                                IsHitTestVisible="{Binding Owner.IsControlBarExpanded}"
+                                Padding="10,8" PointerPressed="OnControlSurfacePointerPressed">
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="4" Background="Transparent">
                     <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
                         <Button Command="{Binding Owner.ToggleControlBarPlacementCommand}" Classes="Basic"
                                 ToolTip.Tip="切换操作栏到歌词上方或下方">
@@ -88,8 +70,8 @@
                         </Button>
                     </StackPanel>
                 </Grid>
-            </kc:KugouGlassCard>
-        </Grid>
+            </vela:VelaGlassCard>
+        </ThemeVariantScope>
 
         <Grid x:Name="LyricHost" Grid.Row="1" Margin="24,8,24,20" IsHitTestVisible="False">
             <lyrics:VerticalLyricLineControl x:Name="SingleVerticalLine"
@@ -97,7 +79,7 @@
                                              IsVisible="{Binding Owner.IsSingleLineMode}"
                                              Line="{Binding CurrentLine}"
                                              ActiveLine="{Binding CurrentActiveLine}"
-                                             Position="{Binding Owner.Player.CurrentPosition}"
+                                             Position="{Binding Owner.Player.FloatingLyricPosition}"
                                              IsPositionClockRunning="{Binding Owner.Player.IsPlayingAudio}"
                                              ShowTranslation="{Binding Owner.IsDesktopTranslationActuallyVisible}"
                                              WordRenderMode="{Binding CurrentWordRenderMode}">
@@ -117,7 +99,7 @@
                     </Panel.RenderTransform>
                     <lyrics:VerticalLyricLineControl Classes="VerticalDesktopLyricLine"
                                                      Line="{Binding CurrentLine}" ActiveLine="{Binding CurrentActiveLine}"
-                                                     Position="{Binding Owner.Player.CurrentPosition}"
+                                                     Position="{Binding Owner.Player.FloatingLyricPosition}"
                                                      IsPositionClockRunning="{Binding Owner.Player.IsPlayingAudio}"
                                                      ShowTranslation="False" WordRenderMode="{Binding CurrentWordRenderMode}">
                         <lyrics:VerticalLyricLineControl.Effect>
@@ -131,7 +113,7 @@
                     </Panel.RenderTransform>
                     <lyrics:VerticalLyricLineControl Classes="VerticalDesktopLyricLine"
                                                      Line="{Binding NextLine}" ActiveLine="{x:Null}"
-                                                     Position="{Binding Owner.Player.CurrentPosition}"
+                                                     Position="{Binding Owner.Player.FloatingLyricPosition}"
                                                      IsPositionClockRunning="False"
                                                      ShowTranslation="False" WordRenderMode="{Binding NextWordRenderMode}">
                         <lyrics:VerticalLyricLineControl.Effect>

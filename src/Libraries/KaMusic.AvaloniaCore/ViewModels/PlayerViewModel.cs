@@ -279,6 +279,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     public bool IsShuffleMode => _engine.IsShuffleMode;
     public bool IsBackgroundSuspended => _isAppInBackground || !_isScreenInteractive;
     public double CurrentPlaybackPositionSeconds => IsBackgroundSuspended ? _lastKnownPositionSeconds : CurrentPositionSeconds;
+    public TimeSpan FloatingLyricPosition => TimeSpan.FromSeconds(CurrentPlaybackPositionSeconds);
 
     public void FlushListeningHistory() => _engine.FlushListeningHistory();
 
