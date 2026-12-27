@@ -107,6 +107,7 @@ public sealed class DesktopWave1D2Tests
 
         var windowCs = ReadDesktopFile("Controls", "KugouWindow.cs");
         Assert.Contains("VelaWindow.AttachWindowsSnapLayout", windowCs, StringComparison.Ordinal);
+        Assert.Contains("WindowsSnapLayoutScope", windowCs, StringComparison.Ordinal);
         Assert.DoesNotContain("GetProperty(nameof(Button.IsPointerOver))", windowCs, StringComparison.Ordinal);
         Assert.Contains("OnMacTitleBarPointerPressed", windowCs, StringComparison.Ordinal);
     }
@@ -139,6 +140,7 @@ public sealed class DesktopWave1D2Tests
         var nowPlayingCs = ReadDesktopFile("Views", "NowPlayingView.axaml.cs");
         Assert.Contains("SetVisualizerConsumerActive", nowPlayingCs, StringComparison.Ordinal);
         Assert.Contains("VelaWindow.AttachWindowsSnapLayout", nowPlayingCs, StringComparison.Ordinal);
+        Assert.Contains("WindowsSnapLayoutScope", nowPlayingCs, StringComparison.Ordinal);
         Assert.Contains("KomaColorModeKey", nowPlayingCs, StringComparison.Ordinal);
 
         var queueAxaml = ReadDesktopFile("Controls", "PlaybackQueueControl.axaml");

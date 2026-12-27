@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -20,6 +21,10 @@ using Vela.Avalonia.Controls;
 
 namespace KugouAvaloniaPlayer.Views;
 
+[SuppressMessage(
+    "Design",
+    "CA1001:Types that own disposable fields should be disposable",
+    Justification = "Avalonia UserControl disposes _snapLayoutAttachment during DetachHostWindow/OnDetachedFromVisualTree.")]
 public partial class NowPlayingView : UserControl
 {
     private static readonly TimeSpan ThemeUnloadDelay = TimeSpan.FromMilliseconds(480);
@@ -35,7 +40,7 @@ public partial class NowPlayingView : UserControl
     private Size _lastSharedBackgroundSize;
     private Point _lastSharedBackgroundOffset;
     private Window? _hostWindow;
-    private IDisposable? _snapLayoutAttachment;
+    private WindowsSnapLayoutScope? _snapLayoutAttachment;
     private string? _lastLoggedFoliaError;
     private bool _isAttached;
 
@@ -174,6 +179,7 @@ public partial class NowPlayingView : UserControl
         if (_nowPlayingViewModel != null)
             _nowPlayingViewModel.PropertyChanged -= OnNowPlayingPropertyChanged;
         _nowPlayingViewModel = null;
+        _snapLayoutAttachment?.SetEnabled(false);
     }
 
     private void OnNowPlayingPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -229,7 +235,13 @@ public partial class NowPlayingView : UserControl
 
         _hostWindow.PropertyChanged += OnHostWindowPropertyChanged;
         if (OperatingSystem.IsWindows())
-            _snapLayoutAttachment = VelaWindow.AttachWindowsSnapLayout(_hostWindow, NowPlayingMaximizeButton);
+        {
+            _snapLayoutAttachment = new WindowsSnapLayoutScope(
+                _hostWindow,
+                NowPlayingMaximizeButton,
+                VelaWindow.AttachWindowsSnapLayout,
+                isEnabled: _nowPlayingViewModel?.IsOpen == true);
+        }
         SyncHostWindowChromeState();
     }
 
@@ -436,7 +448,10 @@ public partial class NowPlayingView : UserControl
 
     private void SynchronizeThemeContent(bool immediate = false)
     {
-        if (_nowPlayingViewModel?.IsOpen == true)
+        var isOpen = _nowPlayingViewModel?.IsOpen == true;
+        _snapLayoutAttachment?.SetEnabled(isOpen);
+
+        if (isOpen)
         {
             CancelPendingThemeUnload();
             Root.IsVisible = true;

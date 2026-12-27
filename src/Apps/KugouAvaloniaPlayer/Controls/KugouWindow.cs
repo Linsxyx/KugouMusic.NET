@@ -84,7 +84,10 @@ public partial class KugouWindow : Window
 
         if (OperatingSystem.IsWindows())
         {
-            var snapLayout = VelaWindow.AttachWindowsSnapLayout(this, maximizeButton);
+            var snapLayout = new WindowsSnapLayoutScope(
+                this,
+                maximizeButton,
+                VelaWindow.AttachWindowsSnapLayout);
             _cleanupActions.Add(snapLayout.Dispose);
         }
 
