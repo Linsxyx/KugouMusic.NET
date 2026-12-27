@@ -240,10 +240,15 @@ public sealed partial class GlobalShortcutService
         return key switch
         {
             Key.Space => new IntPtr(0x20),
+            Key.Home => new IntPtr(0xFF50),
             Key.Left => new IntPtr(0xFF51),
             Key.Up => new IntPtr(0xFF52),
             Key.Right => new IntPtr(0xFF53),
             Key.Down => new IntPtr(0xFF54),
+            Key.PageUp => new IntPtr(0xFF55),
+            Key.PageDown => new IntPtr(0xFF56),
+            Key.End => new IntPtr(0xFF57),
+            Key.Insert => new IntPtr(0xFF63),
             >= Key.A and <= Key.Z => new IntPtr('a' + (key - Key.A)),
             >= Key.D0 and <= Key.D9 => new IntPtr('0' + (key - Key.D0)),
             >= Key.NumPad0 and <= Key.NumPad9 => new IntPtr(0xFFB0 + (key - Key.NumPad0)),

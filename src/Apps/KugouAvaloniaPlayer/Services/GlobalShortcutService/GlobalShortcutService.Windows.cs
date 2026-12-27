@@ -114,11 +114,16 @@ public sealed partial class GlobalShortcutService
         return key switch
         {
             Avalonia.Input.Key.Space => 0x20,
+            Avalonia.Input.Key.PageUp => 0x21,
+            Avalonia.Input.Key.PageDown => 0x22,
+            Avalonia.Input.Key.End => 0x23,
+            Avalonia.Input.Key.Home => 0x24,
             Avalonia.Input.Key.Left => 0x25,
             Avalonia.Input.Key.Up => 0x26,
             Avalonia.Input.Key.Right => 0x27,
             Avalonia.Input.Key.Down => 0x28,
-            >= Avalonia.Input.Key.F1 and <= Avalonia.Input.Key.F12 =>
+            Avalonia.Input.Key.Insert => 0x2D,
+            >= Avalonia.Input.Key.F1 and <= Avalonia.Input.Key.F24 =>
                 0x70u + (uint)(key - Avalonia.Input.Key.F1),
             >= Avalonia.Input.Key.A and <= Avalonia.Input.Key.Z => (uint)('A' + (key - Avalonia.Input.Key.A)),
             >= Avalonia.Input.Key.D0 and <= Avalonia.Input.Key.D9 => (uint)('0' + (key - Avalonia.Input.Key.D0)),
