@@ -122,7 +122,7 @@ public sealed class DesktopWave1D2Tests
 
         var mainWindowCs = ReadDesktopFile("Views", "MainWindow.axaml.cs");
         Assert.DoesNotContain("position is { X: 0, Y: 0 }", mainWindowCs, StringComparison.Ordinal);
-        Assert.Contains("VelaAppLifecycle.SetBackgroundSuspended", mainWindowCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("VelaAppLifecycle.SetBackgroundSuspended", mainWindowCs, StringComparison.Ordinal);
         Assert.Contains("SilkEffectControl.SetApplicationBackgrounded", mainWindowCs, StringComparison.Ordinal);
         Assert.Contains("LyricRenderingState.SetBackgroundSuspended", mainWindowCs, StringComparison.Ordinal);
         Assert.Contains("SetBackgroundExecutionState", mainWindowCs, StringComparison.Ordinal);

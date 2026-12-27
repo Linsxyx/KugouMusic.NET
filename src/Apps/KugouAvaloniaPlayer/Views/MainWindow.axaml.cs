@@ -24,7 +24,6 @@ using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using KugouAvaloniaPlayer.Controls;
 using Vela.Avalonia.Controls;
-using Vela.Avalonia.Motion;
 using Size = Avalonia.Size;
 
 namespace KugouAvaloniaPlayer.Views;
@@ -434,7 +433,7 @@ public partial class MainWindow : KugouWindow
         var enteredBackground = shouldSuspend && !_isBackgroundSuspended;
         _isBackgroundSuspended = shouldSuspend;
 
-        VelaAppLifecycle.SetBackgroundSuspended(shouldSuspend);
+        // Vela 已按窗口暂停动画。全局暂停会让独立的托盘菜单停在透明的入场首帧。
         SilkEffectControl.SetApplicationBackgrounded(shouldSuspend);
 
         var hasFloatingLyrics = vm?.IsDesktopLyricEnabled == true;
