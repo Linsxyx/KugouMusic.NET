@@ -456,10 +456,11 @@ public sealed class PlaybackEngine : IDisposable
                     activeEntry = _queue.UpdateEntryTrack(activeEntry.Id, updatedTrack) ?? activeEntry with { Track = updatedTrack };
                 }
 
-                ResetTransitionPipelineCore(cancelPreparedTrack: true);
+                ResetTransitionPipelineCore(cancelPreparedTrack: false);
                 _transitionController.ResetTailTelemetry();
                 SetCurrentEntry(activeEntry, PlaybackTrackTransitionKind.Play, sourceInfo.IsLocal, sourceInfo.Source);
-                StopAndResetCore(switchingTrack: true);
+                ResetPlaybackStateForSwitch();
+                await StopPlayerOnBackgroundAsync().ConfigureAwait(CaptureContext);
             }
             else if (resolvedAlbumAudioId > 0 && activeEntry.Track.AlbumAudioId <= 0)
             {
@@ -468,7 +469,7 @@ public sealed class PlaybackEngine : IDisposable
                 SetCurrentEntry(activeEntry, PlaybackTrackTransitionKind.MetadataUpdated, sourceInfo.IsLocal, sourceInfo.Source);
             }
 
-            if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested)
+            if (Volatile.Read(ref _disposeState) != 0 || !IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested)
                 return false;
 
             var loadSuccess = await _coordinator.LoadAsync(
@@ -481,7 +482,7 @@ public sealed class PlaybackEngine : IDisposable
             if (!IsCurrentPlayRequest(requestVersion) || token.IsCancellationRequested)
             {
                 if (loadSuccess)
-                    _player.Stop();
+                    await StopPlayerOnBackgroundAsync().ConfigureAwait(CaptureContext);
                 return false;
             }
 
@@ -980,7 +981,7 @@ public sealed class PlaybackEngine : IDisposable
                 if (!IsCurrent() || token.IsCancellationRequested)
                 {
                     if (switched)
-                        _player.Stop();
+                        await StopPlayerOnBackgroundAsync().ConfigureAwait(CaptureContext);
                     return null;
                 }
 
@@ -1020,7 +1021,7 @@ public sealed class PlaybackEngine : IDisposable
                     if (!IsCurrent() || rollbackToken.IsCancellationRequested)
                     {
                         if (reloaded)
-                            _player.Stop();
+                            await StopPlayerOnBackgroundAsync().ConfigureAwait(CaptureContext);
                         return switchError;
                     }
 
@@ -1152,8 +1153,10 @@ public sealed class PlaybackEngine : IDisposable
             var wasPlaying = _isPlaying;
             var resumePosition = _currentPositionSeconds;
             replacingStream = true;
-            ResetTransitionPipelineCore(cancelPreparedTrack: true);
-            _player.Stop();
+            ResetTransitionPipelineCore(cancelPreparedTrack: false);
+            await StopPlayerOnBackgroundAsync().ConfigureAwait(CaptureContext);
+            if (Volatile.Read(ref _disposeState) != 0 || !IsCurrent() || token.IsCancellationRequested)
+                return false;
 
             var loaded = await _coordinator.LoadAsync(
                 sourceInfo.Source,
@@ -2226,6 +2229,19 @@ public sealed class PlaybackEngine : IDisposable
 
     private void StopAndResetCore(bool switchingTrack)
     {
+        PrepareStopAndResetCore(switchingTrack, cancelPreparedTrack: true);
+        _player.Stop();
+        CompleteStopAndResetState(switchingTrack);
+    }
+
+    private void ResetPlaybackStateForSwitch()
+    {
+        PrepareStopAndResetCore(switchingTrack: true, cancelPreparedTrack: false);
+        CompleteStopAndResetState(switchingTrack: true);
+    }
+
+    private void PrepareStopAndResetCore(bool switchingTrack, bool cancelPreparedTrack)
+    {
         _resumeLoadedOutputTrack = false;
         if (!switchingTrack)
         {
@@ -2237,17 +2253,35 @@ public sealed class PlaybackEngine : IDisposable
         }
 
         SetBuffering(false);
-        _transitionController.Reset(cancelPreparedTrack: true);
+        _transitionController.Reset(cancelPreparedTrack: cancelPreparedTrack);
         _transitionController.ResetTailTelemetry();
         _seekScheduler.Clear();
         _watchdog.Reset();
         _coordinator.InvalidatePendingLoads();
-        _player.Stop();
+    }
+
+    private void CompleteStopAndResetState(bool switchingTrack)
+    {
         _playbackEnd = PlaybackEndState.None;
         _historyService?.OnPlaybackStopped();
         _currentPositionSeconds = 0;
         SetPlayingState(false);
         PlaybackStopped?.Invoke(switchingTrack);
+    }
+
+    private bool HasPlayerWorkToStop() =>
+        !_player.IsStopped ||
+        _player.HasPreparedTrack ||
+        _player.IsCrossfading ||
+        !string.IsNullOrWhiteSpace(_player.ActiveSource);
+
+    private Task StopPlayerOnBackgroundAsync()
+    {
+        if (!HasPlayerWorkToStop())
+            return Task.CompletedTask;
+
+        // 将 Bass.ChannelStop / Bass.StreamFree 与自定义流 Dispose 移出 UI 主线程，避免 Android 主线程切歌卡死（ANR）。
+        return Task.Run(_player.Stop);
     }
 
     private void HandlePlayFailure(

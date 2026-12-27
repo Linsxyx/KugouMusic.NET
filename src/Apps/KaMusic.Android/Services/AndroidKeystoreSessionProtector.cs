@@ -1,4 +1,5 @@
 using System.Text;
+using Android.Runtime;
 using Android.Security.Keystore;
 using Java.Security;
 using Javax.Crypto;
@@ -33,7 +34,7 @@ internal sealed class AndroidKeystoreSessionProtector : ISessionProtector
 
         try
         {
-            var key = GetOrCreateSecretKey();
+            using var key = GetOrCreateSecretKey();
             if (key == null)
                 return json;
 
@@ -77,7 +78,7 @@ internal sealed class AndroidKeystoreSessionProtector : ISessionProtector
                 return string.Empty;
             }
 
-            var key = GetExistingSecretKey();
+            using var key = GetExistingSecretKey();
             if (key == null)
             {
                 Log.Warning("AndroidKeyStore 未找到密钥 {Alias}，密文无法解密。", KeyAlias);
@@ -114,10 +115,7 @@ internal sealed class AndroidKeystoreSessionProtector : ISessionProtector
                 return null;
 
             keyStore.Load(null);
-            if (!keyStore.ContainsAlias(KeyAlias))
-                return null;
-
-            return keyStore.GetKey(KeyAlias, null) as ISecretKey;
+            return TryLoadSecretKey(keyStore);
         }
     }
 
@@ -130,7 +128,7 @@ internal sealed class AndroidKeystoreSessionProtector : ISessionProtector
                 return null;
 
             keyStore.Load(null);
-            if (keyStore.ContainsAlias(KeyAlias) && keyStore.GetKey(KeyAlias, null) is ISecretKey existing)
+            if (TryLoadSecretKey(keyStore) is { } existing)
                 return existing;
 
             using var keyGenerator = KeyGenerator.GetInstance(KeyProperties.KeyAlgorithmAes, KeyStoreProvider);
@@ -148,6 +146,35 @@ internal sealed class AndroidKeystoreSessionProtector : ISessionProtector
             using var spec = builder.Build();
             keyGenerator.Init(spec);
             return keyGenerator.GenerateKey();
+        }
+    }
+
+    private static ISecretKey? TryLoadSecretKey(KeyStore keyStore)
+    {
+        if (!keyStore.ContainsAlias(KeyAlias))
+            return null;
+
+        // KeyStore.GetKey 返回 Java.Security.IKey 的托管包装类（IKeyInvoker），
+        // 在 .NET for Android 中未实现 CLR 接口 ISecretKey，不能用 C# is/as，必须走 JavaCast。
+        var rawKey = keyStore.GetKey(KeyAlias, null);
+        if (rawKey == null)
+            return null;
+
+        ISecretKey? secretKey = null;
+        try
+        {
+            secretKey = rawKey.JavaCast<ISecretKey>();
+            return secretKey;
+        }
+        catch (InvalidCastException ex)
+        {
+            Log.Warning(ex, "AndroidKeyStore 别名 {Alias} 对应对象不是 SecretKey。", KeyAlias);
+            return null;
+        }
+        finally
+        {
+            if (!ReferenceEquals(rawKey, secretKey))
+                rawKey.Dispose();
         }
     }
 }

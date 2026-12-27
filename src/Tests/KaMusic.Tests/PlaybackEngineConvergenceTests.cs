@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -482,6 +483,169 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
         Assert.True(queue.IsRepeatOneMode);
     }
 
+    [Fact]
+    public async Task PlayNext_OffloadsActiveStreamTeardownOffUiSynchronizationContext()
+    {
+        await RunOnSingleThreadUiContextAsync(async uiThreadId =>
+        {
+            using var harness = CreateHarness();
+            using var disposeEntered = new ManualResetEventSlim(false);
+            using var allowDispose = new ManualResetEventSlim(false);
+            var disposeThreadId = -1;
+            var playbackStoppedOnUiThread = false;
+            var stoppedBeforeDisposeFinished = false;
+
+            harness.Coordinator.OwnerFactory = source => source.Contains("/H1/", StringComparison.Ordinal)
+                ? new BlockingDisposableOwner(() =>
+                {
+                    disposeThreadId = Environment.CurrentManagedThreadId;
+                    disposeEntered.Set();
+                    Assert.True(allowDispose.Wait(TimeSpan.FromSeconds(5)));
+                })
+                : null;
+
+            harness.Engine.PlaybackStopped += switching =>
+            {
+                if (!switching)
+                    return;
+
+                playbackStoppedOnUiThread = Environment.CurrentManagedThreadId == uiThreadId;
+                stoppedBeforeDisposeFinished = !allowDispose.IsSet;
+            };
+
+            var s1 = Song("H1", "Track 1");
+            var s2 = Song("H2", "Track 2");
+            Assert.True(await harness.Engine.PlayAsync(s1.ToTrack(), [s1.ToTrack(), s2.ToTrack()]));
+            Assert.Equal(uiThreadId, Environment.CurrentManagedThreadId);
+
+            // 切歌旧流销毁必须让出 UI 线程；若同步卡在 UI 线程上，下方的 allowDispose.Set() 永远不会执行。
+            var nextTask = harness.Engine.PlayNextAsync();
+            Assert.True(disposeEntered.Wait(TimeSpan.FromSeconds(5)));
+            Assert.True(playbackStoppedOnUiThread);
+            Assert.True(stoppedBeforeDisposeFinished);
+            Assert.NotEqual(uiThreadId, disposeThreadId);
+
+            allowDispose.Set();
+            Assert.True(await nextTask);
+            Assert.Equal(uiThreadId, Environment.CurrentManagedThreadId);
+            Assert.Equal("H2", harness.Engine.CurrentTrack?.Hash);
+            Assert.True(harness.Engine.IsPlaying);
+        });
+    }
+
+    [Fact]
+    public async Task SwitchQuality_OffloadsActiveStreamTeardownOffUiSynchronizationContext()
+    {
+        await RunOnSingleThreadUiContextAsync(async uiThreadId =>
+        {
+            using var harness = CreateHarness();
+            using var disposeEntered = new ManualResetEventSlim(false);
+            using var allowDispose = new ManualResetEventSlim(false);
+            var disposeThreadId = -1;
+
+            harness.Coordinator.OwnerFactory = source => source.Contains($"/{AudioQuality.High}.wav", StringComparison.Ordinal)
+                ? new BlockingDisposableOwner(() =>
+                {
+                    disposeThreadId = Environment.CurrentManagedThreadId;
+                    disposeEntered.Set();
+                    Assert.True(allowDispose.Wait(TimeSpan.FromSeconds(5)));
+                })
+                : null;
+
+            var s1 = Song("H1", "Track 1");
+            harness.Engine.SetQualityPreference(AudioQuality.High);
+            Assert.True(await harness.Engine.PlayAsync(s1.ToTrack(), [s1.ToTrack()]));
+            Assert.Equal(uiThreadId, Environment.CurrentManagedThreadId);
+
+            var switchTask = harness.Engine.SwitchQualityAsync(AudioQuality.Lossless);
+            Assert.True(disposeEntered.Wait(TimeSpan.FromSeconds(5)));
+            Assert.NotEqual(uiThreadId, disposeThreadId);
+
+            allowDispose.Set();
+            Assert.True(await switchTask);
+            Assert.Equal(uiThreadId, Environment.CurrentManagedThreadId);
+            Assert.Equal(AudioQuality.Lossless, harness.Engine.MusicQuality);
+            Assert.True(harness.Engine.IsPlaying);
+        });
+    }
+
+    [Fact]
+    public async Task RapidDoubleNext_DuringBackgroundTeardown_CancelsStaleSwitchAndLandsOnLatestTrack()
+    {
+        await RunOnSingleThreadUiContextAsync(async uiThreadId =>
+        {
+            using var harness = CreateHarness();
+            using var disposeEntered = new ManualResetEventSlim(false);
+            using var allowDispose = new ManualResetEventSlim(false);
+
+            harness.Coordinator.OwnerFactory = source => source.Contains("/H1/", StringComparison.Ordinal)
+                ? new BlockingDisposableOwner(() =>
+                {
+                    disposeEntered.Set();
+                    Assert.True(allowDispose.Wait(TimeSpan.FromSeconds(5)));
+                })
+                : null;
+
+            var t1 = Song("H1", "Track 1").ToTrack();
+            var t2 = Song("H2", "Track 2").ToTrack();
+            var t3 = Song("H3", "Track 3").ToTrack();
+            Assert.True(await harness.Engine.PlayAsync(t1, [t1, t2, t3]));
+
+            var firstNext = harness.Engine.PlayNextAsync();
+            Assert.True(disposeEntered.Wait(TimeSpan.FromSeconds(5)));
+
+            // 旧流仍在后台卸载时 UI 线程再次连点下一首，应作废第一跳并最终落到第 3 首。
+            var secondNext = harness.Engine.PlayNextAsync();
+            allowDispose.Set();
+
+            Assert.False(await firstNext);
+            Assert.True(await secondNext);
+            Assert.Equal(uiThreadId, Environment.CurrentManagedThreadId);
+            Assert.Equal("H3", harness.Engine.CurrentTrack?.Hash);
+            Assert.True(harness.Engine.IsPlaying);
+            Assert.DoesNotContain(harness.Coordinator.Loads, s => s.Contains("/H2/", StringComparison.Ordinal));
+            Assert.Contains(harness.Coordinator.Loads, s => s.Contains("/H3/", StringComparison.Ordinal));
+        });
+    }
+
+    private static Task RunOnSingleThreadUiContextAsync(Func<int, Task> body)
+    {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            using var context = new SingleThreadSynchronizationContext();
+            var previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(context);
+            try
+            {
+                var task = body(Environment.CurrentManagedThreadId);
+                task.ContinueWith(
+                    _ => context.Complete(),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+                context.RunOnCurrentThread();
+                task.GetAwaiter().GetResult();
+                completion.SetResult();
+            }
+            catch (Exception ex)
+            {
+                completion.SetException(ex);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "PlaybackEngineUiSyncContextTest"
+        };
+
+        thread.Start();
+        return completion.Task;
+    }
+
     public void Dispose()
     {
         try
@@ -624,6 +788,7 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
 
         public DualTrackAudioPlayer Player { get; } = new();
         public List<string> Loads { get; } = [];
+        public Func<string, IDisposable?>? OwnerFactory { get; set; }
 
         public Task<bool> LoadAsync(
             string source,
@@ -634,7 +799,8 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
         {
             Loads.Add(source);
             var stream = new MemoryStream(Wave, writable: false);
-            return Task.FromResult(Player.Load(stream, stream.Length, source, useUnbuffered: true));
+            var owner = OwnerFactory?.Invoke(source);
+            return Task.FromResult(Player.Load(stream, stream.Length, source, owner: owner, useUnbuffered: true));
         }
 
         public Task<bool> PrepareNextAsync(
@@ -706,6 +872,43 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
         public bool CheckAccess() => true;
         public void RunOrPost(Action action) => action();
         public void RunOrPost(Action action, DispatcherPriority priority) => action();
+    }
+
+    private sealed class BlockingDisposableOwner(Action onDispose) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                onDispose();
+        }
+    }
+
+    private sealed class SingleThreadSynchronizationContext : SynchronizationContext, IDisposable
+    {
+        private readonly BlockingCollection<(SendOrPostCallback Callback, object? State)> _queue = [];
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            try
+            {
+                _queue.Add((d, state));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        public void Complete() => _queue.CompleteAdding();
+
+        public void RunOnCurrentThread()
+        {
+            foreach (var (callback, state) in _queue.GetConsumingEnumerable())
+                callback(state);
+        }
+
+        public void Dispose() => _queue.Dispose();
     }
 
     private sealed class RecordingMediaSession : ISystemMediaSessionService
