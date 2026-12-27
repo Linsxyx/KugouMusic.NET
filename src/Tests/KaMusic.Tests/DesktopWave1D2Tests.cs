@@ -170,6 +170,24 @@ public sealed class DesktopWave1D2Tests
         }
     }
 
+    [Theory]
+    [InlineData("GlobalShortcutService.Windows.cs", "Key.PageUp => 0x21,")]
+    [InlineData("GlobalShortcutService.Windows.cs", "Key.PageDown => 0x22,")]
+    [InlineData("GlobalShortcutService.Windows.cs", "Key.End => 0x23,")]
+    [InlineData("GlobalShortcutService.Windows.cs", "Key.Home => 0x24,")]
+    [InlineData("GlobalShortcutService.Windows.cs", "Key.Insert => 0x2D,")]
+    [InlineData("GlobalShortcutService.Windows.cs", ">= Avalonia.Input.Key.F1 and <= Avalonia.Input.Key.F24 =>")]
+    [InlineData("GlobalShortcutService.Linux.cs", "Key.Home => new IntPtr(0xFF50),")]
+    [InlineData("GlobalShortcutService.Linux.cs", "Key.PageUp => new IntPtr(0xFF55),")]
+    [InlineData("GlobalShortcutService.Linux.cs", "Key.PageDown => new IntPtr(0xFF56),")]
+    [InlineData("GlobalShortcutService.Linux.cs", "Key.End => new IntPtr(0xFF57),")]
+    [InlineData("GlobalShortcutService.Linux.cs", "Key.Insert => new IntPtr(0xFF63),")]
+    public void GlobalShortcutService_MapsNavigationAndFunctionKeys(string fileName, string mapping)
+    {
+        var source = ReadDesktopFile("Services", "GlobalShortcutService", fileName);
+        Assert.Contains(mapping, source, StringComparison.Ordinal);
+    }
+
     private static string ReadDesktopFile(params string[] relativeParts)
     {
         var fullPath = Path.Combine([DesktopAppDir, .. relativeParts]);
