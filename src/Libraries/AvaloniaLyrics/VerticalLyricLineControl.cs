@@ -287,11 +287,14 @@ public sealed class VerticalLyricLineControl : UserControl
     private void AttachBackgroundMonitoring()
     {
         DetachBackgroundMonitoring();
-        _activatableLifetime = Application.Current?.TryGetFeature<IActivatableLifetime>();
-        if (_activatableLifetime is not null)
+        if (LyricRenderingState.ShouldTrackActivatableLifetime())
         {
-            _activatableLifetime.Activated += OnLifetimeActivated;
-            _activatableLifetime.Deactivated += OnLifetimeDeactivated;
+            _activatableLifetime = Application.Current?.TryGetFeature<IActivatableLifetime>();
+            if (_activatableLifetime is not null)
+            {
+                _activatableLifetime.Activated += OnLifetimeActivated;
+                _activatableLifetime.Deactivated += OnLifetimeDeactivated;
+            }
         }
         LyricRenderingState.BackgroundSuspendedChanged += OnBackgroundSuspendedChanged;
     }

@@ -664,6 +664,9 @@ public partial class MobileApp : Application
     private void AttachActivatableLifetime()
     {
         DetachActivatableLifetime();
+        if (!(OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsBrowser()))
+            return;
+
         _activatableLifetime = this.TryGetFeature<IActivatableLifetime>();
         if (_activatableLifetime is not null)
         {

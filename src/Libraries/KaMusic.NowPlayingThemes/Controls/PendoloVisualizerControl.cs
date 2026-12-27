@@ -379,6 +379,9 @@ public sealed class PendoloVisualizerControl : Control
     private void AttachActivatableLifetime()
     {
         DetachActivatableLifetime();
+        if (!(OperatingSystem.IsAndroid() || OperatingSystem.IsIOS() || OperatingSystem.IsBrowser()))
+            return;
+
         _activatableLifetime = Application.Current?.TryGetFeature<IActivatableLifetime>();
         if (_activatableLifetime is not null)
         {

@@ -306,6 +306,11 @@ public sealed class RenderingAndStartupPerfTests
         {
             LyricRenderingState.SetBackgroundSuspended(false);
         }
+
+        Assert.False(LyricRenderingState.ShouldTrackActivatableLifetime(isAndroid: false, isIOS: false, isBrowser: false));
+        Assert.True(LyricRenderingState.ShouldTrackActivatableLifetime(isAndroid: true, isIOS: false, isBrowser: false));
+        Assert.True(LyricRenderingState.ShouldTrackActivatableLifetime(isAndroid: false, isIOS: true, isBrowser: false));
+        Assert.True(LyricRenderingState.ShouldTrackActivatableLifetime(isAndroid: false, isIOS: false, isBrowser: true));
     }
 
     [Fact]
