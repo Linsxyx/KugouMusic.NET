@@ -474,6 +474,7 @@ public sealed class PlayerReliabilityTests : IDisposable
         await _vm.PlaySongAsync(_song);
         var focus = _session.DelayFocus();
         var change = _vm.SwitchQualityAsync(AudioQuality.Lossless);
+        await WaitUntilAsync(() => _session.Preparations == 2);
         Assert.False(_audio.Player.IsPlaying);
         focus.SetResult(false);
         Assert.False(await change.WaitAsync(Timeout));
