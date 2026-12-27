@@ -361,20 +361,42 @@ jobs:
           }
 
       - name: Verify single ABI and stage APK
-        shell: bash
+        shell: pwsh
         run: |
-          set -euo pipefail
-          apk=$(find src/Apps/KaMusic.Android/bin/Release/net10.0-android -name '*-Signed.apk' -print -quit)
-          test -s "$apk"
-          abis=$(unzip -l "$apk" | awk '$4 ~ /^lib\// { split($4, p, "/"); print p[2] }' | sort -u)
-          if [[ "$abis" != "${{ matrix.abi }}" ]]; then
-            echo "::error::Expected only ${{ matrix.abi }}, found: $abis"
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $apk = Get-ChildItem -Path 'src/Apps/KaMusic.Android/bin/Release/net10.0-android' -Recurse -Filter '*-Signed.apk' -File |
+            Select-Object -First 1
+          if (-not $apk -or $apk.Length -le 0) {
+            throw 'Missing signed Android APK under src/Apps/KaMusic.Android/bin/Release/net10.0-android'
+          }
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($apk.FullName)
+          try {
+            $abis = @(
+              $zip.Entries |
+                ForEach-Object { $_.FullName -replace '\\', '/' } |
+                Where-Object { $_ -like 'lib/*/*' } |
+                ForEach-Object { ($_ -split '/')[1] } |
+                Sort-Object -Unique
+            )
+          }
+          finally {
+            $zip.Dispose()
+          }
+
+          if ($abis.Count -ne 1 -or $abis[0] -ne '${{ matrix.abi }}') {
+            $found = $abis -join ', '
+            Write-Host "::error::Expected only ${{ matrix.abi }}, found: $found"
             exit 1
-          fi
-          mkdir -p ./releases
-          cp "$apk" ./releases/KaMusic-android-${{ matrix.abi }}.apk
-          wc -c ./releases/KaMusic-android-${{ matrix.abi }}.apk
-          sha256sum ./releases/KaMusic-android-${{ matrix.abi }}.apk
+          }
+
+          New-Item -ItemType Directory -Path './releases' -Force | Out-Null
+          $dest = './releases/KaMusic-android-${{ matrix.abi }}.apk'
+          Copy-Item -LiteralPath $apk.FullName -Destination $dest -Force
+          $staged = Get-Item -LiteralPath $dest
+          $hash = (Get-FileHash -LiteralPath $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "Staged $($staged.Name): $($staged.Length) bytes, sha256=$hash"
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
