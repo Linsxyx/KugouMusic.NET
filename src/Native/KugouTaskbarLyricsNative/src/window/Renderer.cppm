@@ -139,8 +139,12 @@ public:
         if (!this->dxgiSwapChain || !this->d2dFactory || width == 0 || height == 0) {
             return;
         }
-        this->dxgiSwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
-        this->dxgiSwapChain->GetBuffer(0, IID_PPV_ARGS(&this->dxgiSurface));
+        if (FAILED(this->dxgiSwapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0)) ||
+            FAILED(this->dxgiSwapChain->GetBuffer(0, IID_PPV_ARGS(&this->dxgiSurface))) ||
+            !this->dxgiSurface) {
+            LOG_DLL("Renderer::onSize - failed to acquire swap chain surface");
+            return;
+        }
         this->d2dFactory->CreateDxgiSurfaceRenderTarget(
             this->dxgiSurface.Get(),
             D2D1::RenderTargetProperties(

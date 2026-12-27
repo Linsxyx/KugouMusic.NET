@@ -39,6 +39,46 @@ static void logWindow(const std::string &msg) {
 #define LOG_WINDOW(msg) ((void)0)
 #endif
 
+// 输入为屏幕坐标，输出为任务栏客户区坐标。未找到边界时不能把无效宽度传给 DXGI。
+static constexpr auto lyricArea(RECT frame, RECT tasks, RECT tray, RECT widgets,
+                                TASKBAR_WINDOW_ALIGNMENT alignment, int marginLeft, int marginRight,
+                                int horizontalOffset) -> RECT {
+    if (frame.right <= frame.left || frame.bottom <= frame.top) return {};
+
+    auto left = frame.left;
+    auto right = frame.right;
+    if (alignment != TASKBAR_WINDOW_ALIGNMENT_CENTER) {
+        if (tasks.left < frame.left || tasks.right > frame.right || tasks.left >= tasks.right) return {};
+        if (alignment == TASKBAR_WINDOW_ALIGNMENT_RIGHT) {
+            if (tray.left >= tray.right || tray.left > frame.right) return {};
+            left = tasks.right;
+            right = tray.left;
+        } else {
+            if (widgets.right > widgets.left) left = std::max(left, widgets.right);
+            right = tasks.left;
+        }
+    }
+
+    if (right <= left) return {};
+    const auto width = right - left - marginLeft - marginRight;
+    const auto frameWidth = frame.right - frame.left;
+    if (width <= 0 || width > frameWidth) return {};
+    const auto x = std::clamp(left - frame.left + marginLeft + horizontalOffset, 0L, frameWidth - width);
+    return {x, 0, x + width, frame.bottom - frame.top};
+}
+
+static_assert([] {
+    constexpr RECT frame{0, 1152, 1920, 1200};
+    constexpr RECT tasks{694, 1152, 1227, 1200};
+    constexpr RECT tray{1599, 1152, 1920, 1200};
+    constexpr auto right = lyricArea(frame, tasks, tray, {}, TASKBAR_WINDOW_ALIGNMENT_RIGHT, 0, 0, 0);
+    constexpr auto left = lyricArea(frame, tasks, {}, {}, TASKBAR_WINDOW_ALIGNMENT_LEFT, 0, 0, 0);
+    return right.left == 1227 && right.right == 1599 && right.bottom == 48 &&
+           left.left == 0 && left.right == 694 &&
+           lyricArea(frame, tasks, {}, {}, TASKBAR_WINDOW_ALIGNMENT_RIGHT, 0, 0, 0).right == 0 &&
+           lyricArea(frame, tasks, tray, {}, TASKBAR_WINDOW_ALIGNMENT_RIGHT, 0, 400, 0).right == 0;
+}());
+
 export class Window {
 private:
     std::atomic<HWND> hwnd{nullptr};
@@ -150,6 +190,8 @@ public:
 
 
     auto create() -> void {
+        // UI Automation 返回物理屏幕坐标，保持任务栏子窗口使用相同的 DPI 单位。
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         const auto dll_instance = GetModuleHandleW(nullptr);
         const auto class_name = L"taskbar_lyrics_kamusic";
         WNDCLASSEXW wc{
@@ -236,123 +278,28 @@ public:
 
         const auto state = snapshotConfig();
 
-        LOG_WINDOW("update() - calculating window size and position");
+        const auto parent = GetParent(currentHwnd);
+        RECT frame{};
+        if (!parent || !GetClientRect(parent, &frame)) return;
+        MapWindowPoints(parent, HWND_DESKTOP, reinterpret_cast<POINT *>(&frame), 2);
 
-        // 添加异常处理，防止在 Windows 10 上因 UI Automation 查询失败而崩溃
-        RECT taskbarFrame{}, trayFrameRect{}, widgetsButtonRect{}, taskListRect{};
-
-        try {
-            taskbarFrame = this->taskbar.getRectForTaskbarFrame();
-            LOG_WINDOW("update() - taskbarFrame: left=" + std::to_string(taskbarFrame.left) +
-                     ", right=" + std::to_string(taskbarFrame.right) +
-                     ", top=" + std::to_string(taskbarFrame.top) +
-                     ", bottom=" + std::to_string(taskbarFrame.bottom));
-
-            trayFrameRect = this->taskbar.getRectForTrayFrame();
-            LOG_WINDOW("update() - trayFrameRect retrieved");
-
-            widgetsButtonRect = this->taskbar.getRectForWidgetsButton();
-            LOG_WINDOW("update() - widgetsButtonRect retrieved");
-
-            taskListRect = this->taskbar.getRectForTaskList();
-            LOG_WINDOW("update() - taskListRect retrieved");
-        } catch (...) {
-            LOG_WINDOW("update() - Exception caught while getting taskbar rects, using fallback");
-            // 如果查询失败，使用任务栏窗口的客户区作为后备
-            HWND taskbarHwnd = Taskbar::getHWND();
-            if (taskbarHwnd && !GetClientRect(taskbarHwnd, &taskbarFrame)) {
-                LOG_WINDOW("update() - GetClientRect failed, using default rect");
-                // 使用默认值：假设任务栏在底部，高度40像素
-                RECT desktop;
-                SystemParametersInfo(SPI_GETWORKAREA, 0, &desktop, 0);
-                taskbarFrame = {0, desktop.bottom, desktop.right, desktop.bottom + 40};
-            }
-            // 其他矩形使用空值
-            trayFrameRect = taskListRect = widgetsButtonRect = {0, 0, 0, 0};
+        auto alignment = state.window_alignment;
+        if (alignment == TASKBAR_WINDOW_ALIGNMENT_AUTO) {
+            alignment = Registry::isTaskbarCentered() ? TASKBAR_WINDOW_ALIGNMENT_LEFT : TASKBAR_WINDOW_ALIGNMENT_RIGHT;
         }
-
-        // 验证 taskbarFrame 是否有效
-        if (taskbarFrame.right <= taskbarFrame.left || taskbarFrame.bottom <= taskbarFrame.top) {
-            LOG_WINDOW("update() - Invalid taskbarFrame, aborting update");
+        const auto tasks = this->taskbar.getRectForTaskList();
+        const auto tray = alignment == TASKBAR_WINDOW_ALIGNMENT_RIGHT ? this->taskbar.getRectForTrayFrame() : RECT{};
+        const auto widgets = alignment == TASKBAR_WINDOW_ALIGNMENT_LEFT ? this->taskbar.getRectForWidgetsButton() : RECT{};
+        const auto area = lyricArea(frame, tasks, tray, widgets, alignment,
+                                    state.margin_left, state.margin_right, state.horizontal_offset);
+        if (IsRectEmpty(&area)) {
+            // 空间不足时收起旧窗口，等待任务栏布局变化后重算。
+            MoveWindow(currentHwnd, 0, 0, 0, 0, false);
             return;
         }
 
-        auto offset = 0L;
-        auto width = 0L;
-        auto height = 0L;
-
-        LOG_WINDOW("update() - taskListRect: left=" + std::to_string(taskListRect.left) +
-                 ", right=" + std::to_string(taskListRect.right));
-        LOG_WINDOW("update() - trayFrameRect: left=" + std::to_string(trayFrameRect.left) +
-                 ", right=" + std::to_string(trayFrameRect.right));
-        LOG_WINDOW("update() - widgetsButtonRect: left=" + std::to_string(widgetsButtonRect.left) +
-                 ", right=" + std::to_string(widgetsButtonRect.right));
-
-        switch (state.window_alignment) {
-            case TASKBAR_WINDOW_ALIGNMENT::TASKBAR_WINDOW_ALIGNMENT_AUTO: {
-                // 自动模式：根据任务栏图标位置自动调整歌词显示位置
-                if (Registry::isTaskbarCentered()) {
-                    // 图标居中时：歌词显示在左侧（Widgets按钮右侧到任务列表左侧）
-                    LOG_WINDOW("AUTO mode - Taskbar icons centered, displaying lyrics on LEFT");
-                    width += taskListRect.left;
-                    if (Registry::isWidgetsEnabled()) {
-                        offset += widgetsButtonRect.right;
-                    }
-                } else {
-                    // 图标居左时：歌词显示在右侧（任务列表右侧到托盘左侧）
-                    LOG_WINDOW("AUTO mode - Taskbar icons left-aligned, displaying lyrics on RIGHT");
-                    offset += taskListRect.right;
-                    width += trayFrameRect.left;
-                }
-                LOG_WINDOW("update() - after AUTO: offset=" + std::to_string(offset) + 
-                         ", width=" + std::to_string(width));
-                break;
-            }
-            case TASKBAR_WINDOW_ALIGNMENT::TASKBAR_WINDOW_ALIGNMENT_RIGHT: {
-                // 强制右对齐：歌词显示在任务列表右侧到托盘左侧
-                LOG_WINDOW("RIGHT mode - forcing lyrics on RIGHT");
-                offset += taskListRect.right;
-                width += trayFrameRect.left;
-                LOG_WINDOW("update() - after RIGHT: offset=" + std::to_string(offset) + 
-                         ", width=" + std::to_string(width));
-                break;
-            }
-            case TASKBAR_WINDOW_ALIGNMENT::TASKBAR_WINDOW_ALIGNMENT_LEFT: {
-                // 强制左对齐：歌词显示在任务栏左侧（Widgets按钮右侧到任务列表左侧）
-                if (Registry::isWidgetsEnabled()) {
-                    offset += widgetsButtonRect.right;
-                    width += taskListRect.left;
-                } else {
-                    offset += taskbarFrame.left;
-                    width += taskListRect.left;
-                }
-                break;
-            }
-            case TASKBAR_WINDOW_ALIGNMENT::TASKBAR_WINDOW_ALIGNMENT_CENTER: {
-                // 居中模式：歌词占据整个任务栏宽度
-                offset += taskbarFrame.left;
-                width += taskbarFrame.right;
-                break;
-            }
-        }
-
-        offset += state.margin_left;
-        width -= state.margin_right + offset;
-        RECT taskbarClientRect{};
-        if (GetClientRect(Taskbar::getHWND(), &taskbarClientRect)) {
-            const auto maximumOffset = std::max(0L, taskbarClientRect.right - width);
-            offset = std::clamp(offset + state.horizontal_offset, 0L, maximumOffset);
-        } else {
-            offset += state.horizontal_offset;
-        }
-        height += taskbarFrame.bottom - taskbarFrame.top;
-
-        LOG_WINDOW("update() - final position: offset=" + std::to_string(offset) + 
-                 ", width=" + std::to_string(width) + 
-                 ", height=" + std::to_string(height));
-
         BringWindowToTop(currentHwnd);
-        MoveWindow(currentHwnd, offset, 0, width, height, false);
+        MoveWindow(currentHwnd, area.left, area.top, area.right - area.left, area.bottom - area.top, false);
         RedrawWindow(currentHwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
 
         LOG_WINDOW("update() - MoveWindow completed");
