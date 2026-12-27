@@ -31,9 +31,9 @@ public sealed class FocusAndPrimaryButtonTests
     [InlineData(VelaAccent.Amber, false)]
     [InlineData(VelaAccent.Coral, true)]
     [InlineData(VelaAccent.Orange, true)]
-    [InlineData(VelaAccent.Blue, true)]
-    [InlineData(VelaAccent.Green, true)]
-    public void MobilePrimaryButtonUsesVelaNativeHighContrastEvenWithCoreStylesLoaded(VelaAccent accent, bool isDark)
+    [InlineData(VelaAccent.Rose, true)]
+    [InlineData(VelaAccent.Neutral, true)]
+    public void MobilePrimaryButtonFollowsAccentPaletteWithOrWithoutCoreStyles(VelaAccent accent, bool isDark)
     {
         var app = Assert.IsType<MobileTestApp>(Application.Current);
         var theme = app.Styles.OfType<VelaTheme>().Single();
@@ -46,7 +46,20 @@ public sealed class FocusAndPrimaryButtonTests
             app.RequestedThemeVariant = isDark ? ThemeVariant.Dark : ThemeVariant.Light;
             theme.Accent = accent;
 
-            var primaryButton = new Button
+            var standaloneButton = new Button
+            {
+                Classes = { "primary" },
+                Content = new StackPanel
+                {
+                    Children =
+                    {
+                        new PathIcon { Data = Geometry.Parse("M1 1L13 8L1 15Z") },
+                        new TextBlock { Text = "登录" },
+                    },
+                },
+            };
+
+            var coreStyledButton = new Button
             {
                 Classes = { "primary" },
                 Content = new StackPanel
@@ -59,37 +72,49 @@ public sealed class FocusAndPrimaryButtonTests
                 },
             };
 
-            var hostPanel = new StackPanel { Children = { primaryButton } };
-            hostPanel.Styles.Add(new StyleInclude(new Uri("avares://KaMusic.Mobile/"))
+            var coreHost = new StackPanel { Children = { coreStyledButton } };
+            coreHost.Styles.Add(new StyleInclude(new Uri("avares://KaMusic.Mobile/"))
             {
                 Source = new Uri("avares://KaMusic.Mobile/Controls/Core/CoreStyles.axaml"),
             });
 
-            window.Content = hostPanel;
+            window.Content = new StackPanel { Children = { standaloneButton, coreHost } };
             window.Show();
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            var variant = isDark ? ThemeVariant.Dark : ThemeVariant.Light;
-            Assert.True(app.TryFindResource("VelaForegroundBrush", variant, out var fgObj));
-            Assert.True(app.TryFindResource("VelaBackgroundBrush", variant, out var bgObj));
-            var expectedBg = Assert.IsAssignableFrom<ISolidColorBrush>(fgObj).Color;
-            var expectedFg = Assert.IsAssignableFrom<ISolidColorBrush>(bgObj).Color;
-            var accentColor = VelaAccentPalettes.Get(accent, isDark).Accent;
+            var palette = VelaAccentPalettes.Get(accent, isDark);
 
-            var actualBg = Assert.IsAssignableFrom<ISolidColorBrush>(primaryButton.Background).Color;
-            var actualBorder = Assert.IsAssignableFrom<ISolidColorBrush>(primaryButton.BorderBrush).Color;
-            var actualFg = Assert.IsAssignableFrom<ISolidColorBrush>(primaryButton.Foreground).Color;
+            foreach (var button in new[] { standaloneButton, coreStyledButton })
+            {
+                var actualBg = Assert.IsAssignableFrom<ISolidColorBrush>(button.Background).Color;
+                var actualBorder = Assert.IsAssignableFrom<ISolidColorBrush>(button.BorderBrush).Color;
+                var actualFg = Assert.IsAssignableFrom<ISolidColorBrush>(button.Foreground).Color;
 
-            Assert.Equal(expectedBg, actualBg);
-            Assert.Equal(expectedBg, actualBorder);
-            Assert.Equal(expectedFg, actualFg);
-            Assert.NotEqual(accentColor, actualBg);
+                Assert.Equal(palette.Accent, actualBg);
+                Assert.Equal(palette.Accent, actualBorder);
+                Assert.Equal(palette.AccentForeground, actualFg);
 
-            var icon = Assert.Single(primaryButton.GetVisualDescendants().OfType<PathIcon>());
-            var iconFg = Assert.IsAssignableFrom<ISolidColorBrush>(icon.Foreground).Color;
-            Assert.Equal(expectedFg, iconFg);
-            Assert.NotEqual(actualBg, iconFg);
+                var icon = Assert.Single(button.GetVisualDescendants().OfType<PathIcon>());
+                var iconFg = Assert.IsAssignableFrom<ISolidColorBrush>(icon.Foreground).Color;
+                Assert.Equal(palette.AccentForeground, iconFg);
+                Assert.NotEqual(actualBg, iconFg);
+
+                // Pointer hover must keep the accent fill instead of flashing back to Vela's monochrome foreground.
+                var center = button.TranslatePoint(
+                    new Point(button.Bounds.Width / 2, button.Bounds.Height / 2),
+                    window);
+                Assert.NotNull(center);
+                window.MouseMove(center.Value);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Assert.True(button.IsPointerOver);
+                var border = Assert.Single(
+                    button.GetVisualDescendants().OfType<Border>(),
+                    b => b.Name == "PART_Border");
+                Assert.Equal(palette.Accent, Assert.IsAssignableFrom<ISolidColorBrush>(border.Background).Color);
+                Assert.Equal(palette.Accent, Assert.IsAssignableFrom<ISolidColorBrush>(border.BorderBrush).Color);
+            }
         }
         finally
         {
@@ -103,7 +128,7 @@ public sealed class FocusAndPrimaryButtonTests
     [InlineData(VelaAccent.Green, false)]
     [InlineData(VelaAccent.Amber, false)]
     [InlineData(VelaAccent.Blue, true)]
-    public void MobileViewsPrimaryButtonIconsMaintainHighContrast(VelaAccent accent, bool isDark)
+    public void MobileViewsPrimaryButtonIconsMatchAccentForeground(VelaAccent accent, bool isDark)
     {
         var app = Assert.IsType<MobileTestApp>(Application.Current);
         app.Shutdown();
@@ -123,11 +148,9 @@ public sealed class FocusAndPrimaryButtonTests
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
-            var variant = isDark ? ThemeVariant.Dark : ThemeVariant.Light;
-            Assert.True(app.TryFindResource("VelaForegroundBrush", variant, out var fgObj));
-            Assert.True(app.TryFindResource("VelaBackgroundBrush", variant, out var bgObj));
-            var expectedBg = Assert.IsAssignableFrom<ISolidColorBrush>(fgObj).Color;
-            var expectedFg = Assert.IsAssignableFrom<ISolidColorBrush>(bgObj).Color;
+            var palette = VelaAccentPalettes.Get(accent, isDark);
+            var expectedBg = palette.Accent;
+            var expectedFg = palette.AccentForeground;
 
             // Check MobilePersonalFmView primary buttons & their PathIcons
             shell.SelectedTabIndex = 1;

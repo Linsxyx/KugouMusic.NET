@@ -95,8 +95,19 @@
     <Setter Property="MinHeight" Value="{DynamicResource VelaMobileTouchTargetMin}" />
     <Setter Property="MinWidth" Value="{DynamicResource VelaMobileTouchTargetMin}" />
   </Style>
+  <Style Selector="Button.primary">
+    <Setter Property="Background" Value="{DynamicResource VelaAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource VelaAccentForegroundBrush}" />
+  </Style>
+  <Style Selector="Button.primary:pointerover /template/ Border#PART_Border">
+    <Setter Property="Background" Value="{DynamicResource VelaAccentBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
+    <Setter Property="Opacity" Value="0.91" />
+    <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowResting}" />
+  </Style>
   <Style Selector="Button.primary PathIcon">
-    <Setter Property="Foreground" Value="{DynamicResource VelaBackgroundBrush}" />
+    <Setter Property="Foreground" Value="{DynamicResource VelaAccentForegroundBrush}" />
   </Style>
   <Style Selector="ListBoxItem:focus-visible /template/ Border#PART_Row">
     <Setter Property="BorderBrush" Value="{DynamicResource VelaAccentBrush}" />
