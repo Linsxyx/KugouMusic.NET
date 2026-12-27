@@ -145,6 +145,9 @@ jobs:
           PYTHON
 
   build-windows:
+    name: ${{ matrix.rid }} + ${{ matrix.android_rid }}
+    permissions:
+      contents: read
     needs: resolve-version
     strategy:
       fail-fast: false
@@ -155,16 +158,18 @@ jobs:
             framework: net10.0-windows10.0.19041.0
             rust_target: x86_64-pc-windows-msvc
             msvc_arch: x64
-            name: win-x64
+            android_rid: android-arm
+            abi: armeabi-v7a
           - os: windows-latest
             rid: win-arm64
             framework: net10.0-windows10.0.19041.0
             rust_target: aarch64-pc-windows-msvc
             msvc_arch: amd64_arm64
-            name: win-arm64
+            android_rid: android-arm64
+            abi: arm64-v8a
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 90
 
     steps:
       - name: Checkout Code
@@ -179,7 +184,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-${{ matrix.rid }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          key: ${{ runner.os }}-${{ matrix.rid }}-nuget-${{ matrix.android_rid }}-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.rid }}-nuget-
             ${{ runner.os }}-nuget-
@@ -285,11 +290,94 @@ jobs:
             ./.github/scripts/customize-velopack-msi.ps1 -Path $_.FullName
           }
 
-      - name: Upload Artifacts
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: releases-${{ matrix.name }}
+          name: releases-${{ matrix.rid }}
           path: ./releases/*
+
+      - name: Setup Java 17 for Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install .NET Android workload
+        shell: pwsh
+        run: dotnet workload install android
+
+      - name: Fetch and verify Android BASS libraries
+        shell: bash
+        run: ./tools/fetch-bass-android.sh --check || ./tools/fetch-bass-android.sh
+
+      - name: Build signed slim APK
+        shell: bash
+        env:
+          BUILD_VERSION: ${{ needs.resolve-version.outputs.version }}
+          VERSION_CODE: ${{ needs.resolve-version.outputs.android_version_code }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          signing=()
+          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
+            : "${ANDROID_KEY_ALIAS:?Missing Android key alias}" "${ANDROID_KEY_PASSWORD:?Missing Android key password}" "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password}"
+            keystore="$(cygpath -m "$RUNNER_TEMP")/kamusic.keystore"
+            (umask 077; printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore")
+            unset ANDROID_KEYSTORE_BASE64
+            signing=(
+              -p:AndroidKeyStore=true
+              "-p:AndroidSigningKeyStore=$keystore"
+              "-p:AndroidSigningKeyAlias=$ANDROID_KEY_ALIAS"
+              -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
+              -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD
+            )
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not configured; APK is signed with an ephemeral keystore and cannot perform in-place upgrades across CI runs."
+          fi
+
+          dotnet build src/Apps/KaMusic.Android/KaMusic.Android.csproj -c Release -f net10.0-android \
+            "-p:AndroidSdkDirectory=$ANDROID_HOME" \
+            "-p:JavaSdkDirectory=$JAVA_HOME" \
+            -p:RuntimeIdentifiers=${{ matrix.android_rid }} \
+            "-p:BUILD_VERSION=$BUILD_VERSION" \
+            "-p:ApplicationDisplayVersion=$BUILD_VERSION" \
+            "-p:ApplicationVersion=$VERSION_CODE" \
+            "${signing[@]}"
+
+      - name: Remove signing keystore
+        if: always()
+        shell: pwsh
+        run: |
+          $keystore = Join-Path $env:RUNNER_TEMP 'kamusic.keystore'
+          if (Test-Path -LiteralPath $keystore) {
+            Remove-Item -LiteralPath $keystore -Force
+          }
+
+      - name: Verify single ABI and stage APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=$(find src/Apps/KaMusic.Android/bin/Release/net10.0-android -name '*-Signed.apk' -print -quit)
+          test -s "$apk"
+          abis=$(unzip -l "$apk" | awk '$4 ~ /^lib\// { split($4, p, "/"); print p[2] }' | sort -u)
+          if [[ "$abis" != "${{ matrix.abi }}" ]]; then
+            echo "::error::Expected only ${{ matrix.abi }}, found: $abis"
+            exit 1
+          fi
+          mkdir -p ./releases
+          cp "$apk" ./releases/KaMusic-android-${{ matrix.abi }}.apk
+          wc -c ./releases/KaMusic-android-${{ matrix.abi }}.apk
+          sha256sum ./releases/KaMusic-android-${{ matrix.abi }}.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: releases-android-${{ matrix.abi }}
+          path: ./releases/KaMusic-android-${{ matrix.abi }}.apk
+          if-no-files-found: error
 
   build-linux:
     needs: resolve-version
@@ -448,6 +536,9 @@ jobs:
           path: ./releases/*
 
   build-macos:
+    name: ${{ matrix.name }}
+    permissions:
+      contents: read
     needs: resolve-version
     strategy:
       fail-fast: false
@@ -455,13 +546,13 @@ jobs:
         include:
           - os: macos-15
             rid: osx-arm64
-            name: osx-arm64
+            name: osx-arm64 + ios-arm64
           - os: macos-15-intel
             rid: osx-x64
             name: osx-x64
 
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: ${{ matrix.rid == 'osx-arm64' && 105 || 45 }}
 
     env:
       APP_NAME: KugouAvaloniaPlayer
@@ -469,6 +560,7 @@ jobs:
       BUNDLE_ID: com.KugouAvaloniaPlayer.KugouAvaloniaPlayer
       RID: ${{ matrix.rid }}
       VERSION: ${{ needs.resolve-version.outputs.version }}
+      IOS_SDK_VERSION: '10.0.202'
 
     steps:
       - name: Checkout Code
@@ -483,7 +575,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-${{ matrix.rid }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
+          key: ${{ runner.os }}-${{ matrix.rid }}-nuget-${{ matrix.rid == 'osx-arm64' && 'ios-' || '' }}${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.rid }}-nuget-
             ${{ runner.os }}-nuget-
@@ -641,162 +733,42 @@ jobs:
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: releases-${{ matrix.name }}
+          name: releases-${{ matrix.rid }}
           path: ./releases/*
 
-  build-android:
-    needs: resolve-version
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - rid: android-arm64
-            abi: arm64-v8a
-            asset_name: KaMusic-android-arm64-v8a.apk
-          - rid: android-arm
-            abi: armeabi-v7a
-            asset_name: KaMusic-android-armeabi-v7a.apk
-
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-${{ matrix.rid }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ matrix.rid }}-nuget-
-
-      - name: Install .NET Android workload
-        run: dotnet workload install android
-
-      - name: Fetch and verify Android BASS libraries
-        run: |
-          ./tools/fetch-bass-android.sh
-          ./tools/fetch-bass-android.sh --check
-
-      - name: Build signed slim APK
-        shell: bash
+      # macos-15 provides Xcode 26.3. Isolate the matching SDK from the desktop build
+      # and the repository's latestFeature SDK selection.
+      - name: Setup .NET SDK for iOS
+        if: matrix.rid == 'osx-arm64'
+        uses: actions/setup-dotnet@v4
         env:
-          BUILD_VERSION: ${{ needs.resolve-version.outputs.version }}
-          VERSION_CODE: ${{ needs.resolve-version.outputs.android_version_code }}
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          signing=()
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
-            : "${ANDROID_KEY_ALIAS:?Missing Android key alias}" "${ANDROID_KEY_PASSWORD:?Missing Android key password}" "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password}"
-            (umask 077; printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/kamusic.keystore")
-            unset ANDROID_KEYSTORE_BASE64
-            signing=(
-              -p:AndroidKeyStore=true
-              "-p:AndroidSigningKeyStore=$RUNNER_TEMP/kamusic.keystore"
-              "-p:AndroidSigningKeyAlias=$ANDROID_KEY_ALIAS"
-              -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASSWORD
-              -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD
-            )
-          else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not configured; APK is signed with an ephemeral keystore and cannot perform in-place upgrades across CI runs."
-          fi
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet-ios
+        with:
+          dotnet-version: ${{ env.IOS_SDK_VERSION }}
 
-          dotnet build src/Apps/KaMusic.Android/KaMusic.Android.csproj -c Release -f net10.0-android \
-            -p:RuntimeIdentifiers=${{ matrix.rid }} \
-            "-p:BUILD_VERSION=$BUILD_VERSION" \
-            "-p:ApplicationDisplayVersion=$BUILD_VERSION" \
-            "-p:ApplicationVersion=$VERSION_CODE" \
-            "${signing[@]}"
-
-      - name: Remove signing keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/kamusic.keystore"
-
-      - name: Verify single ABI and stage APK
+      - name: Install .NET iOS workload and select Xcode 26.3
+        if: matrix.rid == 'osx-arm64'
         shell: bash
         run: |
-          set -euo pipefail
-          apk=$(find src/Apps/KaMusic.Android/bin/Release/net10.0-android -name '*-Signed.apk' -print -quit)
-          test -s "$apk"
-          abis=$(unzip -l "$apk" | awk '$4 ~ /^lib\// { split($4, p, "/"); print p[2] }' | sort -u)
-          if [[ "$abis" != "${{ matrix.abi }}" ]]; then
-            echo "::error::Expected only ${{ matrix.abi }}, found: $abis"
-            exit 1
-          fi
-          mkdir -p ./releases
-          cp "$apk" ./releases/${{ matrix.asset_name }}
-          wc -c ./releases/${{ matrix.asset_name }}
-          sha256sum ./releases/${{ matrix.asset_name }}
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: releases-android-${{ matrix.abi }}
-          path: ./releases/${{ matrix.asset_name }}
-          if-no-files-found: error
-
-  build-ios:
-    needs: resolve-version
-    runs-on: macos-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.4xx'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-ios-arm64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
-          restore-keys: |
-            ${{ runner.os }}-ios-arm64-nuget-
-
-      - name: Install .NET iOS workload and select Xcode
-        run: |
-          if compgen -G "/Applications/Xcode_27*.app" > /dev/null; then
-            dotnet workload install ios
-          else
-            # macos-26 runners currently ship up to Xcode 26.6; pin to the matching 10.0.400 workload set (iOS 26.5 -> Xcode 26.6).
-            dotnet workload install ios --version 10.0.400.1
-          fi
-          version=$(dotnet msbuild src/Apps/KaMusic.iOS/KaMusic.iOS.csproj -getProperty:RecommendedXcodeVersion -p:RuntimeIdentifier=ios-arm64)
-          xcode_app=""
-          for candidate in "/Applications/Xcode_${version}.app" /Applications/Xcode_"${version}".*.app; do
-            if [[ -d "$candidate" ]]; then
-              xcode_app="$candidate"
-            fi
-          done
-          if [[ -n "$xcode_app" ]]; then
-            sudo xcode-select -s "$xcode_app/Contents/Developer"
-            echo "DEVELOPER_DIR=$xcode_app/Contents/Developer" >> "$GITHUB_ENV"
-          fi
+          test "$(dotnet --version)" = "$IOS_SDK_VERSION"
+          export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
+          dotnet workload install ios --version "$IOS_SDK_VERSION"
 
       - name: Verify or fetch iOS BASS frameworks
+        if: matrix.rid == 'osx-arm64'
         run: ./tools/fetch-bass-ios.sh --check || ./tools/fetch-bass-ios.sh
 
       - name: Build and verify unsigned IPA
+        if: matrix.rid == 'osx-arm64'
         env:
           BUILD_VERSION: ${{ needs.resolve-version.outputs.version }}
         run: ./tools/package-ios-ipa.sh ./releases/KaMusic-ios-arm64-unsigned.ipa
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload iOS IPA
+        if: matrix.rid == 'osx-arm64'
+        uses: actions/upload-artifact@v4
         with:
           name: releases-ios-arm64
           path: ./releases/KaMusic-ios-arm64-unsigned.ipa
@@ -809,8 +781,6 @@ jobs:
       - build-windows
       - build-linux
       - build-macos
-      - build-android
-      - build-ios
     runs-on: ubuntu-latest
     permissions:
       contents: write
