@@ -321,6 +321,9 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           set -euo pipefail
+          # ilammy/msvc-dev-cmd exports Platform=x64|arm64 into the Windows job environment,
+          # which shifts MSBuild output to bin/<Platform>/Release and breaks APK staging.
+          unset Platform PLATFORM
           signing=()
           if [[ -n "$ANDROID_KEYSTORE_BASE64" ]]; then
             : "${ANDROID_KEY_ALIAS:?Missing Android key alias}" "${ANDROID_KEY_PASSWORD:?Missing Android key password}" "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password}"
@@ -339,6 +342,7 @@ jobs:
           fi
 
           dotnet build src/Apps/KaMusic.Android/KaMusic.Android.csproj -c Release -f net10.0-android \
+            -p:Platform=AnyCPU \
             "-p:AndroidSdkDirectory=$ANDROID_HOME" \
             "-p:JavaSdkDirectory=$JAVA_HOME" \
             -p:RuntimeIdentifiers=${{ matrix.android_rid }} \
