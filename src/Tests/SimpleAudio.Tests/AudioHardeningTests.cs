@@ -280,6 +280,147 @@ public sealed class AudioHardeningTests : IDisposable
         Assert.False(player.HasPreparedTrack);
         Assert.Null(player.ActiveSource);
         Assert.Null(player.PreparedSource);
+        Assert.Equal("Idle", player.ActiveStopStage);
+    }
+
+    [Fact]
+    public void ActivePlayingStop_WithDspAndUnbufferedStream_StopsCleanlyWithoutSpuriousEndCallback()
+    {
+        var waveBytes = VolumeNormalizationTests.CreateLoudSineWaveBytes(durationSeconds: 2, amplitude: 0.3f);
+        using var player = new SimpleAudioPlayer();
+        var endedCount = 0;
+        player.PlaybackEnded += () => Interlocked.Increment(ref endedCount);
+
+        player.SetEQ([2f, 1f, 0f, 0f, 4f, 0f, 0f, 1f, 2f, 0f]);
+        player.SetSurround(true);
+
+        for (var i = 0; i < 8; i++)
+        {
+            var stream = new MemoryStream(waveBytes, writable: false);
+            Assert.True(player.Load(stream, waveBytes.Length, $"active-stop-{i}.wav", useUnbuffered: true));
+            Assert.True(player.Play());
+            Thread.Sleep(25);
+
+            // 直接在活跃播放态停流（不先调 Pause），验证先静默再摘除 Sync/DSP 并释放句柄。
+            player.Stop();
+
+            Assert.True(player.IsStopped);
+            Assert.Equal("Idle", player.ActiveStopStage);
+        }
+
+        Assert.Equal(0, Volatile.Read(ref endedCount));
+    }
+
+    [Fact]
+    public async Task ActivePlayingStop_WhenBlockedInMidPlaybackRead_AbortsAndCompletesPromptly()
+    {
+        var waveBytes = VolumeNormalizationTests.CreateLoudSineWaveBytes(durationSeconds: 3, amplitude: 0.25f);
+        using var blockingStream = new MidPlaybackBlockingStream(waveBytes);
+        using var player = new SimpleAudioPlayer();
+        player.SetSurround(true);
+
+        Assert.True(player.Load(blockingStream, waveBytes.Length, "mid-playback-block.wav", blockingStream, useUnbuffered: true));
+        Assert.True(player.Play());
+        blockingStream.ArmBlockOnNextRead();
+
+        // 等待 BASS 后台更新线程推进到阻塞读回调后再触发 Stop。
+        Assert.True(blockingStream.WaitUntilBlocked(TimeSpan.FromSeconds(5)));
+        try
+        {
+            var stopTask = Task.Run(player.Stop);
+            var completed = await Task.WhenAny(stopTask, Task.Delay(TimeSpan.FromSeconds(5))) == stopTask;
+            if (!completed)
+            {
+                var stuckStage = player.ActiveStopStage;
+                blockingStream.Abort();
+                await stopTask.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Fail($"Active playback Stop() hung at stage '{stuckStage}'.");
+            }
+
+            await stopTask;
+        }
+        finally
+        {
+            blockingStream.Abort();
+        }
+
+        Assert.True(blockingStream.WasAborted);
+        Assert.True(player.IsStopped);
+        Assert.Equal("Idle", player.ActiveStopStage);
+    }
+
+    private sealed class MidPlaybackBlockingStream(byte[] data) : Stream, IAbortableStreamSource
+    {
+        private readonly ManualResetEventSlim _blocked = new(false);
+        private readonly ManualResetEventSlim _aborted = new(false);
+        private int _blockArmed;
+        private long _position;
+
+        public bool WasAborted => _aborted.IsSet;
+
+        public void ArmBlockOnNextRead() => Volatile.Write(ref _blockArmed, 1);
+
+        public bool WaitUntilBlocked(TimeSpan timeout) => _blocked.Wait(timeout);
+
+        public void Abort() => _aborted.Set();
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => data.Length;
+
+        public override long Position
+        {
+            get => _position;
+            set => _position = Math.Clamp(value, 0, data.Length);
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_aborted.IsSet || _position >= data.Length || count <= 0)
+                return 0;
+
+            if (Volatile.Read(ref _blockArmed) != 0)
+            {
+                _blocked.Set();
+                _aborted.Wait();
+                return 0;
+            }
+
+            var available = (int)Math.Min(count, data.Length - _position);
+            Buffer.BlockCopy(data, (int)_position, buffer, offset, available);
+            _position += available;
+            return available;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            var next = origin switch
+            {
+                SeekOrigin.Begin => offset,
+                SeekOrigin.Current => _position + offset,
+                SeekOrigin.End => data.Length + offset,
+                _ => throw new ArgumentOutOfRangeException(nameof(origin))
+            };
+            _position = Math.Clamp(next, 0, data.Length);
+            return _position;
+        }
+
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _aborted.Set();
+                _blocked.Dispose();
+                _aborted.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
     }
 
     [Fact]

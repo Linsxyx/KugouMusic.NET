@@ -524,11 +524,19 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
             Assert.True(playbackStoppedOnUiThread);
             Assert.True(stoppedBeforeDisposeFinished);
             Assert.NotEqual(uiThreadId, disposeThreadId);
+            Assert.Contains("DisposeOwner", harness.Engine.Player.ActiveStopStage, StringComparison.Ordinal);
 
             allowDispose.Set();
             Assert.True(await nextTask);
             Assert.Equal(uiThreadId, Environment.CurrentManagedThreadId);
             Assert.Equal("H2", harness.Engine.CurrentTrack?.Hash);
+            Assert.True(harness.Engine.IsPlaying);
+            Assert.Equal("Idle", harness.Engine.Player.ActiveStopStage);
+
+            // 确认旧流停流完成后 _playLock 正常释放，后续从其他歌单/推荐列表点播任意曲目不受影响。
+            var s3 = Song("H3", "Track 3").ToTrack();
+            Assert.True(await harness.Engine.PlayAsync(s3, [s3]));
+            Assert.Equal("H3", harness.Engine.CurrentTrack?.Hash);
             Assert.True(harness.Engine.IsPlaying);
         });
     }

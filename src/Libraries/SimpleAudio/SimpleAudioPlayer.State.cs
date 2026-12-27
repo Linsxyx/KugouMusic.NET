@@ -33,6 +33,8 @@ public partial class SimpleAudioPlayer
         public int EchoHandle { get; set; }
         public SyncProcedure? EndSyncProc { get; set; }
         public SyncProcedure? DeviceFailSyncProc { get; set; }
+        public int EndSyncHandle { get; set; }
+        public int DeviceFailSyncHandle { get; set; }
         public volatile StreamPlayback? Playback;
         public int HighShelfHandle { get; set; }
         public int LowPassHandle { get; set; }

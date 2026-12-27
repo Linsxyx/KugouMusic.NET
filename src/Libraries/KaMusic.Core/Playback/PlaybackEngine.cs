@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using KaMusic.Core.Contracts;
 using KaMusic.Core.History;
 using KaMusic.Core.Radio;
@@ -2269,6 +2270,8 @@ public sealed class PlaybackEngine : IDisposable
         PlaybackStopped?.Invoke(switchingTrack);
     }
 
+    private static readonly TimeSpan SlowStopWarningThreshold = TimeSpan.FromSeconds(5);
+
     private bool HasPlayerWorkToStop() =>
         !_player.IsStopped ||
         _player.HasPreparedTrack ||
@@ -2280,8 +2283,34 @@ public sealed class PlaybackEngine : IDisposable
         if (!HasPlayerWorkToStop())
             return Task.CompletedTask;
 
-        // 将 Bass.ChannelStop / Bass.StreamFree 与自定义流 Dispose 移出 UI 主线程，避免 Android 主线程切歌卡死（ANR）。
-        return Task.Run(_player.Stop);
+        // 将 Bass.ChannelPause / Bass.ChannelStop / Bass.StreamFree 与自定义流 Dispose 移出 UI 主线程，
+        // 避免 Android 主线程切歌卡死（ANR）；若后台停流异常耗时，则记录当前停流阶段便于排查。
+        return RunPlayerStopWithSlowStageLoggingAsync();
+    }
+
+    private async Task RunPlayerStopWithSlowStageLoggingAsync()
+    {
+        var startedAt = Stopwatch.GetTimestamp();
+        var stopTask = Task.Run(_player.Stop);
+        using var delayCts = new CancellationTokenSource();
+        var warningDelay = Task.Delay(SlowStopWarningThreshold, delayCts.Token);
+        var firstCompleted = await Task.WhenAny(stopTask, warningDelay).ConfigureAwait(false);
+        if (ReferenceEquals(firstCompleted, stopTask))
+        {
+            delayCts.Cancel();
+            await stopTask.ConfigureAwait(false);
+            return;
+        }
+
+        _logger.LogWarning(
+            "后台停止音频流耗时超过 {ThresholdSeconds:F1}s，当前停流阶段={StopStage}",
+            SlowStopWarningThreshold.TotalSeconds,
+            _player.ActiveStopStage);
+
+        await stopTask.ConfigureAwait(false);
+        _logger.LogWarning(
+            "后台停止音频流最终完成，总耗时={ElapsedSeconds:F2}s",
+            Stopwatch.GetElapsedTime(startedAt).TotalSeconds);
     }
 
     private void HandlePlayFailure(

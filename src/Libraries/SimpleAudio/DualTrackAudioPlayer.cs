@@ -31,6 +31,8 @@ public sealed class DualTrackAudioPlayer : IDisposable
     private long _deckGeneration;
     private long _standbyLoadGeneration;
     private long _crossfadeId;
+    private int _activeStopCount;
+    private volatile string _stopStage = "Idle";
 
     public DualTrackAudioPlayer()
     {
@@ -53,6 +55,20 @@ public sealed class DualTrackAudioPlayer : IDisposable
     public bool IsStopped => _activeDeck.IsStopped;
 
     public bool IsStalled => _activeDeck.IsStalled;
+
+    public string ActiveStopStage
+    {
+        get
+        {
+            var outer = _stopStage;
+            var deckA = _deckA.ActiveStopStage;
+            var deckB = _deckB.ActiveStopStage;
+            if (outer == "Idle" && deckA == "Idle" && deckB == "Idle")
+                return "Idle";
+
+            return $"Dual={outer},DeckA={deckA},DeckB={deckB}";
+        }
+    }
 
     public bool IsCrossfading => _isCrossfading;
 
@@ -459,28 +475,41 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
     public void Stop()
     {
-        AbortCrossfade();
-
-        lock (_teardownGate)
+        Interlocked.Increment(ref _activeStopCount);
+        _stopStage = "AbortCrossfade";
+        try
         {
-            SimpleAudioPlayer active;
-            SimpleAudioPlayer standby;
-            lock (_stateGate)
-            {
-                _deckGeneration++;
-                active = _activeDeck;
-                standby = _standbyDeck;
-                _activeSource = null;
-                _preparedSource = null;
-                _activeIsLiveStream = false;
-                _preparedIsLiveStream = false;
-                _lastErrorDetail = null;
-            }
+            AbortCrossfade();
 
-            active.Stop();
-            standby.Stop();
-            SetStoredNormalizationGain(active, 1.0f);
-            SetStoredNormalizationGain(standby, 1.0f);
+            _stopStage = "AcquireTeardownGate";
+            lock (_teardownGate)
+            {
+                SimpleAudioPlayer active;
+                SimpleAudioPlayer standby;
+                lock (_stateGate)
+                {
+                    _deckGeneration++;
+                    active = _activeDeck;
+                    standby = _standbyDeck;
+                    _activeSource = null;
+                    _preparedSource = null;
+                    _activeIsLiveStream = false;
+                    _preparedIsLiveStream = false;
+                    _lastErrorDetail = null;
+                }
+
+                _stopStage = "StopActiveDeck";
+                active.Stop();
+                _stopStage = "StopStandbyDeck";
+                standby.Stop();
+                SetStoredNormalizationGain(active, 1.0f);
+                SetStoredNormalizationGain(standby, 1.0f);
+            }
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref _activeStopCount) == 0)
+                _stopStage = "Idle";
         }
     }
 

@@ -3,8 +3,8 @@
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <IsAotCompatible>true</IsAotCompatible>
-        <IsTrimmable>true</IsTrimmable>
+        <!-- SimpleAudio 依赖 ManagedBass 原生 P/Invoke 与非托管反向回调（DSP/Sync/FileProcedures），
+             Android Release（AndroidLinkMode=SdkOnly + RunAOTCompilation=true）需保持该程序集不被 ILLink 裁剪。 -->
     </PropertyGroup>
 
     <ItemGroup>
