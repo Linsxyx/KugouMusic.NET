@@ -26,21 +26,27 @@
     <Border x:Name="Shell" MinHeight="40" CornerRadius="12" ClipToBounds="True"
             Background="{DynamicResource VelaDangerSubtleBrush}"
             BorderBrush="{DynamicResource VelaDangerMutedBrush}" BorderThickness="1">
-        <Grid>
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="15,0" VerticalAlignment="Center">
+        <Grid x:Name="ContentGrid">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="15,0"
+                        HorizontalAlignment="Center" VerticalAlignment="Center">
                 <PathIcon x:Name="IdleIcon" Width="15" Height="15" Foreground="{DynamicResource VelaDangerBrush}" />
                 <vela:VelaMorphSlotPanel VerticalAlignment="Center">
                     <TextBlock x:Name="IdleLabel" FontSize="13.5" FontWeight="Medium"
                                Foreground="{DynamicResource VelaDangerBrush}" />
                 </vela:VelaMorphSlotPanel>
             </StackPanel>
-            <!-- Reveal the inverted face without changing the measured width while holding. -->
-            <Border x:Name="Fill" Background="{DynamicResource VelaDangerBrush}" IsHitTestVisible="False">
-                <StackPanel Orientation="Horizontal" Spacing="8" Margin="15,0" VerticalAlignment="Center">
-                    <PathIcon x:Name="FillIcon" Width="15" Height="15" Foreground="White" />
-                    <TextBlock x:Name="FillLabel" FontSize="13.5" FontWeight="Medium" Foreground="White" />
-                </StackPanel>
-            </Border>
+            <!-- Reveal the inverted face via Canvas + ClipToBounds width so compositor clips every frame without affecting measured width. -->
+            <Canvas IsHitTestVisible="False">
+                <Canvas x:Name="FillClip" Width="0" ClipToBounds="True" IsHitTestVisible="False">
+                    <Border x:Name="Fill" Background="{DynamicResource VelaDangerBrush}" IsHitTestVisible="False">
+                        <StackPanel Orientation="Horizontal" Spacing="8" Margin="15,0"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <PathIcon x:Name="FillIcon" Width="15" Height="15" Foreground="White" />
+                            <TextBlock x:Name="FillLabel" FontSize="13.5" FontWeight="Medium" Foreground="White" />
+                        </StackPanel>
+                    </Border>
+                </Canvas>
+            </Canvas>
         </Grid>
     </Border>
 </UserControl>

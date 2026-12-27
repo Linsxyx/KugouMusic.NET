@@ -147,6 +147,14 @@ public sealed class DesktopWave1D2Tests
         Assert.Contains("HoldToClearButton", queueAxaml, StringComparison.Ordinal);
         Assert.DoesNotContain("Player.ClearQueueCommand", queueAxaml, StringComparison.Ordinal);
 
+        var holdAxaml = ReadDesktopFile("Controls", "HoldToClearButton.axaml");
+        Assert.Contains("x:Name=\"FillClip\"", holdAxaml, StringComparison.Ordinal);
+        Assert.Contains("ClipToBounds=\"True\"", holdAxaml, StringComparison.Ordinal);
+
+        var holdCs = ReadDesktopFile("Controls", "HoldToClearButton.axaml.cs");
+        Assert.DoesNotContain("RectangleGeometry", holdCs, StringComparison.Ordinal);
+        Assert.Contains("FillClip.Width =", holdCs, StringComparison.Ordinal);
+
         var queueCs = ReadDesktopFile("Controls", "PlaybackQueueControl.axaml.cs");
         Assert.Contains("CaptureClearQueueUndoSnapshot", queueCs, StringComparison.Ordinal);
         Assert.Contains("RestoreQueueSnapshotAsync", queueCs, StringComparison.Ordinal);

@@ -15,7 +15,6 @@ public partial class HoldToClearButton : UserControl
     private readonly SpringChannel _progress = new(0, VelaMotionTokens.Springs.Smooth);
     private readonly SpringChannel _scale = new(1, VelaMotionTokens.Springs.Snappy);
     private readonly ScaleTransform _transform = new();
-    private readonly RectangleGeometry _clip = new();
     private readonly SpringRunner _runner;
     private long _started;
     private Key? _key;
@@ -25,9 +24,9 @@ public partial class HoldToClearButton : UserControl
     public HoldToClearButton()
     {
         InitializeComponent();
+        Shell.RenderTransformOrigin = RelativePoint.Center;
         Shell.RenderTransform = _transform;
-        Fill.Clip = _clip;
-        Fill.SizeChanged += (_, _) => UpdateFill();
+        ContentGrid.SizeChanged += (_, _) => UpdateFill();
         _runner = new SpringRunner(this, Tick);
     }
 
@@ -38,6 +37,7 @@ public partial class HoldToClearButton : UserControl
     {
         base.OnAttachedToVisualTree(e);
         UpdateLabel();
+        UpdateFill();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -54,6 +54,13 @@ public partial class HoldToClearButton : UserControl
     {
         _confirmed = false;
         UpdateLabel();
+        if (VelaMotionOptions.ReducedMotion)
+        {
+            _progress.Jump(0);
+            _scale.Jump(1);
+            UpdateFill();
+            return;
+        }
         _progress.SetTarget(0);
         _runner.Wake();
     }
@@ -189,6 +196,11 @@ public partial class HoldToClearButton : UserControl
     private void UpdateFill()
     {
         _transform.ScaleX = _transform.ScaleY = _scale.Value;
-        _clip.Rect = new Rect(0, 0, Fill.Bounds.Width * Math.Clamp(_progress.Value, 0, 1), Fill.Bounds.Height);
+        var width = ContentGrid.Bounds.Width;
+        var height = ContentGrid.Bounds.Height;
+        FillClip.Width = width * Math.Clamp(_progress.Value, 0, 1);
+        FillClip.Height = height;
+        Fill.Width = width;
+        Fill.Height = height;
     }
 }
