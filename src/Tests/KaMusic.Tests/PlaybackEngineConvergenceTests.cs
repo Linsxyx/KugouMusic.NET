@@ -249,6 +249,66 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
     }
 
     [Fact]
+    public async Task TrayPlaybackPanel_ResyncsOnOpenAndUpdatesOnlyWhileVisibleInBackground()
+    {
+        using var harness = CreateHarness();
+        var player = harness.Player;
+        var song = Song("H1", "Tray progress");
+        await player.PlaySongAsync(song, [song]);
+        player.SetBackgroundExecutionState(isInBackground: true);
+
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(3));
+        player.SetTrayPlaybackPanelActive(true);
+        Assert.InRange(player.CurrentPositionSeconds, 2.9, 3.5);
+        Assert.True(player.IsBackgroundSuspended);
+        Assert.False(harness.Engine.HasPendingSeek);
+
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(5));
+        InvokeTimerTick(player);
+        Assert.InRange(player.CurrentPositionSeconds, 4.9, 5.5);
+
+        player.BeginProgressDrag();
+        player.CurrentPositionSeconds = 11;
+        InvokeTimerTick(player);
+        Assert.Equal(11, player.CurrentPositionSeconds);
+        Assert.False(harness.Engine.HasPendingSeek);
+        player.CancelProgressDrag();
+        InvokeTimerTick(player);
+
+        player.SetTrayPlaybackPanelActive(false);
+        var frozen = player.CurrentPositionSeconds;
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(8));
+        InvokeTimerTick(player);
+        Assert.Equal(frozen, player.CurrentPositionSeconds);
+        Assert.InRange(player.CurrentPlaybackPositionSeconds, 7.9, 8.5);
+
+        player.SetTrayPlaybackPanelActive(true);
+        Assert.InRange(player.CurrentPositionSeconds, 7.9, 8.5);
+        player.SetTrayPlaybackPanelActive(false);
+    }
+
+    [Fact]
+    public void TrayProgress_RespectsScreenStateAndFasterWordLyricsWithoutEnablingVisualizer()
+    {
+        var tray = PlaybackBackgroundPolicy.Resolve(true, true, false, false, false, false,
+            hasVisiblePlaybackProgress: true);
+        Assert.Equal(PlaybackBackgroundPolicy.BackgroundProgressInterval, tray.Interval);
+        Assert.False(tray.SuppressUiPositionUpdates);
+        Assert.True(tray.SuppressVisualizer);
+        Assert.False(tray.SyncLyrics);
+
+        var withLyrics = PlaybackBackgroundPolicy.Resolve(true, true, true, true, false, false,
+            hasVisiblePlaybackProgress: true);
+        Assert.Equal(PlaybackBackgroundPolicy.BackgroundWordLyricInterval, withLyrics.Interval);
+        Assert.True(withLyrics.SyncLyrics);
+
+        var screenOff = PlaybackBackgroundPolicy.Resolve(true, false, true, true, false, false,
+            hasVisiblePlaybackProgress: true);
+        Assert.Equal(PlaybackBackgroundPolicy.BackgroundIdleInterval, screenOff.Interval);
+        Assert.True(screenOff.SuppressUiPositionUpdates);
+    }
+
+    [Fact]
     public async Task FloatingLyricPosition_AdvancesWhileMainWindowIsHiddenWithoutRefreshingItsProgress()
     {
         using var harness = CreateHarness();

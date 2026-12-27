@@ -107,6 +107,22 @@ public partial class PlayerViewModel
         }
     }
 
+    public void SetTrayPlaybackPanelActive(bool isActive)
+    {
+        if (_isTrayPlaybackPanelActive == isActive || Volatile.Read(ref _disposeState) != 0)
+            return;
+
+        _isTrayPlaybackPanelActive = isActive;
+        if (!IsBackgroundSuspended || !_isScreenInteractive)
+            return;
+
+        // 打开时立即对齐音频位置，不等下一次后台心跳，也不覆盖拖动预览或待执行的跳转。
+        if (isActive && !IsDraggingProgress && !_engine.HasPendingSeek)
+            SetCurrentPositionSilently(ReadAuthoritativePositionSeconds());
+
+        ApplyPlaybackTimerInterval(ResolveCurrentPlaybackTickPolicy().Interval);
+    }
+
     /// <summary>
     ///     由桌面/移动端宿主视图显式告知当前是否存在可见频谱消费者，用于最小化或关闭播放页时门控 62.5Hz FFT 计算。
     /// </summary>
@@ -159,7 +175,8 @@ public partial class PlayerViewModel
             isWordLevel,
             needsTransitionPreload,
             needsTransitionSamples,
-            _hasBackgroundLineLyricConsumer);
+            _hasBackgroundLineLyricConsumer,
+            hasVisiblePlaybackProgress: _isTrayPlaybackPanelActive);
     }
 
     private void ApplyPlaybackTimerInterval(TimeSpan interval)

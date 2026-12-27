@@ -231,6 +231,7 @@ partial class App
         };
         panel.ShowMainWindowRequested += OnTrayShowMainWindowRequested;
         _trayPlaybackPanel = panel;
+        _trayMainViewModel.Player.SetTrayPlaybackPanelActive(true);
         _trayIcon.FlyoutHeader = panel;
     }
 
@@ -250,6 +251,7 @@ partial class App
         _trayPlaybackPanel.ShowMainWindowRequested -= OnTrayShowMainWindowRequested;
         _trayPlaybackPanel.DataContext = null;
         _trayPlaybackPanel = null;
+        _trayMainViewModel?.Player.SetTrayPlaybackPanelActive(false);
     }
 
     private void OnTrayShowMainWindowRequested(object? sender, EventArgs e)
@@ -260,6 +262,8 @@ partial class App
 
     private void ShutdownTrayIcon()
     {
+        DetachTrayPlaybackPanel();
+
         if (_playerViewModel is not null)
         {
             _playerViewModel.PropertyChanged -= OnPlayerPropertyChanged;
@@ -271,8 +275,6 @@ partial class App
             _trayMainViewModel.PropertyChanged -= OnTrayMainViewModelPropertyChanged;
             _trayMainViewModel = null;
         }
-
-        DetachTrayPlaybackPanel();
 
         if (_trayIcon is not null)
         {

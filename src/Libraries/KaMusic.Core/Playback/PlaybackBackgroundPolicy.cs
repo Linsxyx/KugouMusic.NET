@@ -20,6 +20,7 @@ public static class PlaybackBackgroundPolicy
 {
     public static readonly TimeSpan ForegroundInterval = TimeSpan.FromMilliseconds(16);
     public static readonly TimeSpan BackgroundWordLyricInterval = TimeSpan.FromMilliseconds(33);
+    public static readonly TimeSpan BackgroundProgressInterval = TimeSpan.FromMilliseconds(100);
     public static readonly TimeSpan BackgroundTransitionSamplingInterval = TimeSpan.FromMilliseconds(100);
     public static readonly TimeSpan BackgroundLineLyricInterval = TimeSpan.FromMilliseconds(250);
     public static readonly TimeSpan BackgroundTransitionPreloadInterval = TimeSpan.FromMilliseconds(250);
@@ -32,7 +33,8 @@ public static class PlaybackBackgroundPolicy
         bool isCurrentLyricWordLevel,
         bool needsTransitionPreload,
         bool needsTransitionSampling,
-        bool hasBackgroundLineLyricConsumer = false)
+        bool hasBackgroundLineLyricConsumer = false,
+        bool hasVisiblePlaybackProgress = false)
     {
         if (!isAppInBackground && isScreenInteractive)
         {
@@ -45,6 +47,7 @@ public static class PlaybackBackgroundPolicy
 
         var floatingLyricVisible = isScreenInteractive && hasFloatingLyricOverlay;
         var lineLyricConsumerVisible = isScreenInteractive && hasBackgroundLineLyricConsumer;
+        var progressVisible = isScreenInteractive && hasVisiblePlaybackProgress;
         var interval = BackgroundIdleInterval;
 
         if (floatingLyricVisible)
@@ -54,6 +57,9 @@ public static class PlaybackBackgroundPolicy
                 : BackgroundLineLyricInterval;
         }
 
+        if (progressVisible && BackgroundProgressInterval < interval)
+            interval = BackgroundProgressInterval;
+
         if (needsTransitionSampling && BackgroundTransitionSamplingInterval < interval)
             interval = BackgroundTransitionSamplingInterval;
         else if (needsTransitionPreload && BackgroundTransitionPreloadInterval < interval)
@@ -61,7 +67,7 @@ public static class PlaybackBackgroundPolicy
 
         return new PlaybackTickPolicy(
             interval,
-            SuppressUiPositionUpdates: true,
+            SuppressUiPositionUpdates: !progressVisible,
             SuppressVisualizer: true,
             SyncLyrics: floatingLyricVisible || lineLyricConsumerVisible);
     }
