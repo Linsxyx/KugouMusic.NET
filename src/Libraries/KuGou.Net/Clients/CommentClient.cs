@@ -1,4 +1,3 @@
-using System.Globalization;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Adapters.Common;
 using KuGou.Net.Infrastructure.Http;
@@ -128,23 +127,23 @@ public class CommentClient
         var trimmed = content?.Trim() ?? "";
         if (string.IsNullOrEmpty(trimmed))
             return new CommentOperationResult(false, null, 400, "评论内容不能为空。");
-        if (CountCodePoints(trimmed) > MaxCommentLength)
+        if (CountCharacters(trimmed) > MaxCommentLength)
             return new CommentOperationResult(false, null, 400, $"评论最多 {MaxCommentLength} 字，请精简后再发送。");
 
         var (userId, token, mid, dfid, uuid) = ResolveIdentity();
         if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(token))
             return new CommentOperationResult(false, null, 401, "请先登录酷狗账号后再发表评论。");
 
-        var resolvedSpecialId = specialId?.Trim();
+        var resolvedSpecialId = NormalizeSpecialId(specialId);
         var resolvedName = songName?.Trim();
         if ((string.IsNullOrEmpty(resolvedSpecialId) || string.IsNullOrEmpty(resolvedName)) &&
             !string.IsNullOrWhiteSpace(mixSongId))
         {
             var lookup = await GetMusicCommentsAsync(mixSongId, page: 1, pageSize: 1).ConfigureAwait(false);
             if (string.IsNullOrEmpty(resolvedSpecialId))
-                resolvedSpecialId = lookup?.ChildrenId;
+                resolvedSpecialId = NormalizeSpecialId(lookup?.ChildrenId);
             if (string.IsNullOrEmpty(resolvedName))
-                resolvedName = lookup?.SpecialName;
+                resolvedName = lookup?.SpecialName?.Trim();
         }
 
         if (string.IsNullOrWhiteSpace(resolvedSpecialId))
@@ -179,25 +178,46 @@ public class CommentClient
         var trimmed = content?.Trim() ?? "";
         if (string.IsNullOrEmpty(trimmed))
             return new CommentOperationResult(false, null, 400, "回复内容不能为空。");
-        if (CountCodePoints(trimmed) > MaxCommentLength)
+        if (CountCharacters(trimmed) > MaxCommentLength)
             return new CommentOperationResult(false, null, 400, $"回复最多 {MaxCommentLength} 字，请精简后再发送。");
 
         var (userId, token, mid, dfid, uuid) = ResolveIdentity();
         if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(token))
             return new CommentOperationResult(false, null, 401, "请先登录酷狗账号后再回复评论。");
 
-        var resolvedSpecialId = specialId?.Trim();
+        var resolvedSpecialId = NormalizeSpecialId(specialId);
         var resolvedName = songName?.Trim();
-        if (string.IsNullOrEmpty(resolvedSpecialId) && !string.IsNullOrWhiteSpace(mixSongId))
+        if ((string.IsNullOrEmpty(resolvedSpecialId) || string.IsNullOrEmpty(resolvedName)) &&
+            !string.IsNullOrWhiteSpace(mixSongId))
         {
             var lookup = await GetMusicCommentsAsync(mixSongId, page: 1, pageSize: 1).ConfigureAwait(false);
-            resolvedSpecialId = lookup?.ChildrenId;
+            if (string.IsNullOrEmpty(resolvedSpecialId))
+                resolvedSpecialId = NormalizeSpecialId(lookup?.ChildrenId);
             if (string.IsNullOrEmpty(resolvedName))
-                resolvedName = lookup?.SpecialName;
+                resolvedName = lookup?.SpecialName?.Trim();
         }
 
         if (string.IsNullOrWhiteSpace(resolvedSpecialId) || string.IsNullOrWhiteSpace(tid))
             return new CommentOperationResult(false, null, 400, "缺少回复目标楼层信息，暂时无法回复。");
+
+        if (string.IsNullOrEmpty(resolvedName))
+        {
+            try
+            {
+                var floorLookup = await GetFloorCommentsAsync(
+                    resolvedSpecialId,
+                    tid.Trim(),
+                    mixSongId,
+                    page: 1,
+                    pageSize: 1,
+                    code: code).ConfigureAwait(false);
+                resolvedName = floorLookup.SpecialName?.Trim();
+            }
+            catch
+            {
+                // childrenname 为可选字段，楼层名称反查失败不阻断回复发送
+            }
+        }
 
         var json = await _rawApi.SendFloorReplyAsync(
             resolvedSpecialId,
@@ -231,11 +251,11 @@ public class CommentClient
         if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(token))
             return new CommentOperationResult(false, null, 401, "请先登录酷狗账号后再删除评论。");
 
-        var resolvedSpecialId = specialId?.Trim();
+        var resolvedSpecialId = NormalizeSpecialId(specialId);
         if (string.IsNullOrEmpty(resolvedSpecialId) && !string.IsNullOrWhiteSpace(mixSongId))
         {
             var lookup = await GetMusicCommentsAsync(mixSongId, page: 1, pageSize: 1).ConfigureAwait(false);
-            resolvedSpecialId = lookup?.ChildrenId;
+            resolvedSpecialId = NormalizeSpecialId(lookup?.ChildrenId);
         }
 
         if (string.IsNullOrWhiteSpace(resolvedSpecialId))
@@ -265,17 +285,35 @@ public class CommentClient
             : session.UserId.Trim();
         var token = session.Token?.Trim() ?? "";
         var dfid = string.IsNullOrWhiteSpace(session.Dfid) ? "-" : session.Dfid.Trim();
-        var mid = string.IsNullOrWhiteSpace(session.Mid) ? KgUtils.CalcNewMid(dfid) : session.Mid.Trim();
-        var uuid = string.IsNullOrWhiteSpace(session.Uuid) ? KgUtils.Md5(dfid + mid) : session.Uuid.Trim();
+        var mid = string.IsNullOrWhiteSpace(session.Mid) || session.Mid == "-"
+            ? KgUtils.CalcNewMid(dfid)
+            : session.Mid.Trim();
+        var uuid = string.IsNullOrWhiteSpace(session.Uuid) ? "-" : session.Uuid.Trim();
         return (userId, token, mid, dfid, uuid);
     }
 
-    private static int CountCodePoints(string text)
+    /// <summary>按 Unicode 码点数统计评论字数。</summary>
+    public static int CountCharacters(string? text)
     {
+        if (string.IsNullOrEmpty(text))
+            return 0;
+
         var count = 0;
-        var enumerator = StringInfo.GetTextElementEnumerator(text);
-        while (enumerator.MoveNext())
+        foreach (var _ in text.EnumerateRunes())
             count++;
         return count;
+    }
+
+    private static string? NormalizeSpecialId(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed) ||
+            trimmed == "0" ||
+            string.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return trimmed;
     }
 }

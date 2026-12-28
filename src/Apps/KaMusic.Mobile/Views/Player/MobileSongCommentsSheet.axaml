@@ -31,6 +31,14 @@
       <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
       <Setter Property="Margin" Value="2,6,0,2" />
     </Style>
+    <Style Selector="TextBlock.draft-counter">
+      <Setter Property="FontSize" Value="11" />
+      <Setter Property="FontFeatures" Value="+tnum" />
+      <Setter Property="Foreground" Value="{DynamicResource VelaTextMutedBrush}" />
+    </Style>
+    <Style Selector="TextBlock.draft-counter.over-limit">
+      <Setter Property="Foreground" Value="{DynamicResource VelaDangerBrush}" />
+    </Style>
   </UserControl.Styles>
 
   <UserControl.Resources>
@@ -274,7 +282,8 @@
             <TextBlock Text="{Binding ReplyBannerText}" FontSize="{DynamicResource VelaTextXs}" FontWeight="SemiBold"
                        Foreground="{DynamicResource VelaAccentBrush}" VerticalAlignment="Center"
                        TextTrimming="CharacterEllipsis" />
-            <Button Grid.Column="1" Classes="ghost cmt-action" Content="取消回复"
+            <Button Grid.Column="1" x:Name="CancelReplyButton" Classes="ghost cmt-action" Content="取消回复"
+                    IsEnabled="{Binding CanCancelReply}"
                     Command="{Binding CancelReplyCommand}" />
           </Grid>
 
@@ -282,13 +291,26 @@
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding IsLoggedIn}">
             <TextBox x:Name="DraftBox" Text="{Binding DraftText, Mode=TwoWay}"
                      PlaceholderText="{Binding ComposerPlaceholder}"
-                     MaxLength="200" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" VerticalContentAlignment="Center"
+                     IsEnabled="{Binding IsComposerInputEnabled}"
+                     MinHeight="{DynamicResource VelaMobileTouchTargetMin}" VerticalContentAlignment="Center"
                      KeyDown="OnDraftBoxKeyDown" />
-            <Button Grid.Column="1" Classes="primary"
+            <Button Grid.Column="1" x:Name="SubmitCommentButton" Classes="primary"
                     MinHeight="{DynamicResource VelaMobileTouchTargetMin}"
                     MinWidth="{DynamicResource VelaMobileTouchTargetMin}" Padding="16,0"
-                    Content="发送" IsEnabled="{Binding CanSubmit}"
+                    Content="{Binding SubmitButtonText}" IsEnabled="{Binding CanSubmit}"
                     Command="{Binding SubmitCommentCommand}" />
+          </Grid>
+
+          <!-- 字数计数（按 Unicode 码点数统计，超限时标红并禁用发送） -->
+          <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowDraftCounter}" Margin="4,0">
+            <TextBlock Classes="caption" Text="超过 200 字上限，请精简后再发送"
+                       Foreground="{DynamicResource VelaDangerBrush}"
+                       IsVisible="{Binding IsDraftOverLimit}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" x:Name="DraftLengthLabel"
+                       Classes="draft-counter"
+                       Text="{Binding DraftLengthText}"
+                       Classes.over-limit="{Binding IsDraftOverLimit}"
+                       HorizontalAlignment="Right" VerticalAlignment="Center" />
           </Grid>
 
           <!-- 未登录提示条 -->

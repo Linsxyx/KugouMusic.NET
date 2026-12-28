@@ -811,7 +811,7 @@ public sealed class KaMusicCoreDomainTests : IDisposable
     }
 
     [Fact]
-    public async Task CommentProtocol_MainRankFloorSendReplyAndDeleteAlignWithEchoMusic()
+    public async Task CommentProtocol_MainRankFloorSendReplyAndDeleteWorkEndToEnd()
     {
         var transport = new CommentStubTransport();
         var session = new KgSessionManager(new CookieContainer());
@@ -860,11 +860,19 @@ public sealed class KaMusicCoreDomainTests : IDisposable
         var sendRes = await client.SendMusicCommentAsync("90088", "好听循环！");
         Assert.True(sendRes.Accepted);
         Assert.Equal("c-new-1", sendRes.CommentId);
+        var lookupReq = transport.Captured.Last(r => r.Path == "/mcomment/v1/cmtlist");
+        Assert.Equal("6", lookupReq.Params["ver"]);
+        Assert.Equal(SignatureType.Default, lookupReq.SignatureType);
+        Assert.False(lookupReq.Params.ContainsKey("appid"));
+
         var addReq = transport.Captured.Last(r => r.Params.TryGetValue("r", out var rVal) && rVal == "commentsv3/add");
         Assert.Equal("m.comment.service.kugou.com", addReq.SpecificRouter);
         Assert.True(addReq.ClearDefaultParams);
         Assert.True(addReq.NotSignature);
         Assert.Equal("sp-90088", addReq.Params["childrenid"]);
+        Assert.Equal("mid-cmt", addReq.CustomHeaders?["mid"]);
+        Assert.Equal("dfid-cmt", addReq.CustomHeaders?["dfid"]);
+        Assert.Equal(addReq.Params["clienttime"], addReq.CustomHeaders?["clienttime"]);
         Assert.Equal(
             KgSigner.CalcParamsKey($"{addReq.Params["clienttime"]}mid-cmt{addReq.RawBody}"),
             addReq.Params["key"]);
@@ -883,6 +891,9 @@ public sealed class KaMusicCoreDomainTests : IDisposable
         Assert.Equal("0", replyReq.Params["is_t"]);
         Assert.Equal("7002", replyReq.Params["pid"]);
         Assert.Equal("深有同感//@路人甲:前奏太顶了", replyReq.Params["content"]);
+        Assert.Equal("mid-cmt", replyReq.CustomHeaders?["mid"]);
+        Assert.Equal("dfid-cmt", replyReq.CustomHeaders?["dfid"]);
+        Assert.Equal(replyReq.Params["clienttime"], replyReq.CustomHeaders?["clienttime"]);
         Assert.Equal(
             KgSigner.CalcParamsKey($"{replyReq.Params["clienttime"]}mid-cmt"),
             replyReq.Params["key"]);
@@ -894,6 +905,9 @@ public sealed class KaMusicCoreDomainTests : IDisposable
         Assert.Equal(HttpMethod.Get, delReq.Method);
         Assert.Equal("7002", delReq.Params["cid"]);
         Assert.Equal("7001", delReq.Params["tid"]);
+        Assert.Equal("mid-cmt", delReq.CustomHeaders?["mid"]);
+        Assert.Equal("dfid-cmt", delReq.CustomHeaders?["dfid"]);
+        Assert.Equal(delReq.Params["clienttime"], delReq.CustomHeaders?["clienttime"]);
 
         // 6. 评论数容错解析
         var count = await client.GetSongCommentCountAsync("HASH88");
@@ -904,6 +918,75 @@ public sealed class KaMusicCoreDomainTests : IDisposable
         var unauth = await client.SendMusicCommentAsync("90088", "未登录测试", specialId: "sp-90088");
         Assert.False(unauth.Accepted);
         Assert.Equal(401, unauth.ErrorCode);
+    }
+
+    [Fact]
+    public async Task CommentProtocol_HandlesZeroIdsDefaultUuidUnicodeLimitAndRiskErrors()
+    {
+        var transport = new CommentStubTransport();
+        var session = new KgSessionManager(new CookieContainer());
+        session.Session.UserId = "6688";
+        session.Session.Token = "tok-cmt-6688";
+        session.Session.Dfid = "-";
+        session.Session.Mid = "guid-derived-mid-12345678901234567890";
+        session.Session.Uuid = "";
+
+        var client = new CommentClient(transport, session);
+
+        // 1. 传入占位 specialId="0" 必须触发反查，且 Header mid/dfid/clienttime 与 Query 保持一致、uuid 默认 "-"
+        var sendWithZero = await client.SendMusicCommentAsync("90088", "测试零占位", specialId: "0");
+        Assert.True(sendWithZero.Accepted);
+        var addReq = transport.Captured.Last(r => r.Params.TryGetValue("r", out var rVal) && rVal == "commentsv3/add");
+        Assert.Equal("sp-90088", addReq.Params["childrenid"]);
+        Assert.Equal("-", addReq.Params["uuid"]);
+        Assert.Equal("-", addReq.Params["dfid"]);
+        Assert.Equal("guid-derived-mid-12345678901234567890", addReq.Params["mid"]);
+        Assert.Equal(addReq.Params["mid"], addReq.CustomHeaders?["mid"]);
+        Assert.Equal(addReq.Params["dfid"], addReq.CustomHeaders?["dfid"]);
+        Assert.Equal(addReq.Params["clienttime"], addReq.CustomHeaders?["clienttime"]);
+
+        // 2. Unicode 码点计数：200 个 emoji 允许，201 个拦截
+        var okEmoji = await client.SendMusicCommentAsync("90088", string.Concat(Enumerable.Repeat("😀", 200)), specialId: "sp-90088");
+        Assert.True(okEmoji.Accepted);
+        var tooManyEmoji = await client.SendMusicCommentAsync("90088", string.Concat(Enumerable.Repeat("😀", 201)), specialId: "sp-90088");
+        Assert.False(tooManyEmoji.Accepted);
+        Assert.Contains("200", tooManyEmoji.ErrorMessage);
+
+        // 3. 列表解析过滤 "0" 占位 childrenid / special_child_id / tid
+        using (var listDoc = JsonDocument.Parse("""
+               {
+                 "status": 1,
+                 "err_code": 0,
+                 "childrenid": "0",
+                 "list": [
+                   {"id": 777, "tid": 0, "special_child_id": "0", "content": "正常主评"}
+                 ]
+               }
+               """))
+        {
+            var parsed = MusicCommentParser.ParseList(listDoc.RootElement);
+            Assert.Equal("", parsed.ChildrenId);
+            var item = Assert.Single(parsed.Comments);
+            Assert.Equal("777", item.Tid);
+            Assert.Equal("", item.SpecialChildId);
+        }
+
+        // 4. 风控验证 20028 / 34139 与登录过期 20018 提示
+        using (var riskDoc = JsonDocument.Parse("""{"status": 0, "error_code": 20028, "msg": "请先通过验证"}"""))
+        {
+            var res = MusicCommentParser.ParseOperation(riskDoc.RootElement);
+            Assert.False(res.Accepted);
+            Assert.Equal(20028, res.ErrorCode);
+            Assert.Contains("安全验证", res.ErrorMessage);
+        }
+
+        using (var expiredDoc = JsonDocument.Parse("""{"status": 0, "error_code": 20018}"""))
+        {
+            var res = MusicCommentParser.ParseOperation(expiredDoc.RootElement);
+            Assert.False(res.Accepted);
+            Assert.Equal(20018, res.ErrorCode);
+            Assert.Contains("登录状态已过期", res.ErrorMessage);
+        }
     }
 
     private static CloudPlayHistoryItem MakeCloudHistoryItem(

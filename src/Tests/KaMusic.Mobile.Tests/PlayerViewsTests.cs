@@ -1641,14 +1641,49 @@ public sealed class PlayerViewsTests
         host.Layout();
         Assert.False(comments.HasPreviewImage);
 
-        // 点击回复切换底部输入栏回复态，取消回复恢复默认态
+        // 点击回复切换底部输入栏回复态，验证按钮文案、禁用态与按 Unicode 码点计数的超限提示
+        var draftBox = sheet.Get<TextBox>("DraftBox");
+        var submitBtn = sheet.Get<Button>("SubmitCommentButton");
+        var cancelReplyBtn = sheet.Get<Button>("CancelReplyButton");
+        var draftCounter = sheet.Get<TextBlock>("DraftLengthLabel");
+
+        Assert.Equal("发送", submitBtn.Content);
+        Assert.False(comments.ShowDraftCounter);
+
+        comments.DraftText = string.Concat(Enumerable.Repeat("😀", 200));
+        host.Layout();
+        Assert.True(comments.ShowDraftCounter);
+        Assert.Equal("200/200", draftCounter.Text);
+        Assert.False(comments.IsDraftOverLimit);
+        Assert.True(comments.CanSubmit);
+
+        comments.DraftText = string.Concat(Enumerable.Repeat("😀", 201));
+        host.Layout();
+        Assert.Equal("201/200", draftCounter.Text);
+        Assert.True(comments.IsDraftOverLimit);
+        Assert.Contains("over-limit", draftCounter.Classes);
+        Assert.False(comments.CanSubmit);
+        comments.DraftText = "正常回复";
+
         comments.BeginReplyCommand.Execute(ownHotItem);
         host.Layout();
         Assert.True(comments.IsReplying);
         Assert.Equal("回复 @测试本人", comments.ReplyBannerText);
+        Assert.Equal("回复", submitBtn.Content);
+
+        comments.IsSubmitting = true;
+        host.Layout();
+        Assert.Equal("发送中…", submitBtn.Content);
+        Assert.False(draftBox.IsEnabled);
+        Assert.False(cancelReplyBtn.IsEnabled);
+        comments.IsSubmitting = false;
+        host.Layout();
+
         comments.CancelReplyCommand.Execute(null);
         host.Layout();
         Assert.False(comments.IsReplying);
+        Assert.Equal("发送", submitBtn.Content);
+        comments.DraftText = "";
 
         host.CloseActions();
 
@@ -1669,6 +1704,296 @@ public sealed class PlayerViewsTests
         host.CloseActions();
 
         host.AssertClean();
+    }
+
+    [AvaloniaFact]
+    public async Task SongCommentSubmissionLifecycle_IsolatesRefreshErrorsAndPreventsRaces()
+    {
+        using var host = new Host();
+        var transport = new ControllableCommentTransport();
+        var session = new KgSessionManager(new System.Net.CookieContainer());
+        session.Session.UserId = "6688";
+        session.Session.Token = "tok-a";
+        session.Session.Dfid = "dfid-a";
+        session.Session.Mid = "mid-a";
+        var toasts = new RecordingToastManager();
+        var dialogs = new AutoConfirmDialogManager();
+        var messenger = new CommunityToolkit.Mvvm.Messaging.WeakReferenceMessenger();
+
+        using var vm = new SongCommentViewModel(
+            host.Player,
+            new CommentClient(transport, session),
+            new SongClient(transport, session),
+            session,
+            toasts,
+            dialogs,
+            messenger,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SongCommentViewModel>.Instance)
+        {
+            DeleteRefreshDelay = TimeSpan.FromMilliseconds(20)
+        };
+
+        var songA = new SongItem { Name = "歌A", Singer = "歌手A", Hash = "hashA", AlbumAudioId = 10001 };
+        var songB = new SongItem { Name = "歌B", Singer = "歌手B", Hash = "hashB", AlbumAudioId = 10002 };
+        host.Player.CurrentPlayingSong = songA;
+        host.Layout();
+        vm.OpenForSong(songA);
+        await WaitUntilAsync(() => vm.HasLoadedOnce && !vm.IsLoading);
+        Assert.Equal(100, vm.TotalCount);
+
+        // 1. 发评成功后若后台刷新抛异常，不能误报「发送失败」，也不能假增 TotalCount
+        transport.FailNextMainList = true;
+        toasts.Items.Clear();
+        vm.DraftText = "第一条评论";
+        await vm.SubmitCommentCommand.ExecuteAsync(null);
+        await WaitUntilAsync(() => !vm.IsLoading);
+
+        Assert.False(vm.IsSubmitting);
+        Assert.Equal("", vm.DraftText);
+        Assert.Equal(100, vm.TotalCount);
+        Assert.Contains(toasts.Items, t => t.Title == "评论已提交" && (t.Description?.Contains("审核") ?? false));
+        Assert.DoesNotContain(toasts.Items, t => t.Title == "发送失败");
+
+        // 2. 楼中楼回复必须透传 RawContent（保留嵌套 //@），且在楼层刷新完成前即释放 IsSubmitting 并退出回复态
+        var rootItem = new CommentItemViewModel(
+            new KuGou.Net.Abstractions.Models.MusicCommentItem
+            {
+                Id = 200,
+                CommentIdText = "200",
+                Tid = "200",
+                SpecialChildId = "sp-10001",
+                UserId = 6688,
+                UserName = "我自己",
+                Content = "主评内容"
+            },
+            "sp-10001",
+            currentUserId: 6688);
+        var childItem = new CommentItemViewModel(
+            new KuGou.Net.Abstractions.Models.MusicCommentItem
+            {
+                Id = 201,
+                CommentIdText = "201",
+                Tid = "200",
+                Pid = "200",
+                SpecialChildId = "sp-10001",
+                UserId = 777,
+                UserName = "楼层网友",
+                Content = "我同意//@原楼主:原话",
+                IsReply = true
+            },
+            "sp-10001",
+            currentUserId: 6688,
+            isFloorReply: true,
+            rootParent: rootItem);
+        vm.Comments.Add(rootItem);
+        vm.HasComments = true;
+
+        var pendingFloorRefresh = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.NextFloorListTask = pendingFloorRefresh.Task;
+        toasts.Items.Clear();
+
+        vm.BeginReplyCommand.Execute(childItem);
+        vm.DraftText = "加一";
+        await vm.SubmitCommentCommand.ExecuteAsync(null);
+
+        // 此时楼层刷新仍在挂起，但发送态与回复态已经立刻结束
+        Assert.False(vm.IsSubmitting);
+        Assert.False(vm.IsReplying);
+        Assert.Equal("", vm.DraftText);
+        Assert.True(rootItem.IsRepliesExpanded);
+        var replyReq = transport.Captured.Last(r => r.Params.TryGetValue("r", out var rVal) && rVal == "commentsv2/reply");
+        Assert.Equal("201", replyReq.Params["pid"]);
+        Assert.Equal("0", replyReq.Params["is_t"]);
+        Assert.Equal("加一//@楼层网友:我同意//@原楼主:原话", replyReq.Params["content"]);
+        Assert.Contains(toasts.Items, t => t.Title == "回复已提交" && (t.Description?.Contains("审核") ?? false));
+
+        pendingFloorRefresh.SetResult(ControllableCommentTransport.Parse("""{"status":1,"err_code":0,"count":1,"list":[]}"""));
+        await WaitUntilAsync(() => !rootItem.IsLoadingReplies);
+
+        // 3. 发送在途切歌：立刻清草稿与提交态，旧请求晚到不得污染新歌草稿或弹过期 Toast
+        var staleSend = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.NextSendTask = staleSend.Task;
+        toasts.Items.Clear();
+        vm.DraftText = "歌A未完成草稿";
+        var staleTask = vm.SubmitCommentCommand.ExecuteAsync(null);
+        Assert.True(vm.IsSubmitting);
+
+        host.Player.CurrentPlayingSong = songB;
+        host.Layout();
+        Assert.False(vm.IsSubmitting);
+        Assert.Equal("", vm.DraftText);
+
+        vm.DraftText = "歌B新草稿";
+        staleSend.SetResult(ControllableCommentTransport.Parse("""{"status":1,"err_code":0,"data":{"id":"stale-1"}}"""));
+        await staleTask;
+        Assert.Equal("歌B新草稿", vm.DraftText);
+        Assert.Empty(toasts.Items);
+
+        // 4. 切换账号（同为已登录但 UserId/Token 改变）必须清空草稿
+        session.Session.UserId = "9999";
+        session.Session.Token = "tok-b";
+        CommunityToolkit.Mvvm.Messaging.IMessengerExtensions.Send(messenger, new AuthStateChangedEvent(true));
+        host.Layout();
+        Assert.Equal("", vm.DraftText);
+
+        // 5. 删除防连点（并发双击仅发一次请求）+ 延迟自动刷新主列表
+        var ownForDelete = new CommentItemViewModel(
+            new KuGou.Net.Abstractions.Models.MusicCommentItem
+            {
+                Id = 300,
+                CommentIdText = "300",
+                SpecialChildId = "sp-10002",
+                UserId = 9999,
+                UserName = "账号B",
+                Content = "待删除评论"
+            },
+            "sp-10002",
+            currentUserId: 9999);
+        vm.Comments.Add(ownForDelete);
+        vm.HasComments = true;
+
+        var pendingDelete = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        transport.NextDeleteTask = pendingDelete.Task;
+        var mainLoadsBeforeDelete = transport.Captured.Count(r => r.Path == "/commentmain/v1/cmtlist");
+
+        var del1 = vm.DeleteCommentCommand.ExecuteAsync(ownForDelete);
+        var del2 = vm.DeleteCommentCommand.ExecuteAsync(ownForDelete);
+        await del2;
+        Assert.Equal(1, transport.Captured.Count(r => r.Params.TryGetValue("r", out var rv) && rv == "commentsv2/delcomment"));
+
+        pendingDelete.SetResult(ControllableCommentTransport.Parse("""{"status":1,"err_code":0}"""));
+        await del1;
+        Assert.DoesNotContain(ownForDelete, vm.Comments);
+        await WaitUntilAsync(() => transport.Captured.Count(r => r.Path == "/commentmain/v1/cmtlist") > mainLoadsBeforeDelete);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, int maxAttempts = 100)
+    {
+        for (var i = 0; i < maxAttempts && !condition(); i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(condition());
+    }
+
+    private sealed class ControllableCommentTransport : IKgTransport
+    {
+        public List<KgRequest> Captured { get; } = [];
+        public bool FailNextMainList { get; set; }
+        public Task<JsonElement>? NextSendTask { get; set; }
+        public Task<JsonElement>? NextFloorListTask { get; set; }
+        public Task<JsonElement>? NextDeleteTask { get; set; }
+
+        public Task<JsonElement> SendAsync(KgRequest request)
+        {
+            Captured.Add(request);
+
+            if (request.Path == "/commentmain/v1/cmtlist")
+            {
+                if (FailNextMainList)
+                {
+                    FailNextMainList = false;
+                    throw new HttpRequestException("simulated network blip");
+                }
+
+                return Task.FromResult(Parse("""
+                {"status":1,"err_code":0,"childrenid":"sp-10001","count":100,"maxPage":1,"list":[]}
+                """));
+            }
+
+            if (request.Path == "/mcomment/v1/cmtlist")
+            {
+                return Task.FromResult(Parse("""
+                {"status":1,"err_code":0,"childrenid":"sp-10001","count":1,"list":[{"id":1,"special_child_id":"sp-10001","special_child_name":"歌手A - 歌A","content":"x"}]}
+                """));
+            }
+
+            if (request.Path == "/mcomment/v1/hot_replylist")
+            {
+                if (NextFloorListTask is { } floorTask)
+                {
+                    NextFloorListTask = null;
+                    return floorTask;
+                }
+
+                return Task.FromResult(Parse("""{"status":1,"err_code":0,"count":0,"list":[]}"""));
+            }
+
+            if (request.Path == "/index.php" && request.Params.TryGetValue("r", out var r))
+            {
+                if (r == "commentsv3/add")
+                {
+                    if (NextSendTask is { } sendTask)
+                    {
+                        NextSendTask = null;
+                        return sendTask;
+                    }
+
+                    return Task.FromResult(Parse("""{"status":1,"err_code":0,"data":{"id":"new-1"}}"""));
+                }
+
+                if (r == "commentsv2/reply")
+                    return Task.FromResult(Parse("""{"status":1,"err_code":0}"""));
+
+                if (r == "commentsv2/delcomment")
+                {
+                    if (NextDeleteTask is { } delTask)
+                    {
+                        NextDeleteTask = null;
+                        return delTask;
+                    }
+
+                    return Task.FromResult(Parse("""{"status":1,"err_code":0}"""));
+                }
+            }
+
+            return Task.FromResult(Parse("""{"status":1,"err_code":0}"""));
+        }
+
+        public static JsonElement Parse(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+    }
+
+    private sealed class RecordingToastManager : IKugouToastManager
+    {
+        public List<(Avalonia.Controls.Notifications.NotificationType Type, string Title, string? Description)> Items { get; } = [];
+
+        public KugouToastBuilder CreateToast() => new(builder =>
+        {
+            Items.Add((builder.Type, builder.Title, builder.Description));
+            return new NoopToast();
+        });
+
+        public void Dismiss(IKugouToast? toast) { }
+
+        private sealed class NoopToast : IKugouToast
+        {
+            public void Dismiss() { }
+        }
+    }
+
+    private sealed class AutoConfirmDialogManager : IKugouDialogManager
+    {
+        public event EventHandler<KugouDialogManagerEventArgs>? OnDialogShown;
+        public event EventHandler<KugouDialogManagerEventArgs>? OnDialogDismissed;
+
+        public KugouDialogBuilder CreateDialog() => new(this, builder =>
+        {
+            OnDialogShown?.Invoke(this, new KugouDialogManagerEventArgs(builder.Dialog));
+            if (builder.Buttons.Count > 0)
+                builder.Buttons[^1].OnClick(builder.Dialog);
+            OnDialogDismissed?.Invoke(this, new KugouDialogManagerEventArgs(builder.Dialog));
+            return true;
+        });
+
+        public void DismissDialog() { }
+        public bool TryDismissDialog(IKugouDialog? dialog) => true;
     }
 
     private static MobilePersonalFmView OpenRoaming(Host host, SongItem? target = null, int startIndex = 0)

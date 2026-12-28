@@ -337,7 +337,7 @@ public static class MusicCommentParser
         foreach (var hot in hotComments)
             hot.IsHot = true;
 
-        var childrenId = FirstNonEmpty(
+        var childrenId = FirstNonEmptyId(
             ReadString(payload, "childrenid"),
             ReadString(root, "childrenid"),
             comments.FirstOrDefault(static c => !string.IsNullOrWhiteSpace(c.SpecialChildId))?.SpecialChildId,
@@ -390,14 +390,26 @@ public static class MusicCommentParser
         string? commentId = null;
         if (root.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.Object)
         {
-            commentId = FirstNonEmpty(
+            commentId = FirstNonEmptyId(
                 ReadString(dataEl, "id"),
                 ReadString(dataEl, "comment_id"),
                 ReadString(dataEl, "cid"));
         }
 
-        commentId ??= FirstNonEmpty(ReadString(root, "id"), ReadString(root, "comment_id"), ReadString(root, "cid"));
-        return new CommentOperationResult(accepted, commentId, errCode, accepted ? null : (msg ?? "操作失败，请稍后重试。"));
+        commentId ??= FirstNonEmptyId(ReadString(root, "id"), ReadString(root, "comment_id"), ReadString(root, "cid"));
+        string? errorMessage = null;
+        if (!accepted)
+        {
+            errorMessage = errCode is 20028 or 34139
+                ? (!string.IsNullOrWhiteSpace(msg)
+                    ? $"触发酷狗安全验证（{errCode}：{msg}），请稍后再试或在酷狗客户端完成验证。"
+                    : $"触发酷狗安全验证（{errCode}），请稍后再试或在酷狗客户端完成验证。")
+                : errCode == 20018
+                    ? "登录状态已过期，请重新登录酷狗账号。"
+                    : (msg ?? "操作失败，请稍后重试。");
+        }
+
+        return new CommentOperationResult(accepted, commentId, errCode, errorMessage);
     }
 
     public static int? ParseSingleCommentCount(JsonElement root, string? preferredKey = null)
@@ -519,7 +531,7 @@ public static class MusicCommentParser
         var replyNum = ReadInt(el, "reply_num") ?? ReadInt(el, "reply_count") ?? ReadInt(el, "replyCount") ?? 0;
         var location = FirstNonEmpty(ReadString(el, "location"), ReadString(el, "ip_location"), ReadString(el, "ipLocation"));
 
-        var specialChildId = FirstNonEmpty(
+        var specialChildId = FirstNonEmptyId(
             ReadString(el, "special_child_id"),
             ReadString(el, "special_id"),
             ReadString(el, "specialId"),
@@ -527,7 +539,7 @@ public static class MusicCommentParser
         var specialChildName = FirstNonEmpty(
             ReadString(el, "special_child_name"),
             ReadString(el, "song_show_text")) ?? "";
-        var tid = FirstNonEmpty(ReadString(el, "tid"), idText) ?? "";
+        var tid = FirstNonEmptyId(ReadString(el, "tid"), idText) ?? "";
         var pid = ReadString(el, "pid") ?? "";
         var oriCmtId = ReadString(el, "ori_cmt_id") ?? "";
         var poolCode = ReadString(el, "code") ?? "";
@@ -659,6 +671,24 @@ public static class MusicCommentParser
                 !string.Equals(candidate, "null", StringComparison.OrdinalIgnoreCase))
             {
                 return candidate.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FirstNonEmptyId(params string?[] candidates)
+    {
+        foreach (var candidate in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate))
+            {
+                var trimmed = candidate.Trim();
+                if (trimmed != "0" &&
+                    !string.Equals(trimmed, "null", StringComparison.OrdinalIgnoreCase))
+                {
+                    return trimmed;
+                }
             }
         }
 

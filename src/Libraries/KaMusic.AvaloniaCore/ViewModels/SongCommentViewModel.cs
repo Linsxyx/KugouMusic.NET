@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Collections;
 using Avalonia.Controls.Notifications;
@@ -26,6 +27,7 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     private const int PageSize = 20;
     private const int FloorPageSize = 15;
     private const int MaxCountCacheEntries = 128;
+    private const int DefaultDeleteRefreshDelayMs = 450;
 
     private readonly PlayerViewModel _player;
     private readonly CommentClient _commentClient;
@@ -38,18 +40,25 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
 
     private readonly Dictionary<string, int> _commentCountCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _seenCommentIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _deletingCommentIds = new(StringComparer.Ordinal);
 
     private SongItem? _boundSong;
     private string _boundSongKey = "";
+    private string _boundUserId = "";
+    private string _boundToken = "";
     private string _resolvedMixSongId = "";
     private string _resolvedSpecialId = "";
     private string _resolvedSongName = "";
     private int _currentPage;
     private int _listGeneration;
+    private int _submitGeneration;
     private int _countGeneration;
+    private CancellationTokenSource? _deleteRefreshCts;
     private bool _isSheetOpen;
     private bool _isPlayerExpanded;
     private bool _disposed;
+
+    internal TimeSpan DeleteRefreshDelay { get; set; } = TimeSpan.FromMilliseconds(DefaultDeleteRefreshDelayMs);
 
     public SongCommentViewModel(
         PlayerViewModel player,
@@ -70,6 +79,7 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
         _messenger = messenger;
         _logger = logger;
 
+        (_boundUserId, _boundToken) = CaptureSessionSnapshot();
         IsLoggedIn = ResolveCurrentUserId() > 0;
         _player.PropertyChanged += OnPlayerPropertyChanged;
         _messenger.Register<SongCommentViewModel, AuthStateChangedEvent>(
@@ -97,6 +107,8 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(ShowError))]
     [NotifyPropertyChangedFor(nameof(ShowList))]
     [NotifyPropertyChangedFor(nameof(CanCompose))]
+    [NotifyPropertyChangedFor(nameof(IsComposerInputEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanSubmit))]
     public partial bool CanViewComments { get; set; }
 
     [ObservableProperty]
@@ -148,20 +160,30 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanCompose))]
+    [NotifyPropertyChangedFor(nameof(IsComposerInputEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyPropertyChangedFor(nameof(ShowDraftCounter))]
     [NotifyPropertyChangedFor(nameof(ComposerPlaceholder))]
     public partial bool IsLoggedIn { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyPropertyChangedFor(nameof(IsDraftOverLimit))]
+    [NotifyPropertyChangedFor(nameof(ShowDraftCounter))]
     [NotifyPropertyChangedFor(nameof(DraftLengthText))]
     public partial string DraftText { get; set; } = "";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanSubmit))]
+    [NotifyPropertyChangedFor(nameof(SubmitButtonText))]
+    [NotifyPropertyChangedFor(nameof(IsComposerInputEnabled))]
+    [NotifyPropertyChangedFor(nameof(CanCancelReply))]
     public partial bool IsSubmitting { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsReplying))]
+    [NotifyPropertyChangedFor(nameof(CanCancelReply))]
+    [NotifyPropertyChangedFor(nameof(SubmitButtonText))]
     [NotifyPropertyChangedFor(nameof(ReplyBannerText))]
     [NotifyPropertyChangedFor(nameof(ComposerPlaceholder))]
     public partial CommentItemViewModel? ReplyTarget { get; set; }
@@ -187,13 +209,18 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     public bool IsReplying => ReplyTarget is not null;
     public string ReplyBannerText => ReplyTarget is null ? "" : $"回复 @{ReplyTarget.UserName}";
     public bool CanCompose => CanViewComments && IsLoggedIn;
-    public bool CanSubmit => CanCompose && !IsSubmitting && !string.IsNullOrWhiteSpace(DraftText);
+    public bool IsComposerInputEnabled => CanCompose && !IsSubmitting;
+    public bool CanCancelReply => IsReplying && !IsSubmitting;
+    public bool IsDraftOverLimit => CommentClient.CountCharacters(DraftText) > CommentClient.MaxCommentLength;
+    public bool ShowDraftCounter => IsLoggedIn && !string.IsNullOrEmpty(DraftText);
+    public bool CanSubmit => CanCompose && !IsSubmitting && !IsDraftOverLimit && !string.IsNullOrWhiteSpace(DraftText);
+    public string SubmitButtonText => IsSubmitting ? "发送中…" : IsReplying ? "回复" : "发送";
     public string ComposerPlaceholder => !IsLoggedIn
         ? "登录酷狗账号后可发表评论"
         : ReplyTarget is not null
             ? $"回复 @{ReplyTarget.UserName}..."
             : "发一条友善的评论...";
-    public string DraftLengthText => $"{CountCharacters(DraftText)}/{CommentClient.MaxCommentLength}";
+    public string DraftLengthText => $"{CommentClient.CountCharacters(DraftText)}/{CommentClient.MaxCommentLength}";
     public bool HasPreviewImage => !string.IsNullOrWhiteSpace(PreviewImageUrl);
 
     /// <summary>由播放页展开/收起通知，用于控制播放页评论数角标的按需拉取。</summary>
@@ -208,10 +235,10 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     public void OpenForSong(SongItem? song)
     {
         _isSheetOpen = true;
-        IsLoggedIn = ResolveCurrentUserId() > 0;
+        var sessionChanged = SyncAuthSnapshot();
         var target = song ?? _player.CurrentPlayingSong;
         var changed = SyncCurrentSongMetadata(target);
-        if (changed || !HasLoadedOnce || (!HasComments && !HasStarComments && !IsLoading))
+        if (sessionChanged || changed || !HasLoadedOnce || (!HasComments && !HasStarComments && !IsLoading))
             _ = LoadCommentsAsync(reset: true);
     }
 
@@ -220,10 +247,11 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     {
         _isSheetOpen = false;
         _listGeneration++;
+        CancelDeleteRefresh();
         IsLoading = false;
         IsLoadingMore = false;
         PreviewImageUrl = null;
-        CancelReply();
+        ResetReplyTarget();
     }
 
     public static bool IsSongCommentSupported(SongItem? song)
@@ -278,14 +306,45 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     {
         Dispatcher.UIThread.Post(() =>
         {
-            var loggedIn = ResolveCurrentUserId() > 0;
-            if (IsLoggedIn == loggedIn)
+            if (_disposed)
                 return;
 
-            IsLoggedIn = loggedIn;
+            var changed = SyncAuthSnapshot();
+            if (!changed)
+                return;
+
             if (_isSheetOpen && CanViewComments)
                 _ = LoadCommentsAsync(reset: true);
         });
+    }
+
+    private bool SyncAuthSnapshot()
+    {
+        var (userId, token) = CaptureSessionSnapshot();
+        var loggedIn = ResolveCurrentUserId() > 0;
+        var changed = IsLoggedIn != loggedIn ||
+                      !string.Equals(_boundUserId, userId, StringComparison.Ordinal) ||
+                      !string.Equals(_boundToken, token, StringComparison.Ordinal);
+
+        if (!changed)
+            return false;
+
+        _boundUserId = userId;
+        _boundToken = token;
+        IsLoggedIn = loggedIn;
+        InvalidatePendingWriteState(clearDraft: true);
+        return true;
+    }
+
+    private void InvalidatePendingWriteState(bool clearDraft)
+    {
+        _submitGeneration++;
+        IsSubmitting = false;
+        if (clearDraft)
+            DraftText = "";
+        ResetReplyTarget();
+        _deletingCommentIds.Clear();
+        CancelDeleteRefresh();
     }
 
     private bool SyncCurrentSongMetadata(SongItem? song)
@@ -303,11 +362,12 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
             return false;
 
         _listGeneration++;
+        InvalidatePendingWriteState(clearDraft: true);
         _resolvedMixSongId = song is { AlbumAudioId: > 0 }
             ? song.AlbumAudioId.ToString(CultureInfo.InvariantCulture)
             : "";
         _resolvedSpecialId = "";
-        _resolvedSongName = song?.DisplayTitle ?? "";
+        _resolvedSongName = "";
         _currentPage = 0;
         _seenCommentIds.Clear();
         StarComments.Clear();
@@ -318,7 +378,6 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
         HasMore = false;
         ErrorMessage = "";
         PreviewImageUrl = null;
-        CancelReply();
 
         if (CanViewComments && !string.IsNullOrEmpty(key) && _commentCountCache.TryGetValue(key, out var cachedCount))
             TotalCount = cachedCount;
@@ -446,7 +505,7 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(response.ChildrenId))
+            if (!string.IsNullOrWhiteSpace(response.ChildrenId) && response.ChildrenId != "0")
                 _resolvedSpecialId = response.ChildrenId;
             if (!string.IsNullOrWhiteSpace(response.SpecialName))
                 _resolvedSongName = response.SpecialName;
@@ -657,7 +716,7 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void BeginReply(CommentItemViewModel? target)
     {
-        if (target is null)
+        if (target is null || IsSubmitting)
             return;
 
         if (!IsLoggedIn)
@@ -674,6 +733,14 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void CancelReply()
     {
+        if (IsSubmitting)
+            return;
+
+        ResetReplyTarget();
+    }
+
+    private void ResetReplyTarget()
+    {
         ReplyTarget = null;
         _replyRoot = null;
     }
@@ -687,7 +754,7 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private async Task SubmitCommentAsync()
     {
-        if (IsSubmitting || !CanViewComments)
+        if (_disposed || IsSubmitting || !CanViewComments)
             return;
 
         if (!IsLoggedIn)
@@ -697,35 +764,52 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
             return;
         }
 
-        var content = DraftText?.Trim() ?? "";
+        var originalDraft = DraftText ?? "";
+        var content = originalDraft.Trim();
         if (string.IsNullOrEmpty(content))
             return;
 
-        if (CountCharacters(content) > CommentClient.MaxCommentLength)
+        if (CommentClient.CountCharacters(content) > CommentClient.MaxCommentLength)
         {
             ShowToast(NotificationType.Warning, "字数超出限制", $"评论最多 {CommentClient.MaxCommentLength} 字，请精简后再发送。");
             return;
         }
 
         var song = _boundSong;
-        if (song is null)
+        var songKey = _boundSongKey;
+        if (song is null || string.IsNullOrEmpty(songKey))
             return;
+
+        var startedGeneration = ++_submitGeneration;
+        var startedSession = CaptureSessionSnapshot();
+        var target = ReplyTarget;
+        var root = _replyRoot ?? target;
+
+        bool IsCurrentSubmission() =>
+            !_disposed &&
+            startedGeneration == _submitGeneration &&
+            string.Equals(_boundSongKey, songKey, StringComparison.Ordinal) &&
+            CaptureSessionSnapshot() == startedSession;
+
+        CommentItemViewModel? refreshFloorRoot = null;
+        var shouldRefreshMainComments = false;
 
         IsSubmitting = true;
         try
         {
             var mixSongId = await ResolveMixSongIdAsync(song);
-            var target = ReplyTarget;
-            var root = _replyRoot ?? target;
+            if (!IsCurrentSubmission())
+                return;
 
             if (target is not null && root is not null)
             {
                 var specialId = !string.IsNullOrWhiteSpace(root.SpecialId) ? root.SpecialId : _resolvedSpecialId;
                 var tid = !string.IsNullOrWhiteSpace(root.Tid) ? root.Tid : root.CommentId;
-                var isSubReply = !ReferenceEquals(target, root);
-                var pid = isSubReply ? target.CommentId : "0";
-                var replyUserName = isSubReply ? target.UserName : null;
-                var replyContent = isSubReply ? target.BodyText : null;
+                var isTopLevel = string.Equals(root.CommentId, target.CommentId, StringComparison.Ordinal) &&
+                                 string.Equals(tid, target.CommentId, StringComparison.Ordinal);
+                var pid = isTopLevel ? "0" : target.CommentId;
+                var replyUserName = isTopLevel ? null : target.UserName;
+                var replyContent = isTopLevel ? null : target.RawContent;
 
                 var result = await _commentClient.SendFloorReplyAsync(
                     specialId,
@@ -738,18 +822,21 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
                     mixSongId,
                     string.IsNullOrWhiteSpace(root.PoolCode) ? null : root.PoolCode);
 
+                if (!IsCurrentSubmission())
+                    return;
+
                 if (!result.Accepted)
                 {
                     ShowToast(NotificationType.Warning, "回复未发送", result.ErrorMessage ?? "服务端拒绝了该回复，请稍后重试。");
                     return;
                 }
 
-                DraftText = "";
-                CancelReply();
-                root.ReplyCount++;
+                if (string.Equals(DraftText, originalDraft, StringComparison.Ordinal))
+                    DraftText = "";
+                ResetReplyTarget();
                 root.IsRepliesExpanded = true;
-                ShowToast(NotificationType.Success, "回复已发送", "楼层回复已提交。");
-                await LoadFloorRepliesAsync(root, reset: true);
+                ShowToast(NotificationType.Success, "回复已提交", "展示结果以平台审核为准。");
+                refreshFloorRoot = root;
             }
             else
             {
@@ -765,28 +852,40 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
                     _resolvedSpecialId,
                     _resolvedSongName);
 
+                if (!IsCurrentSubmission())
+                    return;
+
                 if (!result.Accepted)
                 {
                     ShowToast(NotificationType.Warning, "发表评论失败", result.ErrorMessage ?? "服务端未接受该评论，请稍后重试。");
                     return;
                 }
 
-                DraftText = "";
-                TotalCount++;
-                CacheCommentCount(_boundSongKey, TotalCount);
-                ShowToast(NotificationType.Success, "评论已发布", "你的评论已提交到歌曲评论区。");
-                await LoadCommentsAsync(reset: true);
+                if (string.Equals(DraftText, originalDraft, StringComparison.Ordinal))
+                    DraftText = "";
+                ShowToast(NotificationType.Success, "评论已提交", "展示结果以平台审核为准。");
+                shouldRefreshMainComments = true;
             }
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "发送评论/回复失败。");
-            ShowToast(NotificationType.Error, "发送失败", "请检查网络连接后重试。");
+            if (IsCurrentSubmission())
+            {
+                _logger.LogWarning(ex, "发送评论/回复失败。");
+                ShowToast(NotificationType.Error, "发送失败", "请检查网络连接后重试。");
+            }
         }
         finally
         {
-            IsSubmitting = false;
+            if (IsCurrentSubmission())
+                IsSubmitting = false;
         }
+
+        // 发评/回复 ACK 后再解耦触发列表刷新，避免刷新阻塞按钮或刷新抖网误报「发送失败」
+        if (refreshFloorRoot is not null)
+            _ = RefreshFloorInBackgroundAsync(refreshFloorRoot, songKey, startedSession);
+        else if (shouldRefreshMainComments)
+            _ = RefreshCommentsInBackgroundAsync(songKey, startedSession);
     }
 
     [RelayCommand]
@@ -795,28 +894,44 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
         if (_disposed || item is null || !item.CanDelete || string.IsNullOrWhiteSpace(item.CommentId))
             return;
 
+        var commentId = item.CommentId;
+        if (!_deletingCommentIds.Add(commentId))
+            return;
+
         var specialId = !string.IsNullOrWhiteSpace(item.SpecialId) ? item.SpecialId : _resolvedSpecialId;
         var mixSongId = _resolvedMixSongId;
         var songKey = _boundSongKey;
+        var startedSession = CaptureSessionSnapshot();
 
-        var confirmed = await _dialogManager.ConfirmDestructiveAsync(
-            item.IsFloorReply ? "删除回复？" : "删除评论？",
-            item.IsFloorReply
-                ? "确定要删除这条回复吗？删除后将无法恢复。"
-                : "确定要删除这条评论吗？删除后将无法恢复。",
-            item.IsFloorReply ? "删除回复" : "删除评论");
-        if (!confirmed || _disposed)
-            return;
+        bool IsCurrentScope() =>
+            !_disposed &&
+            string.Equals(_boundSongKey, songKey, StringComparison.Ordinal) &&
+            CaptureSessionSnapshot() == startedSession;
+
+        CommentItemViewModel? refreshFloorParent = null;
+        var shouldScheduleListRefresh = false;
 
         try
         {
+            var confirmed = await _dialogManager.ConfirmDestructiveAsync(
+                item.IsFloorReply ? "删除回复？" : "删除评论？",
+                item.IsFloorReply
+                    ? "确定要删除这条回复吗？删除后将无法恢复。"
+                    : "确定要删除这条评论吗？删除后将无法恢复。",
+                item.IsFloorReply ? "删除回复" : "删除评论");
+            if (!confirmed || !IsCurrentScope())
+                return;
+
             var tid = item.IsFloorReply ? item.Tid : null;
             var result = await _commentClient.DeleteCommentAsync(
-                item.CommentId,
+                commentId,
                 specialId,
                 mixSongId,
                 tid,
                 string.IsNullOrWhiteSpace(item.PoolCode) ? null : item.PoolCode);
+
+            if (!IsCurrentScope())
+                return;
 
             if (!result.Accepted)
             {
@@ -825,33 +940,155 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
             }
 
             if (ReferenceEquals(ReplyTarget, item) || ReferenceEquals(_replyRoot, item))
-                CancelReply();
+                ResetReplyTarget();
 
             if (item.IsFloorReply && item.RootParent is { } parent)
             {
                 parent.Replies.Remove(item);
                 parent.ReplyCount = Math.Max(0, parent.ReplyCount - 1);
+                if (_isSheetOpen && parent.IsRepliesExpanded)
+                    refreshFloorParent = parent;
             }
             else
             {
                 Comments.Remove(item);
                 StarComments.Remove(item);
-                _seenCommentIds.Remove(item.CommentId);
+                _seenCommentIds.Remove(commentId);
                 HasComments = Comments.Count > 0;
                 HasStarComments = StarComments.Count > 0;
-                if (string.Equals(_boundSongKey, songKey, StringComparison.Ordinal) && TotalCount > 0)
+                if (TotalCount > 0)
                 {
                     TotalCount--;
                     CacheCommentCount(songKey, TotalCount);
                 }
             }
 
+            shouldScheduleListRefresh = true;
             ShowToast(NotificationType.Success, "评论已删除", "已从酷狗评论区移除。");
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "删除评论失败: commentId={CommentId}", item.CommentId);
-            ShowToast(NotificationType.Error, "删除失败", "请检查网络连接后重试。");
+            if (IsCurrentScope())
+            {
+                _logger.LogWarning(ex, "删除评论失败: commentId={CommentId}", commentId);
+                ShowToast(NotificationType.Error, "删除失败", "请检查网络连接后重试。");
+            }
+        }
+        finally
+        {
+            if (IsCurrentScope())
+                _deletingCommentIds.Remove(commentId);
+        }
+
+        if (refreshFloorParent is not null)
+            _ = RefreshFloorInBackgroundAsync(refreshFloorParent, songKey, startedSession);
+        if (shouldScheduleListRefresh)
+            SchedulePostDeleteRefresh(songKey, startedSession);
+    }
+
+    private async Task RefreshCommentsInBackgroundAsync(string songKey, (string UserId, string Token) session)
+    {
+        if (_disposed ||
+            !string.Equals(_boundSongKey, songKey, StringComparison.Ordinal) ||
+            CaptureSessionSnapshot() != session)
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadCommentsAsync(reset: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "提交后后台刷新评论列表失败。");
+        }
+    }
+
+    private async Task RefreshFloorInBackgroundAsync(
+        CommentItemViewModel root,
+        string songKey,
+        (string UserId, string Token) session)
+    {
+        if (_disposed ||
+            !string.Equals(_boundSongKey, songKey, StringComparison.Ordinal) ||
+            CaptureSessionSnapshot() != session)
+        {
+            return;
+        }
+
+        try
+        {
+            await LoadFloorRepliesAsync(root, reset: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "提交/删除后后台刷新楼层回复失败: tid={Tid}", root.Tid);
+        }
+    }
+
+    private void SchedulePostDeleteRefresh(string songKey, (string UserId, string Token) session)
+    {
+        CancelDeleteRefresh();
+        if (_disposed || !_isSheetOpen)
+            return;
+
+        var cts = new CancellationTokenSource();
+        _deleteRefreshCts = cts;
+        var delay = DeleteRefreshDelay;
+        _ = RunPostDeleteRefreshAsync(songKey, session, delay, cts);
+    }
+
+    private async Task RunPostDeleteRefreshAsync(
+        string songKey,
+        (string UserId, string Token) session,
+        TimeSpan delay,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay, cts.Token);
+
+            if (cts.IsCancellationRequested ||
+                _disposed ||
+                !_isSheetOpen ||
+                !string.Equals(_boundSongKey, songKey, StringComparison.Ordinal) ||
+                CaptureSessionSnapshot() != session)
+            {
+                return;
+            }
+
+            await LoadCommentsAsync(reset: true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "删除评论后延迟刷新列表失败。");
+        }
+        finally
+        {
+            if (ReferenceEquals(_deleteRefreshCts, cts))
+                _deleteRefreshCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void CancelDeleteRefresh()
+    {
+        var cts = _deleteRefreshCts;
+        _deleteRefreshCts = null;
+        if (cts is null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -915,6 +1152,12 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
         return 0;
     }
 
+    private (string UserId, string Token) CaptureSessionSnapshot()
+    {
+        var session = _sessionManager.Session;
+        return (session.UserId?.Trim() ?? "", session.Token?.Trim() ?? "");
+    }
+
     private long ResolveCurrentUserId()
     {
         var session = _sessionManager.Session;
@@ -964,17 +1207,6 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
         return $"song:{song.Name}:{song.Singer}";
     }
 
-    private static int CountCharacters(string? text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return 0;
-
-        var count = 0;
-        foreach (var _ in text.EnumerateRunes())
-            count++;
-        return count;
-    }
-
     public void Dispose()
     {
         if (_disposed)
@@ -982,7 +1214,10 @@ public sealed partial class SongCommentViewModel : ViewModelBase, IDisposable
 
         _disposed = true;
         _listGeneration++;
+        _submitGeneration++;
         _countGeneration++;
+        _deletingCommentIds.Clear();
+        CancelDeleteRefresh();
         _player.PropertyChanged -= OnPlayerPropertyChanged;
         _messenger.UnregisterAll(this);
     }

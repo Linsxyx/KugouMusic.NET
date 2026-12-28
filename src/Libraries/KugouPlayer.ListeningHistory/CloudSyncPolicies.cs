@@ -44,7 +44,7 @@ public sealed class CloudPlayHistoryUploadGate
 }
 
 /// <summary>
-///     CSCC 真实播放事件（start / end）会话协调器（对齐 EchoMusic listeningSession + listeningTime）：
+///     CSCC 真实播放事件（start / end）会话协调器：
 ///     <list type="bullet">
 ///         <item>所有 start/end 上报严格串行执行，相邻事件强制间隔至少 <see cref="EventMinGapSeconds" /> 秒以规避上游 1203 节流。</item>
 ///         <item>每次等待节流间隔前后都重新校验登录态与账号修订号，切号/登出立即作废旧事件。</item>

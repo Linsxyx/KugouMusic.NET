@@ -16,7 +16,7 @@ public class RawCommentApi(IKgTransport transport)
     private const string CommentServiceHost = "m.comment.service.kugou.com";
     private const string CommentRankBaseUrl = "http://m.comment.service.kugou.com";
 
-    /// <summary>歌曲新版主评论列表（对应 EchoMusic /commentmain/v1/cmtlist，返回全部评论、热评与歌手说）。</summary>
+    /// <summary>歌曲新版主评论列表（/commentmain/v1/cmtlist，返回全部评论、热评与歌手说）。</summary>
     public Task<JsonElement> GetMusicMainCommentsAsync(
         string mixSongId,
         string? hash = null,
@@ -99,16 +99,23 @@ public class RawCommentApi(IKgTransport transport)
     public Task<JsonElement> GetMusicCommentsAsync(string mixSongId, int page = 1, int pageSize = 30,
         int showClassify = 1, int showHotwordList = 1)
     {
-        return SendCommentListAsync("/mcomment/v1/cmtlist", new Dictionary<string, string>
+        return transport.SendAsync(new KgRequest
         {
-            ["mixsongid"] = mixSongId,
-            ["need_show_image"] = "1",
-            ["p"] = page.ToString(CultureInfo.InvariantCulture),
-            ["pagesize"] = pageSize.ToString(CultureInfo.InvariantCulture),
-            ["show_classify"] = showClassify.ToString(CultureInfo.InvariantCulture),
-            ["show_hotword_list"] = showHotwordList.ToString(CultureInfo.InvariantCulture),
-            ["extdata"] = "0",
-            ["code"] = SongCommentCode
+            Method = HttpMethod.Post,
+            Path = "/mcomment/v1/cmtlist",
+            Params = new Dictionary<string, string>
+            {
+                ["ver"] = "6",
+                ["mixsongid"] = mixSongId,
+                ["need_show_image"] = "1",
+                ["p"] = Math.Max(1, page).ToString(CultureInfo.InvariantCulture),
+                ["pagesize"] = Math.Clamp(pageSize, 1, 50).ToString(CultureInfo.InvariantCulture),
+                ["show_classify"] = showClassify.ToString(CultureInfo.InvariantCulture),
+                ["show_hotword_list"] = showHotwordList.ToString(CultureInfo.InvariantCulture),
+                ["extdata"] = "0",
+                ["code"] = SongCommentCode
+            },
+            SignatureType = SignatureType.Default
         });
     }
 
@@ -217,7 +224,7 @@ public class RawCommentApi(IKgTransport transport)
         });
     }
 
-    /// <summary>发送歌曲评论（commentsv3/add，严格对齐 EchoMusic _comment.js 签名与 JSON 体）。</summary>
+    /// <summary>发送歌曲评论（commentsv3/add，按客户端协议构造签名与 JSON 请求体）。</summary>
     public Task<JsonElement> SendMusicCommentAsync(
         string specialId,
         string content,
@@ -232,7 +239,9 @@ public class RawCommentApi(IKgTransport transport)
         long? clientTime = null)
     {
         var ct = (clientTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(CultureInfo.InvariantCulture);
-        var resolvedMid = mid ?? "";
+        var resolvedMid = mid?.Trim() ?? "";
+        var resolvedDfid = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid.Trim();
+        var resolvedUuid = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid.Trim();
         var rawBody = BuildSendCommentPayload(content, mixSongId);
         var key = KgSigner.CalcParamsKey($"{ct}{resolvedMid}{rawBody}");
 
@@ -249,8 +258,8 @@ public class RawCommentApi(IKgTransport transport)
             ["mid"] = resolvedMid,
             ["clienttime"] = ct,
             ["key"] = key,
-            ["uuid"] = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid,
-            ["dfid"] = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid
+            ["uuid"] = resolvedUuid,
+            ["dfid"] = resolvedDfid
         };
 
         if (!string.IsNullOrWhiteSpace(name))
@@ -264,6 +273,7 @@ public class RawCommentApi(IKgTransport transport)
             RawBody = rawBody,
             ContentType = "application/json; charset=UTF-8",
             SpecificRouter = CommentServiceHost,
+            CustomHeaders = BuildIdentityHeaders(resolvedDfid, resolvedMid, ct),
             ClearDefaultParams = true,
             NotSignature = true,
             SignatureType = SignatureType.None
@@ -288,7 +298,9 @@ public class RawCommentApi(IKgTransport transport)
         long? clientTime = null)
     {
         var ct = (clientTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(CultureInfo.InvariantCulture);
-        var resolvedMid = mid ?? "";
+        var resolvedMid = mid?.Trim() ?? "";
+        var resolvedDfid = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid.Trim();
+        var resolvedUuid = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid.Trim();
         var resolvedPid = string.IsNullOrWhiteSpace(pid) ? "0" : pid.Trim();
         var isTopLevel = resolvedPid == "0" ? "1" : "0";
         var finalContent = content;
@@ -312,8 +324,8 @@ public class RawCommentApi(IKgTransport transport)
             ["mid"] = resolvedMid,
             ["clienttime"] = ct,
             ["key"] = KgSigner.CalcParamsKey($"{ct}{resolvedMid}"),
-            ["uuid"] = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid,
-            ["dfid"] = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid,
+            ["uuid"] = resolvedUuid,
+            ["dfid"] = resolvedDfid,
             ["content"] = finalContent,
             ["tid"] = tid,
             ["is_t"] = isTopLevel,
@@ -329,6 +341,7 @@ public class RawCommentApi(IKgTransport transport)
             Path = "/index.php",
             Params = query,
             SpecificRouter = CommentServiceHost,
+            CustomHeaders = BuildIdentityHeaders(resolvedDfid, resolvedMid, ct),
             ClearDefaultParams = true,
             NotSignature = true,
             SignatureType = SignatureType.None
@@ -349,7 +362,9 @@ public class RawCommentApi(IKgTransport transport)
         long? clientTime = null)
     {
         var ct = (clientTime ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString(CultureInfo.InvariantCulture);
-        var resolvedMid = mid ?? "";
+        var resolvedMid = mid?.Trim() ?? "";
+        var resolvedDfid = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid.Trim();
+        var resolvedUuid = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid.Trim();
 
         var query = new Dictionary<string, string>
         {
@@ -365,8 +380,8 @@ public class RawCommentApi(IKgTransport transport)
             ["mid"] = resolvedMid,
             ["clienttime"] = ct,
             ["key"] = KgSigner.CalcParamsKey($"{ct}{resolvedMid}"),
-            ["uuid"] = string.IsNullOrWhiteSpace(uuid) ? "-" : uuid,
-            ["dfid"] = string.IsNullOrWhiteSpace(dfid) ? "-" : dfid
+            ["uuid"] = resolvedUuid,
+            ["dfid"] = resolvedDfid
         };
 
         if (!string.IsNullOrWhiteSpace(tid))
@@ -378,6 +393,7 @@ public class RawCommentApi(IKgTransport transport)
             Path = "/index.php",
             Params = query,
             SpecificRouter = CommentServiceHost,
+            CustomHeaders = BuildIdentityHeaders(resolvedDfid, resolvedMid, ct),
             ClearDefaultParams = true,
             NotSignature = true,
             SignatureType = SignatureType.None
@@ -488,6 +504,16 @@ public class RawCommentApi(IKgTransport transport)
         parameters["appid"] = KuGouConfig.OfficialAppId;
         parameters["clientver"] = KuGouConfig.OfficialClientVer;
         return parameters;
+    }
+
+    private static Dictionary<string, string> BuildIdentityHeaders(string dfid, string mid, string clientTime)
+    {
+        return new Dictionary<string, string>
+        {
+            ["dfid"] = dfid,
+            ["mid"] = mid,
+            ["clienttime"] = clientTime
+        };
     }
 
     private static string BuildSendCommentPayload(string content, string? mixSongId)
