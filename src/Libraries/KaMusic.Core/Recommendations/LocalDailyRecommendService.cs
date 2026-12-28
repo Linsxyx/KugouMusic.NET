@@ -140,7 +140,8 @@ public sealed class LocalDailyRecommendService
             logger ?? NullLogger<LocalDailyRecommendService>.Instance,
             heartbeatClient: null,
             preferences: preferences,
-            sessionProtector: sessionProtector ?? ProtectedSecretCodec.TryGetStoreProtector(kvStore ?? SqliteKvStore.Default))
+            sessionProtector: sessionProtector ?? ProtectedSecretCodec.TryGetStoreProtector(kvStore ?? SqliteKvStore.Default),
+            searchAuthorRawAsync: (keyword, pageSize, _) => searchClient.SearchRawAsync(keyword, page: 1, pageSize: pageSize, type: "author"))
     {
     }
 
@@ -152,7 +153,8 @@ public sealed class LocalDailyRecommendService
         ILogger<LocalDailyRecommendService> logger,
         INeteaseHeartbeatClient? heartbeatClient = null,
         ICorePreferences? preferences = null,
-        ISessionProtector? sessionProtector = null)
+        ISessionProtector? sessionProtector = null,
+        KugouRawAuthorSearchDelegate? searchAuthorRawAsync = null)
     {
         var secretAdapter = sessionProtector is not null and not PassThroughSessionProtector
             ? new SessionProtectorLocalRecAdapter(sessionProtector, logger)
@@ -166,7 +168,7 @@ public sealed class LocalDailyRecommendService
         _qqMusic = new QqMusicLocalSource(httpClientFactory, onCredentialRefreshed: _store.SaveCredential);
         _ytMusic = new YtMusicLocalSource(httpClientFactory);
 
-        var matcher = new KugouLocalTrackMatcher(searchRawAsync, _store);
+        var matcher = new KugouLocalTrackMatcher(searchRawAsync, _store, searchAuthorRawAsync);
         _heartbeatBuffer = new NeteaseHeartbeatSessionBuffer(heartbeatClient ?? _netease, matcher);
         _engine = new LocalDailyRecommendEngine(
             _store,

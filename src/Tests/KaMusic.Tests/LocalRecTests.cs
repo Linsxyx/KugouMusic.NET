@@ -998,4 +998,388 @@ public sealed class LocalRecTests
             Assert.DoesNotContain(s.SourceId, session1Ids);
         });
     }
+
+    [Fact]
+    public async Task KugouLocalTrackMatcher_HardRejectsInstrumentalsHealsDirtyCacheAndExpandsGrp()
+    {
+        // Guard normal English words containing "inst" against false positive instrumental detection
+        Assert.False(KugouLocalTrackMatcher.IsInstrumentalText("Instant Crush - Daft Punk"));
+        Assert.False(KugouLocalTrackMatcher.IsInstrumentalText("Against the Wind"));
+        Assert.False(KugouLocalTrackMatcher.IsInstrumentalText("Instrument of Surrender"));
+
+        Assert.True(KugouLocalTrackMatcher.IsInstrumentalText("幸村恵理 - SOS (Off Vocal)"));
+        Assert.True(KugouLocalTrackMatcher.IsInstrumentalText("THE IDOLM@STER OFF VOCAL COLLECTION 02"));
+        Assert.True(KugouLocalTrackMatcher.IsInstrumentalText("夜に駆ける (Inst.)"));
+        Assert.True(KugouLocalTrackMatcher.IsInstrumentalText("群青 [inst]"));
+        Assert.True(KugouLocalTrackMatcher.IsInstrumentalText("晴天 (オリジナル・カラオケ)"));
+        Assert.True(KugouLocalTrackMatcher.IsInstrumentalText("花海 (原版伴奏)"));
+
+        var src = new SourceTrack
+        {
+            Platform = LocalRecPlatforms.Netease,
+            ExternalId = "ne-sos",
+            Title = "SOS",
+            Artists = ["幸村恵理"],
+            Album = "COLORFUL FE@THERS -Sol-",
+            DurationSec = 241
+        };
+
+        var store = new LocalRecStore(new InMemoryKvStore());
+        // Seed dirty legacy 30-day cached instrumental match (exact real-world bug!)
+        store.SaveCachedMatch(src.CacheKeyHash, new DailyRecommendSong
+        {
+            Hash = "DIRTY_OFF_VOCAL_HASH",
+            Name = "SOS",
+            SingerName = "幸村恵理",
+            AlbumName = "THE IDOLM@STER SHINY COLORS OFF VOCAL COLLECTION 02",
+            Duration = 241
+        });
+
+        var searchJson = JsonSerializer.SerializeToElement(new
+        {
+            status = 1,
+            data = new
+            {
+                lists = new object[]
+                {
+                    new
+                    {
+                        FileHash = "OFF_VOCAL_TOP",
+                        OriSongName = "SOS",
+                        FileName = "幸村恵理 - SOS (Off Vocal)",
+                        Suffix = "(Off Vocal)",
+                        SingerName = "幸村恵理",
+                        AlbumName = "THE IDOLM@STER SHINY COLORS OFF VOCAL COLLECTION 02",
+                        Duration = 241,
+                        IsOriginal = 1,
+                        Singers = new[] { new { id = 18293771, name = "幸村恵理" } }
+                    },
+                    new
+                    {
+                        FileHash = "GRP_PARENT_LIVE",
+                        OriSongName = "SOS",
+                        FileName = "幸村恵理 - SOS (Live)",
+                        Suffix = "(Live)",
+                        SingerName = "幸村恵理",
+                        AlbumName = "LIVE",
+                        Duration = 245,
+                        IsOriginal = 0,
+                        Singers = new[] { new { id = 18293771, name = "幸村恵理" } },
+                        Grp = new[]
+                        {
+                            new
+                            {
+                                FileHash = "REAL_VOCAL_IN_GRP",
+                                OriSongName = "SOS",
+                                FileName = "幸村恵理 - SOS",
+                                Suffix = "",
+                                SingerName = "幸村恵理",
+                                AlbumName = "COLORFUL FE@THERS -Sol-",
+                                Duration = 241,
+                                IsOriginal = 1,
+                                Singers = new[] { new { id = 18293771, name = "幸村恵理" } }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        var matcher = new KugouLocalTrackMatcher((_, _, _) => Task.FromResult(searchJson), store);
+        var matched = await matcher.MatchOneAsync(src, useCache: true);
+
+        Assert.NotNull(matched);
+        Assert.Equal("REAL_VOCAL_IN_GRP", matched!.Hash);
+        // Dirty cache entry must have been replaced by the true vocal track
+        var healed = store.GetCachedMatch(src.CacheKeyHash, KugouLocalTrackMatcher.CacheTtlSeconds);
+        Assert.NotNull(healed);
+        Assert.Equal("REAL_VOCAL_IN_GRP", healed!.Song.Hash);
+    }
+
+    [Fact]
+    public async Task KugouLocalTrackMatcher_ResolvesKuGouAuthorIdCachesAndRetriesCanonicalName()
+    {
+        // Plausibility guard: allows cross-script & variant, blocks ambiguous short tokens and unrelated same-script
+        Assert.True(KugouLocalTrackMatcher.IsPlausibleAuthorAlias("前島亜美", "前岛亚美", rankIndex: 0, audioCount: 84));
+        Assert.True(KugouLocalTrackMatcher.IsPlausibleAuthorAlias("Yorushika", "ヨルシカ", rankIndex: 0, audioCount: 183));
+        Assert.True(KugouLocalTrackMatcher.IsPlausibleAuthorAlias("Rikako Aida", "逢田梨香子", rankIndex: 0, audioCount: 176));
+        Assert.False(KugouLocalTrackMatcher.IsPlausibleAuthorAlias("ren", "任然", rankIndex: 0, audioCount: 408));
+        Assert.False(KugouLocalTrackMatcher.IsPlausibleAuthorAlias("甲", "乙", rankIndex: 0, audioCount: 100));
+
+        var store = new LocalRecStore(new InMemoryKvStore());
+        var authorQueries = new List<string>();
+        var songQueries = new List<string>();
+
+        var matcher = new KugouLocalTrackMatcher(
+            (kw, _, _) =>
+            {
+                songQueries.Add(kw);
+                if (kw.Contains("斜陽", StringComparison.Ordinal))
+                {
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        data = new
+                        {
+                            lists = new[]
+                            {
+                                new
+                                {
+                                    FileHash = "YORUSHIKA_SHAYOU",
+                                    OriSongName = "斜陽",
+                                    FileName = "ヨルシカ - 斜陽 (Setting Sun)",
+                                    Suffix = "(Setting Sun)",
+                                    SingerName = "ヨルシカ",
+                                    AlbumName = "斜陽",
+                                    Duration = 200,
+                                    IsOriginal = 1,
+                                    Singers = new[] { new { id = 793304, name = "ヨルシカ" } }
+                                }
+                            }
+                        }
+                    }));
+                }
+
+                if (kw == "midnight 逢田梨香子")
+                {
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        data = new
+                        {
+                            lists = new[]
+                            {
+                                new
+                                {
+                                    FileHash = "AIDA_MIDNIGHT",
+                                    OriSongName = "midnight",
+                                    FileName = "逢田梨香子 - midnight",
+                                    Suffix = "",
+                                    SingerName = "逢田梨香子",
+                                    AlbumName = "midnight",
+                                    Duration = 228,
+                                    IsOriginal = 1,
+                                    Singers = new[] { new { id = 560078, name = "逢田梨香子" } }
+                                }
+                            }
+                        }
+                    }));
+                }
+
+                // "midnight Rikako Aida" and "midnight" return unrelated Taylor Swift
+                return Task.FromResult(JsonSerializer.SerializeToElement(new
+                {
+                    status = 1,
+                    data = new
+                    {
+                        lists = new[]
+                        {
+                            new
+                            {
+                                FileHash = "TAYLOR_WRONG",
+                                OriSongName = "Anti-Hero",
+                                FileName = "Taylor Swift - Anti-Hero",
+                                SingerName = "Taylor Swift",
+                                AlbumName = "Midnights",
+                                Duration = 200,
+                                Singers = new[] { new { id = 999, name = "Taylor Swift" } }
+                            }
+                        }
+                    }
+                }));
+            },
+            store,
+            searchAuthorRawAsync: (artist, _, _) =>
+            {
+                authorQueries.Add(artist);
+                var list = artist switch
+                {
+                    "Yorushika" => new[] { new { AuthorId = 793304L, AuthorName = "ヨルシカ", AudioCount = 183L } },
+                    "Rikako Aida" => new[] { new { AuthorId = 560078L, AuthorName = "逢田梨香子", AudioCount = 176L } },
+                    _ => []
+                };
+                return Task.FromResult(JsonSerializer.SerializeToElement(new { status = 1, data = new { lists = list } }));
+            });
+
+        // 1. Yorushika -> AuthorId 793304 matches already-fetched ヨルシカ song and caches BOTH song and author alias
+        var yorushikaTrack = new SourceTrack
+        {
+            Platform = LocalRecPlatforms.YtMusic,
+            ExternalId = "yt-shayou",
+            Title = "斜陽 - Setting Sun",
+            Artists = ["Yorushika"],
+            Album = "Setting Sun",
+            DurationSec = 201
+        };
+        var m1 = await matcher.MatchOneAsync(yorushikaTrack, useCache: true);
+        Assert.NotNull(m1);
+        Assert.Equal("YORUSHIKA_SHAYOU", m1!.Hash);
+        Assert.Single(authorQueries);
+
+        // Cache hit on second call must NOT invalidate or re-query KuGou
+        var songsBeforeCacheHit = songQueries.Count;
+        var m1Cached = await matcher.MatchOneAsync(yorushikaTrack, useCache: true);
+        Assert.Equal("YORUSHIKA_SHAYOU", m1Cached?.Hash);
+        Assert.Equal(songsBeforeCacheHit, songQueries.Count);
+
+        // 2. Rikako Aida -> Query 1/2 return Taylor Swift; L1 resolves 逢田梨香子 and retries "midnight 逢田梨香子"
+        var aidaTrack = new SourceTrack
+        {
+            Platform = LocalRecPlatforms.YtMusic,
+            ExternalId = "yt-midnight",
+            Title = "midnight",
+            Artists = ["Rikako Aida"],
+            Album = "midnight",
+            DurationSec = 229
+        };
+        var m2 = await matcher.MatchOneAsync(aidaTrack, useCache: true);
+        Assert.NotNull(m2);
+        Assert.Equal("AIDA_MIDNIGHT", m2!.Hash);
+        Assert.Contains("midnight 逢田梨香子", songQueries);
+    }
+
+    [Fact]
+    public async Task KugouLocalTrackMatcher_SameAlbumLockAuxTranslationAndCoverGuard()
+    {
+        // Quoted bilingual title splitting
+        Assert.Equal("「私の最後の日」", KugouLocalTrackMatcher.CleanTrackTitle("「私の最後の日」 - \"My last day\""));
+
+        var store = new LocalRecStore(new InMemoryKvStore());
+
+        // 1. Unit name vs CV names locked cleanly by identical album + exact title + duration <= 5s
+        //    AND when source itself IS Off Vocal, picks Off Vocal over vocal version!
+        var unitTrack = new SourceTrack
+        {
+            Platform = LocalRecPlatforms.Netease,
+            ExternalId = "ne-alstro",
+            Title = "Give me some more... (Off Vocal)",
+            Artists = ["アルストロメリア"],
+            Album = "THE IDOLM@STER SHINY COLORS PANOR@MA WING 05",
+            DurationSec = 225
+        };
+
+        var matcher = new KugouLocalTrackMatcher(
+            (kw, _, _) =>
+            {
+                if (kw.Contains("Give me some more", StringComparison.Ordinal))
+                {
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        data = new
+                        {
+                            lists = new[]
+                            {
+                                new
+                                {
+                                    FileHash = "VOCAL_VER",
+                                    OriSongName = "Give me some more...",
+                                    FileName = "黒木ほの香、前川涼子、芝崎典子 - Give me some more...",
+                                    Suffix = "",
+                                    SingerName = "黒木ほの香、前川涼子、芝崎典子",
+                                    AlbumName = "THE IDOLM@STER SHINY COLORS PANOR@MA WING 05",
+                                    Duration = 226
+                                },
+                                new
+                                {
+                                    FileHash = "OFF_VOCAL_VER",
+                                    OriSongName = "Give me some more...",
+                                    FileName = "黒木ほの香、前川涼子、芝崎典子 - Give me some more... (Off Vocal)",
+                                    Suffix = "(Off Vocal)",
+                                    SingerName = "黒木ほの香、前川涼子、芝崎典子",
+                                    AlbumName = "THE IDOLM@STER SHINY COLORS PANOR@MA WING 05",
+                                    Duration = 226
+                                }
+                            }
+                        }
+                    }));
+                }
+
+                if (kw.Contains("Can't Doubt This Love", StringComparison.Ordinal))
+                {
+                    return Task.FromResult(JsonSerializer.SerializeToElement(new
+                    {
+                        status = 1,
+                        data = new
+                        {
+                            lists = new[]
+                            {
+                                new
+                                {
+                                    FileHash = "KOREAN_AUX_MATCH",
+                                    OriSongName = "너만이 날 가리면",
+                                    FileName = "해로이키 - 너만이 날 가리면",
+                                    Auxiliary = "译名 : Can't Doubt This Love",
+                                    SingerName = "해로이키",
+                                    AlbumName = "너만이 날 가리면",
+                                    Duration = 218,
+                                    Singers = new[] { new { id = 17020221, name = "해로이키" } }
+                                }
+                            }
+                        }
+                    }));
+                }
+
+                // VTuber cover query returns original GUMI track
+                return Task.FromResult(JsonSerializer.SerializeToElement(new
+                {
+                    status = 1,
+                    data = new
+                    {
+                        lists = new[]
+                        {
+                            new
+                            {
+                                FileHash = "GUMI_ORIG",
+                                OriSongName = "天ノ弱",
+                                FileName = "GUMI - 天ノ弱",
+                                SingerName = "GUMI",
+                                AlbumName = "Vocalodream",
+                                Duration = 189,
+                                IsOriginal = 1,
+                                Singers = new[] { new { id = 100, name = "GUMI" } }
+                            }
+                        }
+                    }
+                }));
+            },
+            store,
+            searchAuthorRawAsync: (artist, _, _) =>
+            {
+                var list = artist == "Haeroiki"
+                    ? new[] { new { AuthorId = 17020221L, AuthorName = "해로이키", AudioCount = 10L } }
+                    : [];
+                return Task.FromResult(JsonSerializer.SerializeToElement(new { status = 1, data = new { lists = list } }));
+            });
+
+        var unitMatched = await matcher.MatchOneAsync(unitTrack, useCache: true);
+        Assert.NotNull(unitMatched);
+        Assert.Equal("OFF_VOCAL_VER", unitMatched!.Hash);
+
+        // 2. Korean song matched by KuGou Auxiliary "译名 : Can't Doubt This Love" + AuthorId
+        var koTrack = new SourceTrack
+        {
+            Platform = LocalRecPlatforms.YtMusic,
+            ExternalId = "yt-ko",
+            Title = "Can't Doubt This Love",
+            Artists = ["Haeroiki"],
+            Album = "",
+            DurationSec = 218
+        };
+        var koMatched = await matcher.MatchOneAsync(koTrack, useCache: true);
+        Assert.NotNull(koMatched);
+        Assert.Equal("KOREAN_AUX_MATCH", koMatched!.Hash);
+
+        // 3. VTuber cover must NOT falsely match original GUMI track
+        var coverTrack = new SourceTrack
+        {
+            Platform = LocalRecPlatforms.YtMusic,
+            ExternalId = "yt-cover",
+            Title = "天ノ弱 / 海琳あおい (cover)",
+            Artists = ["海琳あおい / Mitama Aoi"],
+            Album = "",
+            DurationSec = 192
+        };
+        Assert.Null(await matcher.MatchOneAsync(coverTrack, useCache: false));
+    }
 }

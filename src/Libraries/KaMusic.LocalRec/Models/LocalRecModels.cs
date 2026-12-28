@@ -168,6 +168,24 @@ public sealed class HeartbeatRecentEntry
     public long LastEmittedUnix { get; set; }
 }
 
+public sealed class ResolvedKuGouAuthor
+{
+    [JsonPropertyName("id")]
+    public long AuthorId { get; set; }
+
+    [JsonPropertyName("name")]
+    public string AuthorName { get; set; } = string.Empty;
+}
+
+public sealed class ArtistAliasCacheEntry
+{
+    [JsonPropertyName("cached_at")]
+    public long CachedAtUnix { get; set; }
+
+    [JsonPropertyName("authors")]
+    public List<ResolvedKuGouAuthor> Authors { get; set; } = [];
+}
+
 public sealed record LocalRecProgress(
     string Phase,
     int MatchedCount,

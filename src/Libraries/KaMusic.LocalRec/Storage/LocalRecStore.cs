@@ -44,9 +44,12 @@ public sealed class LocalRecStore(
     public const string CredentialScope = "local_rec_cred";
     public const string MatchCacheScope = "local_rec_match";
     public const string CooldownScope = "local_rec_cooldown";
+    public const string ArtistAliasScope = "local_rec_artist";
     public const string HeartbeatRecentKey = "netease_heartbeat_recent";
     public const long DefaultHeartbeatCooldownSeconds = 7L * 86400L;
     public const int DefaultHeartbeatMaxRecentEntries = 300;
+    public const long DefaultArtistAliasPositiveTtlSeconds = 90L * 86400L;
+    public const long DefaultArtistAliasNegativeTtlSeconds = 7L * 86400L;
 
     internal const int MatchPurgeWriteThreshold = 64;
     internal const long MatchPurgeCooldownMs = 300_000;
@@ -453,6 +456,57 @@ public sealed class LocalRecStore(
     public void ClearHeartbeatRecent()
     {
         backend.Delete(CooldownScope, HeartbeatRecentKey);
+    }
+
+    public bool TryGetCachedArtistAlias(
+        string normalizedArtistKey,
+        out List<ResolvedKuGouAuthor> authors,
+        long positiveTtlSeconds = DefaultArtistAliasPositiveTtlSeconds,
+        long negativeTtlSeconds = DefaultArtistAliasNegativeTtlSeconds)
+    {
+        authors = [];
+        if (string.IsNullOrWhiteSpace(normalizedArtistKey))
+            return false;
+
+        var json = backend.Load(ArtistAliasScope, normalizedArtistKey);
+        if (string.IsNullOrWhiteSpace(json))
+            return false;
+
+        try
+        {
+            var entry = JsonSerializer.Deserialize(json, LocalRecJsonContext.Default.ArtistAliasCacheEntry);
+            if (entry == null)
+                return false;
+
+            var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var ttl = entry.Authors.Count > 0 ? positiveTtlSeconds : negativeTtlSeconds;
+            if (ttl > 0 && now - entry.CachedAtUnix > ttl)
+            {
+                backend.Delete(ArtistAliasScope, normalizedArtistKey);
+                return false;
+            }
+
+            authors = entry.Authors;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public void SaveCachedArtistAlias(string normalizedArtistKey, IReadOnlyList<ResolvedKuGouAuthor> authors)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedArtistKey))
+            return;
+
+        var entry = new ArtistAliasCacheEntry
+        {
+            CachedAtUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            Authors = authors is List<ResolvedKuGouAuthor> list ? list : [.. authors]
+        };
+        var json = JsonSerializer.Serialize(entry, LocalRecJsonContext.Default.ArtistAliasCacheEntry);
+        backend.Save(ArtistAliasScope, normalizedArtistKey, json);
     }
 
     private List<CooldownDayRecord> LoadCooldownRecords(string platform)
