@@ -359,6 +359,79 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
     }
 
     [Fact]
+    public async Task InterpolatedBackgroundLyricConsumer_SyncsClockAtLineCadenceWhileKeepingMainUiSuspended()
+    {
+        var active = PlaybackBackgroundPolicy.Resolve(
+            isAppInBackground: true,
+            isScreenInteractive: true,
+            hasFloatingLyricOverlay: false,
+            isCurrentLyricWordLevel: true,
+            needsTransitionPreload: false,
+            needsTransitionSampling: false,
+            hasBackgroundInterpolatedLyricConsumer: true);
+        Assert.Equal(PlaybackBackgroundPolicy.BackgroundLineLyricInterval, active.Interval);
+        Assert.True(active.SuppressUiPositionUpdates);
+        Assert.True(active.SuppressVisualizer);
+        Assert.True(active.SyncLyrics);
+
+        var screenOff = PlaybackBackgroundPolicy.Resolve(
+            isAppInBackground: true,
+            isScreenInteractive: false,
+            hasFloatingLyricOverlay: false,
+            isCurrentLyricWordLevel: true,
+            needsTransitionPreload: false,
+            needsTransitionSampling: false,
+            hasBackgroundInterpolatedLyricConsumer: true);
+        Assert.Equal(PlaybackBackgroundPolicy.BackgroundIdleInterval, screenOff.Interval);
+        Assert.True(screenOff.SuppressUiPositionUpdates);
+        Assert.False(screenOff.SyncLyrics);
+
+        using var harness = CreateHarness();
+        var player = harness.Player;
+        var song = Song("T1", "Taskbar interpolated lyrics");
+        await player.PlaySongAsync(song, [song]);
+
+        var positions = new List<TimeSpan>();
+        player.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PlayerViewModel.FloatingLyricPosition))
+                positions.Add(player.FloatingLyricPosition);
+        };
+
+        player.SetBackgroundExecutionState(
+            isInBackground: true,
+            hasBackgroundInterpolatedLyricConsumer: true);
+        var frozenUiPosition = player.CurrentPosition;
+
+        positions.Clear();
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(3));
+        InvokeTimerTick(player);
+        var updated = Assert.Single(positions);
+        Assert.InRange(updated.TotalSeconds, 2.9, 3.5);
+        Assert.Equal(frozenUiPosition, player.CurrentPosition);
+
+        // Switching from line-only to interpolated consumer while already backgrounded immediately re-anchors.
+        player.SetBackgroundExecutionState(isInBackground: true, hasBackgroundLineLyricConsumer: true);
+        positions.Clear();
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(5));
+        InvokeTimerTick(player);
+        Assert.Empty(positions);
+
+        player.SetBackgroundExecutionState(isInBackground: true, hasBackgroundInterpolatedLyricConsumer: true);
+        var reanchored = Assert.Single(positions);
+        Assert.InRange(reanchored.TotalSeconds, 4.9, 5.5);
+
+        player.SetBackgroundExecutionState(
+            isInBackground: true,
+            isScreenInteractive: false,
+            hasBackgroundInterpolatedLyricConsumer: true);
+        positions.Clear();
+        harness.Coordinator.Player.SetPosition(TimeSpan.FromSeconds(7));
+        InvokeTimerTick(player);
+        Assert.Empty(positions);
+    }
+
+    [Fact]
     public async Task PlayerViewModel_VisualizerFftIsGatedWhenNoConsumerIsActive()
     {
         using var harness = CreateHarness();

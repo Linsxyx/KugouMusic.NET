@@ -91,6 +91,7 @@ public partial class App : Application
                     DataContext = vm
                 };
                 desktop.MainWindow = mainWindow;
+                WindowsVcRedistHelper.AttachDialogManager(vm.DialogManager);
 #if DEBUG
                 DebugSnapshot.Attach(mainWindow, vm);
 #endif
@@ -139,6 +140,7 @@ public partial class App : Application
                         activatableLifetime.Activated -= OnApplicationActivated;
 #endif
                     globalShortcutService.UnregisterAll();
+                    WindowsVcRedistHelper.AttachDialogManager(null);
                     ShutdownTrayIcon();
                     CancelAndDrainDeferredAudioInit();
                     _imageLoader?.Dispose();
@@ -211,6 +213,7 @@ public partial class App : Application
                 catch (Exception ex)
                 {
                     Log.Error(ex, "延迟初始化音频引擎失败");
+                    WindowsVcRedistHelper.TryPromptOnNativeLoadFailure(ex, "音频播放引擎");
                 }
             });
         }, DispatcherPriority.Loaded);

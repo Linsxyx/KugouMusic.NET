@@ -9,8 +9,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPERIMENTAL_CXX_MODULE_CMAKE_API "2182bf5c-ef0d-489a-91da-49dbc3090d2a")
 set(CMAKE_EXPERIMENTAL_CXX_MODULE_DYNDEP ON)
+# CMP0091 is NEW under cmake_minimum_required(3.30); use the official runtime
+# library abstraction so both Ninja and Visual Studio generators link /MT cleanly.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-add_compile_options(/MT /utf-8 /D_UNICODE /DUNICODE /DNOMINMAX)
+add_compile_options(/utf-8 /D_UNICODE /DUNICODE /DNOMINMAX)
 
 
 project(KugouTaskbarLyricsNative LANGUAGES CXX)

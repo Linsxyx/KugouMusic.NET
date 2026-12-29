@@ -34,7 +34,8 @@ public static class PlaybackBackgroundPolicy
         bool needsTransitionPreload,
         bool needsTransitionSampling,
         bool hasBackgroundLineLyricConsumer = false,
-        bool hasVisiblePlaybackProgress = false)
+        bool hasVisiblePlaybackProgress = false,
+        bool hasBackgroundInterpolatedLyricConsumer = false)
     {
         if (!isAppInBackground && isScreenInteractive)
         {
@@ -47,6 +48,7 @@ public static class PlaybackBackgroundPolicy
 
         var floatingLyricVisible = isScreenInteractive && hasFloatingLyricOverlay;
         var lineLyricConsumerVisible = isScreenInteractive && hasBackgroundLineLyricConsumer;
+        var interpolatedLyricVisible = isScreenInteractive && hasBackgroundInterpolatedLyricConsumer;
         var progressVisible = isScreenInteractive && hasVisiblePlaybackProgress;
         var interval = BackgroundIdleInterval;
 
@@ -56,6 +58,9 @@ public static class PlaybackBackgroundPolicy
                 ? BackgroundWordLyricInterval
                 : BackgroundLineLyricInterval;
         }
+
+        if (interpolatedLyricVisible && BackgroundLineLyricInterval < interval)
+            interval = BackgroundLineLyricInterval;
 
         if (progressVisible && BackgroundProgressInterval < interval)
             interval = BackgroundProgressInterval;
@@ -69,6 +74,6 @@ public static class PlaybackBackgroundPolicy
             interval,
             SuppressUiPositionUpdates: !progressVisible,
             SuppressVisualizer: true,
-            SyncLyrics: floatingLyricVisible || lineLyricConsumerVisible);
+            SyncLyrics: floatingLyricVisible || lineLyricConsumerVisible || interpolatedLyricVisible);
     }
 }

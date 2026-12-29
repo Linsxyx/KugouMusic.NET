@@ -437,14 +437,14 @@ public partial class MainWindow : KugouWindow
         SilkEffectControl.SetApplicationBackgrounded(shouldSuspend);
 
         var hasFloatingLyrics = vm?.IsDesktopLyricEnabled == true;
-        var hasTaskbarLyrics = SettingsManager.Settings.EnableTaskbarLyrics;
+        var hasTaskbarLyrics = vm?.IsTaskbarLyricsEnabled == true;
         LyricRenderingState.SetBackgroundSuspended(shouldSuspend && !hasFloatingLyrics);
 
         vm?.Player.SetBackgroundExecutionState(
             isInBackground: shouldSuspend,
             isScreenInteractive: true,
             hasActiveFloatingLyrics: hasFloatingLyrics,
-            hasBackgroundLineLyricConsumer: hasTaskbarLyrics);
+            hasBackgroundInterpolatedLyricConsumer: hasTaskbarLyrics);
 
         if (enteredBackground && ImageLoader.AsyncImageLoader is BoundedDiskCachedWebImageLoader imageLoader)
             imageLoader.TrimMemory(MemoryTrimSeverity.UiHidden);
@@ -538,7 +538,8 @@ public partial class MainWindow : KugouWindow
         {
             SyncSelectedNavItem(vm.SelectedMenuPage);
         }
-        else if (e.PropertyName == nameof(MainWindowViewModel.IsDesktopLyricEnabled))
+        else if (e.PropertyName is nameof(MainWindowViewModel.IsDesktopLyricEnabled)
+                 or nameof(MainWindowViewModel.IsTaskbarLyricsEnabled))
         {
             UpdateBackgroundSuspensionState();
         }
@@ -738,7 +739,21 @@ public partial class MainWindow : KugouWindow
             heartRedIconPath,
             HandleTaskbarThumbnailButtonClick);
 
-        if (!_taskbarToolbar.Initialize()) return;
+        try
+        {
+            if (!_taskbarToolbar.Initialize()) return;
+        }
+        catch (Exception ex) when (WindowsVcRedistHelper.IsNativeDependencyException(ex))
+        {
+            Serilog.Log.Warning(ex, "初始化 Windows 任务栏缩略图工具栏失败，跳过该功能。");
+            WindowsVcRedistHelper.TryPromptOnNativeLoadFailure(
+                ex,
+                "Windows 任务栏控制条",
+                (DataContext as MainWindowViewModel)?.DialogManager);
+            _taskbarToolbar.Dispose();
+            _taskbarToolbar = null;
+            return;
+        }
         if (DataContext is MainWindowViewModel { Player: { } player })
         {
             _taskbarPlayer = player;

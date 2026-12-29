@@ -52,6 +52,9 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
     private double _latestPlaybackSpeed = 1d;
     private string? _latestSuffix;
     private double _lastCapturedPositionMs = double.NaN;
+    private bool _lastCapturedIsPlaying;
+    private double _lastCapturedPlaybackSpeed = 1d;
+    private bool _hasCapturedSnapshot;
     private long _lastSendTimestamp;
     private int _stateVersion;
     private int _sentVersion = -1;
@@ -60,6 +63,8 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
     private bool _isSending;
     private bool _isEnabled;
     private bool _disposed;
+
+    public event Action<bool>? IsEnabledChanged;
 
     public TaskbarLyricsService(PlayerViewModel player, ILogger<TaskbarLyricsService> logger)
     {
@@ -82,19 +87,26 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
     {
         DetachedSession? sessionToDispose;
         bool captureLatest;
+        bool notifyChanged;
+        bool currentEnabled;
         lock (_sync)
         {
             if (_disposed || enabled == _isEnabled)
                 return;
 
+            var previousEnabled = _isEnabled;
             sessionToDispose = enabled
                 ? StartCoreLocked()
                 : DetachSessionLocked();
+            currentEnabled = _isEnabled;
+            notifyChanged = currentEnabled != previousEnabled;
             captureLatest = enabled && _isEnabled;
         }
 
         if (captureLatest)
             CaptureLatestMessage(immediate: true, forceRebuildCache: true);
+        if (notifyChanged)
+            IsEnabledChanged?.Invoke(currentEnabled);
         DisposeSession(sessionToDispose);
     }
 
@@ -144,6 +156,7 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
             _urgentPending = false;
             _lastSendTimestamp = 0;
             _lastCapturedPositionMs = double.NaN;
+            _hasCapturedSnapshot = false;
             _sendTimer = new Timer(SendLatestMessage, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
             return null;
         }
@@ -201,17 +214,37 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
         }
     }
 
+    private static void CheckProcessVcRuntimeExitCode(Process? process)
+    {
+        if (process is null)
+            return;
+
+        try
+        {
+            if (process.HasExited || process.WaitForExit(100))
+                WindowsVcRedistHelper.TryPromptOnProcessExitCode(process.ExitCode, "Windows 任务栏歌词");
+        }
+        catch
+        {
+        }
+    }
+
     private void OnProcessExited(object? sender, EventArgs e)
     {
         DetachedSession? session;
+        bool notifyDisabled;
         lock (_sync)
         {
             if (!ReferenceEquals(sender, _process))
                 return;
 
+            notifyDisabled = _isEnabled;
             session = DetachSessionLocked();
         }
 
+        CheckProcessVcRuntimeExitCode(session?.Process);
+        if (notifyDisabled)
+            IsEnabledChanged?.Invoke(false);
         DisposeSession(session);
     }
 
@@ -222,13 +255,15 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
 
         if (e.PropertyName is nameof(PlayerViewModel.CurrentLyricLine)
             or nameof(PlayerViewModel.IsPlayingAudio)
+            or nameof(PlayerViewModel.IsBuffering)
             or nameof(PlayerViewModel.PlaybackSpeed))
         {
             CaptureLatestMessage(immediate: true, forceRebuildCache: false);
             return;
         }
 
-        if (e.PropertyName == nameof(PlayerViewModel.CurrentPositionSeconds))
+        if (e.PropertyName is nameof(PlayerViewModel.CurrentPositionSeconds)
+            or nameof(PlayerViewModel.FloatingLyricPosition))
         {
             CaptureLatestMessage(immediate: false, forceRebuildCache: false);
         }
@@ -238,8 +273,8 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
     {
         var line = _player.CurrentLyricLine;
         var settings = SettingsManager.Settings;
-        var positionMs = _player.CurrentPositionSeconds * 1000d;
-        var isPlaying = _player.IsPlayingAudio;
+        var positionMs = _player.CurrentPlaybackPositionSeconds * 1000d;
+        var isPlaying = _player.IsPlayingAudio && !_player.IsBuffering;
         var playbackSpeed = _player.PlaybackSpeed;
 
         var primary = line?.Content ?? string.Empty;
@@ -308,10 +343,25 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
         if (lyricChanged || styleChanged || _cachedSuffix.Length == 0)
             _cachedSuffix = string.Concat(_cachedLyricPayload, "\t", _cachedStylePayload);
 
+        if (!immediate &&
+            !forceRebuildCache &&
+            _hasCapturedSnapshot &&
+            !lyricChanged &&
+            !styleChanged &&
+            positionMs.Equals(_lastCapturedPositionMs) &&
+            isPlaying == _lastCapturedIsPlaying &&
+            playbackSpeed.Equals(_lastCapturedPlaybackSpeed))
+        {
+            return;
+        }
+
         var isSeekJump = !double.IsNaN(_lastCapturedPositionMs) &&
             (positionMs < _lastCapturedPositionMs ||
              Math.Abs(positionMs - _lastCapturedPositionMs) >= ImmediateSeekThresholdMs);
         _lastCapturedPositionMs = positionMs;
+        _lastCapturedIsPlaying = isPlaying;
+        _lastCapturedPlaybackSpeed = playbackSpeed;
+        _hasCapturedSnapshot = true;
 
         var pushImmediately = immediate || lyricChanged || styleChanged || isSeekJump || !isPlaying;
 
@@ -455,13 +505,20 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
                 {
                     _logger.LogDebug(ex, "向原生任务栏歌词发送数据失败。");
                     DetachedSession? failedSession = null;
+                    var notifyDisabled = false;
                     lock (_sync)
                     {
                         if (ReferenceEquals(writer, _writer))
+                        {
+                            notifyDisabled = _isEnabled;
                             failedSession = DetachSessionLocked();
+                        }
                         _isSending = false;
                     }
 
+                    CheckProcessVcRuntimeExitCode(failedSession?.Process);
+                    if (notifyDisabled)
+                        IsEnabledChanged?.Invoke(false);
                     DisposeSession(failedSession);
                     return;
                 }
@@ -576,16 +633,20 @@ public sealed class TaskbarLyricsService : ITaskbarLyricsService
     public void Dispose()
     {
         DetachedSession? session;
+        bool notifyDisabled;
         lock (_sync)
         {
             if (_disposed)
                 return;
 
             _disposed = true;
+            notifyDisabled = _isEnabled;
             session = DetachSessionLocked();
         }
 
         _player.PropertyChanged -= OnPlayerPropertyChanged;
+        if (notifyDisabled)
+            IsEnabledChanged?.Invoke(false);
         DisposeSession(session);
     }
 

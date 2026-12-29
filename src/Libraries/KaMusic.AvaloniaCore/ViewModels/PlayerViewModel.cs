@@ -47,6 +47,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private bool _isScreenInteractive = true;
     private bool _hasActiveFloatingLyrics;
     private bool _hasBackgroundLineLyricConsumer;
+    private bool _hasBackgroundInterpolatedLyricConsumer;
     private bool _isTrayPlaybackPanelActive;
     private double _lastKnownPositionSeconds;
     private CancellationTokenSource? _queueCacheSaveCancellation;

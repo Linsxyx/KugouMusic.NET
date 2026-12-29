@@ -63,22 +63,28 @@ public partial class PlayerViewModel
         }
     }
 
+    private bool HasBackgroundPositionConsumer =>
+        _hasActiveFloatingLyrics || _hasBackgroundInterpolatedLyricConsumer;
+
     public void SetBackgroundExecutionState(
         bool isInBackground,
         bool isScreenInteractive = true,
         bool hasActiveFloatingLyrics = false,
-        bool hasBackgroundLineLyricConsumer = false)
+        bool hasBackgroundLineLyricConsumer = false,
+        bool hasBackgroundInterpolatedLyricConsumer = false)
     {
         if (Volatile.Read(ref _disposeState) != 0)
             return;
 
         var wasSuspended = IsBackgroundSuspended;
         var wasSyncingLyrics = ResolveCurrentPlaybackTickPolicy().SyncLyrics;
+        var wasPositionConsumer = _isScreenInteractive && HasBackgroundPositionConsumer;
 
         _isAppInBackground = isInBackground;
         _isScreenInteractive = isScreenInteractive;
         _hasActiveFloatingLyrics = hasActiveFloatingLyrics;
         _hasBackgroundLineLyricConsumer = hasBackgroundLineLyricConsumer;
+        _hasBackgroundInterpolatedLyricConsumer = hasBackgroundInterpolatedLyricConsumer;
 
         var nowSuspended = IsBackgroundSuspended;
         var nextPolicy = ResolveCurrentPlaybackTickPolicy();
@@ -96,11 +102,15 @@ public partial class PlayerViewModel
             return;
         }
 
-        if (nowSuspended && !wasSyncingLyrics && nextPolicy.SyncLyrics)
+        var nowPositionConsumer = _isScreenInteractive && HasBackgroundPositionConsumer;
+        if (nowSuspended && ((!wasSyncingLyrics && nextPolicy.SyncLyrics) || (!wasPositionConsumer && nowPositionConsumer)))
         {
             var posSeconds = ReadAuthoritativePositionSeconds();
+            var positionChanged = _lastKnownPositionSeconds != posSeconds;
             SetLastKnownPosition(posSeconds);
-            if (!_isDelayingVisualSwitch)
+            if (!positionChanged && nowPositionConsumer)
+                OnPropertyChanged(nameof(FloatingLyricPosition));
+            if (!_isDelayingVisualSwitch && nextPolicy.SyncLyrics)
                 SyncCurrentLyricFromPosition(posSeconds * 1000, preserveExistingText: true);
             _systemMediaSessionService.UpdateTimeline(posSeconds, TotalDurationSeconds);
             ApplyPlaybackTimerInterval(ResolveCurrentPlaybackTickPolicy().Interval);
@@ -176,7 +186,8 @@ public partial class PlayerViewModel
             needsTransitionPreload,
             needsTransitionSamples,
             _hasBackgroundLineLyricConsumer,
-            hasVisiblePlaybackProgress: _isTrayPlaybackPanelActive);
+            hasVisiblePlaybackProgress: _isTrayPlaybackPanelActive,
+            hasBackgroundInterpolatedLyricConsumer: _hasBackgroundInterpolatedLyricConsumer);
     }
 
     private void ApplyPlaybackTimerInterval(TimeSpan interval)
@@ -207,8 +218,8 @@ public partial class PlayerViewModel
             return;
 
         _lastKnownPositionSeconds = seconds;
-        // 后台只校准可见悬浮歌词的逐字时钟，保持主窗口进度条和播放页暂停刷新。
-        if (IsBackgroundSuspended && _isScreenInteractive && _hasActiveFloatingLyrics)
+        // 后台只校准可见悬浮歌词或原生插值歌词的逐字时钟，保持主窗口进度条和播放页暂停刷新。
+        if (IsBackgroundSuspended && _isScreenInteractive && HasBackgroundPositionConsumer)
             OnPropertyChanged(nameof(FloatingLyricPosition));
     }
 
@@ -247,7 +258,7 @@ public partial class PlayerViewModel
 
     partial void OnCurrentPositionSecondsChanged(double value)
     {
-        if (!IsBackgroundSuspended && _hasActiveFloatingLyrics)
+        if (!IsBackgroundSuspended && HasBackgroundPositionConsumer)
             OnPropertyChanged(nameof(FloatingLyricPosition));
 
         if (IsDraggingProgress)

@@ -307,22 +307,23 @@ private:
 
     auto calculatePlayedWidth(const Config &state) const -> float {
         if (state.lyric_primary.empty()) return 0.0f;
+        const auto positionMs = effectivePlaybackPositionMs(state);
         if (state.words.empty()) {
             const auto duration = std::max(1.0, state.line_duration_ms);
             const auto progress = std::clamp(
-                (state.playback_position_ms - state.line_start_ms) / duration, 0.0, 1.0);
+                (positionMs - state.line_start_ms) / duration, 0.0, 1.0);
             return cachedPrimaryTextWidth * static_cast<float>(progress);
         }
 
         float playedWidth = 0.0f;
         for (const auto &span : cachedWordSpans) {
-            if (state.playback_position_ms >= span.startMs + span.durationMs) {
+            if (positionMs >= span.startMs + span.durationMs) {
                 playedWidth = span.endWidth;
                 continue;
             }
-            if (state.playback_position_ms > span.startMs) {
+            if (positionMs > span.startMs) {
                 const auto progress = std::clamp(
-                    (state.playback_position_ms - span.startMs) / span.durationMs,
+                    (positionMs - span.startMs) / span.durationMs,
                     0.0,
                     1.0);
                 playedWidth = span.startWidth

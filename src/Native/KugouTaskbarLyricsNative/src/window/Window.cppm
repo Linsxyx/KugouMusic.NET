@@ -3,6 +3,7 @@ module;
 #include <Windows.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <functional>
 #ifdef _DEBUG
 #include <fstream>
@@ -83,10 +84,29 @@ export class Window {
 private:
     std::atomic<HWND> hwnd{nullptr};
     bool delayedRefreshScheduled = false;
+    bool playbackTimerRunning = false;
+    std::chrono::steady_clock::time_point lastPaintTime{};
+    bool hasLastPaintTime = false;
     static constexpr UINT WM_APP_REFRESH = WM_APP + 1;
     static constexpr UINT WM_APP_UPDATE_LAYOUT = WM_APP + 2;
     static constexpr UINT WM_APP_SCHEDULE_REFRESH = WM_APP + 3;
     static constexpr UINT_PTR DELAYED_REFRESH_TIMER_ID = 3;
+    static constexpr UINT_PTR PLAYBACK_ANIMATION_TIMER_ID = 4;
+    static constexpr UINT PLAYBACK_ANIMATION_INTERVAL_MS = 33;
+    static constexpr long long MIN_TIMER_REPAINT_GAP_MS = 20;
+
+    auto syncPlaybackTimer(const HWND currentHwnd, const Config &state) -> void {
+        if (!currentHwnd) return;
+        const auto shouldRun = shouldAnimatePlayback(state);
+        if (shouldRun && !this->playbackTimerRunning) {
+            if (SetTimer(currentHwnd, PLAYBACK_ANIMATION_TIMER_ID, PLAYBACK_ANIMATION_INTERVAL_MS, nullptr) != 0) {
+                this->playbackTimerRunning = true;
+            }
+        } else if (!shouldRun && this->playbackTimerRunning) {
+            KillTimer(currentHwnd, PLAYBACK_ANIMATION_TIMER_ID);
+            this->playbackTimerRunning = false;
+        }
+    }
 
     static auto CALLBACK WindowProc(const HWND hwnd, const UINT message, const WPARAM wParam, const LPARAM lParam) -> LRESULT {
         if (message == WM_CREATE) [[unlikely]] {
@@ -153,6 +173,22 @@ private:
                     KillTimer(hwnd, DELAYED_REFRESH_TIMER_ID);
                     this->delayedRefreshScheduled = false;
                     this->refresh();
+                } else if (wParam == PLAYBACK_ANIMATION_TIMER_ID) {
+                    const auto now = std::chrono::steady_clock::now();
+                    const auto state = snapshotConfig();
+                    const auto keepRunning = shouldAnimatePlayback(state, now);
+                    const auto recentlyPainted = this->hasLastPaintTime &&
+                        std::chrono::duration_cast<std::chrono::milliseconds>(now - this->lastPaintTime).count() < MIN_TIMER_REPAINT_GAP_MS;
+                    if (!recentlyPainted || !keepRunning) {
+                        // Draw one final clamped frame when playback completes or pauses.
+                        this->renderer.onPaint();
+                        this->lastPaintTime = now;
+                        this->hasLastPaintTime = true;
+                    }
+                    if (!keepRunning && this->playbackTimerRunning) {
+                        KillTimer(hwnd, PLAYBACK_ANIMATION_TIMER_ID);
+                        this->playbackTimerRunning = false;
+                    }
                 }
                 break;
             }
@@ -164,6 +200,10 @@ private:
                 if (this->delayedRefreshScheduled) {
                     KillTimer(hwnd, DELAYED_REFRESH_TIMER_ID);
                     this->delayedRefreshScheduled = false;
+                }
+                if (this->playbackTimerRunning) {
+                    KillTimer(hwnd, PLAYBACK_ANIMATION_TIMER_ID);
+                    this->playbackTimerRunning = false;
                 }
                 this->taskbar.shutdown();
                 this->hwnd.store(nullptr, std::memory_order_release);
@@ -226,10 +266,13 @@ public:
     }
 
     auto refresh() -> void {
-        if (this->hwnd.load(std::memory_order_acquire)) {
+        if (const auto currentHwnd = this->hwnd.load(std::memory_order_acquire)) {
             LOG_WINDOW("refresh() called - directly calling onPaint");
             // 直接调用绘制，不依赖 Windows 消息机制
             this->renderer.onPaint();
+            this->lastPaintTime = std::chrono::steady_clock::now();
+            this->hasLastPaintTime = true;
+            this->syncPlaybackTimer(currentHwnd, snapshotConfig());
             LOG_WINDOW("refresh() completed");
         } else {
             LOG_WINDOW("refresh() called but hwnd is null!");

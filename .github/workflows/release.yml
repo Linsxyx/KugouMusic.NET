@@ -202,7 +202,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             src/Native/KugouTaskbarNative/target
-          key: ${{ runner.os }}-${{ matrix.rid }}-taskbar-cargo-${{ hashFiles('src/Native/KugouTaskbarNative/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ matrix.rid }}-taskbar-cargo-${{ hashFiles('src/Native/KugouTaskbarNative/Cargo.lock', 'src/Native/KugouTaskbarNative/.cargo/config.toml') }}
           restore-keys: |
             ${{ runner.os }}-${{ matrix.rid }}-taskbar-cargo-
 

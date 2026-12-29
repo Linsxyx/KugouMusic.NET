@@ -107,7 +107,7 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             src/Native/KugouTaskbarNative/target
-          key: ${{ runner.os }}-win-x64-taskbar-cargo-${{ hashFiles('src/Native/KugouTaskbarNative/Cargo.lock') }}
+          key: ${{ runner.os }}-win-x64-taskbar-cargo-${{ hashFiles('src/Native/KugouTaskbarNative/Cargo.lock', 'src/Native/KugouTaskbarNative/.cargo/config.toml') }}
           restore-keys: |
             ${{ runner.os }}-win-x64-taskbar-cargo-
 

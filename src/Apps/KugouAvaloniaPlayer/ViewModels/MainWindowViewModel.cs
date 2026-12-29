@@ -36,6 +36,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IAppUpdateService _appUpdateService;
     private readonly IAudioMatchDialogService _audioMatchDialogService;
     private readonly IDesktopLyricWindowService _desktopLyricWindowService;
+    private readonly ITaskbarLyricsService _taskbarLyricsService;
     private readonly DailyRecommendViewModel _dailyRecommendViewModel;
     private readonly ILogger<MainWindowViewModel> _logger;
     private readonly ILoginDialogService _loginDialogService;
@@ -58,6 +59,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial bool IsDesktopLyricEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsTaskbarLyricsEnabled { get; set; }
 
     [ObservableProperty]
     public partial bool IsLoggedIn { get; set; }
@@ -158,6 +162,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IAppUpdateService appUpdateService,
         IAudioMatchDialogService audioMatchDialogService,
         IDesktopLyricWindowService desktopLyricWindowService,
+        ITaskbarLyricsService taskbarLyricsService,
         ILoginDialogService loginDialogService,
         ILoginInitializationService loginInitializationService,
         IMainWindowService mainWindowService,
@@ -184,6 +189,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _appUpdateService = appUpdateService;
         _audioMatchDialogService = audioMatchDialogService;
         _desktopLyricWindowService = desktopLyricWindowService;
+        _taskbarLyricsService = taskbarLyricsService;
         _loginDialogService = loginDialogService;
         _loginInitializationService = loginInitializationService;
         _mainWindowService = mainWindowService;
@@ -202,6 +208,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _settingViewModel.CheckForUpdateRequested += OnCheckForUpdateRequested;
         _desktopLyricWindowService.IsOpenChanged += OnDesktopLyricWindowStateChanged;
+        _taskbarLyricsService.IsEnabledChanged += OnTaskbarLyricsStateChanged;
 
         Player = player;
         SongInteractions = songInteractionService;
@@ -218,6 +225,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ActivePage = _dailyRecommendViewModel;
         SelectedMenuPage = _dailyRecommendViewModel;
         IsDesktopLyricEnabled = _desktopLyricWindowService.IsOpen;
+        IsTaskbarLyricsEnabled = _taskbarLyricsService.IsEnabled;
         ScheduleInitialCustomBackground(_uiPreferencesState.Current.AppBackground);
         BottomPlaybackBarMaterial = (VelaSurfaceMaterial)_uiPreferencesState.Current.BottomPlaybackBarMaterial;
         _uiPreferencesState.PropertyChanged += OnUiPreferencesChanged;
@@ -518,6 +526,17 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         }
 
         Dispatcher.UIThread.Post(() => IsDesktopLyricEnabled = isOpen);
+    }
+
+    private void OnTaskbarLyricsStateChanged(bool isEnabled)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            IsTaskbarLyricsEnabled = isEnabled;
+            return;
+        }
+
+        Dispatcher.UIThread.Post(() => IsTaskbarLyricsEnabled = isEnabled);
     }
 
     partial void OnIsCreatedPlaylistsExpandedChanged(bool value)
@@ -983,6 +1002,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _uiPreferencesState.PropertyChanged -= OnUiPreferencesChanged;
         _settingViewModel.CheckForUpdateRequested -= OnCheckForUpdateRequested;
         _desktopLyricWindowService.IsOpenChanged -= OnDesktopLyricWindowStateChanged;
+        _taskbarLyricsService.IsEnabledChanged -= OnTaskbarLyricsStateChanged;
         _navigationService.CurrentPageChanged -= OnNavigationCurrentPageChanged;
         PlaylistsViewModel.Items.CollectionChanged -= OnPlaylistItemsChanged;
         PlaylistsViewModel.PropertyChanged -= OnPlaylistViewModelPropertyChanged;

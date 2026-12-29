@@ -3,6 +3,8 @@ module;
 #include <Windows.h>
 #include <dwrite.h>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <mutex>
 #include <sstream>
@@ -66,6 +68,10 @@ export struct Config {
     double playback_position_ms = 0;
     double line_start_ms = 0;
     double line_duration_ms = 0;
+    bool is_playing = false;
+    double playback_speed = 1.0;
+    std::chrono::steady_clock::time_point position_anchor_time{};
+    bool has_position_anchor = false;
     int margin_left = 0;
     int margin_right = 0;
     int horizontal_offset = 0;
@@ -121,6 +127,71 @@ auto parseWords(const std::string &value) -> std::vector<TimedWord> {
     return words;
 }
 
+export constexpr double MAX_PLAYBACK_EXTRAPOLATION_MS = 2500.0;
+
+export auto effectivePlaybackPositionMs(
+    const Config &state,
+    const std::chrono::steady_clock::time_point now) -> double {
+    if (!state.is_playing || !state.has_position_anchor) {
+        return state.playback_position_ms;
+    }
+
+    const auto elapsedMs = std::chrono::duration<double, std::milli>(now - state.position_anchor_time).count();
+    if (!(elapsedMs > 0.0) || !std::isfinite(elapsedMs)) {
+        return state.playback_position_ms;
+    }
+
+    const auto clampedElapsedMs = std::min(elapsedMs, MAX_PLAYBACK_EXTRAPOLATION_MS);
+    const auto speed = std::isfinite(state.playback_speed)
+        ? std::clamp(state.playback_speed, 0.25, 4.0)
+        : 1.0;
+    return state.playback_position_ms + clampedElapsedMs * speed;
+}
+
+export auto effectivePlaybackPositionMs(const Config &state) -> double {
+    return effectivePlaybackPositionMs(state, std::chrono::steady_clock::now());
+}
+
+export auto lineEndPositionMs(const Config &state) -> double {
+    if (!state.words.empty()) {
+        double endMs = state.line_start_ms;
+        for (const auto &word : state.words) {
+            endMs = std::max(endMs, word.start_ms + std::max(1.0, word.duration_ms));
+        }
+        return endMs;
+    }
+
+    return state.line_start_ms + std::max(0.0, state.line_duration_ms);
+}
+
+export auto shouldAnimatePlayback(
+    const Config &state,
+    const std::chrono::steady_clock::time_point now) -> bool {
+    if (!state.is_playing || !state.has_position_anchor) {
+        return false;
+    }
+
+    if (state.lyric_primary.empty() || state.lyric_primary == L" ") {
+        return false;
+    }
+
+    const auto elapsedMs = std::chrono::duration<double, std::milli>(now - state.position_anchor_time).count();
+    if (!std::isfinite(elapsedMs) || elapsedMs >= MAX_PLAYBACK_EXTRAPOLATION_MS) {
+        return false;
+    }
+
+    const auto endMs = lineEndPositionMs(state);
+    if (!(endMs > 0.0)) {
+        return false;
+    }
+
+    return effectivePlaybackPositionMs(state, now) < endMs;
+}
+
+export auto shouldAnimatePlayback(const Config &state) -> bool {
+    return shouldAnimatePlayback(state, std::chrono::steady_clock::now());
+}
+
 export auto snapshotConfig() -> Config {
     std::lock_guard lock(config_mutex);
     return config;
@@ -129,10 +200,28 @@ export auto snapshotConfig() -> Config {
 export auto applyPipeUpdate(const std::vector<std::string> &fields) -> bool {
     if (fields.size() < 15 || fields[0] != "U") return false;
 
+    const auto now = std::chrono::steady_clock::now();
     std::lock_guard lock(config_mutex);
     bool layoutChanged = false;
 
-    try { config.playback_position_ms = std::stod(fields[1]); } catch (...) {}
+    try {
+        const auto parsedPosition = std::stod(fields[1]);
+        if (std::isfinite(parsedPosition)) {
+            config.playback_position_ms = parsedPosition;
+            config.position_anchor_time = now;
+            config.has_position_anchor = true;
+        }
+    } catch (...) {}
+
+    config.is_playing = (fields[2] == "1");
+
+    try {
+        const auto parsedSpeed = std::stod(fields[3]);
+        if (std::isfinite(parsedSpeed)) {
+            config.playback_speed = std::clamp(parsedSpeed, 0.25, 4.0);
+        }
+    } catch (...) {}
+
     try { config.line_start_ms = std::stod(fields[4]); } catch (...) {}
     try { config.line_duration_ms = std::stod(fields[5]); } catch (...) {}
 
@@ -218,7 +307,12 @@ export auto setConfig(const std::string &key, const std::string &value) -> bool 
             if (next == config.lyric_secondary) return false;
             config.lyric_secondary = std::move(next);
         } else if (key == "playback_position_ms") {
-            config.playback_position_ms = std::stod(value);
+            const auto parsedPosition = std::stod(value);
+            if (std::isfinite(parsedPosition)) {
+                config.playback_position_ms = parsedPosition;
+                config.position_anchor_time = std::chrono::steady_clock::now();
+                config.has_position_anchor = true;
+            }
         } else if (key == "line_start_ms") {
             config.line_start_ms = std::stod(value);
         } else if (key == "line_duration_ms") {

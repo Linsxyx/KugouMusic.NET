@@ -6,6 +6,7 @@ module;
 #include <dwrite.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -61,6 +62,7 @@ private:
     pfnAccessibleObjectFromWindow AccessibleObjectFromWindowFunc = nullptr;
     pfnAccessibleChildren AccessibleChildrenFunc = nullptr;
     bool delayedRefreshScheduled = false;
+    bool wasPlaybackAnimating = false;
     
     int lyricsWidth = 300;  // 歌词区域宽度
     int taskIconsWidth = 0;  // 任务图标总宽度
@@ -137,8 +139,13 @@ private:
                     updateTaskListPosition();
                     updateWindowPosition();
                 } else if (wParam == 2) {
-                    // 歌词滚动tick：仅在实际滚动偏移变化时重绘
-                    if (this->renderer.tick()) {
+                    // 歌词滚动与逐字推进 tick：仅在实际滚动偏移变化或逐字仍需推进时重绘
+                    const auto scrollChanged = this->renderer.tick();
+                    const auto state = snapshotConfig();
+                    const auto animatingNow = shouldAnimatePlayback(state);
+                    const auto finishedAnimating = this->wasPlaybackAnimating && !animatingNow;
+                    this->wasPlaybackAnimating = animatingNow;
+                    if (scrollChanged || animatingNow || finishedAnimating) {
                         InvalidateRect(hwnd, nullptr, FALSE);
                     }
                 } else if (wParam == DELAYED_REFRESH_TIMER_ID) {
@@ -589,11 +596,12 @@ private:
 
         auto calculatePlayedWidth(HDC hdc, const Config &state, bool fontChanged) -> int {
             if (state.lyric_primary.empty()) return 0;
+            const auto positionMs = effectivePlaybackPositionMs(state);
 
             if (state.words.empty()) {
                 const auto duration = std::max(1.0, state.line_duration_ms);
                 const auto progress = std::clamp(
-                    (state.playback_position_ms - state.line_start_ms) / duration,
+                    (positionMs - state.line_start_ms) / duration,
                     0.0,
                     1.0);
                 return static_cast<int>(std::round(textWidth * progress));
@@ -603,14 +611,14 @@ private:
 
             auto playedWidth = 0;
             for (const auto &span : cachedWordSpans) {
-                if (state.playback_position_ms >= span.startMs + span.durationMs) {
+                if (positionMs >= span.startMs + span.durationMs) {
                     playedWidth = span.endWidth;
                     continue;
                 }
 
-                if (state.playback_position_ms > span.startMs) {
+                if (positionMs > span.startMs) {
                     const auto progress = std::clamp(
-                        (state.playback_position_ms - span.startMs) / span.durationMs,
+                        (positionMs - span.startMs) / span.durationMs,
                         0.0,
                         1.0);
                     playedWidth = span.startWidth +
@@ -973,6 +981,7 @@ public:
             LOG_WIN10("refresh() - calling InvalidateRect");
 #endif
             // 强制重绘
+            this->wasPlaybackAnimating = shouldAnimatePlayback(snapshotConfig());
             InvalidateRect(currentHwnd, nullptr, TRUE);
             UpdateWindow(currentHwnd);
         }
