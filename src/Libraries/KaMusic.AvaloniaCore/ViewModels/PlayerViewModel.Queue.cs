@@ -382,6 +382,11 @@ public partial class PlayerViewModel
             IsLiked = result;
     }
 
+    private int _lastRestoredFromPlayRequestVersion = -1;
+    private int _lastRestoredPlayRequestVersion = -1;
+
+    public int PlayRequestVersion => _engine.PlayRequestVersion;
+
     public async Task RestoreCachedPlaybackQueueAsync()
     {
         var version = _engine.PlayRequestVersion;
@@ -397,7 +402,11 @@ public partial class PlayerViewModel
             _isRestoringCachedQueue = true;
             try
             {
-                _engine.TryApplyCachedQueueSnapshot(snapshot, version);
+                if (_engine.TryApplyCachedQueueSnapshot(snapshot, version))
+                {
+                    _lastRestoredFromPlayRequestVersion = version;
+                    _lastRestoredPlayRequestVersion = _engine.PlayRequestVersion;
+                }
             }
             finally
             {
@@ -410,6 +419,84 @@ public partial class PlayerViewModel
         else
             ApplySnapshot();
     }
+
+    /// <summary>
+    ///     应用冷启自动播放：优先续播已恢复的缓存队列，若无缓存队列则回退播放每日推荐列表。
+    ///     若启动期间用户已手动触发播放/切歌（<paramref name="expectedPlayVersion"/> 变化）或播放器已被占用，则放弃接管。
+    /// </summary>
+    public async Task<bool> TryAutoPlayOnStartupAsync(
+        int expectedPlayVersion,
+        Func<Task<IReadOnlyList<SongItem>>> loadDailySongsAsync,
+        Func<bool>? shouldContinue = null,
+        bool pickRandomTrackInShuffleMode = true)
+    {
+        bool IsStartupVersionStillOwned()
+        {
+            var currentVersion = _engine.PlayRequestVersion;
+            return currentVersion == expectedPlayVersion ||
+                   (_lastRestoredFromPlayRequestVersion == expectedPlayVersion &&
+                    currentVersion == _lastRestoredPlayRequestVersion);
+        }
+
+        bool IsPreemptedOrCancelled() =>
+            Volatile.Read(ref _disposeState) != 0 ||
+            (shouldContinue is not null && !shouldContinue()) ||
+            !IsStartupVersionStillOwned() ||
+            IsPlayingAudio ||
+            IsPersonalFmSessionActive;
+
+        if (IsPreemptedOrCancelled())
+            return false;
+
+        // 1. 有缓存队列：优先续播上次曲目
+        if (CurrentPlayingSong is not null || _engine.CurrentEntry is not null || DisplayPlaybackQueueCount > 0)
+        {
+            if (CurrentPlayingSong is null && _engine.CurrentEntry is null && DisplayPlaybackQueueCount > 0)
+            {
+                var restoredQueue = DisplayPlaybackQueue.ToList();
+                if (restoredQueue.Count == 0)
+                    return false;
+
+                var start = ResolveStartupSong(restoredQueue, pickRandomTrackInShuffleMode);
+                await PlaySongAsync(start, restoredQueue);
+                return true;
+            }
+
+            await ResumeOrStartPlaybackAsync();
+            return true;
+        }
+
+        // 2. 无缓存队列：等待每日推荐列表就绪后自动播放
+        IReadOnlyList<SongItem> dailySongs;
+        try
+        {
+            dailySongs = await loadDailySongsAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "启动自动播放拉取每日推荐失败，静默跳过");
+            return false;
+        }
+
+        if (IsPreemptedOrCancelled() ||
+            CurrentPlayingSong is not null ||
+            _engine.CurrentEntry is not null ||
+            DisplayPlaybackQueueCount > 0 ||
+            dailySongs is not { Count: > 0 })
+        {
+            return false;
+        }
+
+        var queueSnapshot = dailySongs as IList<SongItem> ?? dailySongs.ToList();
+        var startSong = ResolveStartupSong(queueSnapshot, pickRandomTrackInShuffleMode);
+        await PlaySongAsync(startSong, queueSnapshot);
+        return true;
+    }
+
+    private SongItem ResolveStartupSong(IList<SongItem> songs, bool pickRandomTrackInShuffleMode) =>
+        pickRandomTrackInShuffleMode && IsShuffleMode && songs.Count > 1
+            ? songs[Random.Shared.Next(songs.Count)]
+            : songs[0];
 
     partial void OnCurrentPlayingSongChanged(SongItem? value)
     {

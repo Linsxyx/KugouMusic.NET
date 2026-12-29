@@ -237,6 +237,32 @@ public sealed class DesktopWave1D2Tests
         Assert.Contains("TryPromptOnProcessExitCode", taskbarServiceCs, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void StartupAutoPlaySetting_RoundTripsAotJsonAndWiresDesktopStartupSequence()
+    {
+        var defaults = new KugouAvaloniaPlayer.Models.AppSettings();
+        Assert.False(defaults.AutoPlayOnStartup);
+
+        var enabled = new KugouAvaloniaPlayer.Models.AppSettings { AutoPlayOnStartup = true };
+        var json = System.Text.Json.JsonSerializer.Serialize(
+            enabled,
+            KugouAvaloniaPlayer.Services.AppSettingsJsonContext.Default.AppSettings);
+        Assert.Contains("\"AutoPlayOnStartup\":true", json, StringComparison.Ordinal);
+        var restored = System.Text.Json.JsonSerializer.Deserialize(
+            json,
+            KugouAvaloniaPlayer.Services.AppSettingsJsonContext.Default.AppSettings);
+        Assert.NotNull(restored);
+        Assert.True(restored.AutoPlayOnStartup);
+
+        var playbackSection = ReadDesktopFile("Views", "Settings", "PlaybackSection.axaml");
+        Assert.Contains("AutoPlayOnStartup", playbackSection, StringComparison.Ordinal);
+        Assert.Contains("启动后自动播放", playbackSection, StringComparison.Ordinal);
+
+        var mainWindowVm = ReadDesktopFile("ViewModels", "MainWindowViewModel.cs");
+        Assert.Contains("_startupDailyRecommendReady", mainWindowVm, StringComparison.Ordinal);
+        Assert.Contains("Player.TryAutoPlayOnStartupAsync", mainWindowVm, StringComparison.Ordinal);
+    }
+
     private static string ReadDesktopFile(params string[] relativeParts)
     {
         var fullPath = Path.Combine([DesktopAppDir, .. relativeParts]);

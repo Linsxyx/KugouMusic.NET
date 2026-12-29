@@ -106,6 +106,8 @@ public partial class SettingViewModel : PageViewModelBase
 
     [ObservableProperty] public partial bool AutoCheckUpdate { get; set; }
 
+    [ObservableProperty] public partial bool AutoPlayOnStartup { get; set; }
+
     [ObservableProperty] public partial string SelectedAppFontFamily { get; set; } = AppFontService.SystemDefaultOption;
 
     [ObservableProperty] public partial bool LinuxUseFullWindowDecorations { get; set; }
@@ -323,6 +325,7 @@ public partial class SettingViewModel : PageViewModelBase
         {
             SelectedCloseBehavior = SettingsManager.Settings.CloseBehavior;
             AutoCheckUpdate = SettingsManager.Settings.AutoCheckUpdate;
+            AutoPlayOnStartup = SettingsManager.Settings.AutoPlayOnStartup;
             SelectedAppFontFamily = AppFontService.FormatGlobalFontSelection(LyricFontFamilyOptions);
             SelectedUiScaleOption = UiScale.FindOption(SettingsManager.Settings.UiScale);
             SelectedAppAccent = FindAppAccentOption(App.ResolveSavedAccent());
@@ -698,6 +701,14 @@ public partial class SettingViewModel : PageViewModelBase
         if (_isApplyingSettingsSnapshot) return;
 
         SettingsManager.Settings.AutoCheckUpdate = value;
+        SettingsManager.Save();
+    }
+
+    partial void OnAutoPlayOnStartupChanged(bool value)
+    {
+        if (_isApplyingSettingsSnapshot) return;
+
+        SettingsManager.Settings.AutoPlayOnStartup = value;
         SettingsManager.Save();
     }
 
@@ -1347,6 +1358,7 @@ public partial class SettingViewModel : PageViewModelBase
         {
             SelectedCloseBehavior = SettingsManager.Settings.CloseBehavior;
             AutoCheckUpdate = SettingsManager.Settings.AutoCheckUpdate;
+            AutoPlayOnStartup = SettingsManager.Settings.AutoPlayOnStartup;
             SelectedAppFontFamily = AppFontService.FormatGlobalFontSelection(LyricFontFamilyOptions);
             SelectedUiScaleOption = UiScale.FindOption(SettingsManager.Settings.UiScale);
             SelectedAppAccent = FindAppAccentOption(App.ResolveSavedAccent());

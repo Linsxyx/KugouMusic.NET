@@ -46,6 +46,10 @@
         <v:VelaSettingsRow Title="空间音效" Description="增强声音的空间感（LiveHouse 声场）">
           <ToggleSwitch MinHeight="44" IsChecked="{Binding Surround, Mode=TwoWay}" AutomationProperties.Name="空间音效" />
         </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="启动后自动播放" Description="启动后优先续播上次队列，无缓存队列时自动播放每日推荐">
+          <ToggleSwitch x:Name="AutoPlayOnStartupSwitch" MinHeight="44" IsChecked="{Binding AutoPlayOnStartup, Mode=TwoWay}"
+                        AutomationProperties.Name="启动后自动播放" />
+        </v:VelaSettingsRow>
         <Border>
           <v:VelaSettingsRow Title="均衡器与音效" IsClickable="True" ShowChevron="True"
                              Description="{Binding $parent[views:MobileMainView].Shell.Profile.Equalizer.SelectedPreset, StringFormat='10 段均衡 · {0}'}"

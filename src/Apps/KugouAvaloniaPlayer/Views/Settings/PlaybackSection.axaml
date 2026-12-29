@@ -109,6 +109,14 @@
                 </StackPanel>
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding PreserveOutro, Mode=TwoWay}" />
             </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="启动后自动播放" />
+                    <TextBlock Classes="RowHint" Text="启动应用后优先继续播放上次队列，无缓存队列时自动播放每日推荐。" TextWrapping="Wrap" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoPlayOnStartup, Mode=TwoWay}"
+                              AutomationProperties.Name="启动后自动播放" />
+            </localControls:SettingsRow>
         </localControls:SettingsCard>
 
         <TextBlock Classes="GroupHeader" Text="音效" />

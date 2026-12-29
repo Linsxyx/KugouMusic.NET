@@ -50,6 +50,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly UserCloudViewModel _userCloudViewModel;
     private readonly KgSessionManager _sessionManager;
     private readonly SettingViewModel _settingViewModel;
+    private readonly TaskCompletionSource _startupDailyRecommendReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly int _startupPlayRequestVersion;
 
     [ObservableProperty]
     public partial PageViewModelBase ActivePage { get; set; }
@@ -242,6 +244,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 OnLogoutRequested();
         });
 
+        _startupPlayRequestVersion = Player.PlayRequestVersion;
+
         _ = InitializeStartupAsync();
 
         _ = ApplyDeferredStartupPreferencesAsync();
@@ -251,8 +255,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         try
         {
-            await LoadLocalSessionOrLogin();
-            await GetDailyRecommendations();
+            try
+            {
+                await LoadLocalSessionOrLogin();
+                await GetDailyRecommendations();
+            }
+            finally
+            {
+                _startupDailyRecommendReady.TrySetResult();
+            }
+
             if (SettingsManager.Settings.AutoCheckUpdate)
                 await _appUpdateService.CheckForUpdatesAsync();
         }
@@ -267,10 +279,16 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(800));
+            if (_isDisposed)
+                return;
+
             await Player.RestoreCachedPlaybackQueueAsync();
 
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
+                if (_isDisposed)
+                    return;
+
                 var savedPlaybackMode = SettingsManager.Settings.PlaybackMode;
                 if (savedPlaybackMode != PlayMode.Normal)
                     Player.ApplySavedPlaybackModePreference();
@@ -278,6 +296,22 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 if (SettingsManager.Settings.OpenDesktopLyricOnStartup && !_desktopLyricWindowService.IsOpen)
                     _desktopLyricWindowService.Toggle();
             });
+
+            if (!_isDisposed && SettingsManager.Settings.AutoPlayOnStartup)
+            {
+                await Player.TryAutoPlayOnStartupAsync(
+                    _startupPlayRequestVersion,
+                    async () =>
+                    {
+                        await _startupDailyRecommendReady.Task;
+                        if (_isDisposed)
+                            return Array.Empty<SongItem>();
+
+                        return await Dispatcher.UIThread.InvokeAsync(() =>
+                            (IReadOnlyList<SongItem>)_dailyRecommendViewModel.Songs.ToList());
+                    },
+                    shouldContinue: () => !_isDisposed && SettingsManager.Settings.AutoPlayOnStartup);
+            }
         }
         catch (Exception ex)
         {
@@ -997,6 +1031,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             return;
 
         _isDisposed = true;
+        _startupDailyRecommendReady.TrySetResult();
         Interlocked.Increment(ref _customBackgroundVersion);
         _messenger.UnregisterAll(this);
         _uiPreferencesState.PropertyChanged -= OnUiPreferencesChanged;

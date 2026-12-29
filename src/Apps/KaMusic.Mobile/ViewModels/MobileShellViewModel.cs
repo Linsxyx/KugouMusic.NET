@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using Avalonia;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
@@ -109,18 +111,61 @@ public sealed partial class MobileShellViewModel : ObservableObject, IDisposable
                 return;
             }
 
+            var startupPlayVersion = Player.PlayRequestVersion;
+            var restoreTask = EnsureRestorePlaybackAsync();
+            var accountTask = EnsureInitializeAccountAsync();
+            var dailyTask = EnsureDailyRecommendLoadedAsync();
+            var autoPlayTask = TryAutoPlayOnStartupAsync(startupPlayVersion, restoreTask, dailyTask);
+
             // The local session already provides the cache key. A slow profile request
             // must not hold up the cached queue or the home page.
             await Task.WhenAll(
-                EnsureRestorePlaybackAsync(),
-                EnsureInitializeAccountAsync(),
-                EnsureDailyRecommendLoadedAsync(),
+                restoreTask,
+                accountTask,
+                dailyTask,
+                autoPlayTask,
                 Discover.LoadContentAsync(),
                 CheckForUpdatesOnStartupAsync());
         }
         catch (Exception error)
         {
             Log.Error(error, "移动端初始化失败");
+        }
+    }
+
+    internal async Task<bool> TryAutoPlayOnStartupAsync(int startupPlayVersion, Task restoreTask, Task dailyTask)
+    {
+        try
+        {
+            await restoreTask;
+            if (!Platform.IsAudioEnabled || !SettingsManager.Settings.AutoPlayOnStartup)
+                return false;
+
+            return await Player.TryAutoPlayOnStartupAsync(
+                startupPlayVersion,
+                async () =>
+                {
+                    try
+                    {
+                        await dailyTask;
+                    }
+                    catch (Exception error)
+                    {
+                        Log.Warning(error, "启动自动播放等待每日推荐失败");
+                        return Array.Empty<SongItem>();
+                    }
+
+                    if (Application.Current is not null && !Dispatcher.UIThread.CheckAccess())
+                        return await Dispatcher.UIThread.InvokeAsync(() => (IReadOnlyList<SongItem>)DailyRecommend.Songs.ToList());
+
+                    return DailyRecommend.Songs.ToList();
+                },
+                shouldContinue: () => Platform.IsAudioEnabled && SettingsManager.Settings.AutoPlayOnStartup);
+        }
+        catch (Exception error)
+        {
+            Log.Warning(error, "移动端启动自动播放失败");
+            return false;
         }
     }
 

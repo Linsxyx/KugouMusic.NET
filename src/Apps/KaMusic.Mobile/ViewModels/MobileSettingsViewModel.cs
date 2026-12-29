@@ -572,6 +572,14 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
         SettingsManager.Save();
     }
 
+    [ObservableProperty] public partial bool AutoPlayOnStartup { get; set; } = SettingsManager.Settings.AutoPlayOnStartup;
+
+    partial void OnAutoPlayOnStartupChanged(bool value)
+    {
+        SettingsManager.Settings.AutoPlayOnStartup = value;
+        SettingsManager.Save();
+    }
+
     public string? UpdateMessage => _updates.UpdateMessage;
     public bool IsCheckingUpdate => _updates.IsCheckingUpdate;
     public bool IsDownloadingUpdate => _updates.IsDownloadingUpdate;

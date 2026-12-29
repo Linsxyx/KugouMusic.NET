@@ -227,6 +227,7 @@ public class AppSettings
     public string? LastJellyfinServerFingerprint { get; set; }
     public CustomDailyRecommendSettings CustomDailyRecommend { get; set; } = new();
     public bool AutoCheckUpdate { get; set; } = true;
+    public bool AutoPlayOnStartup { get; set; }
     public bool LinuxUseFullWindowDecorations { get; set; }
     public bool UseCustomBackgroundImage { get; set; }
     public string? CustomBackgroundImagePath { get; set; }
