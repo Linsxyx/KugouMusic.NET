@@ -84,7 +84,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<IPlaybackCoordinator>().To((KaMusicRuntime rt) => rt.PlaybackCoordinator)
         .Bind<PlaybackEngine>().To((KaMusicRuntime rt) => rt.PlaybackEngine)
         .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
-            LyricsService.CreateWithRepository(rt.Lyrics, logger))
+            LyricsService.CreateWithRepository(rt.Lyrics, logger, rt.LyricSelections))
 
         .Bind<IKugouToastManager, MobileToastManager>().As(Singleton).To<MobileToastManager>()
         .Bind<IKugouDialogManager, MobileDialogManager>().As(Singleton).To<MobileDialogManager>()
@@ -103,7 +103,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<ISongInteractionService, MobileSongInteractionService>().As(Singleton).To<MobileSongInteractionService>()
         .Bind<SongInteractionService>().As(Singleton).To<SongInteractionService>()
         .Bind<ILocalMusicSearchDialogService, ITrackPlaylistSearchDialogService>().As(Singleton).To<MobileLibrarySearchService>()
-        .Bind<ILocalSingerMatchService, ILocalLyricMatchService>().As(Singleton).To<MobileMatchService>()
+        .Bind<ILocalSingerMatchService, ILocalLyricMatchService, ILyricSearchDialogService>().As(Singleton).To<MobileMatchService>()
         .Bind<IAudioMatchDialogService>().As(Singleton).To<MobileAudioMatchDialogService>()
         .Bind<IAppUpdateService, MobileAppUpdateService>().As(Singleton).To<MobileAppUpdateService>()
         .Bind<ISingerViewModelFactory>().To<SingerViewModelFactory>()

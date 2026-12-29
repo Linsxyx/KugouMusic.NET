@@ -75,6 +75,9 @@
         <Style Selector="kc|KugouIcon.BarIcon">
             <Setter Property="Foreground" Value="#E8ECF3" />
         </Style>
+        <Style Selector="PathIcon.BarIcon">
+            <Setter Property="Foreground" Value="#E8ECF3" />
+        </Style>
 
         <!-- 按钮通用样式 -->
         <Style Selector="Button.BarBtn">
@@ -134,6 +137,9 @@
         <Style Selector="controls|FloatingPlayerBar.Fume kc|KugouIcon.BarIcon">
             <Setter Property="Foreground" Value="#D6A91F" />
         </Style>
+        <Style Selector="controls|FloatingPlayerBar.Fume PathIcon.BarIcon">
+            <Setter Property="Foreground" Value="#D6A91F" />
+        </Style>
 
         <!-- Koma 主题色彩适配 (版画高对比浮窗，纸白与暗墨下皆清晰) -->
         <Style Selector="controls|FloatingPlayerBar.Koma Border#BarBorder">
@@ -156,6 +162,9 @@
             <Setter Property="Background" Value="#42FFFFFF" />
         </Style>
         <Style Selector="controls|FloatingPlayerBar.Koma kc|KugouIcon.BarIcon">
+            <Setter Property="Foreground" Value="#FFF8F8F4" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Koma PathIcon.BarIcon">
             <Setter Property="Foreground" Value="#FFF8F8F4" />
         </Style>
 
@@ -182,6 +191,9 @@
         <Style Selector="controls|FloatingPlayerBar.Tempera kc|KugouIcon.BarIcon">
             <Setter Property="Foreground" Value="#F4F4F5" />
         </Style>
+        <Style Selector="controls|FloatingPlayerBar.Tempera PathIcon.BarIcon">
+            <Setter Property="Foreground" Value="#F4F4F5" />
+        </Style>
 
         <!-- Lumiere 主题色彩适配 (银月蓝白色) -->
         <Style Selector="controls|FloatingPlayerBar.Lumiere Border#BarBorder">
@@ -204,6 +216,9 @@
             <Setter Property="Background" Value="#38FFFFFF" />
         </Style>
         <Style Selector="controls|FloatingPlayerBar.Lumiere kc|KugouIcon.BarIcon">
+            <Setter Property="Foreground" Value="#E8ECF3" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Lumiere PathIcon.BarIcon">
             <Setter Property="Foreground" Value="#E8ECF3" />
         </Style>
 
@@ -230,6 +245,9 @@
         <Style Selector="controls|FloatingPlayerBar.Sonnet kc|KugouIcon.BarIcon">
             <Setter Property="Foreground" Value="#E8ECF3" />
         </Style>
+        <Style Selector="controls|FloatingPlayerBar.Sonnet PathIcon.BarIcon">
+            <Setter Property="Foreground" Value="#E8ECF3" />
+        </Style>
 
         <!-- Pendolo 主题色彩适配 (湖蓝青色) -->
         <Style Selector="controls|FloatingPlayerBar.Pendolo Border#BarBorder">
@@ -252,6 +270,9 @@
             <Setter Property="Background" Value="#4067B9DB" />
         </Style>
         <Style Selector="controls|FloatingPlayerBar.Pendolo kc|KugouIcon.BarIcon">
+            <Setter Property="Foreground" Value="#67B9DB" />
+        </Style>
+        <Style Selector="controls|FloatingPlayerBar.Pendolo PathIcon.BarIcon">
             <Setter Property="Foreground" Value="#67B9DB" />
         </Style>
     </UserControl.Styles>
@@ -311,12 +332,22 @@
                     </Button>
                 </StackPanel>
 
-                <!-- 右侧：播放模式、喜欢 -->
+                <!-- 右侧：搜索歌词、播放模式、喜欢 -->
                 <StackPanel Grid.Column="2"
                             Orientation="Horizontal"
                             Spacing="6"
                             HorizontalAlignment="Right"
                             VerticalAlignment="Center">
+                    <Button Command="{Binding SearchCurrentSongLyricsCommand}"
+                            IsVisible="{Binding HasDisplayedSong}"
+                            Classes="Basic BarBtn"
+                            ToolTip.Tip="搜索 / 切换歌词">
+                        <PathIcon Classes="BarIcon"
+                                  Data="{x:Static kc:KugouIcons.Lyrics}"
+                                  Width="13"
+                                  Height="13" />
+                    </Button>
+
                     <Button Command="{Binding Player.CyclePlayModeCommand}"
                             Classes="Basic BarBtn"
                             ToolTip.Tip="播放模式">

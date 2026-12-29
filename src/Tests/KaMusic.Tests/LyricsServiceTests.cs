@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using KaMusic.Core.Lyrics;
 using KuGou.Net.Clients;
 using KuGou.Net.Infrastructure.Http;
 using KuGou.Net.Protocol.Transport;
@@ -71,6 +72,28 @@ public sealed class LyricsServiceTests : IDisposable
         Assert.Empty(_service.RenderLyricLines);
     }
 
+    [Fact]
+    public async Task LoadOnlineCandidateReturnsFalseWhenDocumentIsEmptyAndTrueWhenLoaded()
+    {
+        var emptyLoaded = await _service.LoadOnlineCandidateAsync(new OnlineLyricCandidate
+        {
+            Id = "EMPTY",
+            AccessKey = "test",
+            RequestFormat = "lrc"
+        });
+        Assert.False(emptyLoaded);
+        Assert.Empty(_service.LyricLines);
+
+        var okLoaded = await _service.LoadOnlineCandidateAsync(new OnlineLyricCandidate
+        {
+            Id = "B",
+            AccessKey = "test",
+            RequestFormat = "lrc"
+        });
+        Assert.True(okLoaded);
+        Assert.Equal("B", Assert.Single(_service.LyricLines).Content);
+    }
+
     public void Dispose()
     {
         _transport.Resume.TrySetResult();
@@ -92,6 +115,9 @@ public sealed class LyricsServiceTests : IDisposable
                 });
 
             var id = request.Params["id"];
+            if (id == "EMPTY")
+                return JsonSerializer.SerializeToElement(new { content = "" });
+
             if (id == "A")
             {
                 Started.SetResult();
