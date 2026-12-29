@@ -134,7 +134,7 @@
   </UserControl.Styles>
   <Grid>
     <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="我的" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
-                         UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+                         UseGlassChrome="True" SurfaceMaterial="LiquidGlass" ScrollEdgeStyle="SoftBlur"
                          ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}">
       <v:VelaNavigationBar.TrailingContent>
         <Button Theme="{DynamicResource VelaIconButtonTheme}" Width="44" Height="44" CornerRadius="22"

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Data.Converters;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using KaMusic.Mobile.Controls.Core;
 using KaMusic.Mobile.Controls.Player;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
@@ -21,9 +22,20 @@ public partial class MobileDailyRecommendView : UserControl
         return count > 0 ? $"{subtitle} · {count} 首" : subtitle;
     });
 
+    private readonly ImmersiveDetailScrollController _scrollChrome;
+
     public MobileDailyRecommendView()
     {
         InitializeComponent();
+        _scrollChrome = new ImmersiveDetailScrollController(
+            this,
+            Tracks,
+            TopChrome,
+            HeaderBlur,
+            HeroContent,
+            SheetHeader,
+            fallbackHeroHeight: 272,
+            navigation: () => this.FindAncestorOfType<MobileMainView>()?.Shell.Navigation);
         UpdateEditorialDate();
         this.Observe<DailyRecommendViewModel>(model => model.Songs, UpdateHeroCovers);
     }
@@ -32,6 +44,13 @@ public partial class MobileDailyRecommendView : UserControl
     {
         base.OnAttachedToVisualTree(e);
         UpdateEditorialDate();
+        _scrollChrome.Attach();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _scrollChrome.Detach();
+        base.OnDetachedFromVisualTree(e);
     }
 
     private void OnErrorBannerRetry(object? sender, RoutedEventArgs e)

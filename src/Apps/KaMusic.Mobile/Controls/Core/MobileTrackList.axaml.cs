@@ -43,6 +43,8 @@ public partial class MobileTrackList : UserControl
         AvaloniaProperty.Register<MobileTrackList, bool>(nameof(IsRanked));
     public bool IsRanked { get => GetValue(IsRankedProperty); set => SetValue(IsRankedProperty, value); }
 
+    internal ScrollViewer ScrollViewer => Scroller;
+
     public void ScrollToTop() => Scroller.ScrollToHome();
 
     // AppCore keeps its end-of-list flags private. A partial page is the last one.

@@ -16,8 +16,40 @@
     <Setter Property="CornerRadius" Value="22" />
     <Setter Property="Padding" Value="0" />
   </Style>
+  <Style Selector="Button.overlay">
+    <Setter Property="Background" Value="#24FFFFFF" />
+    <Setter Property="BorderBrush" Value="#30FFFFFF" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="White" />
+  </Style>
   <Style Selector="Button.overlay PathIcon">
     <Setter Property="Foreground" Value="White" />
+  </Style>
+  <Style Selector="TextBlock.overlay-title">
+    <Setter Property="FontSize" Value="17" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="White" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextAlignment" Value="Center" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    <Setter Property="Margin" Value="8,0" />
+    <Setter Property="IsHitTestVisible" Value="False" />
+  </Style>
+  <Style Selector="Grid.immersive-top.scrolled Button.overlay">
+    <Setter Property="Background" Value="{DynamicResource VelaMobileChromeTintBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource MobileAmbientCardBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+  </Style>
+  <Style Selector="Grid.immersive-top.scrolled Button.overlay /template/ Border#PART_Border">
+    <Setter Property="BoxShadow" Value="{DynamicResource VelaShadowResting}" />
+  </Style>
+  <Style Selector="Grid.immersive-top.scrolled Button.overlay PathIcon">
+    <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
+  </Style>
+  <Style Selector="Grid.immersive-top.scrolled TextBlock.overlay-title">
+    <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
   </Style>
   <Style Selector="Button.pill">
     <Setter Property="Height" Value="44" />

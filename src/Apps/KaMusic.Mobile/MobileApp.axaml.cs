@@ -195,6 +195,7 @@ public partial class MobileApp : Application
             _owned = owned;
             var root = owned.Value;
             root.ShellViewModel.Navigation.CurrentPageChanged += OnPageChanged;
+            root.ShellViewModel.Navigation.SystemBarsInvalidated += SyncSystemBars;
             SyncBackgroundExecutionState();
             Log.Information("移动端服务初始化完成，耗时 {Elapsed} ms", Stopwatch.GetElapsedTime(_startupTimestamp).TotalMilliseconds);
             return root;
@@ -653,10 +654,12 @@ public partial class MobileApp : Application
         }, DispatcherPriority.Loaded);
     }
 
-    // The player and immersive headers keep a dark scrim in both themes.
+    // The player and un-scrolled immersive headers keep a dark scrim in both themes;
+    // once an immersive tracklist sheet scrolls behind the top chrome in Light mode,
+    // system bar icons switch back to dark ink for contrast over the frosted sheet.
     public void SyncSystemBars() => _platform.SyncSystemBars(
         ActualThemeVariant == ThemeVariant.Dark || _owned?.Value.ShellViewModel is
-            { IsNowPlayingExpanded: true } or { Navigation.IsImmersive: true });
+            { IsNowPlayingExpanded: true } or { Navigation: { IsImmersive: true, IsImmersiveHeaderScrolled: false } });
 
     private void OnThemeChanged(object? sender, EventArgs e) => SyncSystemBars();
     private void OnPageChanged(PageViewModelBase? page) => SyncSystemBars();

@@ -16,7 +16,7 @@
     <StyleInclude Source="avares://KaMusic.Mobile/Controls/Core/ImmersiveDetailStyles.axaml" />
   </UserControl.Styles>
   <Grid x:Name="Detail" x:DataType="vm:MobilePlaylistDetail" DataContext="{x:Null}" RowDefinitions="Auto,228,*">
-    <!-- The scrim stays behind the system icons as the hero scrolls away. -->
+    <!-- Atmospheric cover backdrop behind the hero and sheet top corners. -->
     <Grid x:Name="Backdrop" Grid.RowSpan="2" Background="#826199" IsHitTestVisible="False" ClipToBounds="True">
       <Canvas>
         <player:AmbientCover Width="{Binding #Backdrop.Bounds.Width}" Height="{Binding #Backdrop.Bounds.Height}"
@@ -24,24 +24,8 @@
       </Canvas>
       <Border Background="{StaticResource DetailScrim}" />
     </Grid>
-    <v:VelaSafeArea Edges="Top">
-      <Grid ColumnDefinitions="44,*,44,44" Height="44" Margin="6,2,6,2">
-        <Button x:Name="Back" Classes="ghost tool overlay" Click="GoBack" AutomationProperties.Name="返回">
-          <PathIcon Width="12" Height="21" Data="M11 0L13 2L4 12L13 22L11 24L0 12Z" />
-        </Button>
-        <TextBox x:Name="SongQuery" Grid.Column="1" IsVisible="False"
-                 Height="44" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" CornerRadius="22"
-                 Margin="4,0" Padding="12,0" VerticalContentAlignment="Center" TextChanged="OnQueryChanged"
-                 PlaceholderText="搜索歌名、歌手或专辑" AutomationProperties.Name="筛选歌曲" />
-        <Button x:Name="Search" Grid.Column="2" Classes="ghost tool overlay" Click="ToggleSearch" AutomationProperties.Name="搜索歌曲">
-          <PathIcon Width="21" Height="21" Data="{DynamicResource VelaIconSearch}" />
-        </Button>
-        <Button x:Name="More" Grid.Column="3" Classes="ghost tool overlay" Click="ShowMore" AutomationProperties.Name="更多操作">
-          <PathIcon Width="4" Height="19" Data="{x:Static icons:MobileIcons.MoreVertical}" />
-        </Button>
-      </Grid>
-    </v:VelaSafeArea>
-    <v:VelaSafeArea Grid.Row="1" Grid.RowSpan="2" Edges="Bottom" AvoidKeyboard="True" Classes="detail">
+    <!-- Full-bleed tracklist scrolls continuously behind the floating top chrome with zero hard clip seam. -->
+    <v:VelaSafeArea Grid.Row="0" Grid.RowSpan="3" Edges="Bottom" AvoidKeyboard="True" Classes="detail">
       <core:MobileTrackList x:Name="Tracks" Classes="immersive" IsRanked="{Binding IsRanked}"
                             IsLoading="{Binding IsLoading}" PageSize="{Binding PageSize}" LoadedCount="{Binding Songs.Count}"
                             LoadMoreCommand="{Binding LoadMore}" EmptyTitle="暂无歌曲">
@@ -54,45 +38,48 @@
         </core:MobileTrackList.Songs>
         <core:MobileTrackList.Header>
           <StackPanel>
-            <Grid ColumnDefinitions="112,*" Height="112" ColumnSpacing="16" Margin="20,14,20,20">
-              <Border x:Name="HeroCover" Width="112" Height="112" ClipToBounds="True" CornerRadius="14"
-                      BoxShadow="0 5 14 0 #30000000" Background="#28FFFFFF">
-                <Grid>
-                  <Border IsVisible="{Binding ShowHeart}" Background="{DynamicResource LikedGradient}">
-                    <PathIcon Width="54" Height="49" Data="{x:Static player:PlayerIcons.Heart}" Foreground="White" />
-                  </Border>
-                  <Image x:Name="HeroImage" Stretch="UniformToFill" images:ImageLoader.Source="{Binding Artwork}" />
-                </Grid>
-              </Border>
-              <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
-                <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="Bold" Foreground="White"
-                           TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                <TextBlock Text="{Binding Subtitle}" FontSize="13" Foreground="#DCFFFFFF" TextTrimming="CharacterEllipsis"
-                           IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-              </StackPanel>
-            </Grid>
-            <UniformGrid x:Name="Pills" Rows="1" Columns="{Binding PillCount}" Height="44" Margin="13,0,13,20">
-              <Button x:Name="Shuffle" Classes="ghost tile pill" Command="{Binding #Tracks.ShuffleCommand}" AutomationProperties.Name="随机播放"
-                      IsEnabled="{Binding !!#Tracks.Songs.Count}">
-                <StackPanel><PathIcon Data="{x:Static player:PlayerIcons.Shuffle}" /><TextBlock Text="随机播放" /></StackPanel>
-              </Button>
-              <Button x:Name="Batch" Classes="ghost tile pill" Command="{Binding #Tracks.ShowBatchCommand}" AutomationProperties.Name="批量管理"
-                      IsEnabled="{Binding !!#Tracks.Songs.Count}">
-                <StackPanel><PathIcon Data="{StaticResource BatchIcon}" /><TextBlock Text="批量管理" /></StackPanel>
-              </Button>
-              <Button Classes="ghost tile pill" Command="{Binding Collect}" AutomationProperties.Name="{Binding CollectLabel}"
-                      IsVisible="{Binding Collect, Converter={x:Static ObjectConverters.IsNotNull}}">
-                <StackPanel><PathIcon Data="{x:Static player:PlayerIcons.Heart}" /><TextBlock Text="{Binding CollectLabel}" /></StackPanel>
-              </Button>
-              <Button Classes="ghost tile pill" Click="ShowSort" AutomationProperties.Name="排序" IsVisible="{Binding ShowSortPill}">
-                <StackPanel><PathIcon Data="{StaticResource SortIcon}" /><TextBlock Text="排序" /></StackPanel>
-              </Button>
-              <Button Classes="ghost tile pill" Command="{Binding AddFiles}" AutomationProperties.Name="添加歌曲"
-                      IsVisible="{Binding AddFiles, Converter={x:Static ObjectConverters.IsNotNull}}">
-                <StackPanel><PathIcon Data="{DynamicResource VelaIconPlus}" /><TextBlock Text="添加歌曲" /></StackPanel>
-              </Button>
-            </UniformGrid>
-            <Border Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="{DynamicResource VelaMobileSheetRadius}" Padding="18,12,8,4">
+            <Border Height="{Binding #TopChrome.Bounds.Height}" />
+            <StackPanel x:Name="HeroContent">
+              <Grid ColumnDefinitions="112,*" Height="112" ColumnSpacing="16" Margin="20,14,20,20">
+                <Border x:Name="HeroCover" Width="112" Height="112" ClipToBounds="True" CornerRadius="14"
+                        BoxShadow="0 5 14 0 #30000000" Background="#28FFFFFF">
+                  <Grid>
+                    <Border IsVisible="{Binding ShowHeart}" Background="{DynamicResource LikedGradient}">
+                      <PathIcon Width="54" Height="49" Data="{x:Static player:PlayerIcons.Heart}" Foreground="White" />
+                    </Border>
+                    <Image x:Name="HeroImage" Stretch="UniformToFill" images:ImageLoader.Source="{Binding Artwork}" />
+                  </Grid>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="8">
+                  <TextBlock Text="{Binding Title}" FontSize="20" FontWeight="Bold" Foreground="White"
+                             TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Subtitle}" FontSize="13" Foreground="#DCFFFFFF" TextTrimming="CharacterEllipsis"
+                             IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </Grid>
+              <UniformGrid x:Name="Pills" Rows="1" Columns="{Binding PillCount}" Height="44" Margin="13,0,13,20">
+                <Button x:Name="Shuffle" Classes="ghost tile pill" Command="{Binding #Tracks.ShuffleCommand}" AutomationProperties.Name="随机播放"
+                        IsEnabled="{Binding !!#Tracks.Songs.Count}">
+                  <StackPanel><PathIcon Data="{x:Static player:PlayerIcons.Shuffle}" /><TextBlock Text="随机播放" /></StackPanel>
+                </Button>
+                <Button x:Name="Batch" Classes="ghost tile pill" Command="{Binding #Tracks.ShowBatchCommand}" AutomationProperties.Name="批量管理"
+                        IsEnabled="{Binding !!#Tracks.Songs.Count}">
+                  <StackPanel><PathIcon Data="{StaticResource BatchIcon}" /><TextBlock Text="批量管理" /></StackPanel>
+                </Button>
+                <Button Classes="ghost tile pill" Command="{Binding Collect}" AutomationProperties.Name="{Binding CollectLabel}"
+                        IsVisible="{Binding Collect, Converter={x:Static ObjectConverters.IsNotNull}}">
+                  <StackPanel><PathIcon Data="{x:Static player:PlayerIcons.Heart}" /><TextBlock Text="{Binding CollectLabel}" /></StackPanel>
+                </Button>
+                <Button Classes="ghost tile pill" Click="ShowSort" AutomationProperties.Name="排序" IsVisible="{Binding ShowSortPill}">
+                  <StackPanel><PathIcon Data="{StaticResource SortIcon}" /><TextBlock Text="排序" /></StackPanel>
+                </Button>
+                <Button Classes="ghost tile pill" Command="{Binding AddFiles}" AutomationProperties.Name="添加歌曲"
+                        IsVisible="{Binding AddFiles, Converter={x:Static ObjectConverters.IsNotNull}}">
+                  <StackPanel><PathIcon Data="{DynamicResource VelaIconPlus}" /><TextBlock Text="添加歌曲" /></StackPanel>
+                </Button>
+              </UniformGrid>
+            </StackPanel>
+            <Border x:Name="SheetHeader" Background="{DynamicResource VelaSurfaceBrush}" CornerRadius="{DynamicResource VelaMobileSheetRadius}" Padding="18,12,8,4">
               <StackPanel Spacing="8">
                 <core:MobileErrorBanner x:Name="CollectionErrorBanner" IsVisible="False" Margin="0,0,10,4"
                                         Title="歌曲列表加载失败" Message="请检查网络连接后重试" RetryText="重试"
@@ -123,5 +110,31 @@
         </core:MobileTrackList.Header>
       </core:MobileTrackList>
     </v:VelaSafeArea>
+    <!-- Floating borderless progressive-blur top chrome with circular glass action buttons -->
+    <Grid x:Name="TopChrome" Grid.Row="0" ZIndex="1" ClipToBounds="False" Classes="immersive-top">
+      <v:VelaProgressiveBlur x:Name="HeaderBlur" Margin="0,0,0,-40"
+                             Edge="Top" BlurRadius="16" FeatherStart="0.58"
+                             TintBrush="{DynamicResource VelaMobileSoftBlurTintBrush}"
+                             Opacity="0" IsVisible="False" />
+      <v:VelaSafeArea Edges="Top">
+        <Grid ColumnDefinitions="44,*,44,44" ColumnSpacing="6" Height="44" Margin="10,2,10,2">
+          <Button x:Name="Back" Classes="ghost tool overlay" Click="GoBack" AutomationProperties.Name="返回">
+            <PathIcon Width="11" Height="19" Margin="-2,0,0,0" Data="M11 0L13 2L4 12L13 22L11 24L0 12Z" />
+          </Button>
+          <TextBlock x:Name="CollapsedTitle" Grid.Column="0" Grid.ColumnSpan="4" Margin="104,0"
+                     Classes="overlay-title" Text="{Binding Title}" Opacity="0" IsVisible="False" />
+          <TextBox x:Name="SongQuery" Grid.Column="1" IsVisible="False"
+                   Height="44" MinHeight="{DynamicResource VelaMobileTouchTargetMin}" CornerRadius="22"
+                   Margin="2,0" Padding="12,0" VerticalContentAlignment="Center" TextChanged="OnQueryChanged"
+                   PlaceholderText="搜索歌名、歌手或专辑" AutomationProperties.Name="筛选歌曲" />
+          <Button x:Name="Search" Grid.Column="2" Classes="ghost tool overlay" Click="ToggleSearch" AutomationProperties.Name="搜索歌曲">
+            <PathIcon Width="19" Height="19" Data="{DynamicResource VelaIconSearch}" />
+          </Button>
+          <Button x:Name="More" Grid.Column="3" Classes="ghost tool overlay" Click="ShowMore" AutomationProperties.Name="更多操作">
+            <PathIcon Width="4" Height="18" Data="{x:Static icons:MobileIcons.MoreVertical}" />
+          </Button>
+        </Grid>
+      </v:VelaSafeArea>
+    </Grid>
   </Grid>
 </UserControl>

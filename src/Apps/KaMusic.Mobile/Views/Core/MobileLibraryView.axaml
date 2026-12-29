@@ -203,7 +203,7 @@
   </UserControl.Styles>
   <Grid>
     <v:VelaNavigationBar x:Name="Header" ZIndex="1" Title="曲库" DisplayMode="LargeTitle" CollapseLayoutHeight="False"
-                         UseGlassChrome="True" SurfaceMaterial="LiquidGlass"
+                         UseGlassChrome="True" SurfaceMaterial="LiquidGlass" ScrollEdgeStyle="SoftBlur"
                          ScrollOffset="{Binding #TabScroll.(v:VelaMobileChrome.ScrollOffset)}">
       <v:VelaNavigationBar.TrailingContent>
         <StackPanel Orientation="Horizontal" Spacing="4">

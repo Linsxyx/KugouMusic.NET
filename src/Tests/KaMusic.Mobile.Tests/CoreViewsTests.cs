@@ -1409,6 +1409,116 @@ public sealed class CoreViewsTests
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_personalFmService")]
     private static extern ref PersonalFmService PlayerFmService(PlayerViewModel player);
 
+    [AvaloniaFact]
+    public void ImmersiveDetailHeadersScrollUnderProgressiveBlurAndSyncLightStatusBars()
+    {
+        using var host = new Host();
+        var app = Assert.IsType<MobileTestApp>(Application.Current);
+        var platform = Assert.IsType<MobileTestApp.TestPlatform>(host.Shell.Platform);
+        var main = Assert.IsType<MobileMainView>(host.Window.Content);
+        VelaSafeArea.SetSimulatedInsets(main, new Thickness(0, 45, 0, 34));
+        app.RequestedThemeVariant = ThemeVariant.Light;
+        host.Layout();
+
+        var songs = Enumerable.Range(1, 30).Select(Track).ToArray();
+
+        // 1. MobileCollectionDetailView
+        using var collection = host.Root.Collections.CreatePlaylist(new SearchPlaylistItem
+        {
+            Name = "午夜漫游歌单", CreatorName = "测试用户", ListId = 1, SongCount = songs.Length
+        });
+        collection.Songs.AddRange(songs);
+        host.Shell.Navigation.PushPage(collection);
+        var collectionView = host.Check<MobileCollectionDetailView>(collection);
+        VerifyImmersiveScroll(collectionView, hasCollapsedTitle: true, expectedTitle: "午夜漫游歌单", hasSearch: true);
+        Assert.True(host.Shell.Navigation.PopPage());
+        host.Layout();
+        Assert.False(platform.DarkSystemBarBackground);
+
+        // 2. MobileSingerView
+        using var singer = new SingerTestTransport(null).CreateSinger();
+        singer.Songs.AddRange(songs);
+        host.Shell.Navigation.PushPage(singer);
+        var singerView = host.Check<MobileSingerView>(singer);
+        VerifyImmersiveScroll(singerView, hasCollapsedTitle: true, expectedTitle: singer.SingerName, hasSearch: true);
+        Assert.True(host.Shell.Navigation.PopPage());
+        host.Layout();
+        Assert.False(platform.DarkSystemBarBackground);
+
+        // 3. MobileDailyRecommendView
+        host.Shell.DailyRecommend.Songs.AddRange(songs);
+        host.Shell.Navigation.PushPage(host.Shell.DailyRecommend);
+        var dailyView = host.Check<MobileDailyRecommendView>(host.Shell.DailyRecommend);
+        VerifyImmersiveScroll(dailyView, hasCollapsedTitle: false, expectedTitle: "每日推荐", hasSearch: false);
+        Assert.True(host.Shell.Navigation.PopPage());
+        host.Layout();
+        Assert.False(platform.DarkSystemBarBackground);
+
+        void VerifyImmersiveScroll(UserControl view, bool hasCollapsedTitle, string expectedTitle, bool hasSearch)
+        {
+            var tracks = view.GetControl<MobileTrackList>("Tracks");
+            var topChrome = view.GetControl<Grid>("TopChrome");
+            var blur = view.GetControl<VelaProgressiveBlur>("HeaderBlur");
+            var scroll = tracks.GetControl<ScrollViewer>("Scroller");
+
+            // Full-bleed scroll: tracklist starts at Y=0 behind TopChrome instead of hard-clipping under Row 0.
+            Assert.Equal(0, tracks.TranslatePoint(default, view)!.Value.Y);
+            Assert.True(topChrome.Bounds.Height >= 45 + 44);
+            Assert.False(blur.IsVisible);
+            Assert.Equal(0, blur.Opacity);
+            Assert.DoesNotContain("scrolled", topChrome.Classes);
+            Assert.True(platform.DarkSystemBarBackground);
+
+            TextBlock? collapsedTitle = hasCollapsedTitle ? view.GetControl<TextBlock>("CollapsedTitle") : null;
+            if (collapsedTitle is not null)
+            {
+                Assert.False(collapsedTitle.IsVisible);
+                Assert.Equal(expectedTitle, collapsedTitle.Text);
+            }
+
+            // Scroll well past the hero so the sheet glides fully behind TopChrome.
+            scroll.Offset = new Vector(0, 420);
+            host.Layout();
+            Assert.True(blur.IsVisible);
+            Assert.Equal(1, blur.Opacity, 3);
+            Assert.Contains("scrolled", topChrome.Classes);
+            Assert.False(platform.DarkSystemBarBackground);
+            if (collapsedTitle is not null)
+            {
+                Assert.True(collapsedTitle.IsVisible);
+                Assert.Equal(1, collapsedTitle.Opacity, 3);
+            }
+
+            // Opening inline search hides CollapsedTitle cleanly so it never collides with SongQuery.
+            if (hasSearch)
+            {
+                host.Tap(view.GetControl<Button>("Search"));
+                Assert.False(collapsedTitle!.IsVisible);
+                host.Tap(view.GetControl<Button>("Search"));
+                Assert.True(collapsedTitle.IsVisible);
+            }
+
+            // Verify rendering succeeds cleanly in both Light and Dark themes while scrolled.
+            foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
+            {
+                app.RequestedThemeVariant = theme;
+                host.Layout();
+                Assert.Equal(theme == ThemeVariant.Dark, platform.DarkSystemBarBackground);
+                using var frame = host.Window.CaptureRenderedFrame();
+                Assert.NotNull(frame);
+            }
+            app.RequestedThemeVariant = ThemeVariant.Light;
+            host.Layout();
+
+            // Scrolling back to top restores dark-hero chrome and white status bar icons.
+            scroll.ScrollToHome();
+            host.Layout();
+            Assert.False(blur.IsVisible);
+            Assert.DoesNotContain("scrolled", topChrome.Classes);
+            Assert.True(platform.DarkSystemBarBackground);
+        }
+    }
+
     private static SongItem Track(int index) => new()
     {
         Name = $"测试歌手 - 第 {index} 首歌", Singer = "测试歌手", AlbumName = "山与海", AlbumId = "17", Hash = $"hash{index}"

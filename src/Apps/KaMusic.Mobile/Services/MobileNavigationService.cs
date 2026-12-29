@@ -36,12 +36,44 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
     private IReadOnlyList<PageViewModelBase> _tabs = [];
     private VelaNavigationStack? _stack;
     private PageViewModelBase? _observed;
+    private WeakReference<Control>? _immersiveScrollOwner;
+    private bool _immersiveHeaderScrolled;
     internal bool IsImmersive => CurrentPage is PlaylistPage or OnlineCollectionDetailViewModel or SingerViewModel or DailyRecommendViewModel;
+    internal bool IsImmersiveHeaderScrolled => IsImmersive && _immersiveHeaderScrolled;
 
     public int SelectedTabIndex { get; private set; }
     public PageViewModelBase? CurrentPage => CanGoBack ? _details[^1].Page : _tabs.ElementAtOrDefault(SelectedTabIndex);
     public bool CanGoBack => _details.Count > 0;
     public event Action<PageViewModelBase?>? CurrentPageChanged;
+    internal event Action? SystemBarsInvalidated;
+
+    internal void SetImmersiveHeaderScrolled(Control owner, bool scrolled)
+    {
+        if (!IsImmersive)
+            return;
+        if (_stack is not null && !ReferenceEquals(_stack.CurrentContent, owner))
+            return;
+
+        _immersiveScrollOwner = new WeakReference<Control>(owner);
+        if (_immersiveHeaderScrolled == scrolled)
+            return;
+
+        _immersiveHeaderScrolled = scrolled;
+        SystemBarsInvalidated?.Invoke();
+    }
+
+    internal void ClearImmersiveHeaderScrolled(Control owner)
+    {
+        if (_immersiveScrollOwner?.TryGetTarget(out var current) == true && !ReferenceEquals(current, owner))
+            return;
+
+        _immersiveScrollOwner = null;
+        if (!_immersiveHeaderScrolled)
+            return;
+
+        _immersiveHeaderScrolled = false;
+        SystemBarsInvalidated?.Invoke();
+    }
 
     internal void SetTabs(params PageViewModelBase[] tabs)
     {
@@ -127,6 +159,7 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
         {
             Title = page.DisplayName, ShowBackButton = true, ApplyTopSafeArea = true,
             UseGlassChrome = true, SurfaceMaterial = VelaSurfaceMaterial.LiquidGlass,
+            ScrollEdgeStyle = VelaScrollEdgeStyle.SoftBlur,
             BackCommand = new RelayCommand(() => PopPage())
         };
         DockPanel.SetDock(bar, Dock.Top);
@@ -156,6 +189,8 @@ public sealed class MobileNavigationService : INavigationService, IDisposable
     private void ActivateCurrentPage()
     {
         StopObserving();
+        _immersiveHeaderScrolled = false;
+        _immersiveScrollOwner = null;
         var page = CurrentPage;
         _observed = page switch
         {

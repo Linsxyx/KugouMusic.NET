@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using KaMusic.Mobile.Controls.Core;
 using KaMusic.Mobile.Controls.Player;
 using KaMusic.Mobile.ViewModels;
 using KugouAvaloniaPlayer.ViewModels;
@@ -13,18 +14,35 @@ namespace KaMusic.Mobile.Views.Core;
 public partial class MobileCollectionDetailView : UserControl
 {
     private MobilePlaylistDetail? _model;
+    private readonly ImmersiveDetailScrollController _scrollChrome;
     private MobileShellViewModel? Shell => this.FindAncestorOfType<MobileMainView>()?.Shell;
 
-    public MobileCollectionDetailView() => InitializeComponent();
+    public MobileCollectionDetailView()
+    {
+        InitializeComponent();
+        _scrollChrome = new ImmersiveDetailScrollController(
+            this,
+            Tracks,
+            TopChrome,
+            HeaderBlur,
+            HeroContent,
+            SheetHeader,
+            fallbackHeroHeight: 210,
+            navigation: () => Shell?.Navigation,
+            collapsedTitle: CollapsedTitle,
+            isSearchOpen: () => SongQuery.IsVisible);
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         Connect();
+        _scrollChrome.Attach();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        _scrollChrome.Detach();
         if (_model is not null)
             _model.Source.PropertyChanged -= OnSourceChanged;
         base.OnDetachedFromVisualTree(e);
@@ -148,6 +166,7 @@ public partial class MobileCollectionDetailView : UserControl
         {
             SongQuery.IsVisible = true;
             SongQuery.Text = local.SelectedPlaylistSongs.FirstOrDefault(song => song.LocalTrackId == request.LocalTrackId)?.DisplayTitle;
+            _scrollChrome.Update();
         }
     }
 
@@ -158,8 +177,9 @@ public partial class MobileCollectionDetailView : UserControl
         SongQuery.IsVisible = !SongQuery.IsVisible;
         if (SongQuery.IsVisible)
             SongQuery.Focus();
-        else
+        else if (!string.IsNullOrEmpty(SongQuery.Text))
             SongQuery.Text = "";
+        _scrollChrome.Update();
     }
 
     private void OnQueryChanged(object? sender, TextChangedEventArgs e)
