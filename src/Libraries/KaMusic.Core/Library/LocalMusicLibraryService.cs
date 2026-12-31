@@ -1507,7 +1507,7 @@ public sealed class LocalMusicLibraryService(
             return fallbackArtist;
 
         var artists = artistValue.Split(
-            Settings.DisplayValueSeparator,
+            ReadWriteOptions.DefaultDisplayValueSeparator,
             StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return artists.Length > 0 ? string.Join(", ", artists) : fallbackArtist;
     }
