@@ -6,6 +6,7 @@ using Avalonia.Controls.Notifications;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using KaMusic.Core;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KugouAvaloniaPlayer.Models;
@@ -320,8 +321,10 @@ public partial class DiscoverTagViewModel : PageViewModelBase, ILoadErrorState, 
         {
             if (version == _playlistLoadVersion)
             {
-                SetLoadError(DefaultLoadErrorTitle, ex.Message);
-                ShowWarning("加载推荐歌单失败", ex.Message);
+                var message = NetworkError.GetLocalProxyHint(ex) ?? DefaultLoadErrorMessage;
+                SetLoadError(DefaultLoadErrorTitle, message);
+                if (ex is not OperationCanceledException && ReferenceEquals(_navigationService?.CurrentPage, this))
+                    ShowWarning("加载推荐歌单失败", message);
             }
             _logger.LogWarning(ex, "加载主题推荐歌单失败 tagId={TagId}", tagId);
         }

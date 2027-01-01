@@ -1,4 +1,5 @@
 using KuGou.Net.Abstractions.Models;
+using KaMusic.Core;
 using KaMusic.Cli.Graphics;
 using KaMusic.Cli.Models;
 using KaMusic.Cli.Services;
@@ -221,7 +222,7 @@ internal sealed class LoginController(
         }
         catch (Exception ex)
         {
-            QrStatus = $"获取二维码出错：{ex.Message}";
+            QrStatus = NetworkError.GetLocalProxyHint(ex) ?? $"获取二维码出错：{ex.Message}";
             IsQrExpired = true;
             requestRender();
         }
@@ -251,8 +252,19 @@ internal sealed class LoginController(
                 {
                     status = await clients.Login.CheckQrStatusAsync(key);
                 }
-                catch
+                catch (Exception ex)
                 {
+                    if (token.IsCancellationRequested || version != _qrVersion)
+                        return;
+                    if (NetworkError.GetLocalProxyHint(ex) is { } hint)
+                    {
+                        QrStatus = hint;
+                        IsQrExpired = true;
+                        StopPolling();
+                        requestRender();
+                        return;
+                    }
+
                     continue;
                 }
 
@@ -333,7 +345,7 @@ internal sealed class LoginController(
         }
         catch (Exception ex)
         {
-            SmsStatus = $"发送出错：{ex.Message}";
+            SmsStatus = NetworkError.GetLocalProxyHint(ex) ?? $"发送出错：{ex.Message}";
         }
         finally
         {
@@ -397,7 +409,7 @@ internal sealed class LoginController(
         }
         catch (Exception ex)
         {
-            SmsStatus = $"登录出错：{ex.Message}";
+            SmsStatus = NetworkError.GetLocalProxyHint(ex) ?? $"登录出错：{ex.Message}";
         }
         finally
         {

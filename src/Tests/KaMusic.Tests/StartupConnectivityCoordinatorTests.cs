@@ -14,7 +14,7 @@ namespace KaMusic.Tests;
 public sealed class StartupConnectivityCoordinatorTests
 {
     [Fact]
-    public async Task StartupOnline_RunsBootstrapOnceAndDoesNotStartWatcher()
+    public async Task StartupOnline_RunsBootstrapOnceAndKeepsWatchingForDisconnects()
     {
         var connectivity = new StubConnectivityService { IsOnline = true };
         using var monitor = new FakeNetworkChangeMonitor();
@@ -43,7 +43,7 @@ public sealed class StartupConnectivityCoordinatorTests
         Assert.True(coordinator.HasCompletedOnlineBootstrap);
         Assert.Equal(1, bootstrapCalls);
         Assert.False(receivedRecoveryFlag);
-        Assert.Equal(0, monitor.StartCount);
+        Assert.Equal(1, monitor.StartCount);
         Assert.Single(transitions);
         Assert.Equal(AppConnectivityState.Checking, transitions[0].PreviousState);
         Assert.Equal(AppConnectivityState.Online, transitions[0].CurrentState);
@@ -117,14 +117,14 @@ public sealed class StartupConnectivityCoordinatorTests
         Assert.Equal(0, bootstrapCalls);
         Assert.True(monitor.IsRunning);
 
-        // 网络恢复后手动重连：Reconnecting -> Online，仅补跑一次在线初始化并停止监听
+        // 恢复后只补跑一次在线初始化，继续监听后续断网。
         connectivity.IsOnline = true;
         Assert.True(await coordinator.TryReconnectAsync(ConnectivityProbeTrigger.Manual));
         Assert.Equal(AppConnectivityState.Online, coordinator.State);
         Assert.True(coordinator.HasCompletedOnlineBootstrap);
         Assert.Equal(1, bootstrapCalls);
         Assert.True(recoveryFlag);
-        Assert.False(monitor.IsRunning);
+        Assert.True(monitor.IsRunning);
 
         var states = transitions.Select(t => t.CurrentState).ToArray();
         Assert.Equal(
@@ -182,7 +182,7 @@ public sealed class StartupConnectivityCoordinatorTests
         Assert.Equal(2, connectivity.ProbeCount); // 1 次启动 + 1 次防抖重连
         Assert.Equal(1, bootstrapCalls);
         Assert.True(recoveryFlag);
-        Assert.False(monitor.IsRunning);
+        Assert.True(monitor.IsRunning);
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class StartupConnectivityCoordinatorTests
     }
 
     [Fact]
-    public async Task MarkOnlineConfirmed_StopsWatcherAndPreventsDuplicateBootstrapAfterManualLogin()
+    public async Task MarkOnlineConfirmed_KeepsWatcherAndPreventsDuplicateBootstrapAfterManualLogin()
     {
         var connectivity = new StubConnectivityService { IsOnline = false };
         using var monitor = new FakeNetworkChangeMonitor();
@@ -253,7 +253,7 @@ public sealed class StartupConnectivityCoordinatorTests
 
         Assert.Equal(AppConnectivityState.Online, coordinator.State);
         Assert.True(coordinator.HasCompletedOnlineBootstrap);
-        Assert.False(monitor.IsRunning);
+        Assert.True(monitor.IsRunning);
 
         connectivity.IsOnline = true;
         Assert.True(await coordinator.TryReconnectAsync(ConnectivityProbeTrigger.Manual));
@@ -305,6 +305,93 @@ public sealed class StartupConnectivityCoordinatorTests
         Assert.True(desktopOptions.DeferOnlinePlaylistsLoad);
     }
 
+    [Fact]
+    public async Task DisconnectDuringBootstrap_CancelsRequestsAndAllowsRecoveryBeforeOldLoadCompletes()
+    {
+        using var network = new DesktopNetworkAccess();
+        using var monitor = new FakeNetworkChangeMonitor();
+        using var coordinator = StartupConnectivityCoordinator.CreateForTesting(
+            new StubConnectivityService { IsOnline = true }, monitor,
+            NullLogger<StartupConnectivityCoordinator>.Instance, network: network);
+        var firstLoad = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var offline = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        coordinator.StateChanged += transition =>
+        {
+            if (transition.CurrentState == AppConnectivityState.OfflineLocal)
+                offline.TrySetResult();
+        };
+        var calls = 0;
+        var startup = coordinator.RunStartupAsync((recovery, _) =>
+        {
+            calls++;
+            return recovery ? Task.CompletedTask : firstLoad.Task;
+        });
+        var firstToken = network.OnlineToken;
+        Assert.True(network.IsOnline);
+        monitor.RaiseNetworkChanged(false);
+        await offline.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(firstToken.IsCancellationRequested);
+        Assert.False(network.IsOnline);
+
+        var recovery = coordinator.TryReconnectAsync();
+        Assert.True(network.IsOnline);
+        Assert.False(network.OnlineToken.IsCancellationRequested);
+        Assert.True(firstToken.IsCancellationRequested);
+        firstLoad.SetResult();
+        await startup.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(await recovery.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(2, calls);
+        Assert.True(coordinator.HasCompletedOnlineBootstrap);
+    }
+
+    [Fact]
+    public async Task NetworkRestoredDuringFailedStartupProbe_UsesLatestEventToReconnect()
+    {
+        using var monitor = new FakeNetworkChangeMonitor();
+        var first = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connectivity = new StubConnectivityService { CustomProbe = _ => first.Task, IsOnline = true };
+        using var coordinator = StartupConnectivityCoordinator.CreateForTesting(connectivity, monitor,
+            NullLogger<StartupConnectivityCoordinator>.Instance, networkEventDebounce: TimeSpan.Zero);
+        var loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var startup = coordinator.RunStartupAsync((recovery, _) =>
+        {
+            loaded.TrySetResult(recovery);
+            return Task.CompletedTask;
+        });
+        connectivity.CustomProbe = null;
+        monitor.RaiseNetworkChanged();
+        monitor.RaiseNetworkChanged();
+        first.SetResult(false);
+        await startup.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.True(await loaded.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+        Assert.Equal(AppConnectivityState.Online, coordinator.State);
+        Assert.Equal(2, connectivity.ProbeCount);
+    }
+
+    [Fact]
+    public async Task RuntimeLossAndRecovery_RechecksConnectivityWithoutDuplicatingBootstrap()
+    {
+        using var network = new DesktopNetworkAccess();
+        var connectivity = new StubConnectivityService { IsOnline = true };
+        using var monitor = new FakeNetworkChangeMonitor();
+        using var coordinator = StartupConnectivityCoordinator.CreateForTesting(connectivity, monitor,
+            NullLogger<StartupConnectivityCoordinator>.Instance, networkEventDebounce: TimeSpan.Zero, network: network);
+        var loads = 0;
+        await coordinator.RunStartupAsync((_, _) =>
+        {
+            loads++;
+            return Task.CompletedTask;
+        });
+        connectivity.IsOnline = false;
+        monitor.RaiseNetworkChanged();
+        Assert.True(coordinator.IsOfflineLocalMode);
+        Assert.False(network.IsOnline);
+        connectivity.IsOnline = true;
+        monitor.RaiseNetworkChanged();
+        Assert.True(network.IsOnline);
+        Assert.Equal(1, loads);
+    }
+
     private sealed class StubConnectivityService : INetworkConnectivityService
     {
         private int _probeCount;
@@ -313,19 +400,16 @@ public sealed class StartupConnectivityCoordinatorTests
         public Func<CancellationToken, Task<bool>>? CustomProbe { get; set; }
         public int ProbeCount => Volatile.Read(ref _probeCount);
 
-        public Task<bool> IsInternetAvailableAsync(CancellationToken cancellationToken = default)
+        public async Task<NetworkProbeResult> CheckAsync(CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _probeCount);
-            if (CustomProbe is not null)
-                return CustomProbe(cancellationToken);
-
-            return Task.FromResult(IsOnline);
+            return new NetworkProbeResult(CustomProbe is null ? IsOnline : await CustomProbe(cancellationToken));
         }
     }
 
     private sealed class FakeNetworkChangeMonitor : INetworkChangeMonitor
     {
-        public event Action? NetworkChanged;
+        public event Action<bool>? NetworkChanged;
         public int StartCount { get; private set; }
         public bool IsRunning { get; private set; }
 
@@ -340,10 +424,10 @@ public sealed class StartupConnectivityCoordinatorTests
             IsRunning = false;
         }
 
-        public void RaiseNetworkChanged()
+        public void RaiseNetworkChanged(bool available = true)
         {
             if (IsRunning)
-                NetworkChanged?.Invoke();
+                NetworkChanged?.Invoke(available);
         }
 
         public void Dispose()

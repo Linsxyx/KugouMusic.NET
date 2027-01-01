@@ -3,7 +3,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Threading;
-using KaMusic.Core.Library;
 using Microsoft.Extensions.Logging;
 
 namespace KugouAvaloniaPlayer.ViewModels;
@@ -11,6 +10,26 @@ namespace KugouAvaloniaPlayer.ViewModels;
 public partial class PlayerViewModel
 {
     private CancellationTokenSource? _lyricsLoadCancellation;
+    private bool _onlineLyricsEnabled = true;
+    private bool _onlineLyricsPending;
+
+    public void SetOnlineLyricsEnabled(bool enabled)
+    {
+        if (_onlineLyricsEnabled == enabled)
+            return;
+
+        _onlineLyricsEnabled = enabled;
+        if (!_onlineLyricsPending || CurrentPlayingSong is not { } song)
+            return;
+
+        if (enabled)
+            StartLyricsLoad(song, song.IsLocalFile);
+        else
+        {
+            CancelAndDisposeLyricsLoadCancellation();
+            CompleteNowPlayingLyricsTransition();
+        }
+    }
 
     private void CancelAndDisposeLyricsLoadCancellation()
     {
@@ -37,6 +56,7 @@ public partial class PlayerViewModel
 
     private void ClearLyricsForPendingSongSwitch()
     {
+        _onlineLyricsPending = false;
         CancelAndDisposeLyricsLoadCancellation();
         Interlocked.Increment(ref _lyricsLoadVersion);
         BeginNowPlayingLyricsTransition();
@@ -50,7 +70,16 @@ public partial class PlayerViewModel
     {
         try
         {
-            if (!string.IsNullOrWhiteSpace(song.TemporaryLyricHash))
+            _onlineLyricsPending = !string.IsNullOrWhiteSpace(song.TemporaryLyricHash) ||
+                                   !isLocal || string.IsNullOrWhiteSpace(song.LocalFilePath);
+            if (!_onlineLyricsEnabled && _onlineLyricsPending)
+            {
+                if (isLocal && !string.IsNullOrWhiteSpace(song.LocalFilePath))
+                    await _lyricsService.LoadLocalLyricsAsync(song.LocalFilePath, token);
+                else
+                    _lyricsService.Clear();
+            }
+            else if (!string.IsNullOrWhiteSpace(song.TemporaryLyricHash))
                 await _lyricsService.LoadOnlineLyricsAsync(song.TemporaryLyricHash, song.TemporaryLyricName, token);
             else if (isLocal && !string.IsNullOrWhiteSpace(song.LocalFilePath))
                 await _lyricsService.LoadLocalLyricsAsync(song.LocalFilePath, token);
@@ -60,6 +89,9 @@ public partial class PlayerViewModel
             if (token.IsCancellationRequested || loadVersion != _lyricsLoadVersion ||
                 !ReferenceEquals(CurrentPlayingSong, song))
                 return;
+
+            if (_onlineLyricsEnabled)
+                _onlineLyricsPending = false;
 
             var tickPolicy = ResolveCurrentPlaybackTickPolicy();
             if (tickPolicy.SyncLyrics)
@@ -90,11 +122,6 @@ public partial class PlayerViewModel
         }
     }
 
-    private static bool IsLocalLyricTrack(SongItem song) =>
-        !string.IsNullOrWhiteSpace(song.LocalFilePath) &&
-        !string.Equals(song.LocalSourceType, LocalMusicLibraryService.SourceTypeJellyfin, StringComparison.OrdinalIgnoreCase) &&
-        !song.LocalFilePath.StartsWith("jellyfin://", StringComparison.OrdinalIgnoreCase);
-
     public Task ReloadLyricsAsync(SongItem song)
     {
         if (CurrentPlayingSong is null || CurrentPlayingSong != song)
@@ -102,7 +129,7 @@ public partial class PlayerViewModel
 
         CurrentPlayingSong.TemporaryLyricHash = song.TemporaryLyricHash;
         CurrentPlayingSong.TemporaryLyricName = song.TemporaryLyricName;
-        StartLyricsLoad(CurrentPlayingSong, IsLocalLyricTrack(CurrentPlayingSong));
+        StartLyricsLoad(CurrentPlayingSong, CurrentPlayingSong.IsLocalFile);
         return Task.CompletedTask;
     }
 

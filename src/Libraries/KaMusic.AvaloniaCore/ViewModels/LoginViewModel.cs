@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using KaMusic.Core;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KugouAvaloniaPlayer.Models;
@@ -118,7 +119,7 @@ public partial class LoginViewModel(
                 return;
 
             logger.LogWarning(ex, "获取二维码失败");
-            QrStatusMessage = $"获取二维码出错: {ex.Message}";
+            QrStatusMessage = NetworkError.GetLocalProxyHint(ex) ?? $"获取二维码出错: {ex.Message}";
             IsQrExpired = true;
         }
     }
@@ -192,6 +193,16 @@ public partial class LoginViewModel(
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         logger.LogError(ex, "轮询二维码登录状态出错");
+                        if (NetworkError.GetLocalProxyHint(ex) is { } hint)
+                        {
+                            Dispatcher.UIThread.Post(() =>
+                            {
+                                if (token.IsCancellationRequested) return;
+                                QrStatusMessage = hint;
+                                IsQrExpired = true;
+                            });
+                            break;
+                        }
                     }
                 }
             }
@@ -279,7 +290,8 @@ public partial class LoginViewModel(
         catch (Exception ex)
         {
             if (Volatile.Read(ref _disposed) == 0)
-                await RunOnUiThreadAsync(() => StatusMessage = $"发送出错: {ex.Message}", uiContext);
+                await RunOnUiThreadAsync(() =>
+                    StatusMessage = NetworkError.GetLocalProxyHint(ex) ?? $"发送出错: {ex.Message}", uiContext);
         }
         finally
         {
@@ -341,7 +353,7 @@ public partial class LoginViewModel(
         }
         catch (Exception ex)
         {
-            StatusMessage = $"登录出错: {ex.Message}";
+            StatusMessage = NetworkError.GetLocalProxyHint(ex) ?? $"登录出错: {ex.Message}";
         }
         finally
         {

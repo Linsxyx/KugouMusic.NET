@@ -169,6 +169,28 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
     }
 
     [Fact]
+    public async Task OfflineQueueRestore_DefersOnlineLyricsUntilConnectedAndOnlyLoadsCurrentSong()
+    {
+        var transport = new OfflineStubTransport();
+        using var harness = CreateHarness(transport: transport);
+        var player = harness.Player;
+        player.SetOnlineLyricsEnabled(false);
+        var first = Song("FIRST", "First");
+        var second = Song("SECOND", "Second");
+        await player.PlaySongAsync(first, [first, second]);
+        await player.PlaySongAsync(second, [first, second]);
+        var snapshot = player.CaptureClearQueueUndoSnapshot();
+        Assert.NotNull(snapshot);
+        player.ClearQueue();
+        Assert.True(await player.RestoreQueueSnapshotAsync(snapshot, resumePlayback: false));
+        Assert.Empty(transport.LyricSearches);
+
+        player.SetOnlineLyricsEnabled(true);
+        player.SetOnlineLyricsEnabled(true);
+        Assert.Equal("SECOND", Assert.Single(transport.LyricSearches));
+    }
+
+    [Fact]
     public async Task PlayerViewModel_ClearQueueAndRestoreSnapshot_PreservesDuplicateHashSlotsAndPosition()
     {
         using var harness = CreateHarness();
@@ -809,7 +831,8 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
         }
     }
 
-    private ConvergenceHarness CreateHarness(PlaybackWatchdog? watchdog = null, Random? queueRandom = null)
+    private ConvergenceHarness CreateHarness(PlaybackWatchdog? watchdog = null, Random? queueRandom = null,
+        IKgTransport? transport = null)
     {
         var storage = new CoreStorageContext(
             Path.Combine(_root, $"data-{Guid.NewGuid():N}"),
@@ -819,7 +842,7 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
         var runtime = new KaMusicRuntime(new KaMusicRuntimeOptions
         {
             Storage = storage,
-            Transport = new OfflineStubTransport(),
+            Transport = transport ?? new OfflineStubTransport(),
             PlaybackCoordinator = coordinator,
             ClientName = "ConvergenceTest"
         });
@@ -915,8 +938,14 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
 
     private sealed class OfflineStubTransport : IKgTransport
     {
-        public Task<JsonElement> SendAsync(KgRequest request) =>
-            Task.FromResult(JsonSerializer.SerializeToElement(new { status = 1, data = new { } }));
+        public ConcurrentQueue<string> LyricSearches { get; } = new();
+
+        public Task<JsonElement> SendAsync(KgRequest request)
+        {
+            if (request.BaseUrl == "https://lyrics.kugou.com" && request.Path == "/v1/search")
+                LyricSearches.Enqueue(request.Params["hash"]);
+            return Task.FromResult(JsonSerializer.SerializeToElement(new { status = 1, data = new { } }));
+        }
     }
 
     private sealed class StubTrackSourceRecovery : ITrackSourceRecoveryService

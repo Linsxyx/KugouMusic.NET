@@ -11,6 +11,17 @@ namespace KuGou.Net.Infrastructure.Http;
 public static class KgPrimaryHandler
 {
     private static readonly TimeSpan ConnectTimeoutPerAddress = TimeSpan.FromSeconds(5);
+    private static readonly object RefusedProxyKey = new();
+
+    // HttpClient wraps the socket error. Keep the original exception and avoid parsing localized messages.
+    public static IPEndPoint? GetRefusedLocalProxy(Exception? error)
+    {
+        for (; error is not null; error = error.InnerException)
+            if (error is SocketException && error.Data[RefusedProxyKey] is IPEndPoint endpoint)
+                return endpoint;
+
+        return null;
+    }
 
     public static SocketsHttpHandler Create(CookieContainer? cookieContainer = null)
     {
@@ -54,6 +65,18 @@ public static class KgPrimaryHandler
             catch (Exception ex) when (ex is SocketException or OperationCanceledException)
             {
                 socket.Dispose();
+                var request = context.InitialRequestMessage;
+                // HTTPS tunnels use CONNECT. For plain HTTP the connection targets the
+                // proxy host instead of the origin. Exclude direct requests to local services.
+                if (ex is SocketException { SocketErrorCode: SocketError.ConnectionRefused } &&
+                    IPAddress.IsLoopback(address) &&
+                    (request.Method == HttpMethod.Connect ||
+                     (request.RequestUri is { IsLoopback: false } uri &&
+                      !context.DnsEndPoint.Host.Equals(uri.IdnHost, StringComparison.OrdinalIgnoreCase))))
+                {
+                    ex.Data[RefusedProxyKey] = new IPEndPoint(address, context.DnsEndPoint.Port);
+                }
+
                 lastError = ex;
             }
         }

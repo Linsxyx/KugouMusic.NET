@@ -435,7 +435,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
                 SetPlayingAudioFromEngine(false);
                 SyncDisplayPlaybackQueue();
                 if (song != null)
-                    StartLyricsLoad(song, IsLocalLyricTrack(song));
+                    StartLyricsLoad(song, song.IsLocalFile);
                 break;
         }
     });
@@ -515,6 +515,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         }
         else
         {
+            _onlineLyricsPending = false;
             CancelAndDisposeLyricsLoadCancellation();
             CurrentLyricLine = null;
             CurrentLyricIndex = -1;

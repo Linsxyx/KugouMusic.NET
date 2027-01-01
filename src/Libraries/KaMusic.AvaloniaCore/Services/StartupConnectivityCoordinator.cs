@@ -25,11 +25,12 @@ public readonly record struct ConnectivityTransition(
     AppConnectivityState PreviousState,
     AppConnectivityState CurrentState,
     ConnectivityProbeTrigger Trigger,
-    bool OnlineBootstrapExecuted);
+    bool OnlineBootstrapExecuted,
+    string? LocalProxyHint = null);
 
 public interface INetworkChangeMonitor : IDisposable
 {
-    event Action? NetworkChanged;
+    event Action<bool>? NetworkChanged;
     void Start();
     void Stop();
 }
@@ -40,7 +41,7 @@ internal sealed class SystemNetworkChangeMonitor : INetworkChangeMonitor
     private bool _started;
     private bool _disposed;
 
-    public event Action? NetworkChanged;
+    public event Action<bool>? NetworkChanged;
 
     public void Start()
     {
@@ -87,13 +88,12 @@ internal sealed class SystemNetworkChangeMonitor : INetworkChangeMonitor
 
     private void OnNetworkAvailabilityChanged(object? sender, NetworkAvailabilityEventArgs e)
     {
-        if (e.IsAvailable)
-            NetworkChanged?.Invoke();
+        NetworkChanged?.Invoke(e.IsAvailable);
     }
 
     private void OnNetworkAddressChanged(object? sender, EventArgs e)
     {
-        NetworkChanged?.Invoke();
+        NetworkChanged?.Invoke(true);
     }
 }
 
@@ -115,6 +115,8 @@ public sealed class StartupConnectivityCoordinator : IDisposable
     private readonly bool _ownsNetworkChangeMonitor;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _bootstrapGate = new(1, 1);
+    private readonly DesktopNetworkAccess? _network;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly object _debounceLock = new();
 
@@ -127,14 +129,16 @@ public sealed class StartupConnectivityCoordinator : IDisposable
 
     public StartupConnectivityCoordinator(
         INetworkConnectivityService connectivityService,
-        ILogger<StartupConnectivityCoordinator> logger)
+        ILogger<StartupConnectivityCoordinator> logger,
+        DesktopNetworkAccess? network = null)
         : this(
             connectivityService,
             new SystemNetworkChangeMonitor(),
             logger,
             DefaultProbeTimeout,
             DefaultNetworkEventDebounce,
-            ownsNetworkChangeMonitor: true)
+            ownsNetworkChangeMonitor: true,
+            network)
     {
     }
 
@@ -144,7 +148,8 @@ public sealed class StartupConnectivityCoordinator : IDisposable
         ILogger<StartupConnectivityCoordinator> logger,
         TimeSpan probeTimeout,
         TimeSpan networkEventDebounce,
-        bool ownsNetworkChangeMonitor)
+        bool ownsNetworkChangeMonitor,
+        DesktopNetworkAccess? network)
     {
         _connectivityService = connectivityService ?? throw new ArgumentNullException(nameof(connectivityService));
         _networkChangeMonitor = networkChangeMonitor ?? throw new ArgumentNullException(nameof(networkChangeMonitor));
@@ -152,8 +157,11 @@ public sealed class StartupConnectivityCoordinator : IDisposable
         _probeTimeout = probeTimeout > TimeSpan.Zero ? probeTimeout : DefaultProbeTimeout;
         _networkEventDebounce = networkEventDebounce >= TimeSpan.Zero ? networkEventDebounce : DefaultNetworkEventDebounce;
         _ownsNetworkChangeMonitor = ownsNetworkChangeMonitor;
+        _network = network;
 
         _networkChangeMonitor.NetworkChanged += OnSystemNetworkChanged;
+        if (_network is not null)
+            _network.ConnectionFailed += OnConnectionFailed;
     }
 
     internal static StartupConnectivityCoordinator CreateForTesting(
@@ -161,14 +169,16 @@ public sealed class StartupConnectivityCoordinator : IDisposable
         INetworkChangeMonitor networkChangeMonitor,
         ILogger<StartupConnectivityCoordinator> logger,
         TimeSpan? probeTimeout = null,
-        TimeSpan? networkEventDebounce = null) =>
+        TimeSpan? networkEventDebounce = null,
+        DesktopNetworkAccess? network = null) =>
         new(
             connectivityService,
             networkChangeMonitor,
             logger,
             probeTimeout ?? DefaultProbeTimeout,
             networkEventDebounce ?? DefaultNetworkEventDebounce,
-            ownsNetworkChangeMonitor: false);
+            ownsNetworkChangeMonitor: false,
+            network);
 
     public event Action<ConnectivityTransition>? StateChanged;
 
@@ -188,6 +198,7 @@ public sealed class StartupConnectivityCoordinator : IDisposable
             return State;
 
         _onlineBootstrapAsync = onlineBootstrapAsync;
+        _networkChangeMonitor.Start();
 
         var acquired = false;
         try
@@ -198,24 +209,23 @@ public sealed class StartupConnectivityCoordinator : IDisposable
             if (Volatile.Read(ref _disposed) != 0)
                 return State;
 
-            var available = await ProbeInternetAsync(_disposeCts.Token).ConfigureAwait(false);
+            var probe = await ProbeInternetAsync(_disposeCts.Token).ConfigureAwait(false);
             if (Volatile.Read(ref _disposed) != 0)
                 return State;
 
-            if (!available)
+            if (!probe.IsAvailable)
             {
                 var prev = SetState(AppConnectivityState.OfflineLocal);
-                StartWatchingNetworkEvents();
                 _logger.LogInformation("启动网络探测不可达，已跳过酷狗在线初始化并进入离线本地模式。");
                 RaiseStateChanged(new ConnectivityTransition(
                     prev,
                     AppConnectivityState.OfflineLocal,
                     ConnectivityProbeTrigger.Startup,
-                    OnlineBootstrapExecuted: false));
+                    OnlineBootstrapExecuted: false,
+                    LocalProxyHint: probe.LocalProxyHint));
                 return AppConnectivityState.OfflineLocal;
             }
 
-            StopWatchingNetworkEvents();
             var previousOnline = SetState(AppConnectivityState.Online);
             RaiseStateChanged(new ConnectivityTransition(
                 previousOnline,
@@ -223,8 +233,10 @@ public sealed class StartupConnectivityCoordinator : IDisposable
                 ConnectivityProbeTrigger.Startup,
                 OnlineBootstrapExecuted: false));
 
-            await ExecuteOnlineBootstrapOnceAsync(isRecovery: false, _disposeCts.Token).ConfigureAwait(false);
-            return AppConnectivityState.Online;
+            acquired = false;
+            TryReleaseGate();
+            await ExecuteOnlineBootstrapOnceAsync(isRecovery: false).ConfigureAwait(false);
+            return State;
         }
         catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
         {
@@ -237,18 +249,21 @@ public sealed class StartupConnectivityCoordinator : IDisposable
         }
     }
 
-    public async Task<bool> TryReconnectAsync(ConnectivityProbeTrigger trigger = ConnectivityProbeTrigger.Manual)
+    public Task<bool> TryReconnectAsync(ConnectivityProbeTrigger trigger = ConnectivityProbeTrigger.Manual) =>
+        RecheckAsync(trigger, CancellationToken.None);
+
+    private async Task<bool> RecheckAsync(ConnectivityProbeTrigger trigger, CancellationToken queuedEvent)
     {
         if (Volatile.Read(ref _disposed) != 0)
             return false;
 
-        if (State == AppConnectivityState.Online && HasCompletedOnlineBootstrap)
+        if (State == AppConnectivityState.Online && trigger != ConnectivityProbeTrigger.NetworkEvent)
             return true;
 
         var acquired = false;
         try
         {
-            if (trigger == ConnectivityProbeTrigger.NetworkEvent)
+            if (trigger == ConnectivityProbeTrigger.NetworkEvent && !queuedEvent.CanBeCanceled)
             {
                 if (!await _gate.WaitAsync(0, _disposeCts.Token).ConfigureAwait(false))
                     return false;
@@ -256,48 +271,58 @@ public sealed class StartupConnectivityCoordinator : IDisposable
             }
             else
             {
-                await _gate.WaitAsync(_disposeCts.Token).ConfigureAwait(false);
+                // A real adapter change during a probe must not be lost. Only the newest
+                // debounced event waits for the current check, never for page loading.
+                await _gate.WaitAsync(queuedEvent.CanBeCanceled ? queuedEvent : _disposeCts.Token).ConfigureAwait(false);
                 acquired = true;
             }
 
-            if (Volatile.Read(ref _disposed) != 0)
+            if (Volatile.Read(ref _disposed) != 0 || queuedEvent.IsCancellationRequested)
                 return false;
 
-            if (State == AppConnectivityState.Online && HasCompletedOnlineBootstrap)
+            var wasOnline = State == AppConnectivityState.Online;
+            if (wasOnline && trigger != ConnectivityProbeTrigger.NetworkEvent)
                 return true;
 
-            var previousBeforeCheck = SetState(AppConnectivityState.Reconnecting);
-            RaiseStateChanged(new ConnectivityTransition(
-                previousBeforeCheck,
-                AppConnectivityState.Reconnecting,
-                trigger,
-                OnlineBootstrapExecuted: false));
+            if (!wasOnline)
+            {
+                var previousBeforeCheck = SetState(AppConnectivityState.Reconnecting);
+                RaiseStateChanged(new ConnectivityTransition(
+                    previousBeforeCheck,
+                    AppConnectivityState.Reconnecting,
+                    trigger,
+                    OnlineBootstrapExecuted: false));
+            }
 
-            var available = await ProbeInternetAsync(_disposeCts.Token).ConfigureAwait(false);
+            var probe = await ProbeInternetAsync(_disposeCts.Token).ConfigureAwait(false);
             if (Volatile.Read(ref _disposed) != 0)
                 return false;
 
-            if (!available)
+            if (!probe.IsAvailable)
             {
                 var prev = SetState(AppConnectivityState.OfflineLocal);
-                StartWatchingNetworkEvents();
                 RaiseStateChanged(new ConnectivityTransition(
                     prev,
                     AppConnectivityState.OfflineLocal,
                     trigger,
-                    OnlineBootstrapExecuted: false));
+                    OnlineBootstrapExecuted: false,
+                    LocalProxyHint: probe.LocalProxyHint));
                 return false;
             }
 
-            StopWatchingNetworkEvents();
+            if (wasOnline)
+                return true;
+
             var prevReconnecting = SetState(AppConnectivityState.Online);
-            var bootstrapped = await ExecuteOnlineBootstrapOnceAsync(isRecovery: true, _disposeCts.Token).ConfigureAwait(false);
             RaiseStateChanged(new ConnectivityTransition(
                 prevReconnecting,
                 AppConnectivityState.Online,
                 trigger,
-                OnlineBootstrapExecuted: bootstrapped));
-            return true;
+                OnlineBootstrapExecuted: HasCompletedOnlineBootstrap));
+            acquired = false;
+            TryReleaseGate();
+            await ExecuteOnlineBootstrapOnceAsync(isRecovery: true).ConfigureAwait(false);
+            return State == AppConnectivityState.Online;
         }
         catch (OperationCanceledException) when (_disposeCts.IsCancellationRequested)
         {
@@ -318,7 +343,6 @@ public sealed class StartupConnectivityCoordinator : IDisposable
         if (bootstrapAlreadyCompleted)
             Interlocked.Exchange(ref _onlineBootstrapCompleted, 1);
 
-        StopWatchingNetworkEvents();
         var prev = SetState(AppConnectivityState.Online);
         if (prev != AppConnectivityState.Online)
         {
@@ -330,50 +354,79 @@ public sealed class StartupConnectivityCoordinator : IDisposable
         }
     }
 
-    private async Task<bool> ProbeInternetAsync(CancellationToken cancellationToken)
+    private async Task<NetworkProbeResult> ProbeInternetAsync(CancellationToken cancellationToken)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(_probeTimeout);
 
         try
         {
-            return await _connectivityService.IsInternetAvailableAsync(timeoutCts.Token).ConfigureAwait(false);
+            return await _connectivityService.CheckAsync(timeoutCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogDebug("启动/重连网络探测超时（{TimeoutMs}ms），判定为离线。", _probeTimeout.TotalMilliseconds);
-            return false;
+            return default;
         }
         catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             _logger.LogDebug(ex, "启动/重连网络探测异常，判定为离线。");
-            return false;
+            return default;
         }
     }
 
-    private async Task<bool> ExecuteOnlineBootstrapOnceAsync(bool isRecovery, CancellationToken cancellationToken)
+    private async Task ExecuteOnlineBootstrapOnceAsync(bool isRecovery)
     {
-        if (Volatile.Read(ref _onlineBootstrapCompleted) != 0)
-            return false;
-
         var bootstrap = _onlineBootstrapAsync;
-        if (bootstrap is null)
-            return false;
-
-        await bootstrap(isRecovery, cancellationToken).ConfigureAwait(false);
-        Interlocked.Exchange(ref _onlineBootstrapCompleted, 1);
-        return true;
-    }
-
-    private void OnSystemNetworkChanged()
-    {
-        if (Volatile.Read(ref _disposed) != 0 || State != AppConnectivityState.OfflineLocal)
+        if (bootstrap is null || HasCompletedOnlineBootstrap || State != AppConnectivityState.Online)
             return;
 
+        var token = _network?.OnlineToken ?? _disposeCts.Token;
+        try
+        {
+            await _bootstrapGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (HasCompletedOnlineBootstrap || token.IsCancellationRequested)
+                    return;
+                await bootstrap(isRecovery, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested)
+                    Interlocked.Exchange(ref _onlineBootstrapCompleted, 1);
+            }
+            finally
+            {
+                _bootstrapGate.Release();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+    }
+
+    private void OnConnectionFailed() => ScheduleNetworkCheck(onlyIfIdle: true);
+
+    private void OnSystemNetworkChanged(bool available)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+            return;
+
+        if (!available)
+        {
+            lock (_debounceLock)
+                CancelAndDisposeDebounceLocked();
+            _ = Task.Run(HandleDisconnectAsync);
+            return;
+        }
+
+        ScheduleNetworkCheck(onlyIfIdle: false);
+    }
+
+    private void ScheduleNetworkCheck(bool onlyIfIdle)
+    {
         CancellationTokenSource nextCts;
         lock (_debounceLock)
         {
-            if (Volatile.Read(ref _disposed) != 0)
+            if (Volatile.Read(ref _disposed) != 0 || (onlyIfIdle && _networkEventDebounceCts is not null))
                 return;
 
             CancelAndDisposeDebounceLocked();
@@ -382,6 +435,29 @@ public sealed class StartupConnectivityCoordinator : IDisposable
         }
 
         _ = TriggerDebouncedReconnectAsync(nextCts);
+    }
+
+    private async Task HandleDisconnectAsync()
+    {
+        try
+        {
+            await _gate.WaitAsync(_disposeCts.Token).ConfigureAwait(false);
+            try
+            {
+                if (State != AppConnectivityState.Online || Volatile.Read(ref _disposed) != 0)
+                    return;
+                var previous = SetState(AppConnectivityState.OfflineLocal);
+                RaiseStateChanged(new ConnectivityTransition(previous, AppConnectivityState.OfflineLocal,
+                    ConnectivityProbeTrigger.NetworkEvent, OnlineBootstrapExecuted: false));
+            }
+            finally
+            {
+                TryReleaseGate();
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+        }
     }
 
     private async Task TriggerDebouncedReconnectAsync(CancellationTokenSource cts)
@@ -394,10 +470,7 @@ public sealed class StartupConnectivityCoordinator : IDisposable
             if (cts.IsCancellationRequested || Volatile.Read(ref _disposed) != 0)
                 return;
 
-            if (State != AppConnectivityState.OfflineLocal)
-                return;
-
-            await TryReconnectAsync(ConnectivityProbeTrigger.NetworkEvent).ConfigureAwait(false);
+            await RecheckAsync(ConnectivityProbeTrigger.NetworkEvent, cts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -416,12 +489,6 @@ public sealed class StartupConnectivityCoordinator : IDisposable
 
             cts.Dispose();
         }
-    }
-
-    private void StartWatchingNetworkEvents()
-    {
-        if (Volatile.Read(ref _disposed) == 0)
-            _networkChangeMonitor.Start();
     }
 
     private void StopWatchingNetworkEvents()
@@ -447,8 +514,11 @@ public sealed class StartupConnectivityCoordinator : IDisposable
         }
     }
 
-    private AppConnectivityState SetState(AppConnectivityState next) =>
-        (AppConnectivityState)Interlocked.Exchange(ref _state, (int)next);
+    private AppConnectivityState SetState(AppConnectivityState next)
+    {
+        _network?.SetOnline(next == AppConnectivityState.Online);
+        return (AppConnectivityState)Interlocked.Exchange(ref _state, (int)next);
+    }
 
     private void RaiseStateChanged(ConnectivityTransition transition) =>
         StateChanged?.Invoke(transition);
@@ -470,6 +540,11 @@ public sealed class StartupConnectivityCoordinator : IDisposable
             return;
 
         _networkChangeMonitor.NetworkChanged -= OnSystemNetworkChanged;
+        if (_network is not null)
+        {
+            _network.ConnectionFailed -= OnConnectionFailed;
+            _network.SetOnline(false);
+        }
         StopWatchingNetworkEvents();
         if (_ownsNetworkChangeMonitor)
             _networkChangeMonitor.Dispose();

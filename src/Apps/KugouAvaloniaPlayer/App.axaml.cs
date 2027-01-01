@@ -1,5 +1,4 @@
 using System;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using AsyncImageLoader;
@@ -40,6 +39,7 @@ public partial class App : Application
     private SerilogLoggerFactory? _loggerFactory;
     private AvaloniaAppServiceProvider? _serviceProvider;
     private BoundedDiskCachedWebImageLoader? _imageLoader;
+    private readonly DesktopNetworkAccess _network = new();
     private CancellationTokenSource? _audioInitCts;
     private Task? _audioInitTask;
 
@@ -75,7 +75,8 @@ public partial class App : Application
             _serviceProvider = new AvaloniaAppServiceProvider();
             var ownedRoot = _serviceProvider.CreateRoot(
                 _loggerFactory,
-                Dispatcher.CurrentDispatcher);
+                Dispatcher.CurrentDispatcher,
+                _network);
             var (vm,
                 playerVm,
                 mainWindowService,
@@ -151,6 +152,7 @@ public partial class App : Application
                     _imageLoader?.Dispose();
                     ownedRoot.Dispose();
                     _serviceProvider?.Dispose();
+                    _network.Dispose();
                     SimpleAudioPlayer.Free();
                     SettingsManager.FlushPendingSave();
                     AppDatabase.CloseAllPools();
@@ -292,7 +294,8 @@ public partial class App : Application
         _imageLoader = new BoundedDiskCachedWebImageLoader(
             BoundedDiskCachedWebImageLoader.DefaultCacheDirectory,
             TimeSpan.FromDays(7),
-            httpClient: new HttpClient(KuGou.Net.Infrastructure.Http.KgPrimaryHandler.Create()),
+            httpClient: _network.CreateClient(nameof(BoundedDiskCachedWebImageLoader)),
+            canDownload: () => _network.IsOnline,
             maxMemoryEntries: 200,
             maxMemoryBytes: 32L * 1024 * 1024,
             maxDiskBytes: 256L * 1024 * 1024);

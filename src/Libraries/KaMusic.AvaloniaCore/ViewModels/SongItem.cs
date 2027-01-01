@@ -92,6 +92,10 @@ public partial class SongItem : ObservableObject
     public bool IsLocalLibraryTrack => LocalTrackId > 0 || !string.IsNullOrWhiteSpace(LocalFilePath);
 
     [JsonIgnore]
+    public bool IsLocalFile => !string.IsNullOrWhiteSpace(LocalFilePath) && !IsJellyfinTrack &&
+                               !LocalFilePath.StartsWith("jellyfin://", StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
     public string AudioBadgeText => QualityTier switch
     {
         LocalAudioQualityTier.Dsd => "DSD",

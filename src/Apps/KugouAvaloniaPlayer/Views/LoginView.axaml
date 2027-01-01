@@ -51,6 +51,8 @@
             </Border>
 
             <TextBlock Text="{Binding QrStatusMessage}"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
                        FontSize="{StaticResource VelaTextSm}"
                        HorizontalAlignment="Center"
                        Foreground="{DynamicResource VelaTextSecondaryBrush}" />

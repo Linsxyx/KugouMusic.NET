@@ -31,6 +31,7 @@ public sealed class KaMusicRuntimeOptions
     public ILocalMusicScanner? LocalMusicScanner { get; init; }
     public IHttpClientFactory? HttpClientFactory { get; init; }
     public HttpMessageHandler? KugouHttpMessageHandler { get; init; }
+    public Func<CookieContainer, HttpMessageHandler>? KugouHandlerFactory { get; init; }
     public IKgTransport? Transport { get; init; }
     public ILoggerFactory? LoggerFactory { get; init; }
     public string? ClientName { get; init; }
@@ -76,7 +77,7 @@ public sealed class KaMusicRuntime : IDisposable
             _ownedKugouHttpClient = KgHttpClientFactory.CreateHttpClient(
                 CookieContainer,
                 SessionManager,
-                options.KugouHttpMessageHandler);
+                options.KugouHttpMessageHandler ?? options.KugouHandlerFactory?.Invoke(CookieContainer));
             Transport = new KgHttpTransport(_ownedKugouHttpClient);
         }
 

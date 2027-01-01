@@ -2,20 +2,23 @@ using System;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using KaMusic.Core;
 using Microsoft.Extensions.Logging;
 
 namespace KugouAvaloniaPlayer.Services;
 
+public readonly record struct NetworkProbeResult(bool IsAvailable, string? LocalProxyHint = null);
+
 public interface INetworkConnectivityService
 {
-    Task<bool> IsInternetAvailableAsync(CancellationToken cancellationToken = default);
+    Task<NetworkProbeResult> CheckAsync(CancellationToken cancellationToken = default);
 }
 
 public sealed class NetworkConnectivityService(
     IHttpClientFactory httpClientFactory,
     ILogger<NetworkConnectivityService> logger) : INetworkConnectivityService
 {
-    public async Task<bool> IsInternetAvailableAsync(CancellationToken cancellationToken = default)
+    public async Task<NetworkProbeResult> CheckAsync(CancellationToken cancellationToken = default)
     {
         // Use anonymous HTTPS requests: a connected network adapter alone does not prove internet access.
         using var client = httpClientFactory.CreateClient(nameof(NetworkConnectivityService));
@@ -25,27 +28,30 @@ public sealed class NetworkConnectivityService(
         var kugou = ProbeAsync(client, "https://www.kugou.com/", timeout.Token);
         var fallback = ProbeAsync(client, "https://www.baidu.com/", timeout.Token);
         var first = await Task.WhenAny(kugou, fallback);
-        var available = await first || await (first == kugou ? fallback : kugou);
-        await timeout.CancelAsync();
-        // Observe both tasks before disposing the client and cancellation source.
-        await Task.WhenAll(kugou, fallback);
+        var result = await first;
+        if (result.IsAvailable || (first == kugou && result.LocalProxyHint is not null))
+            await timeout.CancelAsync();
+
+        var primary = await kugou;
+        var secondary = await fallback;
         cancellationToken.ThrowIfCancellationRequested();
-        return available;
+        // An explicitly refused proxy for Kugou cannot be fixed by reaching the fallback site.
+        return primary.IsAvailable || primary.LocalProxyHint is not null ? primary : secondary;
     }
 
-    private async Task<bool> ProbeAsync(HttpClient client, string url, CancellationToken cancellationToken)
+    private async Task<NetworkProbeResult> ProbeAsync(HttpClient client, string url, CancellationToken cancellationToken)
     {
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             using var response = await client.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            return response.IsSuccessStatusCode;
+            return new NetworkProbeResult(response.IsSuccessStatusCode);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
             logger.LogDebug(ex, "网络连通性检查失败: {Url}", url);
-            return false;
+            return new NetworkProbeResult(false, NetworkError.GetLocalProxyHint(ex));
         }
     }
 }

@@ -64,6 +64,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(OfflineModeTooltip))]
     public partial AppConnectivityState ConnectivityState { get; set; } = AppConnectivityState.Checking;
 
+    private string? _localProxyHint;
+
     public bool IsOfflineLocalMode => ConnectivityState == AppConnectivityState.OfflineLocal;
     public bool IsReconnectingNetwork => ConnectivityState == AppConnectivityState.Reconnecting;
     public bool ShowOfflineModePill => ConnectivityState is AppConnectivityState.OfflineLocal or AppConnectivityState.Reconnecting;
@@ -74,7 +76,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public string OfflineModeTooltip => ConnectivityState == AppConnectivityState.Reconnecting
         ? "正在检查网络连接并同步在线数据"
-        : "当前处于离线本地模式，点击重新检查网络连接并同步在线数据";
+        : _localProxyHint ?? "当前处于离线本地模式，点击重新检查网络连接并同步在线数据";
 
     [ObservableProperty]
     public partial PageViewModelBase ActivePage { get; set; }
@@ -241,6 +243,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _taskbarLyricsService.IsEnabledChanged += OnTaskbarLyricsStateChanged;
 
         Player = player;
+        Player.SetOnlineLyricsEnabled(false);
+        _discoverViewModel.SetOnline(false);
         SongInteractions = songInteractionService;
         NowPlaying = nowPlaying;
         ToastManager = toastManager;
@@ -301,6 +305,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task RunOnlineBootstrapAsync(bool isRecovery, CancellationToken cancellationToken)
     {
+        // The coordinator probes on a worker thread. Commands and bound collections belong to the UI.
+        await Dispatcher.UIThread.Resume();
         if (_isDisposed || cancellationToken.IsCancellationRequested)
             return;
 
@@ -309,6 +315,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             await LoadLocalSessionOrLogin();
             if (_isDisposed || cancellationToken.IsCancellationRequested)
                 return;
+
+            if (isRecovery && ReferenceEquals(ActivePage, _userCloudViewModel))
+                _ = RefreshActiveOnlinePageAsync();
 
             var playlistsTask = PlaylistsViewModel.LoadAllPlaylistsCommand.ExecuteAsync(null);
             var dailyTask = GetDailyRecommendations();
@@ -322,41 +331,35 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         if (_isDisposed || cancellationToken.IsCancellationRequested)
             return;
 
-        if (isRecovery)
-            await RefreshStaleOnlinePagesAfterRecoveryAsync();
-
-        if (!_isDisposed && !cancellationToken.IsCancellationRequested && SettingsManager.Settings.AutoCheckUpdate)
-        {
-            try
-            {
-                await _appUpdateService.CheckForUpdatesAsync();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "在线初始化阶段检查更新失败");
-            }
-        }
+        if (SettingsManager.Settings.AutoCheckUpdate)
+            _ = CheckForUpdatesInBackgroundAsync();
     }
 
-    private async Task RefreshStaleOnlinePagesAfterRecoveryAsync()
+    private async Task CheckForUpdatesInBackgroundAsync()
     {
         try
         {
-            var tasks = new List<Task>(2);
+            await _appUpdateService.CheckForUpdatesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "在线初始化阶段检查更新失败");
+        }
+    }
 
-            if ((ReferenceEquals(ActivePage, _discoverViewModel) ||
-                 _discoverViewModel.RefreshDiscoveryCommand.ExecutionTask is not null) &&
-                _discoverViewModel.TopCards.Count == 0 &&
-                _discoverViewModel.Playlists.Count == 0)
-            {
-                tasks.Add(_discoverViewModel.RefreshDiscoveryCommand.ExecuteAsync(null));
-            }
-
-            if (ReferenceEquals(ActivePage, _userCloudViewModel) && IsLoggedIn)
-                tasks.Add(_userCloudViewModel.LoadCloudCommand.ExecuteAsync(null));
-
-            if (tasks.Count > 0)
-                await Task.WhenAll(tasks);
+    private async Task RefreshActiveOnlinePageAsync()
+    {
+        try
+        {
+            if (ActivePage is DiscoverViewModel discover && !discover.RefreshDiscoveryCommand.IsRunning &&
+                (discover.TopCards.Count == 0 || discover.Playlists.Count == 0 || discover.HasLoadError))
+                await discover.RefreshDiscoveryCommand.ExecuteAsync(null);
+            else if (ActivePage is RankViewModel { IsShowingSongs: false } rank && rank.Ranks.Count == 0 &&
+                     !rank.LoadAllRanksCommand.IsRunning)
+                await rank.LoadAllRanksCommand.ExecuteAsync(null);
+            else if (ReferenceEquals(ActivePage, _userCloudViewModel) && IsLoggedIn &&
+                     !_userCloudViewModel.LoadCloudCommand.IsRunning)
+                await _userCloudViewModel.LoadCloudCommand.ExecuteAsync(null);
         }
         catch (Exception ex)
         {
@@ -374,7 +377,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             if (_isDisposed)
                 return;
 
+            _localProxyHint = transition.LocalProxyHint;
             ConnectivityState = transition.CurrentState;
+            var online = ConnectivityState == AppConnectivityState.Online;
+            Player.SetOnlineLyricsEnabled(online);
+            _discoverViewModel.SetOnline(online);
+            if (online && (transition.OnlineBootstrapExecuted || ActivePage is DiscoverViewModel or RankViewModel))
+                _ = RefreshActiveOnlinePageAsync();
 
             if (transition.CurrentState == AppConnectivityState.OfflineLocal &&
                 transition.Trigger == ConnectivityProbeTrigger.Startup)
@@ -385,7 +394,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 ToastManager.CreateToast()
                     .OfType(NotificationType.Information)
                     .WithTitle("已进入离线本地模式")
-                    .WithContent("未检测到网络连接，已暂停在线请求；联网后将自动同步或可点击顶栏重连。")
+                    .WithContent(transition.LocalProxyHint is { } hint
+                        ? $"{hint} 可点击顶栏重连。"
+                        : "未检测到网络连接，已暂停在线请求；联网后将自动同步或可点击顶栏重连。")
                     .Dismiss().After(TimeSpan.FromSeconds(4))
                     .Dismiss().ByClicking()
                     .Queue();
@@ -397,8 +408,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             {
                 ToastManager.CreateToast()
                     .OfType(NotificationType.Warning)
-                    .WithTitle("网络仍不可用")
-                    .WithContent("暂未检测到网络连接，继续保持本地模式。")
+                    .WithTitle(transition.LocalProxyHint is null ? "网络仍不可用" : "无法连接本地代理")
+                    .WithContent(transition.LocalProxyHint ?? "暂未检测到网络连接，继续保持本地模式。")
                     .Dismiss().After(TimeSpan.FromSeconds(3))
                     .Dismiss().ByClicking()
                     .Queue();
@@ -411,7 +422,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 ToastManager.CreateToast()
                     .OfType(NotificationType.Success)
                     .WithTitle("网络已恢复")
-                    .WithContent("已重新连接并同步账号与在线推荐数据。")
+                    .WithContent("已重新连接，可以使用在线功能。")
                     .Dismiss().After(TimeSpan.FromSeconds(3))
                     .Dismiss().ByClicking()
                     .Queue();
@@ -424,9 +435,18 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
             Dispatcher.UIThread.Post(Apply);
     }
 
-    [RelayCommand]
-    private Task ReconnectNetworkAsync() =>
-        _connectivityCoordinator.TryReconnectAsync(ConnectivityProbeTrigger.Manual);
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task ReconnectNetworkAsync()
+    {
+        try
+        {
+            await _connectivityCoordinator.TryReconnectAsync(ConnectivityProbeTrigger.Manual);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "重连后初始化在线数据失败");
+        }
+    }
 
     private async Task ApplyDeferredStartupPreferencesAsync()
     {
@@ -453,7 +473,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
             if (!_isDisposed && SettingsManager.Settings.AutoPlayOnStartup)
             {
-                var hasLocalCachedTrack = !string.IsNullOrWhiteSpace(Player.CurrentPlayingSong?.LocalFilePath);
+                var hasLocalCachedTrack = Player.CurrentPlayingSong is { IsLocalFile: true };
                 if (!hasLocalCachedTrack && _connectivityCoordinator.State == AppConnectivityState.Checking)
                     await _startupDailyRecommendReady.Task;
 
@@ -462,7 +482,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                     async () =>
                     {
                         await _startupDailyRecommendReady.Task;
-                        if (_isDisposed || _connectivityCoordinator.IsOfflineLocalMode)
+                        if (_isDisposed || _connectivityCoordinator.State != AppConnectivityState.Online)
                             return Array.Empty<SongItem>();
 
                         return await Dispatcher.UIThread.InvokeAsync(() =>
@@ -471,8 +491,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                     shouldContinue: () =>
                         !_isDisposed &&
                         SettingsManager.Settings.AutoPlayOnStartup &&
-                        (!_connectivityCoordinator.IsOfflineLocalMode ||
-                         !string.IsNullOrWhiteSpace(Player.CurrentPlayingSong?.LocalFilePath)));
+                        (_connectivityCoordinator.State == AppConnectivityState.Online ||
+                         Player.CurrentPlayingSong is { IsLocalFile: true }));
             }
         }
         catch (Exception ex)
@@ -800,11 +820,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _isUpdatingActivePageFromNavigation = false;
 
         // Start each feed once. Returning from a detail page must preserve the list and scroll position.
-        if (page is DiscoverViewModel discover && discover.RefreshDiscoveryCommand.ExecutionTask is null)
-            _ = discover.RefreshDiscoveryCommand.ExecuteAsync(null);
-        if (page is RankViewModel { IsShowingSongs: false } rank && rank.Ranks.Count == 0 &&
-            !rank.LoadAllRanksCommand.IsRunning)
-            _ = rank.LoadAllRanksCommand.ExecuteAsync(null);
+        if (ConnectivityState == AppConnectivityState.Online && page is DiscoverViewModel or RankViewModel)
+            _ = RefreshActiveOnlinePageAsync();
 
         _isUpdatingSelectedMenuPageFromNavigation = true;
         SelectedMenuPage = Pages.Contains(page) ? page : null;
@@ -905,14 +922,14 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         if (result.FailureReason == VipEntitlementFailureReason.HistoryUnavailable)
         {
-            var networkAvailable = await _networkConnectivityService.IsInternetAvailableAsync();
+            var probe = await _networkConnectivityService.CheckAsync();
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 // Ignore a startup result belonging to a session that has since changed.
                 if (_isDisposed || !IsLoggedIn || _sessionManager.Session.Token != token)
                     return;
 
-                if (networkAvailable)
+                if (probe.IsAvailable)
                 {
                     _loginDialogService.ShowSessionExpiredDialog();
                     return;
@@ -921,7 +938,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
                 ToastManager.CreateToast()
                     .OfType(NotificationType.Warning)
                     .WithTitle("网络异常")
-                    .WithContent("无法连接网络，请检查网络连接后重试。")
+                    .WithContent(probe.LocalProxyHint ?? "无法连接网络，请检查网络连接后重试。")
                     .Dismiss().After(TimeSpan.FromSeconds(3))
                     .Queue();
             });

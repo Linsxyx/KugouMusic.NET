@@ -43,6 +43,7 @@ public sealed partial class AvaloniaAppServiceProvider
 
         .RootArg<ILoggerFactory>("loggerFactory")
         .RootArg<Dispatcher>("uiDispatcher")
+        .RootArg<DesktopNetworkAccess>("network")
         .Bind<IUiDispatcherService>().As(Singleton).To<UiDispatcherService>()
         .Bind<IUiPreferencesState>().As(Singleton).To<UiPreferencesState>()
         .Bind<IMessenger>().As(Singleton).To(_ => new WeakReferenceMessenger())
@@ -58,7 +59,8 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<KaMusicRuntime>().As(Singleton).To((
             ILoggerFactory loggerFactory,
             ICorePreferences preferences,
-            ISessionProtector sessionProtector) => CreateRuntime(loggerFactory, preferences, sessionProtector))
+            ISessionProtector sessionProtector,
+            DesktopNetworkAccess network) => CreateRuntime(loggerFactory, preferences, sessionProtector, network))
         .Bind<KgSessionManager>().To((KaMusicRuntime rt) => rt.SessionManager)
         .Bind<IHttpClientFactory>().To((KaMusicRuntime rt) => rt.HttpClientFactory)
         .Bind<LoginClient>().To((KaMusicRuntime rt) => rt.KuGou.Login)
@@ -154,17 +156,21 @@ public sealed partial class AvaloniaAppServiceProvider
 
     internal partial Owned<DesktopAppRoot> CreateRoot(
         ILoggerFactory loggerFactory,
-        Dispatcher uiDispatcher);
+        Dispatcher uiDispatcher,
+        DesktopNetworkAccess network);
 
     private static KaMusicRuntime CreateRuntime(
         ILoggerFactory loggerFactory,
         ICorePreferences preferences,
-        ISessionProtector sessionProtector) =>
+        ISessionProtector sessionProtector,
+        DesktopNetworkAccess network) =>
         new(new KaMusicRuntimeOptions
         {
             Storage = CoreStorageContext.Default,
             Preferences = preferences,
             SessionProtector = sessionProtector,
+            HttpClientFactory = network,
+            KugouHandlerFactory = network.CreateKugouHandler,
             LocalMusicScanner = new FileSystemMusicScanner(),
             LoggerFactory = loggerFactory,
             ClientName = ListeningClients.Desktop,

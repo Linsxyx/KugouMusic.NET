@@ -26,7 +26,8 @@ public sealed class BoundedDiskCachedWebImageLoader(
     long maxMemoryBytes = BoundedDiskCachedWebImageLoader.DefaultMaxMemoryBytes,
     long maxDiskBytes = BoundedDiskCachedWebImageLoader.DefaultMaxDiskBytes,
     int maxDecodedCoverEntries = BoundedDiskCachedWebImageLoader.DefaultDecodedCoverMaxEntries,
-    long maxDecodedCoverBytes = BoundedDiskCachedWebImageLoader.DefaultDecodedCoverCacheBytes)
+    long maxDecodedCoverBytes = BoundedDiskCachedWebImageLoader.DefaultDecodedCoverCacheBytes,
+    Func<bool>? canDownload = null)
     : BaseWebImageLoader(httpClient ?? new HttpClient(), disposeHttpClient: httpClient == null)
 {
     public static string DefaultCacheDirectory => Path.Combine(AppStoragePaths.CacheDirectory, "image-cache");
@@ -601,6 +602,9 @@ public sealed class BoundedDiskCachedWebImageLoader(
             AddToMemoryCache(url, diskBytes);
             return diskBytes;
         }
+
+        if (canDownload?.Invoke() == false)
+            return null;
 
         async Task<byte[]?> DownloadAsync(string source) => downloadClient == null
             ? await LoadDataFromExternalAsync(source).ConfigureAwait(false)

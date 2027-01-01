@@ -7,6 +7,7 @@ using Avalonia.Controls.Notifications;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.Messaging;
+using KaMusic.Core;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
 using KugouAvaloniaPlayer.Models;
@@ -143,6 +144,7 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
     private bool _hasMoreSongs = true;
     private int _songRequestVersion;
     private int _playlistLoadVersion;
+    private bool _online = true;
     private int _playlistsChannelVersion;
     private int _displayedPlaylistCategory;
     private int _songPage = 1;
@@ -316,14 +318,28 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
 
     partial void OnSelectedPlaylistChannelIndexChanged(int value)
     {
-        if (value is not (0 or 1))
+        if (!_online || value is not (0 or 1))
             return;
         var channelVersion = ++_playlistsChannelVersion;
         _ = LoadRecommendedPlaylistsAsync(_playlistLoadVersion, channelVersion);
     }
 
+    public void SetOnline(bool online)
+    {
+        _online = online;
+        if (online)
+            return;
+
+        ++_playlistLoadVersion;
+        ++_playlistsChannelVersion;
+        IsLoading = IsPlaylistsLoading = IsRanksLoading = IsTopCardsLoading = false;
+    }
+
     public async Task LoadContentAsync()
     {
+        if (!_online)
+            return;
+
         var version = ++_playlistLoadVersion;
         var channelVersion = ++_playlistsChannelVersion;
         ClearLoadError();
@@ -574,6 +590,10 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
 
     private async Task LoadTopCardsAsync()
     {
+        if (!_online)
+            return;
+
+        var version = _playlistLoadVersion;
         _topCardsLoadError = null;
         UpdateFeedLoadError();
         IsTopCardsLoading = true;
@@ -584,6 +604,8 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
                 .Select(LoadTopCardAsync)
                 .ToArray();
             var loadedCards = await Task.WhenAll(cardTasks);
+            if (version != _playlistLoadVersion)
+                return;
             var cards = loadedCards
                 .AsValueEnumerable()
                 .Where(outcome => outcome.Card is { Songs.Count: > 0 })
@@ -619,10 +641,13 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
         }
         finally
         {
-            IsTopCardsLoading = false;
-            UpdateFeedLoadError();
-            OnPropertyChanged(nameof(ShowTopCardsContent));
-            OnPropertyChanged(nameof(ShowTopCardsEmpty));
+            if (version == _playlistLoadVersion)
+            {
+                IsTopCardsLoading = false;
+                UpdateFeedLoadError();
+                OnPropertyChanged(nameof(ShowTopCardsContent));
+                OnPropertyChanged(nameof(ShowTopCardsEmpty));
+            }
         }
     }
 
@@ -642,6 +667,9 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
 
     private async Task LoadRecommendedPlaylistsAsync(int version, int channelVersion)
     {
+        if (!_online)
+            return;
+
         if (version == _playlistLoadVersion && channelVersion == _playlistsChannelVersion)
         {
             _playlistsLoadError = null;
@@ -669,8 +697,10 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
         {
             if (version == _playlistLoadVersion && channelVersion == _playlistsChannelVersion)
             {
-                _playlistsLoadError = ("加载推荐歌单失败", string.IsNullOrWhiteSpace(ex.Message) ? DefaultLoadErrorMessage : ex.Message);
-                ShowWarning("加载推荐歌单失败", ex.Message);
+                var message = NetworkError.GetLocalProxyHint(ex) ?? DefaultLoadErrorMessage;
+                _playlistsLoadError = ("加载推荐歌单失败", message);
+                if (ex is not OperationCanceledException && ReferenceEquals(_navigationService?.CurrentPage, this))
+                    ShowWarning("加载推荐歌单失败", message);
             }
             _logger.LogWarning(ex, "加载推荐歌单失败 categoryId={CategoryId}", categoryId);
         }
@@ -692,6 +722,9 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
 
     private async Task LoadRankCardsAsync(int version)
     {
+        if (!_online)
+            return;
+
         if (version == _playlistLoadVersion)
         {
             _ranksLoadError = null;
