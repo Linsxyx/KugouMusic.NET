@@ -3,6 +3,7 @@ using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using CommunityToolkit.Mvvm.Input;
@@ -17,12 +18,16 @@ namespace KugouAvaloniaPlayer;
 
 partial class App
 {
+    // Frame the face and ears inside the 16 DIP tray slot.
+    private static readonly Rect TrayLogoBounds = new(-4, -2, 24, 24);
+
     private PlayerViewModel? _playerViewModel;
     private MainWindowViewModel? _trayMainViewModel;
     private IMainWindowService? _trayMainWindowService;
     private VelaTrayIcon? _trayIcon;
     private TrayPlaybackPanel? _trayPlaybackPanel;
-    private Bitmap? _trayIconBitmap;
+    private WindowIcon? _idleTrayIcon;
+    private WindowIcon? _playingTrayIcon;
     private VelaMenuItem? _playPauseTrayItem;
     private VelaMenuItem? _desktopLyricTrayItem;
 
@@ -84,14 +89,7 @@ partial class App
             IconThemeMode = isMacOS ? VelaTrayIconThemeMode.Template : VelaTrayIconThemeMode.Original
         };
 
-        if (isLinux)
-        {
-            var iconUri = new Uri("avares://KugouAvaloniaPlayer/Assets/ka-music.ico");
-            using var iconStream = AssetLoader.Open(iconUri);
-            _trayIcon.Icon = new WindowIcon(iconStream);
-            _trayIcon.Command = new RelayCommand(mainWindowService.ShowMainWindow);
-        }
-        else if (isMacOS)
+        if (isMacOS)
         {
             _trayIcon.IconPathData = KugouIcons.MacTrayCatHeadphonesPathData;
         }
@@ -99,8 +97,18 @@ partial class App
         {
             var logoUri = new Uri("avares://KugouAvaloniaPlayer/Assets/ka-logo.png");
             using var logoStream = AssetLoader.Open(logoUri);
-            _trayIconBitmap = new Bitmap(logoStream);
-            _trayIcon.IconBitmap = _trayIconBitmap;
+
+            // Match the primary Windows display. Linux panels resize the supplied 64px pixmap.
+            var scale = isLinux ? 4 : (desktop.MainWindow?.Screens.Primary?.Scaling ?? 1);
+            var logoWidth = (int)Math.Round(TrayLogoBounds.Width * scale);
+            using var logo = Bitmap.DecodeToWidth(logoStream, logoWidth, BitmapInterpolationMode.HighQuality);
+            _idleTrayIcon = CreateTrayIcon(logo, scale, isPlaying: false);
+            _trayIcon.Icon = _idleTrayIcon;
+
+            if (isLinux)
+                _trayIcon.Command = new RelayCommand(mainWindowService.ShowMainWindow);
+            else
+                _playingTrayIcon = CreateTrayIcon(logo, scale, isPlaying: true);
         }
 
         if (useNativeMenu)
@@ -153,6 +161,32 @@ partial class App
         UpdateTrayPlaybackState();
     }
 
+    // Vela adds padding to both IconBitmap and badged icons. Supply the finished
+    // WindowIcon for each state so the portrait stays the same size during playback.
+    private static WindowIcon CreateTrayIcon(Bitmap logo, double scale, bool isPlaying)
+    {
+        var size = (int)Math.Round(16 * scale);
+        using var icon = new RenderTargetBitmap(new PixelSize(size, size), new Vector(96 * scale, 96 * scale));
+        using (var context = icon.CreateDrawingContext())
+        {
+            var bounds = new Rect(icon.Size);
+            using (context.PushClip(new RoundedRect(bounds, 3.5)))
+                context.DrawImage(logo, TrayLogoBounds);
+
+            var outline = new Pen(new SolidColorBrush(0x70904461), 0.5);
+            context.DrawRectangle(null, outline, bounds.Deflate(0.25), 3.25, 3.25);
+
+            if (isPlaying)
+            {
+                var center = new Point(13, 3);
+                context.DrawEllipse(Brushes.White, null, center, 3, 3);
+                context.DrawEllipse(Brushes.SeaGreen, null, center, 2.5, 2.5);
+            }
+        }
+
+        return new WindowIcon(icon);
+    }
+
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(PlayerViewModel.IsPlayingAudio)
@@ -186,11 +220,8 @@ partial class App
                 _playPauseTrayItem.Icon = isPlaying ? KugouIcons.Pause : KugouIcons.Play;
             }
 
-            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
-            {
-                _trayIcon.BadgeVariant = isPlaying ? VelaTrayBadgeVariant.Dot : VelaTrayBadgeVariant.None;
-                _trayIcon.BadgeTone = VelaTrayBadgeTone.Success;
-            }
+            if (_playingTrayIcon is not null)
+                _trayIcon.Icon = isPlaying ? _playingTrayIcon : _idleTrayIcon;
 
             var song = _playerViewModel.DisplayedPlayingSong;
             if (song is not null && !string.IsNullOrWhiteSpace(song.DisplayTitle))
@@ -287,8 +318,8 @@ partial class App
         }
 
         _trayMainWindowService = null;
-        _trayIconBitmap?.Dispose();
-        _trayIconBitmap = null;
+        _idleTrayIcon = null;
+        _playingTrayIcon = null;
         _playPauseTrayItem = null;
         _desktopLyricTrayItem = null;
     }
