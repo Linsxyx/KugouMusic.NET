@@ -179,37 +179,54 @@ public sealed class TextNode : EffectNode
     /// <summary>Defocus radius in logical units, applied by the sprite shader.</summary>
     public float Blur { get; set; }
 
+    internal bool HasLiveTexture =>
+        _texture is not null && !_texture.IsDisposed &&
+        (ReferenceEquals(_cachedText, Text) || _cachedText == Text) &&
+        (ReferenceEquals(_cachedFontFamily, FontFamily) || _cachedFontFamily == FontFamily) &&
+        _cachedFontSize == FontSize && _cachedFontWeight == FontWeight &&
+        _cachedColor == Color && _cachedRasterScale == RasterScale &&
+        _cachedGlowColor == GlowColor && _cachedGlowSigma == GlowSigma &&
+        _cachedStrokeWidth == StrokeWidth;
+
+    internal bool EnsureTexture(EffectTextureCache cache)
+    {
+        if (string.IsNullOrEmpty(Text))
+            return false;
+
+        if (HasLiveTexture)
+        {
+            cache.Touch(_texture!);
+            return false;
+        }
+
+        var createdBefore = cache.TextResources.FrameCreatedTextures;
+        // Keep glyph resources lazy and recover after idle/pressure eviction.
+        _texture = GlowSigma > 0 && GlowColor.A > 0
+            ? cache.GetOrCreateTextLayer(
+                Text, FontFamily, FontSize, FontWeight, Color, GlowColor, GlowSigma, RasterScale)
+            : cache.GetOrCreateText(
+                Text, FontFamily, FontSize, FontWeight, Color, RasterScale, StrokeWidth);
+        _cachedText = Text;
+        _cachedFontFamily = FontFamily;
+        _cachedFontSize = FontSize;
+        _cachedFontWeight = FontWeight;
+        _cachedColor = Color;
+        _cachedRasterScale = RasterScale;
+        _cachedGlowColor = GlowColor;
+        _cachedGlowSigma = GlowSigma;
+        _cachedStrokeWidth = StrokeWidth;
+        cache.Touch(_texture);
+        return cache.TextResources.FrameCreatedTextures > createdBefore;
+    }
+
     public override void Render(EffectRenderContext context)
     {
         if (!IsVisible || WorldAlpha <= 0 || string.IsNullOrEmpty(Text))
             return;
 
-        // Compare cached inputs instead of rebuilding the cache-key string every frame.
-        if (_texture is null || _texture.IsDisposed ||
-            !ReferenceEquals(_cachedText, Text) && _cachedText != Text ||
-            !ReferenceEquals(_cachedFontFamily, FontFamily) && _cachedFontFamily != FontFamily ||
-            _cachedFontSize != FontSize || _cachedFontWeight != FontWeight ||
-            _cachedColor != Color || _cachedRasterScale != RasterScale ||
-            _cachedGlowColor != GlowColor || _cachedGlowSigma != GlowSigma ||
-            _cachedStrokeWidth != StrokeWidth)
-        {
-            // Keep glyph resources lazy and recover after idle/pressure eviction.
-            _texture = GlowSigma > 0 && GlowColor.A > 0
-                ? context.Device.Textures.GetOrCreateTextLayer(
-                    Text, FontFamily, FontSize, FontWeight, Color, GlowColor, GlowSigma, RasterScale)
-                : context.Device.Textures.GetOrCreateText(
-                    Text, FontFamily, FontSize, FontWeight, Color, RasterScale, StrokeWidth);
-            _cachedText = Text;
-            _cachedFontFamily = FontFamily;
-            _cachedFontSize = FontSize;
-            _cachedFontWeight = FontWeight;
-            _cachedColor = Color;
-            _cachedRasterScale = RasterScale;
-            _cachedGlowColor = GlowColor;
-            _cachedGlowSigma = GlowSigma;
-            _cachedStrokeWidth = StrokeWidth;
-        }
-        context.Device.Textures.Touch(_texture);
+        EnsureTexture(context.Device.Textures);
+        if (_texture is null || _texture.IsDisposed)
+            return;
         var transform = Matrix3x2.CreateTranslation(-_texture.LogicalSize * Anchor) * WorldTransform;
         context.Primitives.DrawTexture(_texture, transform, _texture.LogicalSize, WorldAlpha, BlendMode, Tint, Blur);
     }

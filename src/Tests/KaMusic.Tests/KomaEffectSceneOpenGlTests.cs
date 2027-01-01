@@ -244,6 +244,127 @@ public sealed class KomaEffectSceneOpenGlTests
         }
     }
 
+    [MacOpenGlFact]
+    public unsafe void KomaPrewarmsUpcomingGlyphsAndAdaptsRetinaMsaa()
+    {
+        var previous = CGLGetCurrentContext();
+        Assert.Equal(0, CGLChoosePixelFormat([99, 0x4100, 73, 0], out var format, out _));
+        nint native = 0;
+        try
+        {
+            Assert.Equal(0, CGLCreateContext(format, 0, out native));
+            Assert.Equal(0, CGLSetCurrentContext(native));
+            var library = NativeLibrary.Load(Framework);
+            try
+            {
+                using var gl = GL.GetApi(name => NativeLibrary.TryGetExport(library, name, out var address) ? address : 0);
+                var lines = BuildShowcaseLines();
+                var program = KomaProgramCompiler.Compile(lines, "koma-batch2-prewarm");
+                var theme = new KomaTheme(
+                    FontFamily: "Hiragino Sans",
+                    ColorMode: KomaColorMode.PaperWhite,
+                    AccentColor: new EffectColor(0.92f, 0.74f, 0.14f, 1f),
+                    EnablePolarityFlips: false);
+                var context = new KomaSongContext("koma-batch2-prewarm", program, theme,
+                    new KomaSongMetadata("魔ラ / KOMA PV", "KaMusic Original", "Editorial Stage"));
+
+                // 1. Verify prewarm populates upcoming shot glyphs during idle frames and matches cold pixels bit-for-bit.
+                var size = new PixelSize(640, 360);
+                (byte[] Shot1Pixels, int AddedOnCut, int GlyphsBeforeCut) RunParity(bool enablePrewarm)
+                {
+                    using var device = new EffectDevice(gl);
+                    using var target = new EffectFramebuffer(gl);
+                    target.EnsureSize(size.Width, size.Height);
+                    var scene = new KomaEffectScene(context) { EnableGlyphPrewarm = enablePrewarm };
+                    scene.Initialize(device);
+                    scene.Resize(size, 1);
+                    try
+                    {
+                        void Step(double seconds)
+                        {
+                            var frame = new EffectFrame(TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(1.0 / 60.0), size, 1, 0);
+                            device.Render(scene, frame, (int)target.Framebuffer, new EffectColor(0.97f, 0.97f, 0.96f));
+                            Assert.Equal(GLEnum.NoError, gl.GetError());
+                        }
+
+                        // Idle frames on Shot 0 (0.2s..3.0s) allow prewarm to rasterize Shot 1 glyphs ahead of the cut.
+                        for (var f = 0; f < 30; f++)
+                            Step(0.5 + f / 60.0);
+                        var beforeCut = scene.AtlasGlyphCount;
+
+                        // Jump into Shot 1 (starts at 3.2s).
+                        Step(3.55);
+                        var addedOnCut = scene.AtlasGlyphCount - beforeCut;
+                        var pixels = new byte[size.Width * size.Height * 4];
+                        fixed (byte* p = pixels)
+                            gl.ReadPixels(0, 0, (uint)size.Width, (uint)size.Height, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+                        Assert.Equal(GLEnum.NoError, gl.GetError());
+                        return (pixels, addedOnCut, beforeCut);
+                    }
+                    finally { scene.DisposeGpuResources(); }
+                }
+
+                var cold = RunParity(enablePrewarm: false);
+                var warm = RunParity(enablePrewarm: true);
+                Assert.True(warm.GlyphsBeforeCut > cold.GlyphsBeforeCut,
+                    $"Expected prewarm to warm upcoming glyphs before shot cut (warm={warm.GlyphsBeforeCut}, cold={cold.GlyphsBeforeCut}).");
+                Assert.True(warm.AddedOnCut < cold.AddedOnCut,
+                    $"Expected fewer glyphs rasterized on cut frame when prewarm is enabled (warm={warm.AddedOnCut}, cold={cold.AddedOnCut}).");
+                var maxDiff = 0;
+                var diffPixels = 0;
+                for (var i = 0; i < cold.Shot1Pixels.Length; i += 4)
+                {
+                    var d = Math.Max(
+                        Math.Max(Math.Abs(cold.Shot1Pixels[i] - warm.Shot1Pixels[i]), Math.Abs(cold.Shot1Pixels[i + 1] - warm.Shot1Pixels[i + 1])),
+                        Math.Max(Math.Abs(cold.Shot1Pixels[i + 2] - warm.Shot1Pixels[i + 2]), Math.Abs(cold.Shot1Pixels[i + 3] - warm.Shot1Pixels[i + 3])));
+                    if (d > 0)
+                    {
+                        diffPixels++;
+                        if (d > maxDiff) maxDiff = d;
+                    }
+                }
+                Assert.True(maxDiff <= 1,
+                    $"Glyph prewarm altered pixels beyond 1-LSB atlas UV rounding (maxDiff={maxDiff}, diffPixels={diffPixels}).");
+
+                // 2. Verify Retina 2880x1640@2x adapts MSAA to 2x and slashes RT VRAM cleanly.
+                var retinaDevice = new EffectDevice(gl);
+                var ledger = retinaDevice.Gpu.Resources;
+                using (retinaDevice)
+                using (var retinaTarget = new EffectFramebuffer(gl))
+                {
+                    var retinaSize = new PixelSize(2880, 1640);
+                    retinaTarget.EnsureSize(retinaSize.Width, retinaSize.Height);
+                    var retinaScene = new KomaEffectScene(context);
+                    var baselineTextures = ledger.Snapshot.Textures;
+                    retinaScene.Initialize(retinaDevice);
+                    retinaScene.Resize(retinaSize, 2.0);
+                    try
+                    {
+                        var frame = new EffectFrame(TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(1.0 / 60.0), retinaSize, 2.0, 0);
+                        retinaDevice.Render(retinaScene, frame, (int)retinaTarget.Framebuffer, new EffectColor(0.97f, 0.97f, 0.96f));
+                        Assert.Equal(2, retinaDevice.PostProcess.MultisampleCount);
+                        Assert.True(retinaDevice.FrameMetrics.GpuResources.RenderTargetBytes < 120L * 1024 * 1024,
+                            $"Expected Retina Koma RT VRAM < 120 MiB, got {retinaDevice.FrameMetrics.GpuResources.RenderTargetBytes / 1048576.0:F1} MiB.");
+                        Assert.Equal(GLEnum.NoError, gl.GetError());
+                    }
+                    finally { retinaScene.DisposeGpuResources(); }
+                    Assert.Equal(baselineTextures, ledger.Snapshot.Textures);
+                }
+                Assert.Equal(default, ledger.Snapshot);
+            }
+            finally
+            {
+                NativeLibrary.Free(library);
+            }
+        }
+        finally
+        {
+            _ = CGLSetCurrentContext(previous);
+            if (native != 0) _ = CGLDestroyContext(native);
+            _ = CGLDestroyPixelFormat(format);
+        }
+    }
+
     private static IReadOnlyList<KomaLine> BuildShowcaseLines() =>
     [
         new("けど実は魔ラ", 0.2, 3.0,

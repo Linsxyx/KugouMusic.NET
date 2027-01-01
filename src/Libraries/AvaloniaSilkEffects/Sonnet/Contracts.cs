@@ -88,6 +88,7 @@ public sealed class SonnetSceneOptions
     public float LyricsFontScale { get; set; } = 1;
     public bool StaticMode { get; set; }
     public bool TransparentBackground { get; set; }
+    public bool EnableTextPrewarm { get; set; } = true;
 }
 
 public sealed class SonnetModulation

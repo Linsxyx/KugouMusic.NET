@@ -67,7 +67,7 @@ internal sealed class TemperaSceneView : IDisposable
         {
             // Spacing grows with the viewport so the lattice stays around 3k dots on any display.
             var toneSpacing = Math.Max(26, Math.Sqrt(width * height / 6000));
-            var screentone = TemperaShapes.SquareMarks(TemperaHatch.DotGrid(width, height, toneSpacing, 1.6), Palette.Tone4, 0.05);
+            var screentone = TemperaShapes.ScreentoneLattice(width, height, toneSpacing, 1.6, Palette.Tone4, 0.05);
             Container.Add(screentone);
             _graphics.Add(screentone);
         }

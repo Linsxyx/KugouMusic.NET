@@ -220,7 +220,111 @@ public sealed class SonnetSceneCaptureTests
         encoded.SaveTo(output);
     }
 
-    internal static SonnetScene CreatePlayerScene()
+    [MacOpenGlFact]
+    public unsafe void PrewarmAndGiantGlyphCapPreservePixelsAndReduceRetinaVram()
+    {
+        var previous = CGLGetCurrentContext();
+        Assert.Equal(0, CGLChoosePixelFormat([99, 0x4100, 73, 0], out var format, out _));
+        nint native = 0;
+        try
+        {
+            Assert.Equal(0, CGLCreateContext(format, 0, out native));
+            Assert.Equal(0, CGLSetCurrentContext(native));
+            var library = NativeLibrary.Load(Framework);
+            try
+            {
+                using var gl = GL.GetApi(name => NativeLibrary.TryGetExport(library, name, out var address) ? address : 0);
+
+                // 1. Giant glow glyph physical texture dimensions must be capped to <= 1024px.
+                using (var capDevice = new EffectDevice(gl))
+                {
+                    var giant = capDevice.Textures.GetOrCreateTextLayer(
+                        "夜航星辰大海", "PingFang SC", 520f, 700,
+                        EffectColor.White, new EffectColor(0.55f, 0.59f, 0.72f, 0.8f), 55f, 2f);
+                    Assert.InRange(giant.Width, 1, EffectTextureCache.MaxGlyphTextureExtent);
+                    Assert.InRange(giant.Height, 1, EffectTextureCache.MaxGlyphTextureExtent);
+                    Assert.True(giant.LogicalSize.X > giant.Width, "Downscaled physical glyph should retain full logical extent.");
+                    Assert.Equal(GLEnum.NoError, gl.GetError());
+                }
+
+                // 2. EnableTextPrewarm warms upcoming glyphs during idle frames and produces bit-for-bit identical output.
+                var size = new PixelSize(640, 400);
+                var bg = new EffectColor(0.051f, 0.071f, 0.208f, 1);
+                (byte[] CutPixels, int Warmed) RunSonnet(bool prewarm)
+                {
+                    using var device = new EffectDevice(gl);
+                    using var target = new EffectFramebuffer(gl);
+                    target.EnsureSize(size.Width, size.Height);
+                    var scene = CreatePlayerScene(prewarm);
+                    scene.Initialize(device);
+                    scene.Resize(size, 1);
+                    var warmed = 0;
+                    try
+                    {
+                        var nextShotTime = scene.Program.Paragraphs[0].Shots.Count > 1
+                            ? scene.Program.Paragraphs[0].Shots[1].StartTime
+                            : scene.Program.Paragraphs[1].StartTime;
+                        var idleStart = Math.Max(0.5, nextShotTime - 1.2);
+                        for (var f = 0; f < 30; f++)
+                        {
+                            scene.Audio = new(0.45f, 0.5f, 0.4f);
+                            var t = idleStart + f / 60.0;
+                            device.Render(scene, new EffectFrame(TimeSpan.FromSeconds(t), TimeSpan.FromSeconds(1 / 60d), size, 1, (ulong)f),
+                                (int)target.Framebuffer, bg);
+                            warmed += device.FrameMetrics.Timings.TextWork.WarmedTextures;
+                        }
+
+                        scene.Audio = new(0.45f, 0.5f, 0.4f);
+                        device.Render(scene, new EffectFrame(TimeSpan.FromSeconds(nextShotTime + 0.35), TimeSpan.FromSeconds(1 / 60d), size, 1, 99),
+                            (int)target.Framebuffer, bg);
+                        var pixels = new byte[size.Width * size.Height * 4];
+                        fixed (byte* p = pixels)
+                            gl.ReadPixels(0, 0, (uint)size.Width, (uint)size.Height, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+                        Assert.Equal(GLEnum.NoError, gl.GetError());
+                        return (pixels, warmed);
+                    }
+                    finally { scene.DisposeGpuResources(); }
+                }
+
+                var cold = RunSonnet(prewarm: false);
+                var warm = RunSonnet(prewarm: true);
+                Assert.True(warm.Warmed > 0, "Expected Sonnet text prewarm to warm upcoming shot textures.");
+                Assert.Equal(0, cold.Warmed);
+                Assert.True(cold.CutPixels.SequenceEqual(warm.CutPixels), "Sonnet prewarm must produce identical pixels.");
+
+                // 3. Retina 2880x1640@2x adapts MSAA to 2x and cuts RT VRAM.
+                using (var retinaDevice = new EffectDevice(gl))
+                using (var retinaTarget = new EffectFramebuffer(gl))
+                {
+                    var retinaSize = new PixelSize(2880, 1640);
+                    retinaTarget.EnsureSize(retinaSize.Width, retinaSize.Height);
+                    var retinaScene = CreatePlayerScene(enableTextPrewarm: true);
+                    retinaScene.Initialize(retinaDevice);
+                    retinaScene.Resize(retinaSize, 2.0);
+                    try
+                    {
+                        retinaScene.Audio = new(0.45f, 0.5f, 0.4f);
+                        retinaDevice.Render(retinaScene, new EffectFrame(TimeSpan.FromSeconds(1.2), TimeSpan.FromSeconds(1 / 60d), retinaSize, 2.0, 0),
+                            (int)retinaTarget.Framebuffer, bg);
+                        Assert.Equal(2, retinaDevice.PostProcess.MultisampleCount);
+                        Assert.True(retinaDevice.FrameMetrics.GpuResources.RenderTargetBytes < 145L * 1024 * 1024,
+                            $"Expected Retina Sonnet RT VRAM < 145 MiB, got {retinaDevice.FrameMetrics.GpuResources.RenderTargetBytes / 1048576.0:F1} MiB.");
+                        Assert.Equal(GLEnum.NoError, gl.GetError());
+                    }
+                    finally { retinaScene.DisposeGpuResources(); }
+                }
+            }
+            finally { NativeLibrary.Free(library); }
+        }
+        finally
+        {
+            _ = CGLSetCurrentContext(previous);
+            if (native != 0) _ = CGLDestroyContext(native);
+            _ = CGLDestroyPixelFormat(format);
+        }
+    }
+
+    internal static SonnetScene CreatePlayerScene(bool enableTextPrewarm = true)
     {
         var theme = new SonnetTheme(
             Background: new(0.051f, 0.071f, 0.208f, 1),
@@ -238,6 +342,7 @@ public sealed class SonnetSceneCaptureTests
         {
             // Same as the player, which composites over its own background layer.
             TransparentBackground = true,
+            EnableTextPrewarm = enableTextPrewarm,
             Tuning = new SonnetTuning
             {
                 TextureResolution = 1.5f,

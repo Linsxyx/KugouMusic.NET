@@ -17,6 +17,7 @@ public sealed class SonnetScene : EffectScene
     private double _scaling = 1;
     private int _activeParagraph = -1;
     private int _buildCursor;
+    private double _time;
     private EffectContainer? _overlay;
     private EffectContainer? _credits;
     private SonnetSongMetadata _metadata = new();
@@ -110,9 +111,14 @@ public sealed class SonnetScene : EffectScene
         UpdateSongSwap();
         ConfigurePostProcess((float)frame.Elapsed.TotalSeconds);
         if (Program.Paragraphs.Count == 0 || _size.Width <= 0 || _size.Height <= 0) return;
-        var time = frame.Elapsed.TotalSeconds;
+        var time = _time = frame.Elapsed.TotalSeconds;
         var paragraphIndex = SonnetProgramCompiler.FindParagraphIndexAtTime(Program, time);
-        if (!_cache.ContainsKey(paragraphIndex)) BuildParagraph(paragraphIndex);
+        var built = false;
+        if (!_cache.ContainsKey(paragraphIndex))
+        {
+            BuildParagraph(paragraphIndex);
+            built = true;
+        }
         _activeParagraph = paragraphIndex;
 
         foreach (var (index, view) in _cache)
@@ -124,14 +130,102 @@ public sealed class SonnetScene : EffectScene
         Prune(paragraphIndex);
 
         // Match Folia's one-expensive-build-per-frame pre-roll policy.
-        var next = paragraphIndex + 1;
-        var previous = paragraphIndex - 1;
-        if (next < Program.Paragraphs.Count && !_cache.ContainsKey(next)) BuildParagraph(next);
-        else if (previous >= 0 && !_cache.ContainsKey(previous)) BuildParagraph(previous);
+        if (!built)
+        {
+            var next = paragraphIndex + 1;
+            var previous = paragraphIndex - 1;
+            if (next < Program.Paragraphs.Count && !_cache.ContainsKey(next)) BuildParagraph(next);
+            else if (previous >= 0 && !_cache.ContainsKey(previous)) BuildParagraph(previous);
+        }
         _buildCursor++;
     }
 
-    public override void Render(EffectRenderContext context) => context.Render(_stage);
+    public override void Render(EffectRenderContext context)
+    {
+        context.Render(_stage);
+        if (Options.EnableTextPrewarm) PrewarmText();
+    }
+
+    private void PrewarmText()
+    {
+        var textures = Device.Textures;
+        var resources = textures.TextResources;
+        if (!EffectTextWarmup.CanStart(resources) || _activeParagraph < 0)
+            return;
+
+        ShotView? targetShot = null;
+        if (_cache.TryGetValue(_activeParagraph, out var currentParagraph))
+        {
+            foreach (var shot in currentParagraph.Shots)
+            {
+                if (shot.Shot.StartTime > _time &&
+                    shot.Shot.StartTime <= _time + 2.4 &&
+                    HasUnwarmedGlyphs(shot))
+                {
+                    targetShot = shot;
+                    break;
+                }
+            }
+        }
+        if (targetShot is null &&
+            _cache.TryGetValue(_activeParagraph + 1, out var nextParagraph) &&
+            nextParagraph.Paragraph.StartTime <= _time + 2.8)
+        {
+            foreach (var shot in nextParagraph.Shots)
+            {
+                if (HasUnwarmedGlyphs(shot))
+                {
+                    targetShot = shot;
+                    break;
+                }
+            }
+        }
+        if (targetShot is null)
+            return;
+
+        using var timing = resources.MeasureTextStage(EffectTextStage.Warmup);
+        var started = Stopwatch.GetTimestamp();
+        const int maxPerFrame = 2;
+        var warmed = 0;
+        foreach (var glyph in targetShot.Glyphs)
+        {
+            if (warmed >= maxPerFrame || Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 2.5)
+                return;
+            if (TryWarmNode(glyph.Core, textures, ref warmed) && warmed >= maxPerFrame) return;
+            if (TryWarmNode(glyph.Cyan, textures, ref warmed) && warmed >= maxPerFrame) return;
+            if (TryWarmNode(glyph.Red, textures, ref warmed) && warmed >= maxPerFrame) return;
+            foreach (var ghost in glyph.Ghosts)
+                if (TryWarmNode(ghost.Node, textures, ref warmed) && warmed >= maxPerFrame) return;
+        }
+    }
+
+    private static bool HasUnwarmedGlyphs(ShotView shot)
+    {
+        foreach (var glyph in shot.Glyphs)
+        {
+            if (NeedsWarmup(glyph.Core) || NeedsWarmup(glyph.Cyan) || NeedsWarmup(glyph.Red))
+                return true;
+            foreach (var ghost in glyph.Ghosts)
+                if (NeedsWarmup(ghost.Node)) return true;
+        }
+        return false;
+    }
+
+    private static bool NeedsWarmup(TextNode? node) =>
+        node is not null && !string.IsNullOrEmpty(node.Text) && !node.HasLiveTexture;
+
+    private static bool TryWarmNode(TextNode? node, EffectTextureCache textures, ref int warmed)
+    {
+        if (!NeedsWarmup(node))
+            return false;
+        var bytes = EffectTextureCache.EstimateTextBytes(
+            node!.Text, node.FontFamily, node.FontSize, node.FontWeight, node.RasterScale, node.GlowSigma);
+        if (!EffectTextWarmup.Fits(bytes, textures))
+            return false;
+        if (node.EnsureTexture(textures))
+            warmed++;
+        return true;
+    }
 
     public override void DisposeGpuResources() => ClearViews();
 
@@ -275,6 +369,7 @@ public sealed class SonnetScene : EffectScene
                     {
                         // Giant hollow echo: outline only, faint, and never part of the aberration.
                         core = Text(glyph.Text, fontSize, weight, glowColor);
+                        core.RasterScale = MathF.Min(Tuning.TextureResolution, 0.75f);
                         core.StrokeWidth = strokeWidth;
                         core.Alpha = 0.2f;
                     }
@@ -285,6 +380,7 @@ public sealed class SonnetScene : EffectScene
                         for (var layer = 1; layer <= 2; layer++)
                         {
                             var ghost = Text(glyph.Text, fontSize, weight, glowColor);
+                            ghost.RasterScale = MathF.Min(Tuning.TextureResolution, 1f);
                             ghost.StrokeWidth = strokeWidth;
                             ghost.IsVisible = false;
                             wrapper.Add(ghost);
@@ -546,7 +642,8 @@ public sealed class SonnetScene : EffectScene
         Device.PostProcess.Reset();
         Device.PostProcess.Time = time;
         Device.PostProcess.ResolutionScale = 1;
-        Device.PostProcess.MultisampleCount = Tuning.MultisampleCount;
+        Device.PostProcess.MultisampleCount = PostProcessPipeline.ResolveAdaptiveMsaa(
+            Tuning.MultisampleCount, _physicalSize, _scaling);
         Device.PostProcess.UseSonnetPasses = true;
         if (!Tuning.PostProcessEnabled || Options.StaticMode) return;
         Device.PostProcess.Grain = Tuning.PostProcessGrain * 0.35f;

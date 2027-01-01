@@ -60,6 +60,24 @@ public sealed class TextWarmupOpenGlTests
     });
 
     [MacOpenGlFact]
+    public void TemperaCapsOversizedWatermarkExtentAndMatchesEstimate() => TemperaOpenGlTests.WithGl(gl =>
+    {
+        using var gpu = new GlGpuDevice(gl);
+        using var cache = new EffectTextureCache(gpu);
+        var glyphs = new TemperaGlyphCache(cache);
+        const string watermark = "夜空中最亮的星";
+        var estimated = glyphs.EstimateBytes(watermark, "PingFang SC", 700, 600, 0, 2f);
+        var glyph = glyphs.Get(watermark, "PingFang SC", 700, 600, 2f, 0);
+        Assert.Equal(estimated, glyph.Texture.EstimatedBytes);
+        Assert.InRange(glyph.Texture.Width, 1, TemperaGlyphs.MaxGlyphTextureExtent);
+        Assert.InRange(glyph.Texture.Height, 1, TemperaGlyphs.MaxGlyphTextureExtent);
+        Assert.True(glyph.Texture.EstimatedBytes <= 4L * 1024 * 1024,
+            $"Expected capped watermark <= 4 MiB, got {glyph.Texture.EstimatedBytes / 1048576.0:F2} MiB.");
+        Assert.True(EffectTextWarmup.Fits(estimated, cache),
+            "Capped watermark should fit inside EffectTextWarmup.MaximumTextureBytes.");
+    });
+
+    [MacOpenGlFact]
     public void TemperaWarmupSpreadsWorkAndRespectsStorageAndCurrentDraws() => TemperaOpenGlTests.WithGl(gl =>
     {
         using var device = new EffectDevice(gl);

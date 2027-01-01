@@ -50,6 +50,18 @@ internal static class TemperaGlyphs
     public static Vector2 Box(string text, string family, int weight, double fontSize, double wrapWidth = 0) =>
         Measure(text, family, weight, fontSize, wrapWidth).Box;
 
+    internal const int MaxGlyphTextureExtent = EffectTextureCache.MaxGlyphTextureExtent;
+
+    /// <summary>Caps oversized watermark/display glyphs to <= 1024px physical extent while preserving logical size.</summary>
+    internal static float ResolveRasterScale(Vector2 logical, float requestedScale)
+    {
+        var scale = Math.Clamp(requestedScale, 1f, 4f);
+        var maxDim = MathF.Max(logical.X, logical.Y);
+        if (maxDim * scale > MaxGlyphTextureExtent && maxDim > 0)
+            scale = MathF.Max(0.0625f, (MaxGlyphTextureExtent - 0.5f) / maxDim);
+        return scale;
+    }
+
     public static TemperaGlyph Get(EffectTextureCache cache, string text, string family, int weight, double fontSize, float rasterScale,
         double wrapWidth = 0, Layout? preparedLayout = null)
     {
@@ -65,7 +77,7 @@ internal static class TemperaGlyphs
         var lineHeight = fontSize * (ascent + descent);
         var pad = MathF.Ceiling((float)fontSize * 0.3f) + 2;
         var logical = new Vector2(MathF.Ceiling(box.X + pad * 2), MathF.Ceiling(box.Y + pad * 2));
-        var scale = Math.Clamp(rasterScale, 1, 4);
+        var scale = ResolveRasterScale(logical, rasterScale);
         var key = $"tempera:{family}:{weight}:{fontSize:R}:{wrapWidth:R}:{text}";
         var texture = cache.GetOrCreateVector(key, logical, scale, canvas =>
         {

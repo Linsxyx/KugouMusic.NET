@@ -24,6 +24,8 @@ public sealed class EffectTextureCache : IDisposable
 
     public const long DefaultResidentByteLimit = 256L * 1024 * 1024;
     public const int DefaultResidentTextureLimit = 1024;
+    internal const int MaxGlyphTextureExtent = 1024;
+    internal const float MaxPhysicalBlurSigma = 32f;
 
     // 常见跨平台中文字体候选列表（优先匹配）
     private static readonly string[] FallbackFontFamilies =
@@ -162,13 +164,42 @@ public sealed class EffectTextureCache : IDisposable
         if (string.IsNullOrEmpty(text))
             return Vector2.Zero;
 
-        var style = fontWeight >= 700 ? SKFontStyle.Bold : SKFontStyle.Normal;
-        using var typefaceScope = new OwnedTypeface(ResolveTypeface(fontFamily, style, text));
-        using var font = new SKFont(typefaceScope.Typeface, fontSize);
+        var typeface = EffectTypefaceResolver.GetTypeface(fontFamily, fontWeight, text);
+        using var font = new SKFont(typeface, fontSize);
 
         var width = font.MeasureText(text);
         font.GetFontMetrics(out var metrics);
         return new Vector2(width, metrics.Descent - metrics.Ascent);
+    }
+
+    internal static long EstimateTextBytes(
+        string text,
+        string fontFamily,
+        float fontSize,
+        int fontWeight,
+        float rasterScale,
+        float glowSigma = 0)
+    {
+        if (string.IsNullOrEmpty(text) || fontSize <= 0)
+            return 0;
+        var logical = MeasureText(text, fontFamily, fontSize, fontWeight);
+        var scale = Math.Clamp(rasterScale, 0.25f, 4f);
+        var blur = MathF.Min(MaxPhysicalBlurSigma, Math.Max(0f, glowSigma * scale));
+        var pad = glowSigma > 0
+            ? MathF.Ceiling(Math.Max(20f, blur * 3.2f + 6f))
+            : 12f;
+        var rawW = logical.X * scale + pad * 2f;
+        var rawH = logical.Y * scale + pad * 2f;
+        var maxDim = MathF.Max(rawW, rawH);
+        if (maxDim > MaxGlyphTextureExtent)
+        {
+            var ratio = MaxGlyphTextureExtent / maxDim;
+            rawW *= ratio;
+            rawH *= ratio;
+        }
+        var w = Math.Max(1, (int)MathF.Ceiling(rawW));
+        var h = Math.Max(1, (int)MathF.Ceiling(rawH));
+        return EffectGpuResources.RgbaBytes(w, h, mipmaps: true);
     }
 
     public EffectTexture GetOrCreateText(
@@ -180,7 +211,7 @@ public sealed class EffectTextureCache : IDisposable
         float rasterScale = 2,
         float strokeWidth = 0)
     {
-        rasterScale = Math.Clamp(rasterScale, 1, 4);
+        rasterScale = Math.Clamp(rasterScale, 0.5f, 4f);
         var key = new TextTextureKey(text, fontFamily, fontSize, fontWeight, color, rasterScale, Math.Max(0, strokeWidth));
         if (_textTextures.TryGetValue(key, out var cached))
         {
@@ -243,7 +274,7 @@ public sealed class EffectTextureCache : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheKey);
         ArgumentNullException.ThrowIfNull(draw);
-        rasterScale = Math.Clamp(rasterScale, 1, 4);
+        rasterScale = Math.Clamp(rasterScale, 0.0625f, 4f);
         var key = new VectorTextureKey(cacheKey, logicalSize, rasterScale);
         if (_vectorTextures.TryGetValue(key, out var cached))
         {
@@ -272,92 +303,136 @@ public sealed class EffectTextureCache : IDisposable
 
     private unsafe EffectTexture RasterizeText(TextTextureKey key)
     {
-        var style = key.FontWeight >= 700 ? SKFontStyle.Bold : SKFontStyle.Normal;
-        using var typefaceScope = new OwnedTypeface(ResolveTypeface(key.FontFamily, style, key.Text));
-        using var font = new SKFont(typefaceScope.Typeface, key.FontSize * key.RasterScale)
+        var typeface = EffectTypefaceResolver.GetTypeface(key.FontFamily, key.FontWeight, key.Text);
+        var effectiveScale = key.RasterScale;
+        const int padding = 12;
+
+        float textWidth;
+        SKFontMetrics metrics;
+        int width, height;
+        using var font = new SKFont(typeface, key.FontSize * effectiveScale)
         {
             Edging = SKFontEdging.Antialias,
             Subpixel = true,
         };
-
-        var textWidth = font.MeasureText(key.Text);
-        font.GetFontMetrics(out var metrics);
-        const int padding = 12;
-        var width = Math.Max(1, (int)Math.Ceiling(textWidth) + padding * 2);
-        var height = Math.Max(1, (int)Math.Ceiling(metrics.Descent - metrics.Ascent) + padding * 2);
-
-        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
-        using var canvas = new SKCanvas(bitmap);
-        using var paint = new SKPaint
+        using (TextResources.MeasureTextStage(EffectTextStage.Measure))
         {
-            IsAntialias = true,
-            Color = new SKColor(
-                (byte)Math.Clamp(key.Color.R * 255, 0, 255),
-                (byte)Math.Clamp(key.Color.G * 255, 0, 255),
-                (byte)Math.Clamp(key.Color.B * 255, 0, 255),
-                (byte)Math.Clamp(key.Color.A * 255, 0, 255)),
-        };
-        canvas.Clear(SKColors.Transparent);
-        if (key.StrokeWidth > 0)
-        {
-            // Outline-only glyphs, like a Pixi TextStyle with a transparent fill and a stroke.
-            paint.Style = SKPaintStyle.Stroke;
-            paint.StrokeWidth = key.StrokeWidth * key.RasterScale;
-            paint.StrokeJoin = SKStrokeJoin.Round;
+            textWidth = font.MeasureText(key.Text);
+            font.GetFontMetrics(out metrics);
+            width = Math.Max(1, (int)Math.Ceiling(textWidth) + padding * 2);
+            height = Math.Max(1, (int)Math.Ceiling(metrics.Descent - metrics.Ascent) + padding * 2);
+            var maxDim = Math.Max(width, height);
+            if (maxDim > MaxGlyphTextureExtent)
+            {
+                effectiveScale = MathF.Max(0.25f, effectiveScale * MaxGlyphTextureExtent / maxDim);
+                font.Size = key.FontSize * effectiveScale;
+                textWidth = font.MeasureText(key.Text);
+                font.GetFontMetrics(out metrics);
+                width = Math.Clamp((int)Math.Ceiling(textWidth) + padding * 2, 1, MaxGlyphTextureExtent);
+                height = Math.Clamp((int)Math.Ceiling(metrics.Descent - metrics.Ascent) + padding * 2, 1, MaxGlyphTextureExtent);
+            }
         }
 
-        // 基线 y 坐标计算
-        var y = padding - metrics.Ascent;
-        canvas.DrawText(key.Text, padding, y, font, paint);
-        canvas.Flush();
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using (TextResources.MeasureTextStage(EffectTextStage.Raster))
+        {
+            using var canvas = new SKCanvas(bitmap);
+            using var paint = new SKPaint
+            {
+                IsAntialias = true,
+                Color = new SKColor(
+                    (byte)Math.Clamp(key.Color.R * 255, 0, 255),
+                    (byte)Math.Clamp(key.Color.G * 255, 0, 255),
+                    (byte)Math.Clamp(key.Color.B * 255, 0, 255),
+                    (byte)Math.Clamp(key.Color.A * 255, 0, 255)),
+            };
+            canvas.Clear(SKColors.Transparent);
+            if (key.StrokeWidth > 0)
+            {
+                // Outline-only glyphs, like a Pixi TextStyle with a transparent fill and a stroke.
+                paint.Style = SKPaintStyle.Stroke;
+                paint.StrokeWidth = key.StrokeWidth * effectiveScale;
+                paint.StrokeJoin = SKStrokeJoin.Round;
+            }
 
+            // 基线 y 坐标计算
+            var y = padding - metrics.Ascent;
+            canvas.DrawText(key.Text, padding, y, font, paint);
+            canvas.Flush();
+        }
+
+        using var uploadTiming = TextResources.MeasureTextStage(EffectTextStage.Upload);
         return EffectTexture.Upload(_device, new ReadOnlySpan<byte>(bitmap.GetPixels().ToPointer(), bitmap.ByteCount),
-            width, height, new Vector2(width / key.RasterScale, height / key.RasterScale), GpuFilter.LinearMipmap);
+            width, height, new Vector2(width / effectiveScale, height / effectiveScale), GpuFilter.LinearMipmap);
     }
 
     private unsafe EffectTexture RasterizeTextLayer(LayeredTextTextureKey key)
     {
-        var style = key.FontWeight >= 700 ? SKFontStyle.Bold : SKFontStyle.Normal;
-        using var typefaceScope = new OwnedTypeface(ResolveTypeface(key.FontFamily, style, key.Text));
-        using var font = new SKFont(typefaceScope.Typeface, key.FontSize * key.RasterScale)
+        var typeface = EffectTypefaceResolver.GetTypeface(key.FontFamily, key.FontWeight, key.Text);
+        var effectiveScale = key.RasterScale;
+
+        float textWidth, blurPhysical, padding;
+        SKFontMetrics metrics;
+        int width, height;
+        using var font = new SKFont(typeface, key.FontSize * effectiveScale)
         {
             Edging = SKFontEdging.Antialias,
             Subpixel = true,
         };
-
-        var textWidth = font.MeasureText(key.Text);
-        font.GetFontMetrics(out var metrics);
-        var blurPhysical = Math.Max(0f, key.GlowSigma * key.RasterScale);
-        var padding = Math.Max(
-            key.GlowSigma > 0 ? 20f : 12f,
-            blurPhysical > 0 ? blurPhysical * 3.2f + 6f : 12f);
-        padding = MathF.Ceiling(padding);
-        var width = Math.Max(1, (int)Math.Ceiling(textWidth) + (int)padding * 2);
-        var height = Math.Max(1, (int)Math.Ceiling(metrics.Descent - metrics.Ascent) + (int)padding * 2);
-
-        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
-        using var canvas = new SKCanvas(bitmap);
-        canvas.Clear(SKColors.Transparent);
-        var y = padding - metrics.Ascent;
-
-        if (key.GlowColor.A > 0 && key.GlowSigma > 0)
+        using (TextResources.MeasureTextStage(EffectTextStage.Measure))
         {
-            using var maskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, blurPhysical);
-            using var glow = new SKPaint
+            textWidth = font.MeasureText(key.Text);
+            font.GetFontMetrics(out metrics);
+            blurPhysical = MathF.Min(MaxPhysicalBlurSigma, Math.Max(0f, key.GlowSigma * effectiveScale));
+            padding = MathF.Ceiling(Math.Max(
+                key.GlowSigma > 0 ? 20f : 12f,
+                blurPhysical > 0 ? blurPhysical * 3.2f + 6f : 12f));
+            width = Math.Max(1, (int)Math.Ceiling(textWidth) + (int)padding * 2);
+            height = Math.Max(1, (int)Math.Ceiling(metrics.Descent - metrics.Ascent) + (int)padding * 2);
+
+            var maxDim = Math.Max(width, height);
+            if (maxDim > MaxGlyphTextureExtent)
             {
-                IsAntialias = true,
-                Color = ToSkColor(key.GlowColor),
-                MaskFilter = maskFilter,
-            };
-            canvas.DrawText(key.Text, padding, y, font, glow);
+                effectiveScale = MathF.Max(0.25f, effectiveScale * MaxGlyphTextureExtent / maxDim);
+                font.Size = key.FontSize * effectiveScale;
+                textWidth = font.MeasureText(key.Text);
+                font.GetFontMetrics(out metrics);
+                blurPhysical = MathF.Min(MaxPhysicalBlurSigma, Math.Max(0f, key.GlowSigma * effectiveScale));
+                padding = MathF.Ceiling(Math.Max(
+                    key.GlowSigma > 0 ? 20f : 12f,
+                    blurPhysical > 0 ? blurPhysical * 3.2f + 6f : 12f));
+                width = Math.Clamp((int)Math.Ceiling(textWidth) + (int)padding * 2, 1, MaxGlyphTextureExtent);
+                height = Math.Clamp((int)Math.Ceiling(metrics.Descent - metrics.Ascent) + (int)padding * 2, 1, MaxGlyphTextureExtent);
+            }
         }
 
-        using var paint = new SKPaint { IsAntialias = true, Color = ToSkColor(key.CoreColor) };
-        canvas.DrawText(key.Text, padding, y, font, paint);
-        canvas.Flush();
+        using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using (TextResources.MeasureTextStage(EffectTextStage.Raster))
+        {
+            using var canvas = new SKCanvas(bitmap);
+            canvas.Clear(SKColors.Transparent);
+            var y = padding - metrics.Ascent;
 
+            if (key.GlowColor.A > 0 && blurPhysical > 0)
+            {
+                using var maskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, blurPhysical);
+                using var glow = new SKPaint
+                {
+                    IsAntialias = true,
+                    Color = ToSkColor(key.GlowColor),
+                    MaskFilter = maskFilter,
+                };
+                canvas.DrawText(key.Text, padding, y, font, glow);
+            }
+
+            using var paint = new SKPaint { IsAntialias = true, Color = ToSkColor(key.CoreColor) };
+            canvas.DrawText(key.Text, padding, y, font, paint);
+            canvas.Flush();
+        }
+
+        using var uploadTiming = TextResources.MeasureTextStage(EffectTextStage.Upload);
         return EffectTexture.Upload(_device, new ReadOnlySpan<byte>(bitmap.GetPixels().ToPointer(), bitmap.ByteCount),
-            width, height, new Vector2(width / key.RasterScale, height / key.RasterScale), GpuFilter.LinearMipmap);
+            width, height, new Vector2(width / effectiveScale, height / effectiveScale), GpuFilter.LinearMipmap);
     }
 
     private static SKColor ToSkColor(EffectColor color) => new(

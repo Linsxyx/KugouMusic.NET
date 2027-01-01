@@ -47,6 +47,7 @@ public sealed class TemperaEffectScene(TemperaSongContext song, TemperaSceneOpti
 
     private EffectParagraphCache<TemperaSceneView> _cache = [];
     private readonly List<ScenePose> _poses = [];
+    private readonly List<TemperaPass> _passesBuffer = new(8);
     private TemperaOverlay _overlay = new();
     private TemperaRenderer? _renderer;
     private TemperaSurface? _main;
@@ -286,9 +287,9 @@ public sealed class TemperaEffectScene(TemperaSongContext song, TemperaSceneOpti
         }
     }
 
-    private List<TemperaPass> ScenePasses(TemperaSceneView scene, double blur)
+    private void FillScenePasses(TemperaSceneView scene, double blur, List<TemperaPass> passes)
     {
-        var passes = new List<TemperaPass>();
+        passes.Clear();
         var tuning = Options.Tuning;
         if (tuning.PostProcessEnabled && !Options.StaticMode)
         {
@@ -304,7 +305,6 @@ public sealed class TemperaEffectScene(TemperaSongContext song, TemperaSceneOpti
             passes.Add(new TemperaPass(TemperaPassKind.BlurX, (float)blur));
             passes.Add(new TemperaPass(TemperaPassKind.BlurY, (float)blur));
         }
-        return passes;
     }
 
     public override void Render(EffectRenderContext context)
@@ -320,29 +320,50 @@ public sealed class TemperaEffectScene(TemperaSongContext song, TemperaSceneOpti
         var pixelScale = PixelScale;
         var width = context.PixelSize.Width;
         var height = context.PixelSize.Height;
-        _main.EnsureSize(width, height, pixelScale);
+
+        var anyDirectPose = false;
+        var anyPostPose = false;
+        foreach (var pose in _poses)
+        {
+            if (pose.Alpha <= 0.0005) continue;
+            FillScenePasses(pose.Scene, pose.Frame.Blur, _passesBuffer);
+            if (_passesBuffer.Count == 0) anyDirectPose = true;
+            else anyPostPose = true;
+        }
+
+        // When every visible pose runs through _sceneSurface + RunChain, _main only receives fullscreen post quads
+        // and axis-aligned overlay marks, so single-sample directColorOnly avoids a duplicate full-res MSAA4 FBO.
+        var mainDirectColorOnly = anyPostPose && !anyDirectPose;
+        var mainSamples = mainDirectColorOnly
+            ? 1
+            : PostProcessPipeline.ResolveAdaptiveMsaa(4, context.PixelSize, pixelScale);
+        _main.EnsureSize(width, height, pixelScale, maxSamples: mainSamples, directColorOnly: mainDirectColorOnly);
+        if (!anyPostPose) _sceneSurface.Release();
         _main.Clear();
         var root = Matrix3x2.CreateScale(pixelScale);
 
         foreach (var pose in _poses)
         {
             if (pose.Alpha <= 0.0005) continue;
-            var passes = ScenePasses(pose.Scene, pose.Frame.Blur);
-            if (passes.Count == 0)
+            FillScenePasses(pose.Scene, pose.Frame.Blur, _passesBuffer);
+            if (_passesBuffer.Count == 0)
             {
                 _renderer.Draw(pose.Scene.Container, _main, root);
                 continue;
             }
             // The whole chain runs at the lowest resolution in it: half the canvas while the transition blur is attached.
-            var blurring = passes.Any(pass => pass.Kind == TemperaPassKind.BlurX);
+            var blurring = false;
+            foreach (var pass in _passesBuffer)
+                if (pass.Kind == TemperaPassKind.BlurX) { blurring = true; break; }
             var sceneScale = blurring ? pixelScale * 0.5f : pixelScale;
             var sceneWidth = Math.Max(1, (int)MathF.Ceiling(_logical.X * sceneScale));
             var sceneHeight = Math.Max(1, (int)MathF.Ceiling(_logical.Y * sceneScale));
-            _sceneSurface.EnsureSize(sceneWidth, sceneHeight, sceneScale);
+            var sceneSamples = PostProcessPipeline.ResolveAdaptiveMsaa(4, new PixelSize(sceneWidth, sceneHeight), sceneScale);
+            _sceneSurface.EnsureSize(sceneWidth, sceneHeight, sceneScale, maxSamples: sceneSamples, directColorOnly: false);
             _sceneSurface.Clear();
             var sceneRoot = Matrix3x2.CreateScale(sceneScale);
             _renderer.Draw(pose.Scene.Container, _sceneSurface, sceneRoot);
-            _renderer.RunChain(_sceneSurface, SceneBounds(pose.Scene.Container, sceneRoot, sceneWidth, sceneHeight), passes, _main);
+            _renderer.RunChain(_sceneSurface, SceneBounds(pose.Scene.Container, sceneRoot, sceneWidth, sceneHeight), _passesBuffer, _main);
         }
 
         if (_creditsVisible && _credits is not null) _renderer.Draw(_credits.Layer, _main, root);

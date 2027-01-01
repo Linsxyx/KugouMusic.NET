@@ -313,4 +313,49 @@ public sealed class TemperaOpenGlTests
         }
         if (CaptureDirectory() is { } directory) CaptureImages.SaveGrid(frames, size, 11, Path.Combine(directory, "catalog.png"));
     });
+
+    [MacOpenGlFact]
+    public void RetinaPostProcessedRenderUsesSingleMsaaSurfaceAndReleasesAllStorage() => WithGl(gl =>
+    {
+        var device = new EffectDevice(gl);
+        var ledger = device.Gpu.Resources;
+        using (device)
+        using (var target = new EffectFramebuffer(gl))
+        {
+            var size = new PixelSize(2880, 1640);
+            target.EnsureSize(size.Width, size.Height);
+            var program = TemperaProgramCompiler.Compile(TemperaTests.SampleLines(), "retina-vram");
+            var song = new TemperaSongContext("retina-vram", program, TemperaTheme.MidnightDefault, new TemperaSongMetadata("retina"));
+
+            // 1. Default post-processed path: _main runs directColorOnly + _text reuses _ping + adaptive 2x MSAA.
+            var postScene = new TemperaEffectScene(song);
+            postScene.Initialize(device);
+            postScene.Resize(size, 2.0);
+            try
+            {
+                device.Render(postScene, new EffectFrame(TimeSpan.FromSeconds(2.6), TimeSpan.FromSeconds(1d / 60), size, 2.0, 0),
+                    (int)target.Framebuffer, Shell);
+                var metrics = device.FrameMetrics;
+                Assert.True(metrics.GpuResources.RenderTargets <= 5,
+                    $"Expected <= 5 Tempera RTs (no backdrop), got {metrics.GpuResources.RenderTargets}.");
+                Assert.True(metrics.GpuResources.RenderTargetBytes < 165L * 1024 * 1024,
+                    $"Expected Retina Tempera RT VRAM < 165 MiB, got {metrics.GpuResources.RenderTargetBytes / 1048576.0:F1} MiB.");
+                Assert.Equal(GLEnum.NoError, gl.GetError());
+            }
+            finally { postScene.DisposeGpuResources(); }
+
+            // 2. Direct path (StaticMode / post-processing off) renders cleanly without leaking _sceneSurface.
+            var staticScene = new TemperaEffectScene(song, new TemperaSceneOptions { StaticMode = true });
+            staticScene.Initialize(device);
+            staticScene.Resize(size, 2.0);
+            try
+            {
+                device.Render(staticScene, new EffectFrame(TimeSpan.FromSeconds(2.6), TimeSpan.FromSeconds(1d / 60), size, 2.0, 0),
+                    (int)target.Framebuffer, Shell);
+                Assert.Equal(GLEnum.NoError, gl.GetError());
+            }
+            finally { staticScene.DisposeGpuResources(); }
+        }
+        Assert.Equal(default, ledger.Snapshot);
+    });
 }

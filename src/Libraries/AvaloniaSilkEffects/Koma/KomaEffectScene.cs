@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Avalonia;
@@ -63,6 +65,7 @@ public sealed class KomaEffectScene : EffectScene
     private MusicVisualState _musicState;
     private KomaCameraState _camera;
     private PixelSize _pixelSize = new(1280, 720);
+    private double _renderScaling = 1;
     private double _time;
     private int _activeShotIndex = -1;
 
@@ -73,6 +76,8 @@ public sealed class KomaEffectScene : EffectScene
 
     public KomaSongContext Song => _song;
     public int ActiveShotIndex => _activeShotIndex;
+    public bool EnableGlyphPrewarm { get; set; } = true;
+    internal int AtlasGlyphCount => _atlas?.GlyphCount ?? 0;
     public MusicVisualInput AudioInput { get; set; }
     public KomaAudioFrame Audio
     {
@@ -108,6 +113,7 @@ public sealed class KomaEffectScene : EffectScene
     public override void Resize(PixelSize pixelSize, double renderScaling)
     {
         _pixelSize = new PixelSize(Math.Max(1, pixelSize.Width), Math.Max(1, pixelSize.Height));
+        _renderScaling = renderScaling > 0 ? renderScaling : 1;
     }
 
     public override void Update(in EffectFrame frame)
@@ -137,7 +143,7 @@ public sealed class KomaEffectScene : EffectScene
         // 柔和电影感光学后处理：切镜中段随平滑钟形速度包络联动微幅径向模糊与棱镜色散，杜绝生硬闪屏与全屏故障跳动
         var post = Device.PostProcess;
         post.Reset();
-        post.MultisampleCount = 4;
+        post.MultisampleCount = PostProcessPipeline.ResolveAdaptiveMsaa(4, _pixelSize, _renderScaling);
         post.ResolutionScale = 1f;
         post.Grain = 0.055f;
         post.Vignette = 0.06f;
@@ -170,6 +176,9 @@ public sealed class KomaEffectScene : EffectScene
         if (_atlas is null || _backdropShader is null || _glyphShader is null || _vectorShader is null)
             return;
 
+        var frameStart = Stopwatch.GetTimestamp();
+        var glyphsBefore = _atlas.GlyphCount;
+        var builtLayoutThisFrame = false;
         var gpu = Device.Gpu;
         var palette = ResolveActivePalette();
 
@@ -196,13 +205,18 @@ public sealed class KomaEffectScene : EffectScene
             {
                 var shot = program.Shots[idx];
                 if (!IsShotVisible(shot, idx)) continue;
-                var layout = GetOrBuildLayout(shot);
+                var layout = GetOrBuildLayout(shot, out var built);
+                if (built) builtLayoutThisFrame = true;
                 RenderShot(gpu, shot, layout, palette, idx);
             }
         }
 
         // 4. 极简杂志页码角标
         DrawEditorialFolioStamp(gpu, palette);
+
+        // 5. 空闲帧分帧预热下镜头生字，抹平切镜瞬间光栅化尖刺（严格置于绘制后，不改变当前帧字形排布）
+        if (EnableGlyphPrewarm && !builtLayoutThisFrame && _atlas.GlyphCount == glyphsBefore)
+            PrewarmUpcomingGlyphs(frameStart);
     }
 
     private bool IsShotVisible(KomaShot shot, int idx)
@@ -243,16 +257,106 @@ public sealed class KomaEffectScene : EffectScene
         return Math.Clamp((0.55f - luma) / 0.35f, 0f, 1f);
     }
 
-    private KomaShotLayout GetOrBuildLayout(KomaShot shot)
+    private KomaShotLayout GetOrBuildLayout(KomaShot shot, out bool built)
     {
         if (_layoutCache.TryGetValue(shot.Index, out var cached))
+        {
+            built = false;
             return cached;
+        }
         if (_layoutCache.Count > 12)
             _layoutCache.Clear();
         var layout = KomaLayoutEngine.Build(shot, _atlas!, _song.Theme.FontFamily);
         _layoutCache[shot.Index] = layout;
+        built = true;
         return layout;
     }
+
+    private void PrewarmUpcomingGlyphs(long frameStart)
+    {
+        if (_atlas is null)
+            return;
+        if (Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds >= 4.0)
+            return;
+
+        var shots = _song.Program.Shots;
+        if (shots.Count == 0)
+            return;
+
+        const int maxGlyphsPerFrame = 2;
+        var fontFamily = _song.Theme.FontFamily;
+        var prewarmStart = Stopwatch.GetTimestamp();
+        var warmed = 0;
+
+        bool WarmOne(string glyph, int weight, bool preferJapanese)
+        {
+            if (string.IsNullOrWhiteSpace(glyph) || _atlas.Contains(glyph, fontFamily, weight, preferJapanese))
+                return false;
+            _atlas.GetOrAdd(glyph, fontFamily, weight, preferJapanese);
+            warmed++;
+            return warmed >= maxGlyphsPerFrame ||
+                Stopwatch.GetElapsedTime(prewarmStart).TotalMilliseconds >= 3.5 ||
+                Stopwatch.GetElapsedTime(frameStart).TotalMilliseconds >= 5.5;
+        }
+
+        var baseIdx = Math.Max(-1, _activeShotIndex);
+        for (var offset = 1; offset <= 2; offset++)
+        {
+            var nextIdx = baseIdx + offset;
+            if (nextIdx >= shots.Count)
+                break;
+
+            var nextShot = shots[nextIdx];
+            if (offset > 1 && nextShot.StartTime > _time + 3.0)
+                break;
+
+            if (nextShot.HasHeroWatermark && WarmOne(nextShot.HeroGlyph, 900, nextShot.PreferJapaneseFont))
+                return;
+
+            for (var ci = 0; ci < nextShot.Clusters.Count; ci++)
+            {
+                var cluster = nextShot.Clusters[ci];
+                var weight = ResolveClusterWeight(nextShot, cluster);
+                for (var ui = 0; ui < cluster.Units.Count; ui++)
+                {
+                    var unit = cluster.Units[ui];
+                    if (unit.IsWordUnit && unit.Text.Length > 1)
+                    {
+                        var enumerator = StringInfo.GetTextElementEnumerator(unit.Text);
+                        while (enumerator.MoveNext())
+                        {
+                            var gText = enumerator.GetTextElement();
+                            if (WarmOne(gText, weight, preferJapanese: false))
+                                return;
+                            if (nextShot.PreferJapaneseFont && WarmOne(gText, weight, preferJapanese: true))
+                                return;
+                        }
+                    }
+                    else
+                    {
+                        var isJp = unit.Text.Length > 0 && unit.Text[0] is (>= '\u3040' and <= '\u30FF');
+                        if (WarmOne(unit.Text, weight, isJp))
+                            return;
+                        if (nextShot.PreferJapaneseFont != isJp && WarmOne(unit.Text, weight, nextShot.PreferJapaneseFont))
+                            return;
+                    }
+                }
+            }
+        }
+    }
+
+    private static int ResolveClusterWeight(KomaShot shot, KomaClusterSpec cluster) =>
+        shot.Composition switch
+        {
+            KomaCompositionKind.StencilSlash => 900,
+            KomaCompositionKind.StaircasePivot => cluster.Role switch
+            {
+                KomaClusterRole.Hero => 900,
+                KomaClusterRole.Tail => 700,
+                _ => 800,
+            },
+            _ => cluster.Role == KomaClusterRole.Hero ? 900 : 800,
+        };
 
     private void DrawBackdrop(GpuDevice gpu, in KomaPalette palette, PixelSize size)
     {

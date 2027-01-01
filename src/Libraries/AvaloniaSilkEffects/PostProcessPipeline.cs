@@ -1,4 +1,5 @@
 using System.Numerics;
+using Avalonia;
 using AvaloniaSilkEffects.Gpu;
 
 namespace AvaloniaSilkEffects;
@@ -206,7 +207,9 @@ internal sealed class PostProcessPipeline : IDisposable
 
     private readonly GpuDevice _device;
     private readonly GpuRenderTarget _source;
+    private readonly GpuRenderTarget _resolveSource;
     private readonly GpuRenderTarget _multisampleSource;
+    private GpuRenderTarget _activeSource;
     private readonly int _maxSamples;
     private const int BloomLevels = 6;
     private const int BlurLevels = 4;
@@ -232,7 +235,9 @@ internal sealed class PostProcessPipeline : IDisposable
     {
         _device = device;
         _source = device.CreateRenderTarget(depthStencil: true);
+        _resolveSource = device.CreateRenderTarget(depthStencil: false);
         _multisampleSource = device.CreateRenderTarget(depthStencil: true);
+        _activeSource = _source;
         _maxSamples = device.MaxSamples;
         // Fullscreen filter passes never draw masks. Only the scene sources need stencil storage.
         _bloomDown = CreateChain(device, BloomLevels);
@@ -257,6 +262,20 @@ internal sealed class PostProcessPipeline : IDisposable
         }
     }
 
+    /// <summary>
+    /// On high-DPI Retina viewports (>= 1.75x scaling and >= 2M physical pixels), 2x MSAA already yields
+    /// ~8x effective supersampling while halving multisample framebuffer VRAM and resolve bandwidth.
+    /// Smaller viewports and 1x displays retain the full requested sample count.
+    /// </summary>
+    internal static int ResolveAdaptiveMsaa(int requestedSamples, PixelSize pixelSize, double renderScaling)
+    {
+        if (requestedSamples >= 4 &&
+            renderScaling >= 1.75 &&
+            (long)pixelSize.Width * pixelSize.Height >= 2_000_000)
+            return 2;
+        return requestedSamples;
+    }
+
     /// <summary>Binds the scene's render target (the output, or an offscreen source) and clears it.</summary>
     public void Begin(
         int width,
@@ -278,17 +297,32 @@ internal sealed class PostProcessPipeline : IDisposable
             var scale = enabled ? Math.Clamp(resolutionScale, 0.25f, 1f) : 1;
             renderWidth = Math.Max(1, (int)MathF.Ceiling(width * scale));
             renderHeight = Math.Max(1, (int)MathF.Ceiling(height * scale));
-            _source.EnsureSize(renderWidth, renderHeight);
         }
         if (samples > 1)
         {
+            // Depth/stencil lives on _multisampleSource; the single-sample resolve target needs color only.
+            _source.Release();
+            _resolveSource.EnsureSize(renderWidth, renderHeight);
             _multisampleSource.EnsureSize(renderWidth, renderHeight, samples);
             MultisampleCount = _multisampleSource.Samples;
+            _activeSource = _resolveSource;
+            _device.SetTarget(_multisampleSource);
+        }
+        else if (_usesOffscreen)
+        {
+            _multisampleSource.Release();
+            _resolveSource.Release();
+            _source.EnsureSize(renderWidth, renderHeight);
+            _activeSource = _source;
+            _device.SetTarget(_source);
         }
         else
+        {
             _multisampleSource.Release();
-        if (samples > 1) _device.SetTarget(_multisampleSource);
-        else if (_usesOffscreen) _device.SetTarget(_source);
+            _resolveSource.Release();
+            _source.Release();
+            _activeSource = _source;
+        }
         _device.SetViewport(new GpuRect(0, 0, renderWidth, renderHeight));
         var shouldClearColor = _usesOffscreen || clearColorAttachment;
         _device.Clear(shouldClearColor ? clearColor.Premultiplied() : null, stencil: true);
@@ -307,9 +341,11 @@ internal sealed class PostProcessPipeline : IDisposable
         // Resolve geometry before any filter samples it. Fullscreen filters
         // then preserve coverage, including premultiplied RGB and alpha.
         if (MultisampleCount > 1)
-            device.Resolve(_multisampleSource, _source);
+            device.Resolve(_multisampleSource, _activeSource);
 
-        var sourceTexture = _source.Texture!;
+        var sourceTexture = _activeSource.Texture!;
+        var sourceWidth = _activeSource.Width;
+        var sourceHeight = _activeSource.Height;
         if (settings.UseSonnetPasses)
         {
             _sonnetShader ??= device.CreateShader(FullscreenVertex, Sonnet.SonnetFilterShader.Fragment, "sonnet-material");
@@ -322,10 +358,10 @@ internal sealed class PostProcessPipeline : IDisposable
             {
                 if (amounts[pass] <= 0 && !(pass == 0 && settings.LensDispersion > 0)) continue;
                 var destination = count++ % 2 == 0 ? _sonnetPing : _sonnetPong;
-                destination.EnsureSize(_source.Width, _source.Height);
+                destination.EnsureSize(sourceWidth, sourceHeight);
                 device.SetTarget(destination);
                 _sonnetShader.SetTexture("uTexture", sourceTexture);
-                _sonnetShader.Set("uResolution", (float)_source.Width, (float)_source.Height);
+                _sonnetShader.Set("uResolution", (float)sourceWidth, (float)sourceHeight);
                 _sonnetShader.Set("uPass", pass);
                 _sonnetShader.Set("uAmount", amounts[pass]);
                 _sonnetShader.Set("uDispersion", settings.LensDispersion);
@@ -343,7 +379,7 @@ internal sealed class PostProcessPipeline : IDisposable
             // Wider transitions open the tent further instead of switching octave
             // counts, so an animated blur amount never pops between radii.
             var spread = Math.Clamp(0.6f + settings.Blur * 0.9f + settings.Glow * 0.4f, 0.6f, 1.5f);
-            blurredTexture = DualFilter(sourceTexture, _source.Width, _source.Height, _blurDown, _blurUp,
+            blurredTexture = DualFilter(sourceTexture, sourceWidth, sourceHeight, _blurDown, _blurUp,
                 BlurLevels, prefilter: false, threshold: 0, spread, scatter: 1);
         }
 
@@ -353,7 +389,7 @@ internal sealed class PostProcessPipeline : IDisposable
         if (bloomEnabled)
         {
             var radius = Math.Clamp(settings.BloomRadius, 0, 1);
-            bloomTexture = DualFilter(sourceTexture, _source.Width, _source.Height, _bloomDown, _bloomUp,
+            bloomTexture = DualFilter(sourceTexture, sourceWidth, sourceHeight, _bloomDown, _bloomUp,
                 BloomLevels, prefilter: true, Math.Clamp(settings.BloomThreshold, 0, 1),
                 spread: 1, scatter: 0.45f + radius * 0.45f);
             if (settings.BloomStreak > 0.001f && _bloomDown[1].IsAllocated)
@@ -372,7 +408,7 @@ internal sealed class PostProcessPipeline : IDisposable
         shader.Set("uBloomTint", settings.BloomTint.R, settings.BloomTint.G, settings.BloomTint.B);
         shader.Set("uZoomBlur", Math.Clamp(settings.ZoomBlur, 0, 2));
         shader.Set("uZoomCenter", settings.ZoomBlurCenter.X, 1 - settings.ZoomBlurCenter.Y);
-        shader.Set("uResolution", (float)_source.Width, (float)_source.Height);
+        shader.Set("uResolution", (float)sourceWidth, (float)sourceHeight);
         shader.Set("uBlur", settings.Blur);
         shader.Set("uGlow", settings.Glow);
         shader.Set("uGrain", settings.UseSonnetPasses ? 0 : settings.Grain);
@@ -480,6 +516,7 @@ internal sealed class PostProcessPipeline : IDisposable
         _streakShader.Dispose();
         _compositeShader.Dispose();
         _source.Dispose();
+        _resolveSource.Dispose();
         _multisampleSource.Dispose();
         foreach (var target in _bloomDown.Concat(_bloomUp).Concat(_blurDown).Concat(_blurUp))
             target.Dispose();

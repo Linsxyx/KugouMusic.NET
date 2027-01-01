@@ -13,12 +13,17 @@ internal sealed record TemperaGradientFill(TemperaRgb[] Colors, double Angle);
 /// </summary>
 internal static class TemperaShapes
 {
-    private sealed class PartBuilder
+    private sealed class PartBuilder(int vertexCapacity = 0, int indexCapacity = 0)
     {
-        public readonly List<double> Vertices = [];
-        public readonly List<int> Indices = [];
+        public readonly List<double> Vertices = vertexCapacity > 0 ? new(vertexCapacity) : [];
+        public readonly List<int> Indices = indexCapacity > 0 ? new(indexCapacity) : [];
         public readonly List<double> Ramp = [];
     }
+
+    private readonly record struct ScreentoneKey(int Width, int Height, int SpacingTenths, int SizeTenths);
+    private sealed record ScreentoneGeometry(float[] Positions, int[] Indices);
+    private static readonly object ScreentoneCacheLock = new();
+    private static readonly Dictionary<ScreentoneKey, ScreentoneGeometry> ScreentoneCache = [];
 
     private static TemperaMeshPart Finish(PartBuilder builder, TemperaRgb color, double alpha, Vector3[]? stops)
     {
@@ -170,7 +175,7 @@ internal static class TemperaShapes
     /// <summary>A whole disc field as one node, pivoted on the field centre so <c>drift</c> breathes in place.</summary>
     public static TemperaGraphic Discs(IReadOnlyList<TemperaDisc> discs, TemperaRgb color, double alpha = 1, TemperaGradientFill? gradient = null)
     {
-        var builder = new PartBuilder();
+        var builder = new PartBuilder(discs.Count * 64, discs.Count * 96);
         var stops = Stops(gradient, color);
         foreach (var disc in discs)
         {
@@ -238,10 +243,63 @@ internal static class TemperaShapes
 
     public static TemperaGraphic SquareMarks(IEnumerable<TemperaMark> marks, TemperaRgb color, double alpha = 1)
     {
-        var builder = new PartBuilder();
+        var count = marks is ICollection<TemperaMark> collection ? collection.Count : 0;
+        var builder = new PartBuilder(count * 8, count * 6);
         foreach (var mark in marks)
             PixiGeometry.FillRectangle(mark.X - mark.Size / 2, mark.Y - mark.Size / 2, mark.Size, mark.Size, builder.Vertices, builder.Indices);
         return Single(Finish(builder, color, alpha, null));
+    }
+
+    /// <summary>Cached static screentone lattice shared across paragraphs of the same viewport size to avoid multi-MB GC spikes.</summary>
+    public static TemperaGraphic ScreentoneLattice(double width, double height, double spacing, double size, TemperaRgb color, double alpha = 1)
+    {
+        var key = new ScreentoneKey(
+            (int)Math.Round(width),
+            (int)Math.Round(height),
+            (int)Math.Round(spacing * 10),
+            (int)Math.Round(size * 10));
+        ScreentoneGeometry? geometry;
+        lock (ScreentoneCacheLock)
+            ScreentoneCache.TryGetValue(key, out geometry);
+
+        if (geometry is null)
+        {
+            var marks = TemperaHatch.DotGrid(width, height, spacing, size);
+            var positions = new float[marks.Count * 8];
+            var indices = new int[marks.Count * 6];
+            var half = (float)(size * 0.5);
+            for (var i = 0; i < marks.Count; i++)
+            {
+                var m = marks[i];
+                var x0 = (float)m.X - half;
+                var y0 = (float)m.Y - half;
+                var x1 = x0 + (float)size;
+                var y1 = y0 + (float)size;
+                var v = i * 8;
+                positions[v] = x0; positions[v + 1] = y0;
+                positions[v + 2] = x1; positions[v + 3] = y0;
+                positions[v + 4] = x1; positions[v + 5] = y1;
+                positions[v + 6] = x0; positions[v + 7] = y1;
+                var vBase = i * 4;
+                var ix = i * 6;
+                indices[ix] = vBase; indices[ix + 1] = vBase + 1; indices[ix + 2] = vBase + 2;
+                indices[ix + 3] = vBase; indices[ix + 4] = vBase + 2; indices[ix + 5] = vBase + 3;
+            }
+            geometry = new ScreentoneGeometry(positions, indices);
+            lock (ScreentoneCacheLock)
+            {
+                if (ScreentoneCache.Count >= 4) ScreentoneCache.Clear();
+                ScreentoneCache[key] = geometry;
+            }
+        }
+
+        return Single(new TemperaMeshPart
+        {
+            Positions = geometry.Positions,
+            Indices = geometry.Indices,
+            Color = color,
+            Alpha = (float)alpha,
+        });
     }
 
     /// <summary>A rectangle fill (Pixi <c>rect().fill()</c>).</summary>

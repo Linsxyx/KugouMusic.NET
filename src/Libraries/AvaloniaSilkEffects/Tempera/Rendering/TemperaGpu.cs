@@ -55,9 +55,10 @@ internal sealed class TemperaMeshBuffer(GpuDevice gpu) : IDisposable
 internal sealed class TemperaSurface(GpuDevice gpu) : IDisposable
 {
     private readonly GpuRenderTarget _multisample = gpu.CreateRenderTarget(depthStencil: true);
-    // Only receives resolved color / backdrop copies; all mask draws use _multisample.
+    // Only receives resolved color / backdrop copies; all mask draws use _multisample unless directColorOnly is enabled.
     private readonly GpuRenderTarget _resolve = gpu.CreateRenderTarget(depthStencil: false);
-    private int _samples = Math.Min(4, gpu.MaxSamples);
+    private int _maxSupportedSamples = Math.Min(4, gpu.MaxSamples);
+    private bool _directColorOnly;
 
     public int Width => _resolve.Width;
     public int Height => _resolve.Height;
@@ -65,24 +66,32 @@ internal sealed class TemperaSurface(GpuDevice gpu) : IDisposable
     public float Scale { get; private set; } = 1;
     public GpuTexture ResolvedTexture => _resolve.Texture!;
 
-    public void EnsureSize(int width, int height, float scale)
+    public void EnsureSize(int width, int height, float scale, int maxSamples = 4, bool directColorOnly = false)
     {
         Scale = scale;
         width = Math.Max(1, width);
         height = Math.Max(1, height);
+        _directColorOnly = directColorOnly;
         _resolve.EnsureSize(width, height);
+        if (directColorOnly)
+        {
+            _multisample.Release();
+            return;
+        }
+
+        var samples = Math.Min(Math.Clamp(maxSamples, 1, 4), _maxSupportedSamples);
         try
         {
-            _multisample.EnsureSize(width, height, _samples);
+            _multisample.EnsureSize(width, height, samples);
         }
-        catch (InvalidOperationException) when (_samples > 1)
+        catch (InvalidOperationException) when (samples > 1)
         {
-            _samples = 1;
+            _maxSupportedSamples = 1;
             _multisample.EnsureSize(width, height, 1);
         }
     }
 
-    public void Bind() => gpu.SetTarget(_multisample);
+    public void Bind() => gpu.SetTarget(_directColorOnly ? _resolve : _multisample);
 
     public void Clear()
     {
@@ -94,9 +103,17 @@ internal sealed class TemperaSurface(GpuDevice gpu) : IDisposable
     /// <summary>Resolves what is drawn so far into <see cref="ResolvedTexture"/> and binds the drawing surface again.</summary>
     public GpuTexture Resolve()
     {
+        if (_directColorOnly)
+            return _resolve.Texture!;
         gpu.Resolve(_multisample, _resolve);
         Bind();
         return _resolve.Texture!;
+    }
+
+    public void Release()
+    {
+        _multisample.Release();
+        _resolve.Release();
     }
 
     public void Dispose()

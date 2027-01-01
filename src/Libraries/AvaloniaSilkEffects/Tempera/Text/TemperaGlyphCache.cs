@@ -27,21 +27,27 @@ internal sealed class TemperaGlyphCache(EffectTextureCache textures)
     {
         var box = Layout(new(text, family, weight, size, wrap)).Box;
         var pad = MathF.Ceiling((float)size * 0.3f) + 2;
-        scale = Math.Clamp(scale, 1, 4);
-        var width = Math.Max(1, (int)Math.Ceiling(MathF.Ceiling(box.X + pad * 2) * scale));
-        var height = Math.Max(1, (int)Math.Ceiling(MathF.Ceiling(box.Y + pad * 2) * scale));
+        var logical = new Vector2(MathF.Ceiling(box.X + pad * 2), MathF.Ceiling(box.Y + pad * 2));
+        var effectiveScale = TemperaGlyphs.ResolveRasterScale(logical, scale);
+        var width = Math.Max(1, (int)Math.Ceiling(logical.X * effectiveScale));
+        var height = Math.Max(1, (int)Math.Ceiling(logical.Y * effectiveScale));
         return (long)width * height * 4;
     }
 
     public TemperaGlyph Get(string text, string family, int weight, double size, float scale, double wrap)
     {
-        var key = (new LayoutKey(text, family, weight, size, wrap), Math.Clamp(scale, 1, 4));
+        var layoutKey = new LayoutKey(text, family, weight, size, wrap);
+        var layout = Layout(layoutKey);
+        var pad = MathF.Ceiling((float)size * 0.3f) + 2;
+        var logical = new Vector2(MathF.Ceiling(layout.Box.X + pad * 2), MathF.Ceiling(layout.Box.Y + pad * 2));
+        var effectiveScale = TemperaGlyphs.ResolveRasterScale(logical, scale);
+        var key = (layoutKey, effectiveScale);
         if (_glyphs.TryGetValue(key, out var glyph) && !glyph.Texture.IsDisposed)
         {
             textures.Touch(glyph.Texture);
             return glyph;
         }
-        glyph = TemperaGlyphs.Get(textures, text, family, weight, size, scale, wrap, Layout(key.Item1));
+        glyph = TemperaGlyphs.Get(textures, text, family, weight, size, effectiveScale, wrap, layout);
         if (_glyphs.Count >= 1024) _glyphs.Clear();
         _glyphs[key] = glyph;
         return glyph;

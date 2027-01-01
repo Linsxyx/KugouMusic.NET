@@ -40,7 +40,7 @@ internal sealed class TemperaRenderer : IDisposable
     private readonly Dictionary<TemperaPassKind, GpuShader> _passes = [];
     private readonly GpuShader _copy;
     private readonly GpuBuffer _quad;
-    private readonly GpuRenderTarget _text;
+    // _ping is reused as the offscreen invert-text mask during DrawInvertLayer (strictly before RunChain).
     private readonly GpuRenderTarget _ping;
     private readonly GpuRenderTarget _pong;
     private readonly Vector3[] _stops = new Vector3[4];
@@ -62,7 +62,6 @@ internal sealed class TemperaRenderer : IDisposable
         var blur = gpu.CreateShader(TemperaShaders.PassVertex, TemperaShaders.BlurFragment, "tempera-blur");
         _passes[TemperaPassKind.BlurX] = blur;
         _passes[TemperaPassKind.BlurY] = blur;
-        _text = gpu.CreateRenderTarget(depthStencil: false);
         _ping = gpu.CreateRenderTarget(depthStencil: false);
         _pong = gpu.CreateRenderTarget(depthStencil: false);
         _quad = gpu.CreateBuffer<float>([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]);
@@ -245,8 +244,8 @@ internal sealed class TemperaRenderer : IDisposable
         _primitives.Flush();
         var back = layer.Inversion ? surface.Resolve() : null;
 
-        _text.EnsureSize(surface.Width, surface.Height);
-        _gpu.SetTarget(_text);
+        _ping.EnsureSize(surface.Width, surface.Height);
+        _gpu.SetTarget(_ping);
         var glBounds = bounds.ToGl(surface.Height);
         _gpu.SetScissor(bounds.ToGpu(surface.Height));
         _gpu.Clear(EffectColor.Transparent);
@@ -256,7 +255,7 @@ internal sealed class TemperaRenderer : IDisposable
 
         surface.Bind();
         var invert = _invert;
-        invert.SetTexture("uText", _text.Texture);
+        invert.SetTexture("uText", _ping.Texture);
         invert.SetTexture("uBack", back);
         invert.Set("uSize", (float)surface.Width, surface.Height);
         invert.Set("uOutSize", (float)surface.Width, surface.Height);
@@ -394,7 +393,6 @@ internal sealed class TemperaRenderer : IDisposable
         _copy.Dispose();
         foreach (var shader in _passes.Values.Distinct()) shader.Dispose();
         _quad.Dispose();
-        _text.Dispose();
         _ping.Dispose();
         _pong.Dispose();
     }

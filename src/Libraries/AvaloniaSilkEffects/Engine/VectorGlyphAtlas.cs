@@ -71,6 +71,18 @@ internal sealed class VectorGlyphAtlas : IDisposable
     private int _rowHeight;
     private bool _disposed;
     private byte[] _uploadBuffer = [];
+    private SKBitmap? _fillScratch;
+    private SKBitmap? _boldStrokeScratch;
+    private SKBitmap? _thinStrokeScratch;
+    private SKBitmap? _shadowScratch;
+    private SKCanvas? _fillCanvas;
+    private SKCanvas? _boldStrokeCanvas;
+    private SKCanvas? _thinStrokeCanvas;
+    private SKCanvas? _shadowCanvas;
+    private SKPaint? _fillPaint;
+    private SKPaint? _strokePaint;
+    private SKPaint? _shadowPaint;
+    private SKMaskFilter? _shadowBlur;
 
     public VectorGlyphAtlas(GpuDevice gpu)
     {
@@ -82,6 +94,9 @@ internal sealed class VectorGlyphAtlas : IDisposable
 
     public GpuTexture Texture => _texture;
     public int GlyphCount => _entries.Count;
+
+    public bool Contains(string glyph, string fontFamily, int fontWeight, bool preferJapanese = false) =>
+        _entries.ContainsKey(new VectorGlyphKey(glyph, fontFamily, fontWeight, preferJapanese));
 
     public VectorGlyphMetrics GetOrAdd(string glyph, string fontFamily, int fontWeight, bool preferJapanese = false)
     {
@@ -258,71 +273,47 @@ internal sealed class VectorGlyphAtlas : IDisposable
             var drawX = CellPadding - inkLeft;
             var drawY = CellPadding - inkTop;
 
-            var info = new SKImageInfo(cellW, cellH, SKColorType.Alpha8, SKAlphaType.Premul);
-            using var fillBmp = new SKBitmap(info);
-            using var boldStrokeBmp = new SKBitmap(info);
-            using var thinStrokeBmp = new SKBitmap(info);
-            using var shadowBmp = new SKBitmap(info);
+            EnsureScratchBitmaps();
+            var fillBmp = _fillScratch!;
+            var boldStrokeBmp = _boldStrokeScratch!;
+            var thinStrokeBmp = _thinStrokeScratch!;
+            var shadowBmp = _shadowScratch!;
+            var clipRect = new SKRectI(0, 0, cellW, cellH);
 
             using var glyphPath = font.GetTextPath(key.Glyph, new SKPoint(drawX, drawY));
             var hasPath = glyphPath is not null && !glyphPath.IsEmpty;
 
             // R: 矢量实心填充
-            using (var c = new SKCanvas(fillBmp))
-            {
-                c.Clear(SKColors.Transparent);
-                using var p = new SKPaint { IsAntialias = true, Color = SKColors.White, Style = SKPaintStyle.Fill };
-                if (hasPath) c.DrawPath(glyphPath!, p);
-                else c.DrawText(key.Glyph, drawX, drawY, SKTextAlign.Left, font, p);
-                c.Flush();
-            }
+            var fillCanvas = _fillCanvas!;
+            fillCanvas.Save();
+            fillCanvas.ClipRect(clipRect);
+            fillCanvas.Clear(SKColors.Transparent);
+            if (hasPath) fillCanvas.DrawPath(glyphPath!, _fillPaint!);
+            else fillCanvas.DrawText(key.Glyph, drawX, drawY, SKTextAlign.Left, font, _fillPaint!);
+            fillCanvas.Flush();
+            fillCanvas.Restore();
 
-            // G: 纯净外轮廓矢量粗描边（StrokeAndFill + Clear 挖空内部消除笔画自交线）
-            DrawExteriorContour(boldStrokeBmp, glyphPath, hasPath, key.Glyph, font, drawX, drawY, MathF.Max(8.5f, font.Size * 0.088f));
+            // G: 外扩 StrokeAndFill，打包阶段直接按 (255 - R) 扣除实心内部得到纯净外轮廓（省去两次重复路径光栅化）
+            DrawStrokeAndFill(_boldStrokeCanvas!, _strokePaint!, clipRect, glyphPath, hasPath, key.Glyph, font, drawX, drawY, MathF.Max(8.5f, font.Size * 0.088f));
 
-            // B: 纯净外轮廓矢量极细线框
-            DrawExteriorContour(thinStrokeBmp, glyphPath, hasPath, key.Glyph, font, drawX, drawY, MathF.Max(4.2f, font.Size * 0.038f));
+            // B: 极细外轮廓 StrokeAndFill
+            DrawStrokeAndFill(_thinStrokeCanvas!, _strokePaint!, clipRect, glyphPath, hasPath, key.Glyph, font, drawX, drawY, MathF.Max(4.2f, font.Size * 0.038f));
 
             // A: 高斯柔化接触阴影
-            using (var c = new SKCanvas(shadowBmp))
-            {
-                c.Clear(SKColors.Transparent);
-                using var blur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 5.2f);
-                using var p = new SKPaint { IsAntialias = true, Color = SKColors.White, Style = SKPaintStyle.Fill, MaskFilter = blur };
-                if (hasPath) c.DrawPath(glyphPath!, p);
-                else c.DrawText(key.Glyph, drawX, drawY, SKTextAlign.Left, font, p);
-                c.Flush();
-            }
+            var shadowCanvas = _shadowCanvas!;
+            shadowCanvas.Save();
+            shadowCanvas.ClipRect(clipRect);
+            shadowCanvas.Clear(SKColors.Transparent);
+            if (hasPath) shadowCanvas.DrawPath(glyphPath!, _shadowPaint!);
+            else shadowCanvas.DrawText(key.Glyph, drawX, drawY, SKTextAlign.Left, font, _shadowPaint!);
+            shadowCanvas.Flush();
+            shadowCanvas.Restore();
 
             var byteCount = cellW * cellH * 4;
             if (_uploadBuffer.Length < byteCount)
                 _uploadBuffer = new byte[byteCount];
 
-            var fillPtr = fillBmp.GetPixels();
-            var boldPtr = boldStrokeBmp.GetPixels();
-            var thinPtr = thinStrokeBmp.GetPixels();
-            var shadPtr = shadowBmp.GetPixels();
-            var fillStride = fillBmp.RowBytes;
-            var boldStride = boldStrokeBmp.RowBytes;
-            var thinStride = thinStrokeBmp.RowBytes;
-            var shadStride = shadowBmp.RowBytes;
-
-            for (var y = 0; y < cellH; y++)
-            {
-                var dstRow = y * cellW * 4;
-                var rRow = fillPtr + y * fillStride;
-                var gRow = boldPtr + y * boldStride;
-                var bRow = thinPtr + y * thinStride;
-                var aRow = shadPtr + y * shadStride;
-                for (var x = 0; x < cellW; x++)
-                {
-                    var dst = dstRow + x * 4;
-                    _uploadBuffer[dst] = Marshal.ReadByte(rRow, x);
-                    _uploadBuffer[dst + 1] = Marshal.ReadByte(gRow, x);
-                    _uploadBuffer[dst + 2] = Marshal.ReadByte(bRow, x);
-                    _uploadBuffer[dst + 3] = Marshal.ReadByte(aRow, x);
-                }
-            }
+            PackFourChannels(fillBmp, boldStrokeBmp, thinStrokeBmp, shadowBmp, cellW, cellH, _uploadBuffer);
 
             _gpu.UpdateTextureRegion(_texture, atlasX, atlasY, cellW, cellH, _uploadBuffer.AsSpan(0, byteCount));
 
@@ -344,8 +335,71 @@ internal sealed class VectorGlyphAtlas : IDisposable
         }
     }
 
-    private static void DrawExteriorContour(
-        SKBitmap target,
+    private void EnsureScratchBitmaps()
+    {
+        if (_fillScratch is not null) return;
+        var info = new SKImageInfo(256, 256, SKColorType.Alpha8, SKAlphaType.Premul);
+        _fillScratch = new SKBitmap(info);
+        _boldStrokeScratch = new SKBitmap(info);
+        _thinStrokeScratch = new SKBitmap(info);
+        _shadowScratch = new SKBitmap(info);
+        _fillCanvas = new SKCanvas(_fillScratch);
+        _boldStrokeCanvas = new SKCanvas(_boldStrokeScratch);
+        _thinStrokeCanvas = new SKCanvas(_thinStrokeScratch);
+        _shadowCanvas = new SKCanvas(_shadowScratch);
+        _fillPaint = new SKPaint { IsAntialias = true, Color = SKColors.White, Style = SKPaintStyle.Fill };
+        _strokePaint = new SKPaint
+        {
+            IsAntialias = true,
+            Color = SKColors.White,
+            Style = SKPaintStyle.StrokeAndFill,
+            StrokeJoin = SKStrokeJoin.Round,
+            StrokeCap = SKStrokeCap.Round,
+        };
+        _shadowBlur = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, 5.2f);
+        _shadowPaint = new SKPaint { IsAntialias = true, Color = SKColors.White, Style = SKPaintStyle.Fill, MaskFilter = _shadowBlur };
+    }
+
+    private static unsafe void PackFourChannels(
+        SKBitmap fillBmp, SKBitmap boldStrokeBmp, SKBitmap thinStrokeBmp, SKBitmap shadowBmp,
+        int cellW, int cellH, byte[] uploadBuffer)
+    {
+        var fillPtr = (byte*)fillBmp.GetPixels();
+        var boldPtr = (byte*)boldStrokeBmp.GetPixels();
+        var thinPtr = (byte*)thinStrokeBmp.GetPixels();
+        var shadPtr = (byte*)shadowBmp.GetPixels();
+        var fillStride = fillBmp.RowBytes;
+        var boldStride = boldStrokeBmp.RowBytes;
+        var thinStride = thinStrokeBmp.RowBytes;
+        var shadStride = shadowBmp.RowBytes;
+
+        fixed (byte* dstBase = uploadBuffer)
+        {
+            for (var y = 0; y < cellH; y++)
+            {
+                var dst = dstBase + y * cellW * 4;
+                var rRow = fillPtr + y * fillStride;
+                var gRow = boldPtr + y * boldStride;
+                var bRow = thinPtr + y * thinStride;
+                var aRow = shadPtr + y * shadStride;
+                for (var x = 0; x < cellW; x++)
+                {
+                    var r = rRow[x];
+                    var invR = 255 - r;
+                    dst[0] = r;
+                    dst[1] = (byte)((gRow[x] * invR + 127) / 255);
+                    dst[2] = (byte)((bRow[x] * invR + 127) / 255);
+                    dst[3] = aRow[x];
+                    dst += 4;
+                }
+            }
+        }
+    }
+
+    private static void DrawStrokeAndFill(
+        SKCanvas canvas,
+        SKPaint strokePaint,
+        SKRectI clipRect,
         SKPath? path,
         bool hasPath,
         string glyph,
@@ -354,35 +408,16 @@ internal sealed class VectorGlyphAtlas : IDisposable
         float drawY,
         float strokeWidth)
     {
-        using var c = new SKCanvas(target);
-        c.Clear(SKColors.Transparent);
-        using var outerPaint = new SKPaint
-        {
-            IsAntialias = true,
-            Color = SKColors.White,
-            Style = SKPaintStyle.StrokeAndFill,
-            StrokeWidth = strokeWidth,
-            StrokeJoin = SKStrokeJoin.Round,
-            StrokeCap = SKStrokeCap.Round,
-        };
-        using var clearInner = new SKPaint
-        {
-            IsAntialias = true,
-            Color = SKColors.White,
-            Style = SKPaintStyle.Fill,
-            BlendMode = SKBlendMode.Clear,
-        };
+        canvas.Save();
+        canvas.ClipRect(clipRect);
+        canvas.Clear(SKColors.Transparent);
+        strokePaint.StrokeWidth = strokeWidth;
         if (hasPath)
-        {
-            c.DrawPath(path!, outerPaint);
-            c.DrawPath(path!, clearInner);
-        }
+            canvas.DrawPath(path!, strokePaint);
         else
-        {
-            c.DrawText(glyph, drawX, drawY, SKTextAlign.Left, font, outerPaint);
-            c.DrawText(glyph, drawX, drawY, SKTextAlign.Left, font, clearInner);
-        }
-        c.Flush();
+            canvas.DrawText(glyph, drawX, drawY, SKTextAlign.Left, font, strokePaint);
+        canvas.Flush();
+        canvas.Restore();
     }
 
     public void Abandon()
@@ -399,6 +434,22 @@ internal sealed class VectorGlyphAtlas : IDisposable
         foreach (var tf in _familyCache.Values)
             tf?.Dispose();
         _familyCache.Clear();
+        _fillCanvas?.Dispose();
+        _boldStrokeCanvas?.Dispose();
+        _thinStrokeCanvas?.Dispose();
+        _shadowCanvas?.Dispose();
+        _fillPaint?.Dispose();
+        _strokePaint?.Dispose();
+        _shadowPaint?.Dispose();
+        _shadowBlur?.Dispose();
+        _fillScratch?.Dispose();
+        _boldStrokeScratch?.Dispose();
+        _thinStrokeScratch?.Dispose();
+        _shadowScratch?.Dispose();
+        _fillCanvas = _boldStrokeCanvas = _thinStrokeCanvas = _shadowCanvas = null;
+        _fillPaint = _strokePaint = _shadowPaint = null;
+        _shadowBlur = null;
+        _fillScratch = _boldStrokeScratch = _thinStrokeScratch = _shadowScratch = null;
         _texture.Dispose();
         _gpu.Resources.ReleaseTexture(_texture.Id);
     }
