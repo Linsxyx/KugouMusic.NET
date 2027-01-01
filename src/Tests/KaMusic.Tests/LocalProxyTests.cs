@@ -16,8 +16,8 @@ public sealed class LocalProxyTests
     [Fact]
     public async Task Sms_RefusedHttpProxy_ShowsEndpointWithoutStartingCountdown()
     {
-        using var socket = ReservePort();
-        using var client = CreateProxiedClient(socket);
+        var endpoint = GetUnusedLoopbackEndPoint();
+        using var client = CreateProxiedClient(endpoint);
         var transport = new KgHttpTransport(client);
         var session = new KgSessionManager(new CookieContainer(), new InMemorySessionPersistence());
         using var vm = new LoginViewModel(new LoginClient(transport, session),
@@ -28,7 +28,7 @@ public sealed class LocalProxyTests
 
         await vm.SendCodeCommand.ExecuteAsync(null);
 
-        Assert.Contains($"本地代理 {socket.LocalEndPoint}", vm.StatusMessage);
+        Assert.Contains($"本地代理 {endpoint}", vm.StatusMessage);
         Assert.Contains("启动代理", vm.StatusMessage);
         Assert.False(vm.IsSendingCode);
         Assert.Equal(0, vm.Countdown);
@@ -37,8 +37,8 @@ public sealed class LocalProxyTests
     [Fact]
     public async Task Probe_RefusedHttpsProxy_PreservesReasonThroughStartupAndReconnect()
     {
-        using var socket = ReservePort();
-        var service = new NetworkConnectivityService(new ProxyClientFactory(socket),
+        var endpoint = GetUnusedLoopbackEndPoint();
+        var service = new NetworkConnectivityService(new ProxyClientFactory(endpoint),
             NullLogger<NetworkConnectivityService>.Instance);
         using var coordinator = new StartupConnectivityCoordinator(service,
             NullLogger<StartupConnectivityCoordinator>.Instance);
@@ -50,38 +50,42 @@ public sealed class LocalProxyTests
 
         var offline = transitions.Where(t => t.CurrentState == AppConnectivityState.OfflineLocal).ToList();
         Assert.Equal(2, offline.Count);
-        Assert.All(offline, t => Assert.Contains($"本地代理 {socket.LocalEndPoint}", t.LocalProxyHint));
+        Assert.All(offline, t => Assert.Contains($"本地代理 {endpoint}", t.LocalProxyHint));
     }
 
     [Fact]
     public async Task DirectLoopbackRequest_Refused_IsNotAProxyError()
     {
-        using var socket = ReservePort();
+        var endpoint = GetUnusedLoopbackEndPoint();
         using var handler = KgPrimaryHandler.Create();
         handler.UseProxy = false;
         using var client = new HttpClient(handler);
         var error = await Assert.ThrowsAnyAsync<HttpRequestException>(() =>
-            client.GetAsync($"http://{socket.LocalEndPoint}/"));
+            client.GetAsync($"http://{endpoint}/"));
+        var socketError = Assert.IsType<SocketException>(error.InnerException);
+        Assert.Equal(SocketError.ConnectionRefused, socketError.SocketErrorCode);
         Assert.Null(NetworkError.GetLocalProxyHint(error));
     }
 
-    // Bind without listening so no other process can accept the test requests.
-    private static Socket ReservePort()
+    // Bind and immediately close an ephemeral loopback port so connect() receives a kernel RST
+    // (ConnectionRefused) on Windows, Linux, and macOS. Keeping a bound non-listening TCP socket
+    // open causes macOS XNU to silently drop SYNs until connect timeout.
+    private static IPEndPoint GetUnusedLoopbackEndPoint()
     {
-        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-        return socket;
+        return (IPEndPoint)socket.LocalEndPoint!;
     }
 
-    private static HttpClient CreateProxiedClient(Socket socket)
+    private static HttpClient CreateProxiedClient(IPEndPoint endpoint)
     {
         var handler = KgPrimaryHandler.Create();
-        handler.Proxy = new WebProxy($"http://{socket.LocalEndPoint}");
+        handler.Proxy = new WebProxy($"http://{endpoint}");
         return new HttpClient(handler);
     }
 
-    private sealed class ProxyClientFactory(Socket socket) : IHttpClientFactory
+    private sealed class ProxyClientFactory(IPEndPoint endpoint) : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => CreateProxiedClient(socket);
+        public HttpClient CreateClient(string name) => CreateProxiedClient(endpoint);
     }
 }
