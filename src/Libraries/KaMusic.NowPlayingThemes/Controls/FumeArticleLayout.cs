@@ -93,7 +93,7 @@ internal static class FumeArticleLayoutEngine
             : article;
     }
 
-    private static FumeArticleLayout? BuildCore(
+    internal static FumeArticleLayout? BuildCore(
         IReadOnlyList<LyricLine> lines,
         double viewportWidth,
         double viewportHeight,
@@ -401,7 +401,7 @@ internal static class FumeArticleLayoutEngine
         var high = isHero ? 58d : 30d;
         var bestSize = low * lyricsFontScale * densityScale * (isHero ? heroScale : 1);
         var needsFont = includeDetails || measurements.ExactSearch || measurement.RequiresExactMeasurement;
-        using var reusableFont = needsFont ? new SKFont(effectiveTypeface, (float)bestSize) : null;
+        var reusableFont = needsFont ? measurements.GetFont(effectiveTypeface) : null;
 
         for (var iteration = 0; iteration < 8; iteration++)
         {
@@ -412,7 +412,7 @@ internal static class FumeArticleLayoutEngine
             if (needsFont)
             {
                 reusableFont!.Size = (float)candidate;
-                measured = reusableFont.MeasureText(line.Text, paint);
+                measured = reusableFont.MeasureText(line.Text.AsSpan(), paint);
             }
             if (measured <= width)
             {
@@ -428,24 +428,28 @@ internal static class FumeArticleLayoutEngine
         if (!needsFont)
         {
             var fastScale = (float)bestSize / TextMeasurement.ReferenceSize;
-            return new PreparedBlock(bestSize, effectiveTypeface.FamilyName, [], [], [], [], [],
+            return new PreparedBlock(bestSize, string.Empty, [], [], [], [], [],
                 CountRenderLinesScaled(measurement.Offsets, fastScale, width));
         }
 
-        var glyphOffsets = new double[graphemes.Count + 1];
+        var offsetCount = graphemes.Count + 1;
+        var glyphOffsets = includeDetails
+            ? new double[offsetCount]
+            : measurements.GetScratchOffsets(offsetCount);
+        glyphOffsets[0] = 0;
         reusableFont!.Size = (float)bestSize;
         for (var index = 0; index < graphemes.Count; index++)
-            glyphOffsets[index + 1] = glyphOffsets[index] + reusableFont.MeasureText(graphemes[index], paint);
+            glyphOffsets[index + 1] = glyphOffsets[index] + reusableFont.MeasureText(graphemes[index].AsSpan(), paint);
 
         if (!includeDetails)
-            return new PreparedBlock(bestSize, effectiveTypeface.FamilyName, [], [], [], [], [],
-                CountRenderLines(glyphOffsets, width));
+            return new PreparedBlock(bestSize, string.Empty, [], [], [], [], [],
+                CountRenderLines(glyphOffsets, offsetCount, width));
 
         // Detect scale/rounding errors at the selected size and retry with exact metrics.
         if (!measurements.ExactSearch && !measurement.RequiresExactMeasurement)
         {
             var scale = (float)bestSize / TextMeasurement.ReferenceSize;
-            var actualWidth = reusableFont.MeasureText(line.Text, paint);
+            var actualWidth = reusableFont.MeasureText(line.Text.AsSpan(), paint);
             if (Math.Abs(actualWidth - measurement.Width * scale) > 0.01)
             {
                 measurements.NeedsExactSearch = true;
@@ -476,7 +480,7 @@ internal static class FumeArticleLayoutEngine
 
         var prepared = new PreparedBlock(
             bestSize,
-            effectiveTypeface.FamilyName,
+            measurement.FamilyName,
             graphemes,
             glyphOffsets,
             renderLines,
@@ -487,14 +491,15 @@ internal static class FumeArticleLayoutEngine
     }
 
     // Measure passes need only row counts, not strings, timing maps or render objects.
-    private static int CountRenderLines(IReadOnlyList<double> offsets, double width)
+    private static int CountRenderLines(double[] offsets, int length, double width)
     {
         var count = 0;
         var start = 0;
-        while (start < offsets.Count - 1)
+        var lastIndex = length - 1;
+        while (start < lastIndex)
         {
             var end = start + 1;
-            while (end < offsets.Count && offsets[end] - offsets[start] <= width)
+            while (end < length && offsets[end] - offsets[start] <= width)
                 end++;
             start = Math.Max(start + 1, end - 1);
             count++;
@@ -527,7 +532,37 @@ internal static class FumeArticleLayoutEngine
         private readonly Dictionary<int, ArrangedBlockInfo[]> _arrangements = new();
         private readonly Dictionary<string, (IReadOnlyList<string> Graphemes, int NonWhitespace)> _graphemes;
         private readonly Dictionary<(SKTypeface, int), SKTypeface?> _fallbackCache = new();
+        private readonly Dictionary<SKTypeface, SKFont> _fonts = new();
+        private readonly Dictionary<SKTypeface, string> _familyNames = new();
+        private double[] _scratchOffsets = new double[64];
         public bool ExactSearch { get; }
+
+        public SKFont GetFont(SKTypeface typeface)
+        {
+            if (!_fonts.TryGetValue(typeface, out var font))
+            {
+                font = new SKFont(typeface, TextMeasurement.ReferenceSize);
+                _fonts.Add(typeface, font);
+            }
+            return font;
+        }
+
+        public string GetFamilyName(SKTypeface typeface)
+        {
+            if (!_familyNames.TryGetValue(typeface, out var name))
+            {
+                name = typeface.FamilyName;
+                _familyNames.Add(typeface, name);
+            }
+            return name;
+        }
+
+        public double[] GetScratchOffsets(int requiredLength)
+        {
+            if (_scratchOffsets.Length < requiredLength)
+                _scratchOffsets = new double[Math.Max(requiredLength, _scratchOffsets.Length * 2)];
+            return _scratchOffsets;
+        }
 
         public BuildMeasurements(IReadOnlyList<SourceEntry> entries, SKPaint paint, bool exactSearch)
         {
@@ -595,7 +630,7 @@ internal static class FumeArticleLayoutEngine
                     ? cached.Graphemes
                     : SplitGraphemes(line.Text);
                 var resolved = ResolveTypeface(line.Text, typeface);
-                value = new TextMeasurement(line.Text, graphemes, resolved, _paint);
+                value = new TextMeasurement(line.Text, graphemes, resolved, GetFamilyName(resolved), GetFont(resolved), _paint);
                 _items.Add(key, value);
             }
             return value;
@@ -623,6 +658,9 @@ internal static class FumeArticleLayoutEngine
 
         public void Dispose()
         {
+            foreach (var font in _fonts.Values)
+                font.Dispose();
+            _fonts.Clear();
             foreach (var fallback in _fallbackCache.Values)
                 fallback?.Dispose();
             _fallbackCache.Clear();
@@ -633,29 +671,31 @@ internal static class FumeArticleLayoutEngine
     {
         public const float ReferenceSize = 64;
         public SKTypeface Typeface { get; }
+        public string FamilyName { get; }
         public IReadOnlyList<string> Graphemes { get; }
         public double Width { get; }
         public double[] Offsets { get; }
         public bool RequiresExactMeasurement { get; }
 
-        public TextMeasurement(string text, IReadOnlyList<string> graphemes, SKTypeface typeface, SKPaint paint)
+        public TextMeasurement(string text, IReadOnlyList<string> graphemes, SKTypeface typeface, string familyName, SKFont font, SKPaint paint)
         {
             Graphemes = graphemes;
             Typeface = typeface;
-            using var font = new SKFont(Typeface, ReferenceSize);
-            Width = font.MeasureText(text, paint);
+            FamilyName = familyName;
+            font.Size = ReferenceSize;
+            Width = font.MeasureText(text.AsSpan(), paint);
             Offsets = new double[Graphemes.Count + 1];
             for (var index = 0; index < Graphemes.Count; index++)
-                Offsets[index + 1] = Offsets[index] + font.MeasureText(Graphemes[index], paint);
+                Offsets[index + 1] = Offsets[index] + font.MeasureText(Graphemes[index].AsSpan(), paint);
 
             // Bitmap/color fonts may choose discrete strikes instead of scaling linearly.
             font.Size = 23.5f;
             var scale = 23.5 / ReferenceSize;
-            RequiresExactMeasurement = Math.Abs(font.MeasureText(text, paint) - Width * scale) > 0.01;
+            RequiresExactMeasurement = Math.Abs(font.MeasureText(text.AsSpan(), paint) - Width * scale) > 0.01;
             var offset = 0d;
             for (var index = 0; index < Graphemes.Count && !RequiresExactMeasurement; index++)
             {
-                offset += font.MeasureText(Graphemes[index], paint);
+                offset += font.MeasureText(Graphemes[index].AsSpan(), paint);
                 RequiresExactMeasurement = Math.Abs(offset - Offsets[index + 1] * scale) > 0.01;
             }
         }
@@ -832,7 +872,7 @@ internal static class FumeArticleLayoutEngine
         double DensityScale,
         string SeedKey);
 
-    private sealed record PreparedBlock(
+    private readonly record struct PreparedBlock(
         double FontSize,
         string TypefaceFamily,
         IReadOnlyList<string> Graphemes,

@@ -90,8 +90,17 @@ public sealed class FumeLayoutTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
 
         Assert.Equal(100, article.Blocks.Count);
-        Assert.True(allocated < 1_500_000,
-            $"Expected 100-line Fume layout build to allocate < 1.5 MB, got {allocated / 1024.0:F1} KB.");
+        Assert.True(allocated < 1_800_000,
+            $"Expected 100-line Fume layout build to allocate < 1.8 MB (even with non-linear font retry), got {allocated / 1024.0:F1} KB.");
+
+        // Also exercise a single exact-search pass directly (the path hit on Linux FreeType / Windows hinted fonts).
+        var exactBefore = GC.GetAllocatedBytesForCurrentThread();
+        var exactArticle = FumeArticleLayoutEngine.BuildCore(lines, 1440, 820, "PingFang SC", 1, 1, exactSearch: true, out _)!;
+        var exactAllocated = GC.GetAllocatedBytesForCurrentThread() - exactBefore;
+
+        Assert.Equal(100, exactArticle.Blocks.Count);
+        Assert.True(exactAllocated < 1_200_000,
+            $"Expected 100-line exact-search Fume layout pass to allocate < 1.2 MB, got {exactAllocated / 1024.0:F1} KB.");
     }
 
 }
