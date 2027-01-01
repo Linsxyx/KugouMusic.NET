@@ -146,6 +146,7 @@ public sealed partial class AvaloniaAppServiceProvider
             DeferOnlinePlaylistsLoad = true
         })
         .Bind<DiscoverViewModel>().As(Singleton).To<DiscoverViewModel>()
+        .Bind<LocalFolderWatcherService>().As(Singleton).To<LocalFolderWatcherService>()
         .Bind<LocalMusicLibraryViewModel>().As(Singleton).To<LocalMusicLibraryViewModel>()
         .Bind<MyPlaylistsViewModel>().As(Singleton).To<MyPlaylistsViewModel>()
         .Bind<EqSettingsViewModel>().As(Singleton).To<EqSettingsViewModel>()
@@ -178,4 +179,6 @@ internal readonly record struct DesktopAppRoot(
     IGlobalShortcutService GlobalShortcutService,
     ISystemMediaSessionService SystemMediaSessionService,
     ITaskbarLyricsService TaskbarLyricsService,
-    IStartupActivationServer StartupActivationServer);
+    IStartupActivationServer StartupActivationServer,
+    LocalMusicLibraryViewModel LocalMusicLibraryViewModel,
+    LocalFolderWatcherService LocalFolderWatcherService);

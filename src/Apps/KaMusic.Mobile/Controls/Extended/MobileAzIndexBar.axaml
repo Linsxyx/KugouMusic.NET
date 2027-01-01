@@ -1,0 +1,43 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="KaMusic.Mobile.Controls.Extended.MobileAzIndexBar"
+             HorizontalAlignment="Right"
+             VerticalAlignment="Stretch">
+  <Grid ColumnDefinitions="Auto,Auto">
+    <!-- 放大首字母气泡（Auxio 触控快滚范式） -->
+    <Border x:Name="Bubble"
+            Grid.Column="0"
+            Width="52"
+            Height="52"
+            CornerRadius="26"
+            Margin="0,0,10,0"
+            VerticalAlignment="Center"
+            HorizontalAlignment="Right"
+            IsVisible="False"
+            IsHitTestVisible="False"
+            Background="{DynamicResource VelaAccentBrush}"
+            BoxShadow="0 4 14 0 #44000000">
+      <TextBlock x:Name="BubbleText"
+                 FontSize="22"
+                 FontWeight="Bold"
+                 Foreground="{DynamicResource VelaAccentForegroundBrush}"
+                 HorizontalAlignment="Center"
+                 VerticalAlignment="Center" />
+    </Border>
+
+    <!-- 右缘 A-Z / # 触摸滑轨 -->
+    <Border x:Name="TrackRail"
+            Grid.Column="1"
+            Width="22"
+            VerticalAlignment="Center"
+            CornerRadius="11"
+            Padding="0,4"
+            Background="#22000000"
+            PointerPressed="OnRailPointerPressed"
+            PointerMoved="OnRailPointerMoved"
+            PointerReleased="OnRailPointerReleased"
+            PointerCaptureLost="OnRailPointerCaptureLost">
+      <StackPanel x:Name="LettersPanel" Spacing="0" HorizontalAlignment="Center" />
+    </Border>
+  </Grid>
+</UserControl>

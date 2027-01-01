@@ -115,6 +115,18 @@ public static class KugouIcons
     public static Geometry DragHandle { get; } = StreamGeometry.Parse(
         "M11 18c0 1.1-.9 2-2 2s-2-.9-2-2 .9-2 2-2 2 .9 2 2zm-2-8c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0-6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm6 4c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z");
 
+    public static Geometry SmartHiResWaveform { get; } = StreamGeometry.Parse(
+        "M2 9h2.2v6H2V9zm4.5-3h2.2v12H6.5V6zM11 3h2.2v18H11V3zm4.5 3h2.2v12h-2.2V6zM20 9h2.2v6H20V9z");
+
+    public static Geometry SmartDiscoverSparkles { get; } = StreamGeometry.Parse(
+        "M12 2.5l2.15 6.35L20.5 11l-6.35 2.15L12 19.5l-2.15-6.35L3.5 11l6.35-2.15L12 2.5zm6.5 13l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6z");
+
+    public static Geometry SmartTopPlaysChart { get; } = StreamGeometry.Parse(
+        "M3 13h2.6v7H3v-7zm5.1-9h2.6v16H8.1V4zm5.2 5h2.6v11h-2.6V9zm5.1 6h2.6v5h-2.6v-5z");
+
+    public static Geometry SmartRecentClock { get; } = StreamGeometry.Parse(
+        "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67V7z");
+
     /// <summary>
     /// Monochrome cat-ear headphones with music note silhouette for the macOS menu bar template icon.
     /// </summary>

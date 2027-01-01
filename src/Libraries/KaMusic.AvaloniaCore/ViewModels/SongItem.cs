@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text.Json.Serialization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using KaMusic.Core.Contracts;
+using KaMusic.Core.Library;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
 
@@ -62,6 +64,96 @@ public partial class SongItem : ObservableObject
     public partial string Singer { get; set; } = "";
 
     public List<SingerLite> Singers { get; set; } = new();
+
+    // ─── 本地 / Jellyfin 音频规格轻量字段 ───
+    public string AlbumArtist { get; init; } = "";
+    public int Year { get; init; }
+    public string Genre { get; init; } = "";
+    public int TrackNumber { get; init; }
+    public int DiscNumber { get; init; } = 1;
+    public string DiscSubtitle { get; init; } = "";
+    public string Codec { get; init; } = "";
+    public int BitrateKbps { get; init; }
+    public int SampleRateHz { get; init; }
+    public int BitDepth { get; init; }
+    public int Channels { get; init; }
+    public long FileSize { get; init; }
+    public LocalAudioQualityTier QualityTier { get; init; }
+    public double? ReplayGainTrackDb { get; init; }
+    public double? ReplayGainAlbumDb { get; init; }
+    public string DirectoryPath { get; init; } = "";
+    public string SortBucket { get; init; } = "#";
+
+    [JsonIgnore]
+    public bool IsJellyfinTrack =>
+        string.Equals(LocalSourceType, LocalMusicLibraryService.SourceTypeJellyfin, StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool IsLocalLibraryTrack => LocalTrackId > 0 || !string.IsNullOrWhiteSpace(LocalFilePath);
+
+    [JsonIgnore]
+    public string AudioBadgeText => QualityTier switch
+    {
+        LocalAudioQualityTier.Dsd => "DSD",
+        LocalAudioQualityTier.HiRes => "HI-RES",
+        LocalAudioQualityTier.Lossless => "SQ",
+        _ => ""
+    };
+
+    [JsonIgnore]
+    public bool HasAudioBadge => !string.IsNullOrEmpty(AudioBadgeText);
+
+    [JsonIgnore]
+    public string SampleRateText => SampleRateHz switch
+    {
+        >= 1_000_000 => string.Format(CultureInfo.InvariantCulture, "{0:0.##} MHz", SampleRateHz / 1_000_000.0),
+        > 0 => string.Format(CultureInfo.InvariantCulture, "{0:0.#} kHz", SampleRateHz / 1000.0),
+        _ => ""
+    };
+
+    [JsonIgnore]
+    public string ChannelsText => Channels switch
+    {
+        1 => "单声道 (1.0)",
+        2 => "立体声 (2.0)",
+        6 => "5.1 环绕",
+        8 => "7.1 环绕",
+        > 0 => $"{Channels} 声道",
+        _ => "未知"
+    };
+
+    [JsonIgnore]
+    public string FileSizeText => FileSize switch
+    {
+        >= 1024L * 1024 * 1024 => string.Format(CultureInfo.InvariantCulture, "{0:0.00} GB", FileSize / (1024.0 * 1024 * 1024)),
+        >= 1024L * 1024 => string.Format(CultureInfo.InvariantCulture, "{0:0.0} MB", FileSize / (1024.0 * 1024)),
+        >= 1024L => string.Format(CultureInfo.InvariantCulture, "{0:0} KB", FileSize / 1024.0),
+        > 0 => $"{FileSize} B",
+        _ => "未知"
+    };
+
+    [JsonIgnore]
+    public string AudioSpecSummary
+    {
+        get
+        {
+            var parts = new List<string>(4);
+            if (!string.IsNullOrWhiteSpace(Codec))
+                parts.Add(Codec.ToUpperInvariant());
+
+            if (BitDepth > 0 && SampleRateHz > 0)
+                parts.Add($"{BitDepth}-bit / {SampleRateText}");
+            else if (SampleRateHz > 0)
+                parts.Add(SampleRateText);
+            else if (BitDepth > 0)
+                parts.Add($"{BitDepth}-bit");
+
+            if (BitrateKbps > 0)
+                parts.Add($"{BitrateKbps} kbps");
+
+            return parts.Count > 0 ? string.Join(" · ", parts) : "未知音频规格";
+        }
+    }
 
     public string DisplayTitle => Track.NormalizeDisplayTitle(Name, Singer);
 
@@ -152,7 +244,24 @@ public partial class SongItem : ObservableObject
         RemoteUrl = RemoteUrl,
         PlaybackSource = PlaybackSource,
         TemporaryLyricHash = TemporaryLyricHash,
-        TemporaryLyricName = TemporaryLyricName
+        TemporaryLyricName = TemporaryLyricName,
+        AlbumArtist = AlbumArtist,
+        Year = Year,
+        Genre = Genre,
+        TrackNumber = TrackNumber,
+        DiscNumber = DiscNumber,
+        DiscSubtitle = DiscSubtitle,
+        Codec = Codec,
+        BitrateKbps = BitrateKbps,
+        SampleRateHz = SampleRateHz,
+        BitDepth = BitDepth,
+        Channels = Channels,
+        FileSize = FileSize,
+        QualityTier = QualityTier,
+        ReplayGainTrackDb = ReplayGainTrackDb,
+        ReplayGainAlbumDb = ReplayGainAlbumDb,
+        DirectoryPath = DirectoryPath,
+        SortBucket = SortBucket
     };
 
     public static bool operator ==(SongItem? a, SongItem? b) =>

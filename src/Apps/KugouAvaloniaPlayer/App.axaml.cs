@@ -82,7 +82,11 @@ public partial class App : Application
                 globalShortcutService,
                 systemMediaSessionService,
                 taskbarLyricsService,
-                startupActivationServer) = ownedRoot.Value;
+                startupActivationServer,
+                localMusicLibraryViewModel,
+                localFolderWatcherService) = ownedRoot.Value;
+
+            localMusicLibraryViewModel.AttachFolderWatcher(localFolderWatcherService);
 
             if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {

@@ -14,10 +14,21 @@ namespace KaMusic.Core.Library;
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(JellyfinItemsResponse))]
 [JsonSerializable(typeof(JellyfinBaseItemDto))]
+[JsonSerializable(typeof(JellyfinMediaSourceDto))]
+[JsonSerializable(typeof(JellyfinMediaStreamDto))]
+[JsonSerializable(typeof(JellyfinAuthRequest))]
+[JsonSerializable(typeof(JellyfinAuthResponse))]
+[JsonSerializable(typeof(JellyfinAuthUserDto))]
 internal partial class JellyfinJsonContext : JsonSerializerContext;
 
 public interface IJellyfinClient
 {
+    Task<JellyfinConnectionOptions> AuthenticateByNameAsync(
+        string serverUrl,
+        string username,
+        string password,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<JellyfinLibrary>> GetMusicLibrariesAsync(
         JellyfinConnectionOptions options,
         CancellationToken cancellationToken = default);
@@ -43,6 +54,49 @@ public sealed class JellyfinClient(
     private const string SourceScheme = "jellyfin://";
     private readonly ICorePreferences _preferences = preferences ?? NullCorePreferences.Instance;
     private readonly ILogger<JellyfinClient> _logger = logger ?? NullLogger<JellyfinClient>.Instance;
+
+    public async Task<JellyfinConnectionOptions> AuthenticateByNameAsync(
+        string serverUrl,
+        string username,
+        string password,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedUrl = NormalizeServerUrl(serverUrl);
+        if (string.IsNullOrWhiteSpace(username))
+            throw new InvalidOperationException("Jellyfin 用户名不能为空。");
+
+        var payload = new JellyfinAuthRequest
+        {
+            Username = username.Trim(),
+            Pw = password ?? string.Empty
+        };
+
+        var json = JsonSerializer.Serialize(payload, JellyfinJsonContext.Default.JellyfinAuthRequest);
+        using var request = new HttpRequestMessage(HttpMethod.Post, normalizedUrl + "/Users/AuthenticateByName")
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
+
+        var deviceName = Uri.EscapeDataString(Environment.MachineName is { Length: > 0 } m ? m : "Desktop");
+        request.Headers.TryAddWithoutValidation(
+            "Authorization",
+            $"MediaBrowser Client=\"KA Music\", Device=\"{deviceName}\", DeviceId=\"ka-music-client\", Version=\"1.0\"");
+        request.Headers.UserAgent.Add(new ProductInfoHeaderValue("KugouAvaloniaPlayer", "1.0"));
+
+        using var response = await SendAsync(request, cancellationToken);
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var auth = await JsonSerializer.DeserializeAsync(
+            stream,
+            JellyfinJsonContext.Default.JellyfinAuthResponse,
+            cancellationToken);
+
+        var accessToken = auth?.AccessToken?.Trim();
+        var userId = auth?.User?.Id?.Trim();
+        if (string.IsNullOrWhiteSpace(accessToken) || string.IsNullOrWhiteSpace(userId))
+            throw new InvalidOperationException("Jellyfin 登录响应缺少有效的 AccessToken 或 UserId。");
+
+        return new JellyfinConnectionOptions(normalizedUrl, userId, accessToken);
+    }
 
     public async Task<IReadOnlyList<JellyfinLibrary>> GetMusicLibrariesAsync(
         JellyfinConnectionOptions options,
@@ -96,6 +150,16 @@ public sealed class JellyfinClient(
                 if (string.IsNullOrWhiteSpace(item.Id))
                     continue;
 
+                var mediaSource = item.MediaSources?.FirstOrDefault();
+                var audioStream = mediaSource?.MediaStreams?.FirstOrDefault(
+                    s => string.Equals(s.Type, "Audio", StringComparison.OrdinalIgnoreCase));
+
+                var rawBitrate = audioStream?.BitRate ?? mediaSource?.Bitrate ?? 0;
+                var bitrateKbps = rawBitrate > 0 ? (int)Math.Round(rawBitrate / 1000.0) : 0;
+                var codec = LocalMetadataNormalizer.NormalizeCodec(
+                    audioStream?.Codec ?? mediaSource?.Container,
+                    mediaSource?.Container is { Length: > 0 } c ? "." + c : null);
+
                 items.Add(new JellyfinAudioItem(
                     item.Id,
                     string.IsNullOrWhiteSpace(item.Name) ? "未知歌曲" : item.Name!,
@@ -104,7 +168,19 @@ public sealed class JellyfinClient(
                     item.Album ?? string.Empty,
                     (item.RunTimeTicks ?? 0) / 10_000_000.0,
                     BuildImageUrl(normalized, string.IsNullOrWhiteSpace(item.AlbumId) ? item.Id : item.AlbumId!),
-                    BuildStreamUrl(normalized, item.Id)));
+                    BuildStreamUrl(normalized, item.Id),
+                    AlbumArtist: item.AlbumArtist?.Trim() ?? string.Empty,
+                    ProductionYear: item.ProductionYear ?? 0,
+                    Genres: item.Genres,
+                    TrackNumber: item.IndexNumber ?? 0,
+                    DiscNumber: item.ParentIndexNumber is > 0 ? item.ParentIndexNumber.Value : 1,
+                    Codec: codec,
+                    BitrateKbps: bitrateKbps,
+                    SampleRateHz: audioStream?.SampleRate ?? 0,
+                    BitDepth: audioStream?.BitDepth ?? 0,
+                    Channels: audioStream?.Channels ?? 0,
+                    FileSize: mediaSource?.Size ?? 0,
+                    Artists: item.Artists));
             }
 
             startIndex += payload.Items.Count;
@@ -224,9 +300,13 @@ public sealed class JellyfinClient(
     private static string ResolveArtist(JellyfinBaseItemDto item)
     {
         if (item.Artists is { Count: > 0 })
-            return string.Join(", ", item.Artists.AsValueEnumerable().Where(x => !string.IsNullOrWhiteSpace(x)).ToArray());
+        {
+            var valid = item.Artists.AsValueEnumerable().Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
+            if (valid.Length > 0)
+                return string.Join(", ", valid);
+        }
 
-        return string.IsNullOrWhiteSpace(item.AlbumArtist) ? "未知艺术家" : item.AlbumArtist!;
+        return string.IsNullOrWhiteSpace(item.AlbumArtist) ? LocalMetadataNormalizer.UnknownArtist : item.AlbumArtist!;
     }
 
     private static bool TryParsePseudoPath(string pseudoPath, out string fingerprint, out string itemId)
@@ -251,6 +331,24 @@ public sealed class JellyfinClient(
     }
 }
 
+internal sealed class JellyfinAuthRequest
+{
+    public string Username { get; set; } = string.Empty;
+    public string Pw { get; set; } = string.Empty;
+}
+
+internal sealed class JellyfinAuthResponse
+{
+    public string? AccessToken { get; set; }
+    public JellyfinAuthUserDto? User { get; set; }
+}
+
+internal sealed class JellyfinAuthUserDto
+{
+    public string? Id { get; set; }
+    public string? Name { get; set; }
+}
+
 internal sealed class JellyfinItemsResponse
 {
     public List<JellyfinBaseItemDto> Items { get; set; } = new();
@@ -267,4 +365,27 @@ internal sealed class JellyfinBaseItemDto
     public string? AlbumArtist { get; set; }
     public List<string>? Artists { get; set; }
     public long? RunTimeTicks { get; set; }
+    public int? ProductionYear { get; set; }
+    public List<string>? Genres { get; set; }
+    public int? IndexNumber { get; set; }
+    public int? ParentIndexNumber { get; set; }
+    public List<JellyfinMediaSourceDto>? MediaSources { get; set; }
+}
+
+internal sealed class JellyfinMediaSourceDto
+{
+    public string? Container { get; set; }
+    public int? Bitrate { get; set; }
+    public long? Size { get; set; }
+    public List<JellyfinMediaStreamDto>? MediaStreams { get; set; }
+}
+
+internal sealed class JellyfinMediaStreamDto
+{
+    public string? Type { get; set; }
+    public string? Codec { get; set; }
+    public int? BitRate { get; set; }
+    public int? SampleRate { get; set; }
+    public int? BitDepth { get; set; }
+    public int? Channels { get; set; }
 }

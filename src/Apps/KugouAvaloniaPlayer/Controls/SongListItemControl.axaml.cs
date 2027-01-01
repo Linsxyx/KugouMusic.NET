@@ -236,25 +236,47 @@ public partial class SongListItemControl : UserControl
 
         var playlistsViewModel = FindPlaylistsViewModel();
         var localMusicLibraryViewModel = FindLocalMusicLibraryViewModel();
-        if (localMusicLibraryViewModel?.IsLocalPlaylist == true)
+        if (localMusicLibraryViewModel != null && song.LocalTrackId > 0)
         {
             menu.Items.Add(new VelaMenuItem
             {
-                Header = "设置歌曲封面",
-                Icon = KugouIcons.Image,
-                Command = SetLocalCoverCommand,
+                Header = "加入本地自建歌单...",
+                Icon = KugouIcons.PlaylistAdd,
+                Command = localMusicLibraryViewModel.AddSongToLocalPlaylistCommand,
                 CommandParameter = song
             });
 
-            menu.Items.Add(new VelaMenuItem { IsSeparator = true });
             menu.Items.Add(new VelaMenuItem
             {
-                Header = "从歌单移除",
-                Icon = KugouIcons.Trash,
-                IsDestructive = true,
-                Command = RemoveFromPlaylistCommand,
+                Header = "查看音频规格信息",
+                Icon = KugouIcons.NavMusic,
+                Command = localMusicLibraryViewModel.ShowTrackAudioInfoCommand,
                 CommandParameter = song
             });
+
+            if (!song.IsJellyfinTrack)
+            {
+                menu.Items.Add(new VelaMenuItem
+                {
+                    Header = "设置歌曲封面",
+                    Icon = KugouIcons.Image,
+                    Command = SetLocalCoverCommand ?? localMusicLibraryViewModel.SetLocalSongCoverCommand,
+                    CommandParameter = song
+                });
+            }
+
+            if (localMusicLibraryViewModel.CanRemoveSongFromSelectedPlaylist && RemoveFromPlaylistCommand != null)
+            {
+                menu.Items.Add(new VelaMenuItem { IsSeparator = true });
+                menu.Items.Add(new VelaMenuItem
+                {
+                    Header = "从歌单移除",
+                    Icon = KugouIcons.Trash,
+                    IsDestructive = true,
+                    Command = RemoveFromPlaylistCommand,
+                    CommandParameter = song
+                });
+            }
         }
         else if (playlistsViewModel?.IsOnlinePlaylist == true)
         {

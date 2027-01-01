@@ -1,5 +1,9 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using KaMusic.Mobile.Views.Player;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Services;
@@ -12,7 +16,8 @@ namespace KaMusic.Mobile.Services;
 public sealed partial class MobileSongInteractionService(
     IMobileActionSheetService sheets, IKugouDialogManager dialogs, IKugouToastManager toasts,
     FavoritePlaylistService favorites, PlayerViewModel player, SongCommentViewModel comments,
-    SongInteractionService core, ISingerViewModelFactory singers, INavigationService navigation) : ISongInteractionService
+    SongInteractionService core, ISingerViewModelFactory singers, INavigationService navigation,
+    LocalMusicLibraryViewModel localMusic) : ISongInteractionService
 {
     public void ShowSongActions(SongItem song)
     {
@@ -34,12 +39,29 @@ public sealed partial class MobileSongInteractionService(
             },
             new()
             {
-                Title = "歌曲信息",
-                OnClick = () => dialogs.CreateDialog().WithTitle(song.DisplayTitle)
-                    .WithContent($"{song.Singer}\n{song.AlbumName}\n{TimeSpan.FromSeconds(song.DurationSeconds):mm\\:ss}")
-                    .WithActionButton("完成", _ => { }, true, "primary").TryShow()
+                Title = song.LocalTrackId > 0 ? "音频规格信息" : "歌曲信息",
+                Subtitle = song.LocalTrackId > 0 ? song.AudioSpecSummary : null,
+                OnClick = () =>
+                {
+                    if (song.LocalTrackId > 0)
+                        ShowAudioSpecSheet(song);
+                    else
+                        dialogs.CreateDialog().WithTitle(song.DisplayTitle)
+                            .WithContent($"{song.Singer}\n{song.AlbumName}\n{TimeSpan.FromSeconds(song.DurationSeconds):mm\\:ss}")
+                            .WithActionButton("完成", _ => { }, true, "primary").TryShow();
+                }
             }
         };
+
+        if (song.LocalTrackId > 0)
+        {
+            actions.Insert(2, new VelaActionSheetItem
+            {
+                Title = "加入本地自建歌单",
+                Subtitle = "支持本地与 Jellyfin 跨源收藏",
+                OnClick = () => _ = localMusic.AddSongToLocalPlaylistCommand.ExecuteAsync(song)
+            });
+        }
 
         if (SongCommentViewModel.IsSongCommentSupported(song))
         {
@@ -338,4 +360,75 @@ public sealed partial class MobileSongInteractionService(
     public Task ShowBatchActionsAsync(IReadOnlyList<SongItem> songs, bool allowAddToPlaylist = true) =>
         core.ShowBatchActionsAsync(songs, allowAddToPlaylist);
     public Task MatchLocalLyricsAsync(SongItem song) => core.MatchLocalLyricsAsync(song);
+
+    public void ShowAudioSpecSheet(SongItem song)
+    {
+        var panel = new StackPanel { Spacing = 10, Margin = new Thickness(18, 8, 18, 22) };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "音频规格信息",
+            FontSize = 18,
+            FontWeight = FontWeight.Bold
+        });
+        panel.Children.Add(new TextBlock
+        {
+            Text = song.DisplayTitle,
+            FontSize = 14,
+            FontWeight = FontWeight.SemiBold,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        var grid = new Grid
+        {
+            ColumnDefinitions = ColumnDefinitions.Parse("92,*"),
+            RowSpacing = 8,
+            ColumnSpacing = 10
+        };
+        var row = 0;
+        void AddRow(string label, string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return;
+            grid.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var lbl = new TextBlock { Text = label, FontSize = 13, Opacity = 0.65 };
+            var val = new TextBlock { Text = value, FontSize = 13, TextWrapping = TextWrapping.Wrap };
+            Grid.SetRow(lbl, row);
+            Grid.SetColumn(lbl, 0);
+            Grid.SetRow(val, row);
+            Grid.SetColumn(val, 1);
+            grid.Children.Add(lbl);
+            grid.Children.Add(val);
+            row++;
+        }
+
+        AddRow("歌手", song.Singer);
+        if (!string.IsNullOrWhiteSpace(song.AlbumArtist) && !string.Equals(song.AlbumArtist, song.Singer, StringComparison.Ordinal))
+            AddRow("专辑艺人", song.AlbumArtist);
+        AddRow("专辑", string.IsNullOrWhiteSpace(song.AlbumName) ? "未分专辑" : song.AlbumName);
+        if (song.Year > 0) AddRow("年代", song.Year.ToString(CultureInfo.InvariantCulture));
+        if (!string.IsNullOrWhiteSpace(song.Genre)) AddRow("流派", song.Genre);
+        AddRow("音频规格", song.HasAudioBadge ? $"{song.AudioBadgeText} · {song.AudioSpecSummary}" : song.AudioSpecSummary);
+        AddRow("声道", song.ChannelsText);
+        if (song.DurationSeconds > 0)
+            AddRow("时长", TimeSpan.FromSeconds(song.DurationSeconds).ToString(@"mm\:ss", CultureInfo.InvariantCulture));
+        if (song.FileSize > 0) AddRow("大小", song.FileSizeText);
+        if (song.ReplayGainTrackDb.HasValue || song.ReplayGainAlbumDb.HasValue)
+        {
+            var rg = string.Join(" / ", new[]
+            {
+                song.ReplayGainTrackDb.HasValue ? $"曲目 {song.ReplayGainTrackDb.Value:+0.00;-0.00;0.00} dB" : "",
+                song.ReplayGainAlbumDb.HasValue ? $"专辑 {song.ReplayGainAlbumDb.Value:+0.00;-0.00;0.00} dB" : ""
+            }.Where(x => !string.IsNullOrEmpty(x)));
+            AddRow("ReplayGain", rg);
+        }
+
+        AddRow("来源", song.IsJellyfinTrack ? "Jellyfin 媒体库" : "本地文件");
+        if (!string.IsNullOrWhiteSpace(song.LocalFilePath))
+            AddRow("路径", song.LocalFilePath);
+
+        panel.Children.Add(grid);
+        sheets.ShowSheet(
+            new ScrollViewer { Content = panel },
+            new VelaBottomSheetOptions { Detents = [VelaSheetDetent.Fraction(0.55), VelaSheetDetent.Fraction(0.82)] });
+    }
 }

@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using ZLinq;
 using System.Threading.Tasks;
 using Avalonia.Collections;
-using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -12,9 +10,10 @@ using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Converters;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
+using KaMusic.Core.Contracts;
 using KaMusic.Core.Library;
 using Microsoft.Extensions.Logging;
-using KaMusic.Core.Contracts;
+using ZLinq;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
@@ -40,6 +39,11 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     private readonly IKugouToastManager _toastManager;
     private readonly IKugouDialogManager _dialogManager;
     private readonly List<SongItem> _selectedPlaylistSongsDefaultOrder = new();
+    private LocalFolderWatcherService? _folderWatcher;
+    private bool _suppressReload;
+
+    public event Action<SongItem>? AudioInfoRequested;
+    public event Action? SourceManagerRequested;
 
     [ObservableProperty]
     public partial string CurrentSortText { get; set; }
@@ -60,19 +64,59 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     public partial bool IsLoadingMore { get; set; }
 
     [ObservableProperty]
+    public partial bool IsSectionLoading { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsScanningProgressVisible { get; set; }
+
+    [ObservableProperty]
+    public partial double ScanProgressPercentage { get; set; }
+
+    [ObservableProperty]
+    public partial string ScanProgressMessage { get; set; } = "";
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLocalLibraryHome))]
+    [NotifyPropertyChangedFor(nameof(IsShowingDetailOverlay))]
+    [NotifyPropertyChangedFor(nameof(IsShowingMultiDiscAlbum))]
+    [NotifyPropertyChangedFor(nameof(IsShowingStandardSongDetail))]
     public partial bool IsShowingSongs { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsLocalLibraryHome))]
+    [NotifyPropertyChangedFor(nameof(IsShowingDetailOverlay))]
+    public partial bool IsShowingArtistDetail { get; set; }
+
+    [ObservableProperty]
+    public partial LocalDetailKind CurrentDetailKind { get; set; } = LocalDetailKind.None;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLocalPlaylist))]
     [NotifyPropertyChangedFor(nameof(IsLocalLibraryHome))]
+    [NotifyPropertyChangedFor(nameof(CanEditSelectedPlaylist))]
+    [NotifyPropertyChangedFor(nameof(CanAddFilesToSelectedPlaylist))]
+    [NotifyPropertyChangedFor(nameof(CanRemoveSongFromSelectedPlaylist))]
     public partial PlaylistItem? SelectedPlaylist { get; set; }
 
     [ObservableProperty]
     public partial SongLocateRequest? PendingSongLocateRequest { get; set; }
 
+    // ─── 全局源筛选（0=全部, 1=本地, 2=Jellyfin） ───
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedGlobalSource))]
+    [NotifyPropertyChangedFor(nameof(IsSourceFilterActive))]
+    [NotifyPropertyChangedFor(nameof(ActiveSourceFilterBannerText))]
     public partial int SelectedSourceFilterIndex { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedLibrarySection))]
+    [NotifyPropertyChangedFor(nameof(IsOverviewSection))]
+    [NotifyPropertyChangedFor(nameof(IsAlbumsSection))]
+    [NotifyPropertyChangedFor(nameof(IsArtistsSection))]
+    [NotifyPropertyChangedFor(nameof(IsSongsSection))]
+    [NotifyPropertyChangedFor(nameof(IsFoldersSection))]
+    [NotifyPropertyChangedFor(nameof(IsPlaylistsSection))]
+    public partial int SelectedSectionIndex { get; set; }
 
     [ObservableProperty]
     public partial string FilterText { get; set; } = "";
@@ -87,24 +131,55 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasAnyPlaylists))]
+    [NotifyPropertyChangedFor(nameof(HasAnyLibraryContent))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyLibraryState))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyFilterState))]
     [NotifyPropertyChangedFor(nameof(ShowContentArea))]
     public partial int TotalPlaylistCount { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAnyLibraryContent))]
+    [NotifyPropertyChangedFor(nameof(ShowEmptyLibraryState))]
+    [NotifyPropertyChangedFor(nameof(LibraryStatsSummaryText))]
     public partial int TotalTrackCount { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LibraryStatsSummaryText))]
+    public partial int LocalTrackCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LibraryStatsSummaryText))]
+    public partial int JellyfinTrackCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LibraryStatsSummaryText))]
+    public partial int TotalAlbumCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(LibraryStatsSummaryText))]
+    public partial int TotalArtistCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSourceAlerts))]
+    public partial int OfflineSourceCount { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasSourceAlerts))]
+    public partial int MissingTrackCount { get; set; }
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasFolderPlaylists))]
+    [NotifyPropertyChangedFor(nameof(HasAnyLibraryContent))]
     public partial int FolderPlaylistCount { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasJellyfinPlaylists))]
+    [NotifyPropertyChangedFor(nameof(HasAnyLibraryContent))]
     public partial int JellyfinPlaylistCount { get; set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasManualPlaylists))]
+    [NotifyPropertyChangedFor(nameof(HasAnyLibraryContent))]
     public partial int ManualPlaylistCount { get; set; }
 
     [ObservableProperty]
@@ -112,6 +187,12 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     [NotifyPropertyChangedFor(nameof(ShowEmptyFilterState))]
     [NotifyPropertyChangedFor(nameof(ShowContentArea))]
     public partial int FilteredPlaylistCount { get; set; }
+
+    [ObservableProperty]
+    public partial bool EnableFolderWatcher { get; set; }
+
+    [ObservableProperty]
+    public partial SongItem? InspectedAudioSong { get; set; }
 
     private long _songLocateSequence;
 
@@ -138,43 +219,155 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         _toastManager = toastManager;
         _dialogManager = dialogManager;
         _logger = logger;
+
+        _suppressReload = true;
         CurrentSortText = GetSortText(SettingsManager.Settings.LocalPlaylistSongSortMode);
+        EnableFolderWatcher = SettingsManager.Settings.LocalLibraryEnableFolderWatcher;
+        SelectedAlbumViewModeIndex = (int)SettingsManager.Settings.LocalLibraryAlbumViewMode;
+        FolderBrowseMode = SettingsManager.Settings.LocalLibraryFolderBrowseMode;
+        SelectedSongSortOption = LocalSongSortOption.Find(SettingsManager.Settings.LocalLibrarySongSortField);
+        SongSortDescending = SettingsManager.Settings.LocalLibrarySongSortDescending;
+        _suppressReload = false;
 
         if (pageLoadOptions?.DeferInitialLoad != true)
             _ = LoadLocalLibraryAsync();
     }
 
+    // ─── 全局源与导航派生状态 ───
+    public LocalSourceFilter SelectedGlobalSource => SelectedSourceFilterIndex switch
+    {
+        1 => LocalSourceFilter.LocalOnly,
+        2 => LocalSourceFilter.JellyfinOnly,
+        _ => LocalSourceFilter.All
+    };
+
+    public bool IsSourceFilterActive => SelectedGlobalSource != LocalSourceFilter.All;
+
+    public string ActiveSourceFilterBannerText => SelectedGlobalSource switch
+    {
+        LocalSourceFilter.LocalOnly => "当前仅显示「本地」曲库，Jellyfin 曲目已隐藏",
+        LocalSourceFilter.JellyfinOnly => "当前仅显示「Jellyfin」曲库，本地文件已隐藏",
+        _ => ""
+    };
+
+    public LocalLibrarySection SelectedLibrarySection => (LocalLibrarySection)Math.Clamp(SelectedSectionIndex, 0, 5);
+    public bool IsOverviewSection => SelectedLibrarySection == LocalLibrarySection.Overview;
+    public bool IsAlbumsSection => SelectedLibrarySection == LocalLibrarySection.Albums;
+    public bool IsArtistsSection => SelectedLibrarySection == LocalLibrarySection.Artists;
+    public bool IsSongsSection => SelectedLibrarySection == LocalLibrarySection.Songs;
+    public bool IsFoldersSection => SelectedLibrarySection == LocalLibrarySection.Folders;
+    public bool IsPlaylistsSection => SelectedLibrarySection == LocalLibrarySection.Playlists;
+
     public bool IsLocalPlaylist => SelectedPlaylist?.Type == PlaylistType.Local;
-    public bool IsLocalLibraryHome => !IsShowingSongs;
+    public bool IsShowingDetailOverlay => IsShowingSongs || IsShowingArtistDetail;
+    public bool IsShowingMultiDiscAlbum => IsShowingSongs && HasMultipleDiscs;
+    public bool IsShowingStandardSongDetail => IsShowingSongs && !HasMultipleDiscs;
+    public bool IsLocalLibraryHome => !IsShowingSongs && !IsShowingArtistDetail;
+    public bool CanEditSelectedPlaylist => CurrentDetailKind == LocalDetailKind.ManualPlaylist && SelectedPlaylist is not null;
+    public bool CanAddFilesToSelectedPlaylist => CurrentDetailKind == LocalDetailKind.ManualPlaylist && SelectedPlaylist is not null;
+    public bool CanRemoveSongFromSelectedPlaylist => CurrentDetailKind == LocalDetailKind.ManualPlaylist && SelectedPlaylist is not null;
+
     public bool IsGridViewMode => SelectedViewModeIndex == 0;
     public bool IsListViewMode => SelectedViewModeIndex == 1;
     public bool HasAnyPlaylists => TotalPlaylistCount > 0;
+    public bool HasAnyLibraryContent => TotalTrackCount > 0 || TotalPlaylistCount > 0 || FolderPlaylistCount > 0 || JellyfinPlaylistCount > 0;
     public bool HasFilteredPlaylists => FilteredPlaylistCount > 0;
     public bool HasFolderPlaylists => FolderPlaylistCount > 0;
     public bool HasJellyfinPlaylists => JellyfinPlaylistCount > 0;
     public bool HasManualPlaylists => ManualPlaylistCount > 0;
-    public bool ShowEmptyLibraryState => !IsInitialLoading && !HasAnyPlaylists;
+    public bool HasSourceAlerts => OfflineSourceCount > 0 || MissingTrackCount > 0;
+    public bool ShowEmptyLibraryState => !IsInitialLoading && !HasAnyLibraryContent;
     public bool ShowEmptyFilterState => !IsInitialLoading && HasAnyPlaylists && !HasFilteredPlaylists;
     public bool ShowContentArea => !IsInitialLoading && HasFilteredPlaylists;
+
+    public string LibraryStatsSummaryText => TotalTrackCount > 0
+        ? $"{TotalTrackCount} 首曲目 · {TotalAlbumCount} 张专辑 · {TotalArtistCount} 位歌手"
+        : "统一管理本地目录与 Jellyfin 媒体库";
 
     public override string DisplayName => "本地音乐库";
     public override string Icon => "/Assets/music-folder-8-svgrepo-com.svg";
 
     public IReadOnlyList<string> SortOptions { get; } = [DefaultSortText, ArtistSortText, AlbumSortText];
     public IReadOnlyList<string> LibrarySortOptions { get; } = [LibrarySortUpdatedText, LibrarySortTracksText, LibrarySortNameText];
+    public IReadOnlyList<string> GlobalSourceOptions { get; } = ["全部来源", "仅本地", "仅 Jellyfin"];
+    public IReadOnlyList<string> SectionTabs { get; } = ["概览", "专辑", "歌手", "歌曲", "文件夹", "歌单"];
+    public IReadOnlyList<string> AzBuckets { get; } =
+        ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "#"];
 
     public AvaloniaList<PlaylistItem> LocalLibraryPlaylists { get; } = new();
     public AvaloniaList<PlaylistItem> FilteredPlaylists { get; } = new();
+    public AvaloniaList<PlaylistItem> ManualPlaylists { get; } = new();
     public AvaloniaList<SongItem> SelectedPlaylistSongs { get; } = new();
+
+    public void AttachFolderWatcher(LocalFolderWatcherService watcher)
+    {
+        if (ReferenceEquals(_folderWatcher, watcher))
+            return;
+
+        if (_folderWatcher is not null)
+            _folderWatcher.SourceRefreshed -= OnWatcherSourceRefreshed;
+
+        _folderWatcher = watcher;
+        _folderWatcher.SourceRefreshed += OnWatcherSourceRefreshed;
+        _ = _folderWatcher.SetEnabledAsync(EnableFolderWatcher);
+    }
+
+    private void OnWatcherSourceRefreshed(object? sender, long sourceId)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = LoadLocalLibraryAsync());
+    }
+
+    partial void OnEnableFolderWatcherChanged(bool value)
+    {
+        if (_suppressReload)
+            return;
+
+        if (SettingsManager.Settings.LocalLibraryEnableFolderWatcher != value)
+        {
+            SettingsManager.Settings.LocalLibraryEnableFolderWatcher = value;
+            SettingsManager.Save();
+        }
+
+        if (_folderWatcher is not null)
+            _ = _folderWatcher.SetEnabledAsync(value);
+    }
 
     partial void OnSelectedSourceFilterIndexChanged(int value)
     {
+        if (_suppressReload)
+            return;
+
         ApplyLibraryFilterAndSort();
+        _ = ReloadStatsAndCurrentSectionAsync();
+    }
+
+    partial void OnSelectedSectionIndexChanged(int value)
+    {
+        if (_suppressReload)
+            return;
+
+        _ = LoadCurrentSectionAsync();
     }
 
     partial void OnFilterTextChanged(string value)
     {
+        if (_suppressReload)
+            return;
+
         ApplyLibraryFilterAndSort();
+        if (!string.IsNullOrWhiteSpace(value) && (IsOverviewSection || IsFoldersSection))
+        {
+            // 在概览/文件夹页输入搜索词时，自动切至歌曲页实时呈现拼音/全库匹配结果，消除死搜索框
+            SelectedSectionIndex = (int)LocalLibrarySection.Songs;
+            return;
+        }
+
+        if (IsAlbumsSection)
+            _ = LoadAlbumsAsync();
+        else if (IsArtistsSection)
+            _ = LoadArtistsAsync();
+        else if (IsSongsSection)
+            _ = LoadSongsAsync();
     }
 
     partial void OnSelectedLibrarySortChanged(string value)
@@ -202,15 +395,56 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             SettingsManager.Settings.LocalPlaylistSongSortMode = mode;
             SettingsManager.Save();
         }
+
         ApplySongSort();
+    }
+
+    [RelayCommand]
+    private void ResetGlobalSourceFilter()
+    {
+        SelectedSourceFilterIndex = 0;
+    }
+
+    [RelayCommand]
+    private void SelectSection(int index)
+    {
+        if (IsShowingSongs || IsShowingArtistDetail)
+            GoBack();
+
+        SelectedSectionIndex = Math.Clamp(index, 0, 5);
     }
 
     [RelayCommand]
     private void GoBack()
     {
+        if (IsShowingSongs && CurrentDetailKind == LocalDetailKind.Album && SelectedArtistDetail is not null)
+        {
+            // 从歌手详情页点进专辑后，返回应回到歌手详情页
+            IsShowingSongs = false;
+            SelectedPlaylist = null;
+            SelectedAlbum = null;
+            HasMultipleDiscs = false;
+            SelectedAlbumDiscGroups.Clear();
+            PendingSongLocateRequest = null;
+            _selectedPlaylistSongsDefaultOrder.Clear();
+            SelectedPlaylistSongs.Clear();
+            CurrentDetailKind = LocalDetailKind.Artist;
+            IsShowingArtistDetail = true;
+            OnPropertyChanged(nameof(IsLocalLibraryHome));
+            return;
+        }
+
         IsShowingSongs = false;
+        IsShowingArtistDetail = false;
         SelectedPlaylist = null;
+        SelectedAlbum = null;
+        HasMultipleDiscs = false;
+        SelectedArtistDetail = null;
+        SelectedAlbumDiscGroups.Clear();
+        SelectedArtistAlbums.Clear();
+        SelectedArtistAppearsOnTracks.Clear();
         PendingSongLocateRequest = null;
+        CurrentDetailKind = LocalDetailKind.None;
         _selectedPlaylistSongsDefaultOrder.Clear();
         SelectedPlaylistSongs.Clear();
         OnPropertyChanged(nameof(IsLocalLibraryHome));
@@ -220,6 +454,22 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
     private void BackFromPlaylist()
     {
         GoBack();
+    }
+
+    [RelayCommand]
+    private void OpenSourceManager()
+    {
+        SourceManagerRequested?.Invoke();
+    }
+
+    [RelayCommand]
+    private void ShowTrackAudioInfo(SongItem? song)
+    {
+        if (song is null)
+            return;
+
+        InspectedAudioSong = song;
+        AudioInfoRequested?.Invoke(song);
     }
 
     [RelayCommand]
@@ -237,121 +487,32 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         _trackPlaylistSearchDialogService.Show(song, OpenSearchResultAsync);
     }
 
-    private async Task OpenSearchResultAsync(LocalTrackSearchResult result)
-    {
-        try
-        {
-            var playlistId = result.PlaylistId.ToString();
-            var playlist = LocalLibraryPlaylists
-                .AsValueEnumerable()
-                .FirstOrDefault(item => item.Id == playlistId);
-
-            if (playlist is null)
-            {
-                await LoadLocalLibraryAsync();
-                playlist = LocalLibraryPlaylists
-                    .AsValueEnumerable()
-                    .FirstOrDefault(item => item.Id == playlistId);
-            }
-
-            if (playlist is null)
-            {
-                ShowSearchNavigationError("对应歌单已不存在，请重新搜索。");
-                return;
-            }
-
-            await OpenPlaylist(playlist);
-            if (!IsShowingSongs || SelectedPlaylist != playlist)
-                return;
-            if (!SelectedPlaylistSongs.AsValueEnumerable().Any(song => song.LocalTrackId == result.Track.Id))
-            {
-                ShowSearchNavigationError("歌曲已不在对应歌单中，请重新搜索。");
-                return;
-            }
-
-            PendingSongLocateRequest = new SongLocateRequest(
-                result.Track.Id,
-                ++_songLocateSequence);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(
-                ex,
-                "打开本地搜索结果失败 playlistId={PlaylistId}, trackId={TrackId}",
-                result.PlaylistId,
-                result.Track.Id);
-            ShowSearchNavigationError(ex.Message);
-        }
-    }
-
-    private void ShowSearchNavigationError(string message)
-    {
-        _toastManager.CreateToast()
-            .OfType(NotificationType.Warning)
-            .WithTitle("无法打开搜索结果")
-            .WithContent(message)
-            .Dismiss().After(TimeSpan.FromSeconds(4))
-            .Dismiss().ByClicking()
-            .Queue();
-    }
-
     [RelayCommand]
     private void ClearFilter()
     {
         SelectedSourceFilterIndex = 0;
         FilterText = "";
+        ClearFocusFilters();
     }
 
     [RelayCommand]
-    private async Task PlayPlaylist(PlaylistItem? item)
+    private void OpenLocalLibraryHome()
     {
-        if (item == null || item.Type != PlaylistType.Local || !long.TryParse(item.Id, out var playlistId))
-            return;
-
-        try
-        {
-            var tracks = await _localMusicLibraryService.GetPlaylistTracksAsync(playlistId);
-            if (tracks.Count == 0)
-            {
-                _toastManager.CreateToast()
-                    .OfType(NotificationType.Warning)
-                    .WithTitle("歌单为空")
-                    .WithContent($"「{item.Name}」中暂无可播放歌曲。")
-                    .Dismiss().After(TimeSpan.FromSeconds(3))
-                    .Dismiss().ByClicking()
-                    .Queue();
-                return;
-            }
-
-            var songs = tracks.AsValueEnumerable().Select(ToSongItem).ToArray();
-            await _playbackCommands.PlayCollectionAsync(songs);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "直接播放本地歌单失败 playlistId={PlaylistId}", item.Id);
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("播放失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
+        GoBack();
     }
 
     [RelayCommand]
     private async Task LoadLocalLibraryAsync()
     {
-        var isFirstLoad = LocalLibraryPlaylists.Count == 0;
+        var isFirstLoad = TotalTrackCount == 0 && LocalLibraryPlaylists.Count == 0 && LibrarySources.Count == 0;
         if (isFirstLoad)
             IsInitialLoading = true;
 
-        LocalLibraryPlaylists.Clear();
-
         try
         {
-            var localPlaylists = await _localMusicLibraryService.GetPlaylistsAsync();
-            LocalLibraryPlaylists.AddRange(localPlaylists.AsValueEnumerable().Select(ToLocalPlaylistItem).ToArray());
+            await RefreshStatsAndSourcesInternalAsync();
+            await RefreshManualPlaylistsInternalAsync();
+            await LoadCurrentSectionAsync();
         }
         catch (Exception ex)
         {
@@ -371,536 +532,133 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         }
     }
 
-    [RelayCommand]
-    private async Task OpenPlaylist(PlaylistItem item)
+    private async Task ReloadStatsAndCurrentSectionAsync()
     {
-        if (item.Type != PlaylistType.Local)
-            return;
-
-        PendingSongLocateRequest = null;
-        SelectedPlaylist = item;
-        IsShowingSongs = true;
-        _selectedPlaylistSongsDefaultOrder.Clear();
-        SelectedPlaylistSongs.Clear();
-        await LoadLocalPlaylistSongsAsync(item);
-    }
-
-    private async Task LoadLocalPlaylistSongsAsync(PlaylistItem item)
-    {
-        if (!long.TryParse(item.Id, out var playlistId))
-            return;
-
-        IsLoadingMore = true;
         try
         {
-            var tracks = await _localMusicLibraryService.GetPlaylistTracksAsync(playlistId);
-            if (!IsShowingSongs || SelectedPlaylist != item)
-                return;
-            _selectedPlaylistSongsDefaultOrder.Clear();
-            _selectedPlaylistSongsDefaultOrder.AddRange(tracks.AsValueEnumerable().Select(ToSongItem).ToArray());
-            ApplySongSort();
-            item.Count = tracks.Count;
-            item.Subtitle = $"{tracks.Count} 首歌曲";
-            RefreshLibraryDerivedState();
+            await RefreshStatsAndSourcesInternalAsync();
+            await LoadCurrentSectionAsync();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "加载本地歌单歌曲失败 playlistId={PlaylistId}", item.Id);
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("加载失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
+            _logger.LogWarning(ex, "切换源筛选后刷新曲库视图失败");
+        }
+    }
+
+    private async Task LoadCurrentSectionAsync()
+    {
+        IsSectionLoading = true;
+        try
+        {
+            switch (SelectedLibrarySection)
+            {
+                case LocalLibrarySection.Overview:
+                    await LoadOverviewAsync();
+                    break;
+                case LocalLibrarySection.Albums:
+                    await LoadAlbumsAsync();
+                    break;
+                case LocalLibrarySection.Artists:
+                    await LoadArtistsAsync();
+                    break;
+                case LocalLibrarySection.Songs:
+                    await LoadFacetsAsync();
+                    await LoadSongsAsync();
+                    break;
+                case LocalLibrarySection.Folders:
+                    await LoadFoldersAsync();
+                    break;
+                case LocalLibrarySection.Playlists:
+                    await RefreshManualPlaylistsInternalAsync();
+                    break;
+            }
         }
         finally
         {
-            IsLoadingMore = false;
+            IsSectionLoading = false;
         }
     }
 
-    [RelayCommand]
-    private async Task DeleteLocalPlaylist(PlaylistItem? item)
+    private async Task OpenSearchResultAsync(LocalTrackSearchResult result)
     {
-        if (item == null || item.Type != PlaylistType.Local)
-            return;
-
-        if (!long.TryParse(item.Id, out var playlistId))
-            return;
-
-        var confirmed = await _dialogManager.ConfirmDestructiveAsync(
-            "删除本地歌单？",
-            $"确定要删除本地歌单「{item.Name}」吗？此操作仅移除歌单记录，不会删除磁盘上的音频文件。",
-            "删除歌单");
-        if (!confirmed)
-            return;
-
         try
         {
-            await _localMusicLibraryService.DeletePlaylistAsync(playlistId);
-            LocalLibraryPlaylists.Remove(item);
-            RefreshLibraryDerivedState();
-
-            if (SelectedPlaylist != null && SelectedPlaylist.Id == item.Id)
+            if (result.PlaylistId > 0)
             {
-                SelectedPlaylist = null;
-                _selectedPlaylistSongsDefaultOrder.Clear();
-                SelectedPlaylistSongs.Clear();
-                IsShowingSongs = false;
+                var playlistId = result.PlaylistId.ToString();
+                var playlist = LocalLibraryPlaylists
+                    .AsValueEnumerable()
+                    .FirstOrDefault(item => item.Id == playlistId);
+
+                if (playlist is null)
+                {
+                    await RefreshManualPlaylistsInternalAsync();
+                    playlist = LocalLibraryPlaylists
+                        .AsValueEnumerable()
+                        .FirstOrDefault(item => item.Id == playlistId);
+                }
+
+                if (playlist is not null)
+                {
+                    await OpenPlaylist(playlist);
+                    if (IsShowingSongs && SelectedPlaylist == playlist &&
+                        SelectedPlaylistSongs.AsValueEnumerable().Any(song => song.LocalTrackId == result.Track.Id))
+                    {
+                        PendingSongLocateRequest = new SongLocateRequest(result.Track.Id, ++_songLocateSequence);
+                        return;
+                    }
+                }
             }
 
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Success)
-                .WithTitle("已删除")
-                .WithContent($"已删除本地歌单「{item.Name}」")
-                .Dismiss().After(TimeSpan.FromSeconds(3))
-                .Dismiss().ByClicking()
-                .Queue();
+            // v2 曲库直接定位到「歌曲」视图并搜索/播放
+            var song = ToSongItem(result.Track);
+            await _playbackCommands.PlayAsync(song);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "删除本地歌单失败 playlistId={PlaylistId}", item.Id);
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("删除失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
+            _logger.LogError(ex, "打开本地搜索结果失败 playlistId={PlaylistId}, trackId={TrackId}", result.PlaylistId, result.Track.Id);
+            ShowSearchNavigationError(ex.Message);
         }
     }
 
-    [RelayCommand]
-    private async Task EditLocalPlaylist(PlaylistItem? item)
+    private void ShowSearchNavigationError(string message)
     {
-        item ??= SelectedPlaylist;
-        if (item?.Type != PlaylistType.Local || !long.TryParse(item.Id, out var playlistId))
-            return;
-
-        var result = await _createPlaylistDialogService.PromptLocalPlaylistEditAsync(item.Name, LocalPathFromImageSource(item.Cover));
-        if (result == null)
-            return;
-
-        await _localMusicLibraryService.UpdatePlaylistAsync(playlistId, result.Name, result.CoverPath);
-
-        item.Name = result.Name;
-        item.Cover = GetImageSourceOrDefault(result.CoverPath, DefaultCover);
-        item.Subtitle = $"{item.Count} 首歌曲";
-        item.UpdatedAt = DateTime.UtcNow;
-        RefreshLibraryDerivedState();
-
         _toastManager.CreateToast()
-            .OfType(NotificationType.Success)
-            .WithTitle("已保存")
-            .WithContent($"已更新本地歌单「{item.Name}」")
-            .Dismiss().After(TimeSpan.FromSeconds(3))
+            .OfType(NotificationType.Warning)
+            .WithTitle("无法打开搜索结果")
+            .WithContent(message)
+            .Dismiss().After(TimeSpan.FromSeconds(4))
             .Dismiss().ByClicking()
             .Queue();
-    }
-
-    [RelayCommand]
-    private async Task SetLocalSongCover(SongItem? song)
-    {
-        if (song == null || SelectedPlaylist?.Type != PlaylistType.Local || song.LocalTrackId <= 0)
-            return;
-
-        if (LocalMediaAccess.IsContentUri(song.LocalFilePath))
-        {
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Warning)
-                .WithTitle("此音频文档为只读，无法写入嵌入封面。")
-                .Dismiss().After(TimeSpan.FromSeconds(3))
-                .Queue();
-            return;
-        }
-
-        var coverPath = await _folderPickerService.PickSingleImageFileAsync("选择歌曲封面");
-        if (string.IsNullOrWhiteSpace(coverPath))
-            return;
-
-        await _localMusicLibraryService.SetTrackCoverAsync(song.LocalTrackId, coverPath);
-        if (!string.IsNullOrWhiteSpace(song.LocalFilePath))
-            song.Cover = LocalImageSourceHelper.BuildEmbeddedCoverSource(song.LocalFilePath);
-
-        _toastManager.CreateToast()
-            .OfType(NotificationType.Success)
-            .WithTitle("已设置封面")
-            .WithContent($"已将封面写入「{song.Name}」的音频标签")
-            .Dismiss().After(TimeSpan.FromSeconds(3))
-            .Dismiss().ByClicking()
-                .Queue();
-    }
-
-    [RelayCommand]
-    private async Task RemoveSongFromPlaylist(SongItem? song)
-    {
-        var playlist = SelectedPlaylist;
-        if (song == null || playlist?.Type != PlaylistType.Local || song.LocalTrackId <= 0)
-            return;
-
-        if (!long.TryParse(playlist.Id, out var playlistId))
-            return;
-
-        var confirmed = await _dialogManager.ConfirmDestructiveAsync(
-            "从本地歌单移除歌曲？",
-            $"确定要从本地歌单「{playlist.Name}」中移除「{song.Name}」吗？磁盘上的原音频文件不会被删除。",
-            "移除");
-        if (!confirmed)
-            return;
-
-        await _localMusicLibraryService.RemoveTrackFromPlaylistAsync(playlistId, song.LocalTrackId);
-
-        if (ReferenceEquals(SelectedPlaylist, playlist))
-        {
-            _selectedPlaylistSongsDefaultOrder.Remove(song);
-            SelectedPlaylistSongs.Remove(song);
-        }
-        if (playlist.Count > 0)
-            playlist.Count--;
-        playlist.Subtitle = $"{playlist.Count} 首歌曲";
-
-        var sidebarItem = LocalLibraryPlaylists.AsValueEnumerable().FirstOrDefault(x => x.Id == playlist.Id);
-        if (sidebarItem != null)
-        {
-            sidebarItem.Count = playlist.Count;
-            sidebarItem.Subtitle = playlist.Subtitle;
-        }
-        RefreshLibraryDerivedState();
-
-        _toastManager.CreateToast()
-            .OfType(NotificationType.Success)
-            .WithTitle("移除成功")
-            .WithContent($"已从歌单移除「{song.Name}」")
-            .Dismiss().After(TimeSpan.FromSeconds(3))
-            .Dismiss().ByClicking()
-            .Queue();
-    }
-
-    [RelayCommand]
-    private async Task ShowCreateLocalPlaylistDialog()
-    {
-        var name = await _createPlaylistDialogService.PromptPlaylistNameAsync("新建本地歌单");
-        if (string.IsNullOrWhiteSpace(name))
-            return;
-
-        try
-        {
-            var playlist = await _localMusicLibraryService.CreatePlaylistAsync(name);
-            await LoadLocalLibraryAsync();
-            var item = LocalLibraryPlaylists.AsValueEnumerable().FirstOrDefault(x => x.Id == playlist.Id.ToString());
-            if (item != null)
-                await OpenPlaylist(item);
-
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Success)
-                .WithTitle("创建成功")
-                .WithContent($"已创建本地歌单「{playlist.Name}」")
-                .Dismiss().After(TimeSpan.FromSeconds(3))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "创建本地歌单失败");
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("创建失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-    }
-
-    [RelayCommand]
-    private async Task AddLocalFiles()
-    {
-        var files = await _folderPickerService.PickAudioFilesAsync("选择本地歌曲");
-        if (files.Count == 0)
-            return;
-
-        try
-        {
-            var target = SelectedPlaylist?.Type == PlaylistType.Local ? SelectedPlaylist : LocalLibraryPlaylists
-                .AsValueEnumerable().FirstOrDefault();
-            if (target == null)
-            {
-                var playlist = await _localMusicLibraryService.CreatePlaylistAsync("本地歌曲");
-                await LoadLocalLibraryAsync();
-                target = LocalLibraryPlaylists.AsValueEnumerable().FirstOrDefault(x => x.Id == playlist.Id.ToString());
-            }
-
-            if (target == null || !long.TryParse(target.Id, out var playlistId))
-                return;
-
-            await _localMusicLibraryService.AddFilesToPlaylistAsync(playlistId, files);
-            await LoadLocalLibraryAsync();
-
-            target = LocalLibraryPlaylists.AsValueEnumerable().FirstOrDefault(x => x.Id == playlistId.ToString());
-            if (target != null)
-                await OpenPlaylist(target);
-
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Success)
-                .WithTitle("已添加")
-                .WithContent($"已添加 {files.Count} 首本地歌曲。")
-                .Dismiss().After(TimeSpan.FromSeconds(3))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "添加本地歌曲失败");
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("添加失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-    }
-
-    [RelayCommand]
-    private void OpenLocalLibraryHome()
-    {
-        IsShowingSongs = false;
-        SelectedPlaylist = null;
-        _selectedPlaylistSongsDefaultOrder.Clear();
-        SelectedPlaylistSongs.Clear();
-    }
-
-    [RelayCommand]
-    private async Task ImportLocalFolder()
-    {
-        var path = await _folderPickerService.PickSingleFolderAsync("选择本地音乐文件夹");
-        if (string.IsNullOrWhiteSpace(path))
-            return;
-
-        IsLoadingMore = true;
-        try
-        {
-            var imported = await _localMusicLibraryService.ImportFolderAsync(path);
-            await LoadLocalLibraryAsync();
-            var item = LocalLibraryPlaylists.AsValueEnumerable().FirstOrDefault(x => x.Id == imported.Id.ToString());
-            if (item != null)
-                await OpenPlaylist(item);
-
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Success)
-                .WithTitle("导入完成")
-                .WithContent($"已导入本地歌单「{imported.Name}」，共 {imported.TrackCount} 首。")
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "导入本地文件夹失败 path={Path}", path);
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("导入失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-        finally
-        {
-            IsLoadingMore = false;
-        }
-    }
-
-    [RelayCommand]
-    private async Task RefreshLocalLibrary()
-    {
-        if (IsRefreshingLocalLibrary)
-            return;
-
-        IsRefreshingLocalLibrary = true;
-        var progressToast = _toastManager.CreateToast()
-            .WithTitle("正在刷新本地音乐库...")
-            .WithContent("正在重新扫描已导入的文件夹和 Jellyfin 媒体库。")
-            .Queue();
-        try
-        {
-            var refreshed = await _localMusicLibraryService.RefreshImportedLibrariesAsync();
-            await LoadLocalLibraryAsync();
-
-            if (SelectedPlaylist?.Type == PlaylistType.Local &&
-                long.TryParse(SelectedPlaylist.Id, out var playlistId) &&
-                refreshed.AsValueEnumerable().Any(x => x.Id == playlistId))
-            {
-                await LoadLocalPlaylistSongsAsync(SelectedPlaylist);
-            }
-
-            var songCount = refreshed.AsValueEnumerable().Sum(x => x.TrackCount);
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Success)
-                .WithTitle("刷新完成")
-                .WithContent(refreshed.Count == 0
-                    ? "没有可刷新的导入音乐库。"
-                    : $"已刷新 {refreshed.Count} 个歌单，共 {songCount} 首。")
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "刷新本地音乐库失败");
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("刷新失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(4))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-        finally
-        {
-            _toastManager.Dismiss(progressToast);
-            IsRefreshingLocalLibrary = false;
-        }
-    }
-
-    [RelayCommand]
-    private async Task ImportJellyfinLibrary()
-    {
-        if (IsImportingJellyfinLibrary)
-            return;
-
-        var lastSettings = GetLastJellyfinSettings();
-        var options = await _createPlaylistDialogService.PromptJellyfinConnectionAsync(lastSettings);
-        if (options == null)
-            return;
-
-        IsImportingJellyfinLibrary = true;
-        try
-        {
-            var libraries = await _jellyfinClient.GetMusicLibrariesAsync(options);
-            if (libraries.Count == 0)
-            {
-                _toastManager.CreateToast()
-                    .OfType(NotificationType.Warning)
-                    .WithTitle("未找到音乐库")
-                    .WithContent("当前 Jellyfin 用户没有可导入的音乐媒体库。")
-                    .Dismiss().After(TimeSpan.FromSeconds(4))
-                    .Dismiss().ByClicking()
-                    .Queue();
-                return;
-            }
-
-            SaveJellyfinSettings(options);
-
-            var library = await _createPlaylistDialogService.PromptJellyfinLibraryAsync(libraries);
-            if (library == null)
-                return;
-
-            var progressBar = new ProgressBar
-            {
-                Value = 0,
-                Minimum = 0,
-                Maximum = 100,
-                ShowProgressText = true
-            };
-            var progressText = new TextBlock { Text = "准备导入..." };
-            var progressContent = new StackPanel
-            {
-                Spacing = 8,
-                Children = { progressText, progressBar }
-            };
-
-            var progressToast = _toastManager.CreateToast()
-                .WithTitle("正在导入 Jellyfin...")
-                .WithContent(progressContent)
-                .Queue();
-
-            var progressReporter = new Progress<JellyfinImportProgress>(p =>
-            {
-                progressBar.Value = p.Percentage;
-                progressText.Text = p.Message;
-            });
-
-            IReadOnlyList<LocalPlaylistSummary> imported;
-            try
-            {
-                imported = await _localMusicLibraryService.ImportJellyfinLibraryAsync(
-                    options,
-                    library,
-                    progressReporter);
-            }
-            finally
-            {
-                _toastManager.Dismiss(progressToast);
-            }
-
-            await LoadLocalLibraryAsync();
-            var firstImported = imported.AsValueEnumerable().FirstOrDefault();
-            var item = firstImported == null
-                ? null
-                : LocalLibraryPlaylists.AsValueEnumerable().FirstOrDefault(x => x.Id == firstImported.Id.ToString());
-            if (item != null)
-                await OpenPlaylist(item);
-
-            var importedSongCount = imported.AsValueEnumerable().Sum(x => x.TrackCount);
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Success)
-                .WithTitle("导入完成")
-                .WithContent($"已按专辑同步 Jellyfin 媒体库「{library.Name}」，生成 {imported.Count} 个本地歌单，共 {importedSongCount} 首。")
-                .Dismiss().After(TimeSpan.FromSeconds(5))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "导入 Jellyfin 媒体库失败");
-            _toastManager.CreateToast()
-                .OfType(NotificationType.Error)
-                .WithTitle("导入失败")
-                .WithContent(ex.Message)
-                .Dismiss().After(TimeSpan.FromSeconds(5))
-                .Dismiss().ByClicking()
-                .Queue();
-        }
-        finally
-        {
-            IsImportingJellyfinLibrary = false;
-        }
     }
 
     private void RefreshLibraryDerivedState()
     {
-        var folderCount = 0;
-        var jellyfinCount = 0;
-        var manualCount = 0;
-        var trackSum = 0;
-
-        foreach (var item in LocalLibraryPlaylists)
-        {
-            trackSum += Math.Max(0, item.Count);
-            if (item.IsFolderSource)
-                folderCount++;
-            else if (item.IsJellyfinSource)
-                jellyfinCount++;
-            else
-                manualCount++;
-        }
-
+        ManualPlaylistCount = LocalLibraryPlaylists.Count(p => p.IsManualSource);
         TotalPlaylistCount = LocalLibraryPlaylists.Count;
-        TotalTrackCount = trackSum;
-        FolderPlaylistCount = folderCount;
-        JellyfinPlaylistCount = jellyfinCount;
-        ManualPlaylistCount = manualCount;
-
         ApplyLibraryFilterAndSort();
     }
 
     private void ApplyLibraryFilterAndSort()
     {
         var keyword = FilterText?.Trim() ?? "";
-        IEnumerable<PlaylistItem> query = LocalLibraryPlaylists;
 
+        // 1. v2 自建歌单集合（不受本地/Jellyfin 源筛选隐藏，支持混编跨源歌曲）
+        IEnumerable<PlaylistItem> manualQuery = LocalLibraryPlaylists.Where(item => item.IsManualSource);
+        if (!string.IsNullOrEmpty(keyword))
+            manualQuery = manualQuery.Where(item => item.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+        manualQuery = SelectedLibrarySort switch
+        {
+            LibrarySortTracksText => manualQuery.OrderByDescending(item => item.Count).ThenByDescending(item => item.UpdatedAt),
+            LibrarySortNameText => manualQuery.OrderBy(item => item.Name, NaturalStringComparer.OrdinalIgnoreCase),
+            _ => manualQuery.OrderByDescending(item => item.UpdatedAt)
+        };
+        var manualResult = manualQuery.ToArray();
+        ManualPlaylists.Clear();
+        ManualPlaylists.AddRange(manualResult);
+
+        // 2. 兼容 FilteredPlaylists 视图（保留源过滤语义以兼容旧视图/单测）
+        IEnumerable<PlaylistItem> query = LocalLibraryPlaylists;
         query = SelectedSourceFilterIndex switch
         {
             1 => query.Where(item => item.IsFolderSource),
@@ -919,7 +677,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         query = SelectedLibrarySort switch
         {
             LibrarySortTracksText => query.OrderByDescending(item => item.Count).ThenByDescending(item => item.UpdatedAt),
-            LibrarySortNameText => query.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase),
+            LibrarySortNameText => query.OrderBy(item => item.Name, NaturalStringComparer.OrdinalIgnoreCase),
             _ => query.OrderByDescending(item => item.UpdatedAt)
         };
 
@@ -944,7 +702,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         };
     }
 
-    private static SongItem ToSongItem(LocalTrackItem item)
+    internal static SongItem ToSongItem(LocalTrackItem item)
     {
         var isJellyfinTrack = string.Equals(
             item.SourceType,
@@ -956,8 +714,28 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             LocalTrackId = item.Id,
             Name = item.Title,
             Singer = item.Artist,
-            Singers = item.Artist.Split([',', '/', '、', ';', '\0', '&'],StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(artist=>new SingerLite {Id=-1,Name=artist}).ToList(),
+            Singers = item.Artist
+                .Split([',', '、', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(artist => new SingerLite { Id = -1, Name = artist })
+                .ToList(),
             AlbumName = item.Album,
+            AlbumArtist = item.AlbumArtist,
+            Year = item.Year,
+            Genre = item.Genre,
+            TrackNumber = item.TrackNumber,
+            DiscNumber = item.DiscNumber,
+            DiscSubtitle = item.DiscSubtitle,
+            Codec = item.Codec,
+            BitrateKbps = item.BitrateKbps,
+            SampleRateHz = item.SampleRateHz,
+            BitDepth = item.BitDepth,
+            Channels = item.Channels,
+            FileSize = item.FileSize,
+            QualityTier = item.QualityTier,
+            ReplayGainTrackDb = item.ReplayGainTrackDb,
+            ReplayGainAlbumDb = item.ReplayGainAlbumDb,
+            DirectoryPath = item.DirectoryPath,
+            SortBucket = item.SortBucket,
             DurationSeconds = item.DurationSeconds,
             LocalSourceType = item.SourceType,
             LocalFilePath = item.LocalPath,
@@ -968,36 +746,16 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         };
     }
 
-    private static JellyfinServerSettings? GetLastJellyfinSettings()
-    {
-        var fingerprint = SettingsManager.Settings.LastJellyfinServerFingerprint;
-        if (string.IsNullOrWhiteSpace(fingerprint))
-            return null;
-
-        return SettingsManager.Settings.JellyfinServers.GetValueOrDefault(fingerprint);
-    }
-
-    private void SaveJellyfinSettings(JellyfinConnectionOptions options)
-    {
-        var fingerprint = _jellyfinClient.GetServerFingerprint(options.ServerUrl);
-        SettingsManager.Settings.JellyfinServers[fingerprint] = new JellyfinServerSettings
-        {
-            ServerUrl = options.ServerUrl.Trim().TrimEnd('/'),
-            UserId = options.UserId.Trim(),
-            ApiKey = options.ApiKey.Trim()
-        };
-        SettingsManager.Settings.LastJellyfinServerFingerprint = fingerprint;
-        SettingsManager.Save();
-    }
-
     private void ApplySongSort()
     {
         IEnumerable<SongItem> sortedSongs = GetSortMode(CurrentSortText) switch
         {
             PlaylistSongSortMode.Artist => _selectedPlaylistSongsDefaultOrder
-                .AsValueEnumerable().OrderBy(song => song.Singer, StringComparer.CurrentCultureIgnoreCase).ToArray(),
+                .OrderBy(song => song.Singer, NaturalStringComparer.OrdinalIgnoreCase).ToArray(),
             PlaylistSongSortMode.Album => _selectedPlaylistSongsDefaultOrder
-                .AsValueEnumerable().OrderBy(song => song.AlbumName, StringComparer.CurrentCultureIgnoreCase).ToArray(),
+                .OrderBy(song => song.AlbumName, NaturalStringComparer.OrdinalIgnoreCase)
+                .ThenBy(song => song.DiscNumber)
+                .ThenBy(song => song.TrackNumber).ToArray(),
             _ => _selectedPlaylistSongsDefaultOrder
         };
 
@@ -1005,25 +763,19 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         SelectedPlaylistSongs.AddRange(sortedSongs);
     }
 
-    private static PlaylistSongSortMode GetSortMode(string? value)
+    private static PlaylistSongSortMode GetSortMode(string? value) => value switch
     {
-        return value switch
-        {
-            ArtistSortText => PlaylistSongSortMode.Artist,
-            AlbumSortText => PlaylistSongSortMode.Album,
-            _ => PlaylistSongSortMode.Default
-        };
-    }
+        ArtistSortText => PlaylistSongSortMode.Artist,
+        AlbumSortText => PlaylistSongSortMode.Album,
+        _ => PlaylistSongSortMode.Default
+    };
 
-    private static string GetSortText(PlaylistSongSortMode mode)
+    private static string GetSortText(PlaylistSongSortMode mode) => mode switch
     {
-        return mode switch
-        {
-            PlaylistSongSortMode.Artist => ArtistSortText,
-            PlaylistSongSortMode.Album => AlbumSortText,
-            _ => DefaultSortText
-        };
-    }
+        PlaylistSongSortMode.Artist => ArtistSortText,
+        PlaylistSongSortMode.Album => AlbumSortText,
+        _ => DefaultSortText
+    };
 
     private static string GetImageSourceOrDefault(string? imagePath, string defaultSource)
     {
@@ -1050,6 +802,10 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         if (!string.IsNullOrWhiteSpace(coverPath))
         {
             if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(coverPath, out _))
+                return coverPath;
+
+            if (Uri.TryCreate(coverPath, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == "avares"))
                 return coverPath;
 
             if (LocalMediaAccess.Exists(coverPath))

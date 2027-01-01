@@ -47,7 +47,9 @@
                     HorizontalAlignment="Left"
                     VerticalAlignment="Center"
                     Background="{DynamicResource VelaSurfaceMutedBrush}">
-                <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource CoverThumbnailConverter}, ConverterParameter=96}"
+                <Image behaviors:LocalArtworkImageBehavior.Source="{Binding Cover}"
+                       behaviors:LocalArtworkImageBehavior.DecodePixelWidth="96"
+                       asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={StaticResource RemoteImageSourceConverter}, ConverterParameter=96}"
                        behaviors:ImageRenderOptions.InterpolationSource="{Binding Cover}"
                        Width="44"
                        Height="44"
@@ -58,12 +60,29 @@
                         VerticalAlignment="Center"
                         Margin="0,0,14,0"
                         Spacing="3">
-                <TextBlock Text="{Binding Name}"
-                           Classes="SongTitle"
-                           Classes.playing="{Binding IsPlaying}"
-                           FontSize="{StaticResource KaTextBodySm}"
-                           FontWeight="SemiBold"
-                           TextTrimming="CharacterEllipsis" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBlock Grid.Column="0"
+                               Text="{Binding Name}"
+                               Classes="SongTitle"
+                               Classes.playing="{Binding IsPlaying}"
+                               FontSize="{StaticResource KaTextBodySm}"
+                               FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <Border Grid.Column="1"
+                            IsVisible="{Binding HasAudioBadge}"
+                            CornerRadius="4"
+                            Padding="5,1"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource VelaAccentSubtleBrush}"
+                            BorderBrush="{DynamicResource VelaAccentMutedBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding AudioBadgeText}"
+                                   FontSize="9.5"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource VelaAccentBrush}" />
+                    </Border>
+                </Grid>
                 <TextBlock Text="{Binding Singer}"
                            FontSize="{StaticResource VelaTextXs}"
                            Classes="SongArtist"

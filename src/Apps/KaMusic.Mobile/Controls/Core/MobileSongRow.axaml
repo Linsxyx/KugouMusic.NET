@@ -35,8 +35,14 @@
               <Image asyncImageLoader:ImageLoader.Source="{Binding Cover, Converter={x:Static views:MobileMainView.ThumbnailCover}}" Stretch="UniformToFill" />
             </Border>
             <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-              <TextBlock FontWeight="Medium" FontSize="15" Text="{Binding DisplayTitle}" Classes.playing="{Binding IsPlaying}"
-                         TextTrimming="CharacterEllipsis" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                <TextBlock Grid.Column="0" FontWeight="Medium" FontSize="15" Text="{Binding DisplayTitle}" Classes.playing="{Binding IsPlaying}"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                <Border Grid.Column="1" IsVisible="{Binding HasAudioBadge}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center"
+                        Background="{DynamicResource VelaAccentSubtleBrush}" BorderBrush="{DynamicResource VelaAccentMutedBrush}" BorderThickness="1">
+                  <TextBlock Text="{Binding AudioBadgeText}" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource VelaAccentBrush}" />
+                </Border>
+              </Grid>
               <TextBlock FontSize="12" Classes="caption" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis">
                 <TextBlock.Text>
                   <MultiBinding Converter="{x:Static core:MobileSongRow.SongSubtitle}">

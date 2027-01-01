@@ -495,6 +495,13 @@ public sealed class StorageAndSecretHardeningTests : IDisposable
         public string BuildPseudoPath(string serverFingerprint, string itemId) => $"jellyfin://{serverFingerprint}/{itemId}";
         public string? BuildStreamUrlFromPseudoPath(string localPath) => null;
 
+        public Task<JellyfinConnectionOptions> AuthenticateByNameAsync(
+            string serverUrl,
+            string username,
+            string password,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new JellyfinConnectionOptions(serverUrl.TrimEnd('/'), "u1", "api-key"));
+
         public Task<IReadOnlyList<JellyfinLibrary>> GetMusicLibrariesAsync(
             JellyfinConnectionOptions options,
             CancellationToken cancellationToken = default) =>

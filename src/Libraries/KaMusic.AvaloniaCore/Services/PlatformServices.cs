@@ -56,6 +56,10 @@ public interface ICreatePlaylistDialogService
     Task<JellyfinConnectionOptions?> PromptJellyfinConnectionAsync(JellyfinServerSettings? currentSettings);
 
     Task<JellyfinLibrary?> PromptJellyfinLibraryAsync(IReadOnlyList<JellyfinLibrary> libraries);
+
+    Task<PlaylistItem?> PromptSelectLocalPlaylistAsync(
+        IReadOnlyList<PlaylistItem> manualPlaylists,
+        Func<string, Task<PlaylistItem?>>? createPlaylistAsync = null);
 }
 
 public sealed record LocalPlaylistEditResult(string Name, string? CoverPath);

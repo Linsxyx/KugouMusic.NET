@@ -17,7 +17,19 @@ public sealed record JellyfinAudioItem(
     string Album,
     double DurationSeconds,
     string? CoverUrl,
-    string StreamUrl);
+    string StreamUrl,
+    string AlbumArtist = "",
+    int ProductionYear = 0,
+    IReadOnlyList<string>? Genres = null,
+    int TrackNumber = 0,
+    int DiscNumber = 1,
+    string Codec = "",
+    int BitrateKbps = 0,
+    int SampleRateHz = 0,
+    int BitDepth = 0,
+    int Channels = 0,
+    long FileSize = 0,
+    IReadOnlyList<string>? Artists = null);
 
 public sealed class JellyfinImportProgress
 {

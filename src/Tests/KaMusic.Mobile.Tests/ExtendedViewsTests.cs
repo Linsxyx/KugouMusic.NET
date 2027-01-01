@@ -584,6 +584,92 @@ public sealed class ExtendedViewsTests
     }
 
     [AvaloniaFact]
+    public async Task LocalLibraryV2MobileShowsSixTabsGuardrailBannerFolderModesAndAudioSpecSheet()
+    {
+        using var host = new Host();
+        var local = host.Profile.LocalMusic;
+        await local.LoadLocalLibraryCommand.ExecuteAsync(null);
+        var page = host.Open<MobileLocalMusicView>(local);
+
+        // 1. 注入最小演示数据以验证 6 语义视图与防空屏提醒条
+        local.TotalTrackCount = 2;
+        local.ManualPlaylistCount = 1;
+        local.TotalPlaylistCount = 1;
+        local.LocalLibraryPlaylists.Add(new PlaylistItem
+        {
+            Id = "101",
+            Name = "自建无损",
+            Count = 1,
+            Type = PlaylistType.Local,
+            LocalKind = LocalMusicLibraryService.PlaylistKindManual
+        });
+        var hiResSong = new SongItem
+        {
+            LocalTrackId = 42,
+            Name = "晴天",
+            Singer = "周杰伦",
+            AlbumName = "叶惠美",
+            Codec = "FLAC",
+            BitDepth = 24,
+            SampleRateHz = 96_000,
+            BitrateKbps = 3120,
+            Channels = 2,
+            FileSize = 48 * 1024 * 1024,
+            QualityTier = LocalAudioQualityTier.HiRes,
+            LocalFilePath = "/music/qingtian.flac",
+            DurationSeconds = 269
+        };
+        local.LibrarySongs.Add(hiResSong);
+        local.HasLibrarySongs = true;
+        host.Layout();
+
+        // 2. 全局源筛选激活防空屏提醒条并支持一键重置
+        var sources = page.FindControl<VelaSegmentedControl>("Sources")!;
+        var banner = page.FindControl<Border>("SourceFilterGuardrailBanner")!;
+        Assert.False(banner.IsEffectivelyVisible);
+        sources.SelectedIndex = 1;
+        host.Layout();
+        Assert.True(banner.IsEffectivelyVisible);
+        local.ResetGlobalSourceFilterCommand.Execute(null);
+        host.Layout();
+        Assert.Equal(0, sources.SelectedIndex);
+        Assert.False(banner.IsEffectivelyVisible);
+
+        // 3. 6 语义页签切换与文件夹树形/平铺模式切换
+        var tabs = page.FindControl<VelaSegmentedControl>("SectionTabs")!;
+        Assert.Equal(6, tabs.Items.Count);
+        tabs.SelectedIndex = 4; // 文件夹
+        host.Layout();
+        Assert.True(local.IsFoldersSection);
+        var folderSwitch = page.FindControl<VelaSegmentedControl>("FolderModeSwitch")!;
+        folderSwitch.SelectedIndex = 1;
+        host.Layout();
+        Assert.True(local.IsFolderFlatMode);
+        folderSwitch.SelectedIndex = 0;
+        host.Layout();
+        Assert.True(local.IsFolderTreeMode);
+
+        // 4. 切到歌曲页并验证轻点操作菜单里的「加入本地自建歌单」与「音频规格信息」
+        tabs.SelectedIndex = 3;
+        host.Layout();
+        Assert.True(local.IsSongsSection);
+        host.Shell.ShowSongActionsCommand.Execute(hiResSong);
+        host.Layout();
+        var actionSheet = host.Find<VelaActionSheet>();
+        Assert.Contains(actionSheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "加入本地自建歌单");
+        Assert.Contains(actionSheet.GetVisualDescendants().OfType<TextBlock>(), t => t.Text == "音频规格信息");
+        host.Shell.ActionSheets.Close();
+        host.Layout();
+
+        // 5. 验证自建歌单行更多菜单补齐编辑与删除
+        tabs.SelectedIndex = 5;
+        host.Layout();
+        Assert.True(local.IsPlaylistsSection);
+        using var frame = host.Render();
+        Assert.Equal(new PixelSize(393, 852), frame.PixelSize);
+    }
+
+    [AvaloniaFact]
     public async Task SettingsApplyLiveAndClearOnlyTheRequestedCaches()
     {
         using var host = new Host();

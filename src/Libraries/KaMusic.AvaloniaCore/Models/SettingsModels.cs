@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using KuGou.Net.Abstractions;
 using KugouAvaloniaPlayer.Services.DesktopLyric;
 using SimpleAudio;
+using KaMusic.Core.Library;
 using KaMusic.Core.Recommendations;
 
 namespace KugouAvaloniaPlayer.Models;
@@ -50,6 +51,13 @@ public enum PlaylistSongSortMode
     Default,
     Artist,
     Album
+}
+
+public enum LocalLibraryAlbumViewMode
+{
+    Grid = 0,
+    List = 1,
+    AlbumWithTracks = 2
 }
 
 public enum CloseBehavior
@@ -221,6 +229,11 @@ public class AppSettings
     public PlayMode PlaybackMode { get; set; } = PlayMode.Normal;
     public PlaylistSongSortMode UserPlaylistSongSortMode { get; set; } = PlaylistSongSortMode.Default;
     public PlaylistSongSortMode LocalPlaylistSongSortMode { get; set; } = PlaylistSongSortMode.Default;
+    public bool LocalLibraryEnableFolderWatcher { get; set; }
+    public LocalFolderBrowseMode LocalLibraryFolderBrowseMode { get; set; } = LocalFolderBrowseMode.Tree;
+    public LocalLibraryAlbumViewMode LocalLibraryAlbumViewMode { get; set; } = LocalLibraryAlbumViewMode.Grid;
+    public LocalTrackSortField LocalLibrarySongSortField { get; set; } = LocalTrackSortField.Title;
+    public bool LocalLibrarySongSortDescending { get; set; }
     public List<string> LocalMusicFolders { get; set; } = new();
     public Dictionary<string, LocalPlaylistMeta> LocalPlaylistMetas { get; set; } = new();
     public Dictionary<string, JellyfinServerSettings> JellyfinServers { get; set; } = new();

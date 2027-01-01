@@ -1,26 +1,45 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using ATL;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using KaMusic.Core.Contracts;
+using KaMusic.Core.Storage;
 using KugouAvaloniaPlayer.Converters;
 
 namespace KugouAvaloniaPlayer.Behaviors;
 
+/// <summary>
+///     本地与内嵌音频封面高性能加载管线：
+///     1. 统一经由 <see cref="LocalMediaAccess.ReadEmbeddedCover" /> 读取（优先 Front 封面并兼容 content://）；
+///     2. L1 内存有界 LRU 共享缓存 + L2 SHA-256 磁盘缩略图缓存；
+///     3. 列表/网格缩略图 80ms 快速滚动防抖 + 并发解码限流（SemaphoreSlim(2)）。
+/// </summary>
 public static class LocalArtworkImageBehavior
 {
     private const string DefaultSongCover = "avares://KugouAvaloniaPlayer/Assets/default_song.webp";
     private const int DefaultDecodePixelWidth = 96;
+    private const int ScrollDebounceMs = 80;
+    private const int DebounceWidthThreshold = 300;
+    private const int MaxMemoryCacheEntries = 192;
 
     private static readonly ConditionalWeakTable<Image, ImageState> States = new();
     private static readonly Lazy<Bitmap> SharedDefaultBitmap = new(CreateDefaultBitmap);
+    private static readonly SemaphoreSlim DecodeGate = new(2, 2);
+
+    // L1 有界共享内存 LRU（驱逐时不主动 Dispose，避免仍被其他可见 Image 引用时触发 Skia UAF，交由 GC 回收）
+    private static readonly object CacheLock = new();
+    private static readonly Dictionary<string, LinkedListNode<(string Key, Bitmap Bitmap)>> MemoryCacheMap = new(StringComparer.Ordinal);
+    private static readonly LinkedList<(string Key, Bitmap Bitmap)> MemoryCacheLru = new();
 
     public static readonly AttachedProperty<string?> SourceProperty =
         AvaloniaProperty.RegisterAttached<Image, string?>("Source", typeof(LocalArtworkImageBehavior));
@@ -95,34 +114,134 @@ public static class LocalArtworkImageBehavior
         return new Bitmap(stream);
     }
 
-    private static Bitmap? DecodeLocalBitmap(
+    private static bool TryGetMemoryCached(string cacheKey, out Bitmap bitmap)
+    {
+        lock (CacheLock)
+        {
+            if (MemoryCacheMap.TryGetValue(cacheKey, out var node))
+            {
+                MemoryCacheLru.Remove(node);
+                MemoryCacheLru.AddFirst(node);
+                bitmap = node.Value.Bitmap;
+                return true;
+            }
+        }
+
+        bitmap = null!;
+        return false;
+    }
+
+    private static Bitmap PutMemoryCached(string cacheKey, Bitmap bitmap)
+    {
+        lock (CacheLock)
+        {
+            if (MemoryCacheMap.TryGetValue(cacheKey, out var existing))
+            {
+                MemoryCacheLru.Remove(existing);
+                MemoryCacheLru.AddFirst(existing);
+                return existing.Value.Bitmap;
+            }
+
+            var node = MemoryCacheLru.AddFirst((cacheKey, bitmap));
+            MemoryCacheMap[cacheKey] = node;
+
+            while (MemoryCacheLru.Count > MaxMemoryCacheEntries && MemoryCacheLru.Last is { } tail)
+            {
+                MemoryCacheMap.Remove(tail.Value.Key);
+                MemoryCacheLru.RemoveLast();
+            }
+
+            return bitmap;
+        }
+    }
+
+    private static string BuildCacheKey(string source, int decodePixelWidth)
+    {
+        return $"{source}@{decodePixelWidth}";
+    }
+
+    private static string GetDiskThumbnailPath(string cacheKey)
+    {
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(cacheKey)))[..24].ToLowerInvariant();
+        return Path.Combine(CoreStorageContext.Default.LocalCoverCacheDirectory, hash + ".png");
+    }
+
+    private static Bitmap? DecodeOrLoadLocalBitmap(
         string source,
+        string cacheKey,
         int decodePixelWidth,
         BitmapInterpolationMode interpolationMode,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(source, out var embeddedTrackPath))
+        // L2：SHA-256 磁盘缩略图缓存（对缩略图尺寸 <= 320px 启用，避免大尺寸播放页背景占磁盘）
+        var useDiskCache = decodePixelWidth <= 320;
+        string? diskCachePath = null;
+        if (useDiskCache)
         {
-            var track = new Track(embeddedTrackPath!);
-            var picture = track.EmbeddedPictures.Count > 0 ? track.EmbeddedPictures[0] : null;
-            var pictureData = picture?.PictureData;
+            diskCachePath = GetDiskThumbnailPath(cacheKey);
+            if (File.Exists(diskCachePath))
+            {
+                try
+                {
+                    using var cachedStream = File.OpenRead(diskCachePath);
+                    return new Bitmap(cachedStream);
+                }
+                catch
+                {
+                    // 缓存文件损坏时忽略并重新解码
+                }
+            }
+        }
+
+        Bitmap? decoded = null;
+        if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(source, out var embeddedTrackPath) &&
+            !string.IsNullOrWhiteSpace(embeddedTrackPath))
+        {
+            var pictureData = LocalMediaAccess.ReadEmbeddedCover(embeddedTrackPath);
             if (pictureData is not { Length: > 0 })
                 return null;
 
             cancellationToken.ThrowIfCancellationRequested();
             using var stream = new MemoryStream(pictureData, writable: false);
-            return Bitmap.DecodeToWidth(stream, decodePixelWidth, interpolationMode);
+            decoded = Bitmap.DecodeToWidth(stream, decodePixelWidth, interpolationMode);
+        }
+        else
+        {
+            var path = LocalImageSourceHelper.GetLocalFilePath(source);
+            if (path is null)
+                return null;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            using var fileStream = LocalMediaAccess.OpenRead(path);
+            decoded = Bitmap.DecodeToWidth(fileStream, decodePixelWidth, interpolationMode);
         }
 
-        var path = LocalImageSourceHelper.GetLocalFilePath(source);
-        if (path is null)
-            return null;
+        if (decoded is not null && useDiskCache && !string.IsNullOrWhiteSpace(diskCachePath))
+        {
+            TryWriteDiskThumbnail(decoded, diskCachePath);
+        }
 
-        cancellationToken.ThrowIfCancellationRequested();
-        using var fileStream = File.OpenRead(path);
-        return Bitmap.DecodeToWidth(fileStream, decodePixelWidth, interpolationMode);
+        return decoded;
+    }
+
+    private static void TryWriteDiskThumbnail(Bitmap bitmap, string targetPath)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(targetPath);
+            if (!string.IsNullOrWhiteSpace(dir) && !Directory.Exists(dir))
+                Directory.CreateDirectory(dir);
+
+            var tempPath = targetPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            bitmap.Save(tempPath, PngBitmapEncoderOptions.Default);
+            File.Move(tempPath, targetPath, overwrite: true);
+        }
+        catch
+        {
+            // Best-effort thumbnail disk cache
+        }
     }
 
     private sealed class ImageState
@@ -166,30 +285,77 @@ public static class LocalArtworkImageBehavior
                 return;
 
             var decodePixelWidth = Math.Max(1, GetDecodePixelWidth(_image));
+            var cacheKey = BuildCacheKey(source, decodePixelWidth);
+            var useSharedMemoryCache = decodePixelWidth <= 320;
+
+            // L1 命中直接同步上屏，零闪烁零延迟
+            if (useSharedMemoryCache && TryGetMemoryCached(cacheKey, out var cachedBitmap))
+            {
+                _image.Source = cachedBitmap;
+                return;
+            }
+
             var interpolationMode = GetDecodeInterpolationMode(_image);
             var cancellation = new CancellationTokenSource();
             _loadCancellation = cancellation;
-            _ = LoadAndApplyAsync(source, decodePixelWidth, interpolationMode, version, cancellation);
+            _ = LoadAndApplyAsync(source, cacheKey, decodePixelWidth, interpolationMode, useSharedMemoryCache, version, cancellation);
         }
 
         private async Task LoadAndApplyAsync(
             string source,
+            string cacheKey,
             int decodePixelWidth,
             BitmapInterpolationMode interpolationMode,
+            bool useSharedMemoryCache,
             int version,
             CancellationTokenSource cancellation)
         {
             Bitmap? bitmap = null;
+            var isSharedBitmap = false;
             try
             {
-                bitmap = await Task.Run(
-                        () => DecodeLocalBitmap(
-                            source,
-                            decodePixelWidth,
-                            interpolationMode,
-                            cancellation.Token),
-                        cancellation.Token)
-                    .ConfigureAwait(false);
+                // 列表/网格缩略图开启 80ms 视口快速滚动防抖；大图（如播放页背景）立即解码
+                if (decodePixelWidth < DebounceWidthThreshold)
+                    await Task.Delay(ScrollDebounceMs, cancellation.Token).ConfigureAwait(false);
+
+                await DecodeGate.WaitAsync(cancellation.Token).ConfigureAwait(false);
+                try
+                {
+                    if (useSharedMemoryCache && TryGetMemoryCached(cacheKey, out var hit))
+                    {
+                        bitmap = hit;
+                        isSharedBitmap = true;
+                    }
+                    else
+                    {
+                        var decoded = await Task.Run(
+                                () => DecodeOrLoadLocalBitmap(
+                                    source,
+                                    cacheKey,
+                                    decodePixelWidth,
+                                    interpolationMode,
+                                    cancellation.Token),
+                                cancellation.Token)
+                            .ConfigureAwait(false);
+
+                        if (decoded is not null && useSharedMemoryCache)
+                        {
+                            var stored = PutMemoryCached(cacheKey, decoded);
+                            if (!ReferenceEquals(stored, decoded))
+                                decoded.Dispose();
+                            bitmap = stored;
+                            isSharedBitmap = true;
+                        }
+                        else
+                        {
+                            bitmap = decoded;
+                        }
+                    }
+                }
+                finally
+                {
+                    DecodeGate.Release();
+                }
             }
             catch (OperationCanceledException)
             {
@@ -212,7 +378,8 @@ public static class LocalArtworkImageBehavior
 
                     if (version != _loadVersion || !_isAttached || isCanceled)
                     {
-                        bitmap?.Dispose();
+                        if (!isSharedBitmap)
+                            bitmap?.Dispose();
                         bitmap = null;
                         return;
                     }
@@ -223,14 +390,24 @@ public static class LocalArtworkImageBehavior
                         return;
                     }
 
-                    ReplaceOwnedBitmap(bitmap);
+                    if (isSharedBitmap)
+                    {
+                        ReleaseOwnedBitmap();
+                        _image.Source = bitmap;
+                    }
+                    else
+                    {
+                        ReplaceOwnedBitmap(bitmap);
+                    }
+
                     bitmap = null;
                 });
             }
             catch
             {
                 cancellation.Dispose();
-                bitmap?.Dispose();
+                if (!isSharedBitmap)
+                    bitmap?.Dispose();
             }
         }
 

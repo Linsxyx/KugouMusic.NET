@@ -1,10 +1,12 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Media;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KaMusic.Core.Library;
 using KugouAvaloniaPlayer.ViewModels;
+using Vela.Avalonia.Controls;
 
 namespace KaMusic.Mobile.Services;
 
@@ -58,7 +60,9 @@ internal static class MobilePrompt
     }
 }
 
-public sealed class MobileCreatePlaylistDialogService(IKugouDialogManager dialogs) : ICreatePlaylistDialogService
+public sealed class MobileCreatePlaylistDialogService(
+    IKugouDialogManager dialogs,
+    IJellyfinClient jellyfinClient) : ICreatePlaylistDialogService
 {
     public Task<string?> PromptPlaylistNameAsync(string? defaultValue = null) =>
         PromptTextAsync("新建歌单", "歌单名称", defaultValue, "创建");
@@ -77,18 +81,173 @@ public sealed class MobileCreatePlaylistDialogService(IKugouDialogManager dialog
 
     public Task<JellyfinConnectionOptions?> PromptJellyfinConnectionAsync(JellyfinServerSettings? currentSettings)
     {
-        var server = new TextBox { PlaceholderText = "服务器地址", Text = currentSettings?.ServerUrl };
+        var result = new TaskCompletionSource<JellyfinConnectionOptions?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hasSavedApiKey = !string.IsNullOrWhiteSpace(currentSettings?.UserId) &&
+                             !string.IsNullOrWhiteSpace(currentSettings?.ApiKey);
+
+        var modeSegment = new VelaSegmentedControl
+        {
+            ItemsSource = new[] { "账号密码", "API Key" },
+            SelectedIndex = hasSavedApiKey ? 1 : 0
+        };
+        var server = new TextBox { PlaceholderText = "服务器地址 (http://...)", Text = currentSettings?.ServerUrl };
+        var username = new TextBox { PlaceholderText = "用户名" };
+        var password = new TextBox { PlaceholderText = "密码（可留空）", PasswordChar = '●' };
+        var passwordGroup = new StackPanel
+        {
+            Spacing = 10,
+            IsVisible = !hasSavedApiKey,
+            Children = { username, password }
+        };
+
         var user = new TextBox { PlaceholderText = "用户 ID", Text = currentSettings?.UserId };
         var key = new TextBox { PlaceholderText = "API Key", Text = currentSettings?.ApiKey, PasswordChar = '●' };
-        return MobilePrompt.Show(dialogs, "连接 Jellyfin",
-            new StackPanel { Spacing = 10, Children = { server, user, key } },
-            () => Uri.TryCreate(server.Text, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http"
-                && !string.IsNullOrWhiteSpace(user.Text) && !string.IsNullOrWhiteSpace(key.Text)
-                ? new JellyfinConnectionOptions(uri.AbsoluteUri, user.Text.Trim(), key.Text.Trim()) : null);
+        var apiKeyGroup = new StackPanel
+        {
+            Spacing = 10,
+            IsVisible = hasSavedApiKey,
+            Children = { user, key }
+        };
+
+        var status = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false
+        };
+
+        modeSegment.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == VelaSegmentedControl.SelectedIndexProperty)
+            {
+                var isApiKey = modeSegment.SelectedIndex == 1;
+                passwordGroup.IsVisible = !isApiKey;
+                apiKeyGroup.IsVisible = isApiKey;
+                status.IsVisible = false;
+            }
+        };
+
+        var body = new StackPanel
+        {
+            Spacing = 10,
+            Children = { modeSegment, server, passwordGroup, apiKeyGroup, status }
+        };
+
+        var busy = false;
+        if (!dialogs.CreateDialog().WithTitle("连接 Jellyfin").WithContent(body)
+            .WithActionButton("取消", _ => { }, true, "ghost")
+            .WithActionButton("连接", async dialog =>
+            {
+                if (busy)
+                    return;
+                var serverUrl = server.Text?.Trim();
+                if (!Uri.TryCreate(serverUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+                {
+                    status.Text = "请输入有效的 http/https 服务器地址。";
+                    status.IsVisible = true;
+                    return;
+                }
+
+                if (modeSegment.SelectedIndex == 1)
+                {
+                    if (string.IsNullOrWhiteSpace(user.Text) || string.IsNullOrWhiteSpace(key.Text))
+                    {
+                        status.Text = "请输入用户 ID 与 API Key。";
+                        status.IsVisible = true;
+                        return;
+                    }
+
+                    result.TrySetResult(new JellyfinConnectionOptions(uri.AbsoluteUri, user.Text.Trim(), key.Text.Trim()));
+                    dialog.Dismiss();
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(username.Text))
+                {
+                    status.Text = "请输入用户名。";
+                    status.IsVisible = true;
+                    return;
+                }
+
+                busy = true;
+                status.Text = "正在验证账号…";
+                status.IsVisible = true;
+                try
+                {
+                    var options = await jellyfinClient.AuthenticateByNameAsync(
+                        uri.AbsoluteUri,
+                        username.Text.Trim(),
+                        password.Text ?? string.Empty);
+                    result.TrySetResult(options);
+                    dialog.Dismiss();
+                }
+                catch (Exception ex)
+                {
+                    status.Text = ex.Message;
+                    status.IsVisible = true;
+                }
+                finally
+                {
+                    busy = false;
+                }
+            }, false, "primary")
+            .OnDismissed(_ => result.TrySetResult(null)).TryShow())
+        {
+            result.TrySetResult(null);
+        }
+
+        return result.Task;
     }
 
     public Task<JellyfinLibrary?> PromptJellyfinLibraryAsync(IReadOnlyList<JellyfinLibrary> libraries) =>
         MobilePrompt.Choose(dialogs, "选择音乐库", libraries, item => item.Name);
+
+    public Task<PlaylistItem?> PromptSelectLocalPlaylistAsync(
+        IReadOnlyList<PlaylistItem> manualPlaylists,
+        Func<string, Task<PlaylistItem?>>? createPlaylistAsync = null)
+    {
+        var result = new TaskCompletionSource<PlaylistItem?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var list = new ListBox
+        {
+            MaxHeight = 240,
+            ItemsSource = manualPlaylists,
+            SelectedIndex = manualPlaylists.Count > 0 ? 0 : -1,
+            ItemTemplate = new FuncDataTemplate<PlaylistItem>((item, _) =>
+                new TextBlock { Text = item is null ? "" : $"{item.Name} ({item.Count} 首)" })
+        };
+        var newNameBox = new TextBox { PlaceholderText = "或输入新歌单名称新建" };
+        var body = new StackPanel { Spacing = 10 };
+        if (manualPlaylists.Count > 0)
+            body.Children.Add(list);
+        if (createPlaylistAsync is not null)
+            body.Children.Add(newNameBox);
+
+        if (!dialogs.CreateDialog().WithTitle("加入本地自建歌单").WithContent(body)
+            .WithActionButton("取消", _ => { }, true, "ghost")
+            .WithActionButton("确定", async dialog =>
+            {
+                var newName = newNameBox.Text?.Trim();
+                if (!string.IsNullOrWhiteSpace(newName) && createPlaylistAsync is not null)
+                {
+                    var created = await createPlaylistAsync(newName);
+                    result.TrySetResult(created);
+                    dialog.Dismiss();
+                    return;
+                }
+
+                if (list.SelectedItem is PlaylistItem chosen)
+                {
+                    result.TrySetResult(chosen);
+                    dialog.Dismiss();
+                }
+            }, false, "primary")
+            .OnDismissed(_ => result.TrySetResult(null)).TryShow())
+        {
+            result.TrySetResult(null);
+        }
+
+        return result.Task;
+    }
 }
 
 public sealed class MobileMatchService(IKugouDialogManager dialogs) : ILocalLyricMatchService, ILocalSingerMatchService

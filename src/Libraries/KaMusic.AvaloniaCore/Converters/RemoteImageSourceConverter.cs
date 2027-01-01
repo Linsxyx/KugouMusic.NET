@@ -12,10 +12,15 @@ public sealed class RemoteImageSourceConverter : IValueConverter
         if (string.IsNullOrWhiteSpace(source))
             return null;
 
-        return !LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(source, out _) &&
-               LocalImageSourceHelper.GetLocalFilePath(source) == null
+        if (LocalImageSourceHelper.TryGetEmbeddedCoverFilePath(source, out _) ||
+            LocalImageSourceHelper.GetLocalFilePath(source) != null)
+        {
+            return null;
+        }
+
+        return parameter is null
             ? source
-            : null;
+            : CoverThumbnailConverter.Instance.Convert(source, targetType, parameter, culture);
     }
 
     public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

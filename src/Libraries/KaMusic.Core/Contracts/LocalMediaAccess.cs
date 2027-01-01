@@ -46,17 +46,21 @@ public static class LocalMediaAccess
         IsContentUri(path) ? Provider.OpenRead(path) : File.OpenRead(path);
 
     // ATL loads pictures lazily. Keep the descriptor alive until the caller has read all required tags.
-    internal static T ReadTrack<T>(string path, Func<ATL.Track, T> read, LocalMediaInfo? info = null)
+    internal static T ReadTrack<T>(
+        string path,
+        Func<ATL.Track, T> read,
+        LocalMediaInfo? info = null,
+        ReadWriteOptions? options = null)
     {
         if (!IsContentUri(path))
-            return read(new ATL.Track(path));
+            return read(options is null ? new ATL.Track(path) : new ATL.Track(path, options, load: true));
 
         info ??= GetInfo(path);
         using var stream = OpenRead(path);
         var mime = info.MimeType;
         if (string.IsNullOrWhiteSpace(mime) || mime == "application/octet-stream")
             mime = Path.GetExtension(info.DisplayName);
-        return read(new ATL.Track(stream, mime));
+        return read(options is null ? new ATL.Track(stream, mime) : new ATL.Track(stream, mime, options));
     }
 
     public static byte[]? ReadEmbeddedCover(string path) => ReadTrack(path, track =>

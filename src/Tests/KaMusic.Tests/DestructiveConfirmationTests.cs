@@ -692,6 +692,47 @@ public sealed class DestructiveConfirmationTests
 
         public Task SetTrackCoverAsync(long trackId, string coverPath, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<IReadOnlyList<LocalPlaylistSummary>> GetManualPlaylistsAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalPlaylistSummary>>([]);
+        public Task AddTracksToManualPlaylistAsync(long playlistId, IReadOnlyList<long> trackIds, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+        public Task<IReadOnlyList<LocalLibrarySourceSummary>> GetSourcesAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalLibrarySourceSummary>>([]);
+        public Task<LocalScanResult> ImportFolderSourceAsync(string folderPath, IProgress<LocalScanProgress>? progress = null, bool forceFullRescan = false, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<LocalLibrarySourceSummary> ImportJellyfinSourceAsync(JellyfinConnectionOptions options, JellyfinLibrary library, IProgress<JellyfinImportProgress>? progress = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<LocalScanResult?> RefreshSourceAsync(long sourceId, IProgress<LocalScanProgress>? localProgress = null, IProgress<JellyfinImportProgress>? jellyfinProgress = null, bool forceFullRescan = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult<LocalScanResult?>(null);
+        public Task<IReadOnlyList<LocalScanResult>> RefreshAllSourcesAsync(IProgress<LocalScanProgress>? localProgress = null, IProgress<JellyfinImportProgress>? jellyfinProgress = null, bool forceFullRescan = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalScanResult>>([]);
+        public Task RemoveSourceAsync(long sourceId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+        public Task UpdateSourceExclusionsAsync(long sourceId, IReadOnlyList<string> excludedSubpaths, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+        public Task<int> CleanMissingTracksAsync(bool includePlaylistReferences = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult(0);
+        public Task<LocalLibraryStats> GetStatsAsync(LocalSourceFilter sourceFilter = LocalSourceFilter.All, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LocalLibraryStats(0, 0, 0, 0, 0, 0, 0, 0, 0));
+        public Task<LocalLibraryOverview> GetOverviewAsync(LocalSourceFilter sourceFilter = LocalSourceFilter.All, int itemLimit = 20, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LocalLibraryOverview(new LocalLibraryStats(0, 0, 0, 0, 0, 0, 0, 0, 0), [], [], [], [], [], false));
+        public Task<IReadOnlyList<LocalAlbumSummary>> GetAlbumsAsync(LocalSourceFilter sourceFilter = LocalSourceFilter.All, string? keyword = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalAlbumSummary>>([]);
+        public Task<IReadOnlyList<LocalTrackItem>> GetAlbumTracksAsync(string albumKey, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalTrackItem>>([]);
+        public Task<IReadOnlyList<LocalArtistSummary>> GetArtistsAsync(LocalSourceFilter sourceFilter = LocalSourceFilter.All, bool includeAllTrackArtists = false, string? keyword = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalArtistSummary>>([]);
+        public Task<LocalArtistDetail?> GetArtistDetailAsync(long artistId, LocalSourceFilter sourceFilter = LocalSourceFilter.All, CancellationToken cancellationToken = default) =>
+            Task.FromResult<LocalArtistDetail?>(null);
+        public Task<IReadOnlyList<LocalTrackItem>> GetTracksAsync(LocalTrackQuery query, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalTrackItem>>([]);
+        public Task<LocalLibraryFacets> GetFacetsAsync(LocalSourceFilter sourceFilter = LocalSourceFilter.All, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new LocalLibraryFacets([], [], [], []));
+        public Task<IReadOnlyList<LocalFolderNode>> GetFoldersAsync(LocalFolderBrowseMode browseMode, string? parentPath = null, long? sourceId = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalFolderNode>>([]);
+        public Task<IReadOnlyList<LocalTrackItem>> GetFolderTracksAsync(string folderPath, bool includeSubfolders = false, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<LocalTrackItem>>([]);
     }
 
     private sealed class StubTrackSourceRecovery : ITrackSourceRecoveryService
