@@ -254,14 +254,22 @@ internal sealed class StartupInstanceCoordinator : IDisposable
 
             if (_mutex != null)
             {
-                if (_ownsLock)
+                try
                 {
-                    _mutex.ReleaseMutex();
-                    _ownsLock = false;
+                    if (_ownsLock)
+                        _mutex.ReleaseMutex();
                 }
-
-                _mutex.Dispose();
-                _mutex = null;
+                catch (ApplicationException)
+                {
+                    // Windows 命名 Mutex 具有线程亲和性：若 Dispose 意外发生在非持锁线程，
+                    // 吞掉跨线程释放异常，确保句柄与持锁标记仍被清理而不中断退出流程。
+                }
+                finally
+                {
+                    _ownsLock = false;
+                    _mutex.Dispose();
+                    _mutex = null;
+                }
             }
         }
     }

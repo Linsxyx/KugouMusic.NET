@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -61,7 +62,7 @@ public sealed class StartupSingleInstanceTests : IDisposable
         using var activationService = new RecordingStartupActivationService(
             new StartupActivationService(NullLogger<StartupActivationService>.Instance, windowService));
 
-        using var primary = new StartupInstanceCoordinator(options);
+        using var primary = new IsolatedInstanceCoordinator(options);
         Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimary, primary.TryAcquireOrForward([]));
         Assert.True(primary.OwnsInstanceLock);
 
@@ -72,7 +73,7 @@ public sealed class StartupSingleInstanceTests : IDisposable
             options);
         server.Start();
 
-        using var secondary = new StartupInstanceCoordinator(options);
+        using var secondary = new IsolatedInstanceCoordinator(options);
         var result = secondary.TryAcquireOrForward(["--from-desktop-menu"]);
 
         Assert.Equal(StartupInstanceLaunchResult.ForwardedToPrimary, result);
@@ -92,7 +93,7 @@ public sealed class StartupSingleInstanceTests : IDisposable
         using var activationService = new RecordingStartupActivationService(
             new StartupActivationService(NullLogger<StartupActivationService>.Instance, windowService));
 
-        using var primary = new StartupInstanceCoordinator(options);
+        using var primary = new IsolatedInstanceCoordinator(options);
         Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimary, primary.TryAcquireOrForward([]));
 
         using var server = StartupActivationServer.CreateForTesting(
@@ -105,7 +106,7 @@ public sealed class StartupSingleInstanceTests : IDisposable
         const int attempts = 5;
         for (var i = 0; i < attempts; i++)
         {
-            using var secondary = new StartupInstanceCoordinator(options);
+            using var secondary = new IsolatedInstanceCoordinator(options);
             Assert.Equal(
                 StartupInstanceLaunchResult.ForwardedToPrimary,
                 secondary.TryAcquireOrForward([$"arg-{i}"]));
@@ -132,7 +133,7 @@ public sealed class StartupSingleInstanceTests : IDisposable
         using var activationService = new RecordingStartupActivationService(
             new StartupActivationService(NullLogger<StartupActivationService>.Instance, windowService));
 
-        using var primary = new StartupInstanceCoordinator(options);
+        using var primary = new IsolatedInstanceCoordinator(options);
         Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimary, primary.TryAcquireOrForward([]));
 
         using var server = StartupActivationServer.CreateForTesting(
@@ -142,7 +143,7 @@ public sealed class StartupSingleInstanceTests : IDisposable
             options);
         server.Start();
 
-        using var secondary = new StartupInstanceCoordinator(options);
+        using var secondary = new IsolatedInstanceCoordinator(options);
         Assert.Equal(StartupInstanceLaunchResult.ForwardedToPrimary, secondary.TryAcquireOrForward([]));
 
         await activationService.WaitNextRequestAsync(TimeSpan.FromSeconds(3));
@@ -158,7 +159,7 @@ public sealed class StartupSingleInstanceTests : IDisposable
         var options = CreateOptions(forwardRetryCount: 2, connectTimeoutMs: 100, retryDelayMs: 20);
         var lockPath = options.ResolveUnixLockFilePath();
 
-        var primary = new StartupInstanceCoordinator(options);
+        using var primary = new IsolatedInstanceCoordinator(options);
         Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimary, primary.TryAcquireOrForward([]));
         Assert.True(primary.OwnsInstanceLock);
 
@@ -167,7 +168,7 @@ public sealed class StartupSingleInstanceTests : IDisposable
         if (!OperatingSystem.IsWindows())
             Assert.True(File.Exists(lockPath));
 
-        using var nextPrimary = new StartupInstanceCoordinator(options);
+        using var nextPrimary = new IsolatedInstanceCoordinator(options);
         Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimary, nextPrimary.TryAcquireOrForward([]));
         Assert.True(nextPrimary.OwnsInstanceLock);
     }
@@ -177,10 +178,10 @@ public sealed class StartupSingleInstanceTests : IDisposable
     {
         var options = CreateOptions(forwardRetryCount: 3, connectTimeoutMs: 80, retryDelayMs: 20);
 
-        using var primary = new StartupInstanceCoordinator(options);
+        using var primary = new IsolatedInstanceCoordinator(options);
         Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimary, primary.TryAcquireOrForward([]));
 
-        using var secondary = new StartupInstanceCoordinator(options);
+        using var secondary = new IsolatedInstanceCoordinator(options);
         var result = secondary.TryAcquireOrForward([]);
 
         Assert.Equal(StartupInstanceLaunchResult.PrimaryRunningWithoutAck, result);
@@ -190,23 +191,75 @@ public sealed class StartupSingleInstanceTests : IDisposable
     [Fact]
     public async Task SecondaryTakesOverMidRetryWhenPrimaryReleasesLockDuringForwardWindow()
     {
-        var options = CreateOptions(forwardRetryCount: 15, connectTimeoutMs: 80, retryDelayMs: 30);
+        var options = CreateOptions(forwardRetryCount: 25, connectTimeoutMs: 80, retryDelayMs: 50);
 
-        var primary = new StartupInstanceCoordinator(options);
+        using var primary = new IsolatedInstanceCoordinator(options);
         Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimary, primary.TryAcquireOrForward([]));
 
-        var releaseTask = Task.Run(async () =>
-        {
-            await Task.Delay(80);
-            primary.Dispose();
-        });
+        using var secondary = new IsolatedInstanceCoordinator(options);
+        using var secondaryEntered = new ManualResetEventSlim(false);
 
-        using var secondary = new StartupInstanceCoordinator(options);
-        var result = secondary.TryAcquireOrForward([]);
-        await releaseTask;
+        var secondaryTask = secondary.TryAcquireOrForwardAsync([], secondaryEntered);
+        Assert.True(secondaryEntered.Wait(TimeSpan.FromSeconds(3)));
+
+        await Task.Delay(150);
+        primary.Dispose();
+
+        var result = await secondaryTask;
 
         Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimaryAfterForwardRetryFailure, result);
         Assert.True(secondary.OwnsInstanceLock);
+    }
+
+    [Fact]
+    public async Task DisposeFromNonOwningThreadDoesNotThrowAndClearsOwnership()
+    {
+        var options = CreateOptions();
+        var coordinator = new StartupInstanceCoordinator(options);
+
+        using var acquired = new ManualResetEventSlim(false);
+        using var allowExit = new ManualResetEventSlim(false);
+        StartupInstanceLaunchResult? acquireResult = null;
+        Exception? threadError = null;
+
+        var ownerThread = new Thread(() =>
+        {
+            try
+            {
+                acquireResult = coordinator.TryAcquireOrForward([]);
+            }
+            catch (Exception ex)
+            {
+                threadError = ex;
+            }
+            finally
+            {
+                acquired.Set();
+                allowExit.Wait(TimeSpan.FromSeconds(5));
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "StartupInstanceCrossThreadDisposeOwner",
+        };
+
+        ownerThread.Start();
+
+        try
+        {
+            Assert.True(acquired.Wait(TimeSpan.FromSeconds(3)));
+            Assert.Null(threadError);
+            Assert.Equal(StartupInstanceLaunchResult.LaunchAsPrimary, acquireResult);
+            Assert.True(coordinator.OwnsInstanceLock);
+
+            await Task.Run(() => coordinator.Dispose());
+            Assert.False(coordinator.OwnsInstanceLock);
+        }
+        finally
+        {
+            allowExit.Set();
+            ownerThread.Join(TimeSpan.FromSeconds(5));
+        }
     }
 
     [Fact]
@@ -294,5 +347,95 @@ public sealed class StartupSingleInstanceTests : IDisposable
         public bool CheckAccess() => true;
         public void RunOrPost(Action action) => action();
         public void RunOrPost(Action action, DispatcherPriority priority) => action();
+    }
+
+    /// <summary>
+    /// 在独立 OS 线程上运行 <see cref="StartupInstanceCoordinator"/>，
+    /// 模拟多进程各自持锁的场景，避免 Windows 命名 Mutex 同线程重入与跨线程释放异常。
+    /// </summary>
+    private sealed class IsolatedInstanceCoordinator : IDisposable
+    {
+        private readonly StartupInstanceCoordinator _coordinator;
+        private readonly BlockingCollection<Action> _workQueue = new();
+        private readonly Thread _ownerThread;
+        private int _disposed;
+
+        public IsolatedInstanceCoordinator(StartupInstanceOptions options)
+        {
+            _coordinator = new StartupInstanceCoordinator(options);
+            using var started = new ManualResetEventSlim(false);
+            _ownerThread = new Thread(() =>
+            {
+                started.Set();
+                foreach (var work in _workQueue.GetConsumingEnumerable())
+                    work();
+            })
+            {
+                IsBackground = true,
+                Name = "StartupInstanceTestOwner",
+            };
+            _ownerThread.Start();
+            started.Wait();
+        }
+
+        public bool OwnsInstanceLock => _coordinator.OwnsInstanceLock;
+
+        public StartupInstanceLaunchResult TryAcquireOrForward(string[] args) =>
+            TryAcquireOrForwardAsync(args).GetAwaiter().GetResult();
+
+        public Task<StartupInstanceLaunchResult> TryAcquireOrForwardAsync(
+            string[] args,
+            ManualResetEventSlim? onOwnerThreadEntered = null)
+        {
+            var tcs = new TaskCompletionSource<StartupInstanceLaunchResult>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+
+            _workQueue.Add(() =>
+            {
+                try
+                {
+                    onOwnerThreadEntered?.Set();
+                    tcs.SetResult(_coordinator.TryAcquireOrForward(args));
+                }
+                catch (Exception ex)
+                {
+                    tcs.SetException(ex);
+                }
+            });
+
+            return tcs.Task;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            Exception? disposeError = null;
+            using var done = new ManualResetEventSlim(false);
+            _workQueue.Add(() =>
+            {
+                try
+                {
+                    _coordinator.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    disposeError = ex;
+                }
+                finally
+                {
+                    done.Set();
+                }
+            });
+
+            _workQueue.CompleteAdding();
+            done.Wait();
+            _ownerThread.Join(TimeSpan.FromSeconds(5));
+            _workQueue.Dispose();
+
+            if (disposeError != null)
+                ExceptionDispatchInfo.Throw(disposeError);
+        }
     }
 }
