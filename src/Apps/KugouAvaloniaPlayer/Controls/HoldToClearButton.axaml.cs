@@ -54,7 +54,7 @@ public partial class HoldToClearButton : UserControl
     {
         _confirmed = false;
         UpdateLabel();
-        if (VelaMotionOptions.ReducedMotion)
+        if (VelaMotion.IsReducedMotionEffective(this))
         {
             _progress.Jump(0);
             _scale.Jump(1);
@@ -145,7 +145,7 @@ public partial class HoldToClearButton : UserControl
     private void BeginHold()
     {
         _started = Stopwatch.GetTimestamp();
-        if (!VelaMotionOptions.ReducedMotion)
+        if (!VelaMotion.IsReducedMotionEffective(this))
             _scale.SetTarget(0.972);
         _runner.Wake();
     }

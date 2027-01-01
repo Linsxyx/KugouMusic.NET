@@ -8,6 +8,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using KugouAvaloniaPlayer.Services;
 using Key = Avalonia.Input.Key;
 using KeyEventArgs = Avalonia.Input.KeyEventArgs;
 
@@ -310,6 +311,12 @@ public sealed class InteractionBehaviors
         {
             if (args.Key != Key.Enter || element is ListBox { SelectedItem: null })
                 return;
+
+            if ((element is TextBox textBox && ImeCompositionHelper.IsComposing(textBox)) ||
+                ImeCompositionHelper.IsComposing(args, element is Visual visual ? TopLevel.GetTopLevel(visual) : null))
+            {
+                return;
+            }
 
             var command = GetEnterKeyCommand(element);
             var parameter = GetEnterKeyCommandParameter(element);

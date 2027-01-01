@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using KaMusic.Mobile.ViewModels;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KaMusic.Mobile.Views.Core;
@@ -18,6 +19,12 @@ public partial class MobileLoginView : UserControl
 
     private void OnPhoneKeyDown(object? sender, KeyEventArgs e)
     {
+        if (ImeCompositionHelper.IsComposing(sender as TextBox) ||
+            ImeCompositionHelper.IsComposing(e, TopLevel.GetTopLevel(this)))
+        {
+            return;
+        }
+
         if (e.Key == Key.Enter)
             e.Handled = Code.Focus();
     }

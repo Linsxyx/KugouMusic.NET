@@ -364,7 +364,7 @@ public partial class VolumeMorphButton : UserControl
         if (_isDraggingSlider)
             return;
 
-        if (!IsOpen || VelaMotionOptions.ReducedMotion || TopLevel.GetTopLevel(this) is null)
+        if (!IsOpen || VelaMotion.IsReducedMotionEffective(this) || TopLevel.GetTopLevel(this) is null)
         {
             _sliderPos.Jump(clamped);
             ApplySliderVisual();
@@ -404,7 +404,7 @@ public partial class VolumeMorphButton : UserControl
         var targetR = IsOpen ? Math.Min(targetW, targetH) * 0.5 : CollapsedCornerRadius;
         var targetReveal = IsOpen ? 1.0 : 0.0;
 
-        if (!animate || VelaMotionOptions.ReducedMotion || TopLevel.GetTopLevel(this) is null)
+        if (!animate || VelaMotion.IsReducedMotionEffective(this) || TopLevel.GetTopLevel(this) is null)
         {
             _morphW.Jump(targetW);
             _morphH.Jump(targetH);
@@ -618,7 +618,7 @@ public partial class VolumeMorphButton : UserControl
         }
 
         var clamped = Math.Clamp(rawRatio, 0.0, 1.0);
-        if (animatePosition && !VelaMotionOptions.ReducedMotion && TopLevel.GetTopLevel(this) is not null)
+        if (animatePosition && !VelaMotion.IsReducedMotionEffective(this) && TopLevel.GetTopLevel(this) is not null)
         {
             _sliderPos.SetTarget(clamped, VelaMotionTokens.Springs.Snappy);
             _sliderOver.Jump(over);
@@ -644,7 +644,7 @@ public partial class VolumeMorphButton : UserControl
 
     private void InvokeMuteToggle()
     {
-        if (!VelaMotionOptions.ReducedMotion && TopLevel.GetTopLevel(this) is not null)
+        if (!VelaMotion.IsReducedMotionEffective(this) && TopLevel.GetTopLevel(this) is not null)
         {
             _iconScale.SetTarget(1.0, VelaMotionTokens.Springs.Snappy, initialVelocity: -3.4);
             _runner.Wake();

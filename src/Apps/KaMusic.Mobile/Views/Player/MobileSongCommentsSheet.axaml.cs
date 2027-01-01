@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using CommunityToolkit.Mvvm.Input;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KaMusic.Mobile.Views.Player;
@@ -68,6 +69,12 @@ public partial class MobileSongCommentsSheet : UserControl
 
     private void OnDraftBoxKeyDown(object? sender, KeyEventArgs e)
     {
+        if (ImeCompositionHelper.IsComposing(DraftBox) ||
+            ImeCompositionHelper.IsComposing(e, TopLevel.GetTopLevel(this)))
+        {
+            return;
+        }
+
         if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && _boundVm is { CanSubmit: true })
         {
             e.Handled = true;

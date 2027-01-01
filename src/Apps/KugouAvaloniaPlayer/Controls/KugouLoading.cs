@@ -2,13 +2,15 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Vela.Avalonia.Motion;
+using Vela.Avalonia.Primitives;
 
 namespace KugouAvaloniaPlayer.Controls;
 
 /// <summary>
 /// Lightweight Vela-accented circular loading spinner replacing SukiUI.Controls.Loading.
-/// Driven by <see cref="TopLevel.RequestAnimationFrame"/> only while effectively visible and rendered,
-/// ensuring zero idle CPU usage and zero redraws when hidden by an ancestor container or cached page.
+/// Driven by <see cref="TopLevel.RequestAnimationFrame"/> only while attached, effectively visible,
+/// not suspended in the background, and not in reduced-motion mode.
 /// </summary>
 public sealed class KugouLoading : Control
 {
@@ -16,8 +18,13 @@ public sealed class KugouLoading : Control
         AvaloniaProperty.Register<KugouLoading, IBrush?>(nameof(Foreground));
 
     private double _angle;
+    private bool _attached;
+    private bool _isEffectivelyVisible;
+    private bool _renderSuspended;
     private bool _framePending;
     private TimeSpan? _lastFrameTs;
+    private IDisposable? _visibilitySub;
+    private IDisposable? _suspensionSub;
 
     private double _cachedRadius = -1;
     private StreamGeometry? _cachedArc;
@@ -31,7 +38,7 @@ public sealed class KugouLoading : Control
     static KugouLoading()
     {
         AffectsRender<KugouLoading>(ForegroundProperty);
-        IsVisibleProperty.Changed.AddClassHandler<KugouLoading>((c, _) => c.OnVisibilityMaybeChanged());
+        VelaMotion.IsReducedMotionProperty.Changed.AddClassHandler<KugouLoading>((c, _) => c.UpdateAnimationState());
     }
 
     public IBrush? Foreground
@@ -40,22 +47,64 @@ public sealed class KugouLoading : Control
         set => SetValue(ForegroundProperty, value);
     }
 
+    private bool CanAnimate =>
+        _attached &&
+        _isEffectivelyVisible &&
+        !_renderSuspended &&
+        !VelaMotion.IsReducedMotionEffective(this);
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
-        if (IsEffectivelyVisible)
-            ScheduleNextFrame();
+        _attached = true;
+
+        _visibilitySub?.Dispose();
+        _visibilitySub = VelaEffectiveVisibility.Subscribe(this, OnEffectiveVisibilityChanged, out _isEffectivelyVisible);
+
+        _suspensionSub?.Dispose();
+        _suspensionSub = VelaTopLevelSuspension.Subscribe(this, OnRenderSuspensionChanged, out _renderSuspended);
+
+        VelaMotionOptions.ReducedMotionChanged += OnReducedMotionChanged;
+        UpdateAnimationState();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        base.OnDetachedFromVisualTree(e);
+        _attached = false;
+        VelaMotionOptions.ReducedMotionChanged -= OnReducedMotionChanged;
+
+        _visibilitySub?.Dispose();
+        _visibilitySub = null;
+        _isEffectivelyVisible = false;
+
+        _suspensionSub?.Dispose();
+        _suspensionSub = null;
+        _renderSuspended = false;
+
         StopAnimation();
+        base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnVisibilityMaybeChanged()
+    private void OnEffectiveVisibilityChanged(bool isEffectivelyVisible)
     {
-        if (IsEffectivelyVisible && VisualRoot is not null)
+        _isEffectivelyVisible = isEffectivelyVisible;
+        UpdateAnimationState();
+    }
+
+    private void OnRenderSuspensionChanged(bool isSuspended)
+    {
+        _renderSuspended = isSuspended;
+        UpdateAnimationState();
+    }
+
+    private void OnReducedMotionChanged(object? sender, EventArgs e)
+    {
+        UpdateAnimationState();
+    }
+
+    private void UpdateAnimationState()
+    {
+        if (CanAnimate)
             ScheduleNextFrame();
         else
             StopAnimation();
@@ -69,7 +118,7 @@ public sealed class KugouLoading : Control
 
     private void ScheduleNextFrame()
     {
-        if (_framePending || !IsEffectivelyVisible)
+        if (_framePending || !CanAnimate)
             return;
 
         var topLevel = TopLevel.GetTopLevel(this);
@@ -84,7 +133,7 @@ public sealed class KugouLoading : Control
     {
         _framePending = false;
 
-        if (VisualRoot is null || !IsEffectivelyVisible)
+        if (!CanAnimate)
         {
             _lastFrameTs = null;
             return;
@@ -105,8 +154,9 @@ public sealed class KugouLoading : Control
         if (size <= 2)
             return;
 
-        // Only continue requesting frames when Avalonia actually renders this visible control.
-        ScheduleNextFrame();
+        // Only continue requesting frames when actively animatable and rendered.
+        if (CanAnimate)
+            ScheduleNextFrame();
 
         var stroke = Math.Clamp(size * 0.11, 1.8, 3.6);
         var radius = (size - stroke) * 0.5;

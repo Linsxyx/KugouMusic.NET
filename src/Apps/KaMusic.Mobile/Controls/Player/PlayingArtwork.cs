@@ -32,7 +32,7 @@ public sealed class PlayingArtwork : Decorator
             return;
 
         var target = IsPlaying ? 1 : PausedScale;
-        if (VelaMotionOptions.ReducedMotion || !IsEffectivelyVisible)
+        if (VelaMotion.IsReducedMotionEffective(this) || !IsEffectivelyVisible)
         {
             _spring.Jump(target);
             InvalidateArrange();
