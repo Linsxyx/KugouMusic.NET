@@ -94,6 +94,12 @@ public sealed partial class MobilePlaylistDetail : ObservableObject
             Subtitle = singer.AlbumDetailSubTitle ?? "";
             Artwork = LocalImageSourceHelper.ForPlayback(singer.AlbumDetailCover);
         }
+        else if (Source is OnlineCollectionDetailViewModel online)
+        {
+            Title = online.DetailTitle;
+            Subtitle = online.DetailSubTitle.TrimEnd(' ', '-');
+            Artwork = LocalImageSourceHelper.ForPlayback(online.DetailCover);
+        }
         OnPropertyChanged(nameof(IsLoading));
     }
 

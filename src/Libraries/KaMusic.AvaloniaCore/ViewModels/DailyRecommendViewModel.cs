@@ -178,6 +178,13 @@ public partial class DailyRecommendViewModel : PageViewModelBase, ILoadErrorStat
             _songInteractions.NavigateToSinger(singer);
     }
 
+    [RelayCommand]
+    private void ViewSongAlbum(SongItem? song)
+    {
+        if (song != null)
+            _songInteractions.NavigateToAlbum(song);
+    }
+
     public async Task LoadContentAsync()
     {
         await LoadDailyRecommendationsAsync();

@@ -277,7 +277,7 @@ public partial class UserCloudViewModel(
         cts.Dispose();
     }
 
-    private static SongItem ToSongItem(UserCloudSong song)
+    internal static SongItem ToSongItem(UserCloudSong song)
     {
         var singerName = song.Authors.Count > 0
             ? string.Join("、", song.Authors.AsValueEnumerable().Select(x => x.AuthorName).ToArray())
@@ -296,6 +296,9 @@ public partial class UserCloudViewModel(
             Singer = singerName,
             Hash = song.Hash,
             AudioId = song.AudioId,
+            AlbumId = song.Album?.AlbumId > 0
+                ? song.Album.AlbumId.ToString(CultureInfo.InvariantCulture)
+                : string.Empty,
             AlbumAudioId = song.AlbumAudioId,
             AlbumName = song.Album?.AlbumName ?? string.Empty,
             Cover = string.IsNullOrWhiteSpace(song.Cover) ? DefaultSongCover : song.Cover,

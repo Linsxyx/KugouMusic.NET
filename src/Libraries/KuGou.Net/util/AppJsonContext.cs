@@ -74,6 +74,8 @@ namespace KuGou.Net.util;
 [JsonSerializable(typeof(AlbumSongAudioInfo))]
 [JsonSerializable(typeof(AlbumSongAlbumInfo))]
 [JsonSerializable(typeof(AlbumSongAuthor))]
+[JsonSerializable(typeof(AlbumDetailInfo))]
+[JsonSerializable(typeof(List<AlbumDetailInfo>))]
 [JsonSerializable(typeof(QRCode))]
 [JsonSerializable(typeof(QrLoginStatusResponse))]
 [JsonSerializable(typeof(RankSongResponse))]

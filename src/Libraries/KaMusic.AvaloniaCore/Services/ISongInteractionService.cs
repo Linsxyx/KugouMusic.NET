@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -15,6 +16,8 @@ public interface ISongInteractionService
 {
     void NavigateToSinger(SingerLite singer);
 
+    void NavigateToAlbum(SongItem song);
+
     Task ShowAddToPlaylistDialogAsync(SongItem song);
 
     Task ShowBatchActionsAsync(
@@ -28,6 +31,7 @@ public sealed class SongInteractionService(
     FavoritePlaylistService favoritePlaylistService,
     IPlaybackCommands playbackCommands,
     ISingerViewModelFactory singerViewModelFactory,
+    IOnlineCollectionDetailViewModelFactory collectionDetailFactory,
     INavigationService navigationService,
     SearchClient searchClient,
     ILocalSingerMatchService localSingerMatchService,
@@ -35,6 +39,16 @@ public sealed class SongInteractionService(
     LyricsService lyricsService,
     IKugouToastManager toastManager) : ISongInteractionService {
     
+    public static bool TryResolveOnlineAlbumId(SongItem? song, out long albumId)
+    {
+        albumId = 0;
+        if (song is null || song.IsLocalLibraryTrack || string.IsNullOrWhiteSpace(song.AlbumId))
+            return false;
+
+        return long.TryParse(song.AlbumId.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out albumId)
+               && albumId > 0;
+    }
+
     public void NavigateToSinger(SingerLite singer) {
         if (singer.Id == -1 && !string.IsNullOrWhiteSpace(singer.Name))
             MatchLocalSingersAsync(singer)
@@ -46,6 +60,26 @@ public sealed class SongInteractionService(
                 });
         else
             navigationService.NavigateTransient(singerViewModelFactory.Create(singer.Id.ToString(), singer.Name));
+    }
+
+    public void NavigateToAlbum(SongItem song)
+    {
+        if (!TryResolveOnlineAlbumId(song, out var albumId))
+            return;
+
+        if (navigationService.CurrentPage is IActiveAlbumPage activeAlbum &&
+            activeAlbum.ActiveAlbumId == albumId)
+            return;
+
+        var albumItem = new SearchAlbumItem
+        {
+            AlbumId = albumId,
+            Name = string.IsNullOrWhiteSpace(song.AlbumName) ? "专辑" : song.AlbumName.Trim(),
+            SingerName = song.Singer?.Trim() ?? string.Empty,
+            Cover = song.Cover
+        };
+
+        navigationService.NavigateTransient(collectionDetailFactory.CreateAlbum(albumItem));
     }
 
     public Task ShowAddToPlaylistDialogAsync(SongItem song) =>

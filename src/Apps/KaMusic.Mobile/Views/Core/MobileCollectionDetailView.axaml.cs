@@ -137,7 +137,9 @@ public partial class MobileCollectionDetailView : UserControl
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(DiscoverViewModel.IsLoadingMoreSongs) or nameof(RankViewModel.IsLoadingMore)
-            or nameof(OnlineCollectionDetailViewModel.IsLoading) or nameof(SingerViewModel.IsLoadingAlbumSongs)
+            or nameof(OnlineCollectionDetailViewModel.IsLoading) or nameof(OnlineCollectionDetailViewModel.IsLoadingMore)
+            or nameof(OnlineCollectionDetailViewModel.DetailTitle) or nameof(OnlineCollectionDetailViewModel.DetailSubTitle)
+            or nameof(OnlineCollectionDetailViewModel.DetailCover) or nameof(SingerViewModel.IsLoadingAlbumSongs)
             or nameof(SingerViewModel.IsLoadingMoreAlbumSongs) or nameof(SingerViewModel.AlbumDetailTitle)
             or nameof(SingerViewModel.AlbumDetailSubTitle) or nameof(SingerViewModel.AlbumDetailCover))
         {

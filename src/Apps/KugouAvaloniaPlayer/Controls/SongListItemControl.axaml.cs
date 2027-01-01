@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
 using Vela.Avalonia.Controls;
 
@@ -23,6 +24,9 @@ public partial class SongListItemControl : UserControl
 
     public static readonly StyledProperty<ICommand?> ViewSingerCommandProperty =
         AvaloniaProperty.Register<SongListItemControl, ICommand?>(nameof(ViewSingerCommand));
+
+    public static readonly StyledProperty<ICommand?> ViewAlbumCommandProperty =
+        AvaloniaProperty.Register<SongListItemControl, ICommand?>(nameof(ViewAlbumCommand));
 
     public static readonly StyledProperty<ICommand?> RemoveFromPlaylistCommandProperty =
         AvaloniaProperty.Register<SongListItemControl, ICommand?>(nameof(RemoveFromPlaylistCommand));
@@ -85,6 +89,12 @@ public partial class SongListItemControl : UserControl
     {
         get => GetValue(ViewSingerCommandProperty);
         set => SetValue(ViewSingerCommandProperty, value);
+    }
+
+    public ICommand? ViewAlbumCommand
+    {
+        get => GetValue(ViewAlbumCommandProperty);
+        set => SetValue(ViewAlbumCommandProperty, value);
     }
 
     public ICommand? RemoveFromPlaylistCommand
@@ -176,6 +186,9 @@ public partial class SongListItemControl : UserControl
 
         if (CreateSingerMenuItem(song) is { } singerItem)
             menu.Items.Add(singerItem);
+
+        if (CreateAlbumMenuItem(song) is { } albumItem)
+            menu.Items.Add(albumItem);
 
         menu.Items.Add(new VelaMenuItem
         {
@@ -328,6 +341,35 @@ public partial class SongListItemControl : UserControl
         }
 
         return singerMenuItem;
+    }
+
+    private VelaMenuItem? CreateAlbumMenuItem(SongItem song)
+    {
+        if (ViewAlbumCommand is null || !SongInteractionService.TryResolveOnlineAlbumId(song, out var albumId))
+            return null;
+
+        if (FindActiveAlbumId() == albumId)
+            return null;
+
+        var albumName = song.AlbumName?.Trim();
+        return new VelaMenuItem
+        {
+            Header = string.IsNullOrWhiteSpace(albumName) ? "查看专辑" : $"查看专辑：{albumName}",
+            Icon = KugouIcons.Album,
+            Command = ViewAlbumCommand,
+            CommandParameter = song
+        };
+    }
+
+    private long FindActiveAlbumId()
+    {
+        foreach (var ancestor in this.GetVisualAncestors())
+        {
+            if (ancestor is Control { DataContext: IActiveAlbumPage { ActiveAlbumId: > 0 } albumPage })
+                return albumPage.ActiveAlbumId;
+        }
+
+        return 0;
     }
 
     private MyPlaylistsViewModel? FindPlaylistsViewModel()

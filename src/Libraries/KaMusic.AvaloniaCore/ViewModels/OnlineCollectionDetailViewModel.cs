@@ -14,7 +14,7 @@ using ZLinq;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
-public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadErrorState, IDisposable
+public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadErrorState, IActiveAlbumPage, IDisposable
 {
     private const string DefaultSongCover = CoverAssets.Song;
     private const string DefaultCardCover = CoverAssets.Playlist;
@@ -36,15 +36,22 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadE
     private readonly string _playlistName;
     private readonly long _albumId;
     private long _albumAuthorId;
+    private bool _albumMetadataHydrated;
     private int _currentPage = 1;
     private bool _hasMore = true;
     private bool _initialLoadFailed;
     private bool _isDisposed;
 
+    internal Task? AlbumMetadataHydrationTask { get; private set; }
+    internal Task? InitialLoadTask { get; private set; }
+    internal long AlbumAuthorId => _albumAuthorId;
+
     [ObservableProperty]
     public partial string DetailCover { get; set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayName))]
+    [NotifyPropertyChangedFor(nameof(HasCollectionId))]
     public partial string DetailTitle { get; set; }
 
     [ObservableProperty]
@@ -83,6 +90,7 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadE
 
     public override string DisplayName => DetailTitle;
     public override string Icon => "/Assets/Search.svg";
+    public long ActiveAlbumId => _detailType == DetailType.Album ? _albumId : 0;
 
     public int PageSize => _detailType == DetailType.Album ? AlbumSongPageSize : PlaylistSongPageSize;
     public bool CanCollect => _detailType is DetailType.Playlist or DetailType.Album;
@@ -123,7 +131,7 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadE
         DetailSubTitle = subtitle;
         DetailCover = cover;
 
-        _ = LoadInitialAsync();
+        InitialLoadTask = LoadInitialAsync();
     }
 
     public static OnlineCollectionDetailViewModel CreateForPlaylist(
@@ -183,6 +191,9 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadE
         _initialLoadFailed = false;
         ClearLoadError();
         IsLoading = true;
+        if (_detailType == DetailType.Album && _albumId > 0 && !_albumMetadataHydrated)
+            AlbumMetadataHydrationTask = HydrateAlbumDetailAsync();
+
         try
         {
             await LoadPageAsync(isInitialLoad: true);
@@ -191,6 +202,52 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadE
         {
             IsLoading = false;
         }
+    }
+
+    private async Task HydrateAlbumDetailAsync()
+    {
+        try
+        {
+            var detail = await _albumClient.GetDetailAsync(_detailId);
+            if (_isDisposed || detail is null)
+                return;
+
+            ApplyAlbumDetail(detail);
+            _albumMetadataHydrated = true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "静默回填专辑元数据失败，albumId={AlbumId}", _albumId);
+        }
+    }
+
+    private void ApplyAlbumDetail(AlbumDetailInfo detail)
+    {
+        if (!string.IsNullOrWhiteSpace(detail.AlbumName))
+            DetailTitle = detail.AlbumName.Trim();
+
+        if (!string.IsNullOrWhiteSpace(detail.Cover))
+            DetailCover = detail.Cover;
+
+        var subtitle = BuildAlbumSubtitle(detail);
+        if (!string.IsNullOrWhiteSpace(subtitle))
+            DetailSubTitle = subtitle;
+
+        if (_albumAuthorId <= 0 && detail.PrimaryAuthorId > 0)
+            _albumAuthorId = detail.PrimaryAuthorId;
+    }
+
+    private string BuildAlbumSubtitle(AlbumDetailInfo detail)
+    {
+        var artist = !string.IsNullOrWhiteSpace(detail.DisplayArtist)
+            ? detail.DisplayArtist
+            : DetailSubTitle?.Trim() ?? string.Empty;
+        var publishDate = detail.NormalizedPublishDate;
+
+        if (!string.IsNullOrWhiteSpace(artist) && !string.IsNullOrWhiteSpace(publishDate))
+            return $"{artist} · {publishDate}";
+
+        return !string.IsNullOrWhiteSpace(artist) ? artist : publishDate;
     }
 
     [RelayCommand]
@@ -308,6 +365,22 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadE
 
                 if (songItems.AsValueEnumerable().Any())
                 {
+                    if ((string.IsNullOrWhiteSpace(DetailTitle) || string.Equals(DetailTitle, "专辑", StringComparison.Ordinal)) &&
+                        !string.IsNullOrWhiteSpace(songItems[0].AlbumName))
+                    {
+                        DetailTitle = songItems[0].AlbumName.Trim();
+                    }
+
+                    if ((string.IsNullOrWhiteSpace(DetailCover) ||
+                         string.Equals(DetailCover, DefaultCardCover, StringComparison.Ordinal) ||
+                         string.Equals(DetailCover, DefaultSongCover, StringComparison.Ordinal)) &&
+                        songItems[0].Cover is { } fallbackCover &&
+                        !string.IsNullOrWhiteSpace(fallbackCover) &&
+                        !string.Equals(fallbackCover, DefaultSongCover, StringComparison.Ordinal))
+                    {
+                        DetailCover = fallbackCover;
+                    }
+
                     if (_albumAuthorId <= 0)
                     {
                         var authorId = songItems

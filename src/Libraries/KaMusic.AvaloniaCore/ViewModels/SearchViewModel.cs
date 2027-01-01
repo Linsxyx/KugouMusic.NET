@@ -204,6 +204,16 @@ public partial class SearchViewModel(
         songInteractions.NavigateToSinger(singer);
     }
 
+    [RelayCommand]
+    private void ViewSongAlbum(SongItem? song)
+    {
+        if (song == null)
+            return;
+
+        IsOpen = false;
+        songInteractions.NavigateToAlbum(song);
+    }
+
     private bool CanSearch() => !string.IsNullOrWhiteSpace(SearchKeyword);
 
     [RelayCommand(CanExecute = nameof(CanSearch), AllowConcurrentExecutions = true)]

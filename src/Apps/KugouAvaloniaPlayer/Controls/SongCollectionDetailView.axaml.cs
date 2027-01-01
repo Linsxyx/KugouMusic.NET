@@ -227,6 +227,7 @@ public partial class SongCollectionDetailView : UserControl
         ShowPlaylistDialogCommand = new AsyncRelayCommand<SongItem?>(ShowPlaylistDialogAsync);
         MatchLocalLyricsCommand = new AsyncRelayCommand<SongItem?>(MatchLocalLyricsAsync);
         ViewSingerCommand = new RelayCommand<SingerLite?>(ViewSinger);
+        ViewAlbumCommand = new RelayCommand<SongItem?>(ViewAlbum);
         InitializeComponent();
         UpdateCurrentHeroBackground();
         UpdateLoadingIndicators();
@@ -240,6 +241,7 @@ public partial class SongCollectionDetailView : UserControl
     public ICommand ShowPlaylistDialogCommand { get; }
     public ICommand MatchLocalLyricsCommand { get; }
     public ICommand ViewSingerCommand { get; }
+    public ICommand ViewAlbumCommand { get; }
 
     public string? Cover
     {
@@ -736,6 +738,12 @@ public partial class SongCollectionDetailView : UserControl
     {
         if (singer != null)
             SongInteractions?.NavigateToSinger(singer);
+    }
+
+    private void ViewAlbum(SongItem? song)
+    {
+        if (song != null)
+            SongInteractions?.NavigateToAlbum(song);
     }
 
     private void ScrollToPlayingSong()

@@ -294,6 +294,13 @@ public partial class HistoryViewModel
             _songInteractions.NavigateToSinger(singer);
     }
 
+    [RelayCommand]
+    private void ViewAlbum(SongItem? song)
+    {
+        if (song != null)
+            _songInteractions.NavigateToAlbum(song);
+    }
+
     /// <summary>
     ///     统一双向删除：在线歌曲已登录时先提交酷狗云端 op=0 墓碑并逐条确认，确认后再删除本机 SQLite 全部记录，
     ///     防止仅删本地后在下次同步时云端记录复活。

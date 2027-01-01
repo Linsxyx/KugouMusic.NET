@@ -29,33 +29,12 @@ public sealed partial class MobileSongInteractionService(
         var actions = new List<VelaActionSheetItem>
         {
             new() { Title = "下一首播放", OnClick = () => ((IPlaybackCommands)player).AddToNext(song) },
-            new() { Title = liked ? "取消喜欢" : "加入我喜欢", OnClick = () => _ = ToggleFavoriteAsync(song, liked) },
-            new() { Title = "添加到歌单", OnClick = () => _ = ShowAddToPlaylistDialogAsync(song) },
-            new()
-            {
-                Title = "查看歌手", Subtitle = singerSubtitle,
-                IsEnabled = resolvedSingers.Count > 0,
-                OnClick = () => OpenSinger(resolvedSingers)
-            },
-            new()
-            {
-                Title = song.LocalTrackId > 0 ? "音频规格信息" : "歌曲信息",
-                Subtitle = song.LocalTrackId > 0 ? song.AudioSpecSummary : null,
-                OnClick = () =>
-                {
-                    if (song.LocalTrackId > 0)
-                        ShowAudioSpecSheet(song);
-                    else
-                        dialogs.CreateDialog().WithTitle(song.DisplayTitle)
-                            .WithContent($"{song.Singer}\n{song.AlbumName}\n{TimeSpan.FromSeconds(song.DurationSeconds):mm\\:ss}")
-                            .WithActionButton("完成", _ => { }, true, "primary").TryShow();
-                }
-            }
+            new() { Title = liked ? "取消喜欢" : "加入我喜欢", OnClick = () => _ = ToggleFavoriteAsync(song, liked) }
         };
 
         if (song.LocalTrackId > 0)
         {
-            actions.Insert(2, new VelaActionSheetItem
+            actions.Add(new VelaActionSheetItem
             {
                 Title = "加入本地自建歌单",
                 Subtitle = "支持本地与 Jellyfin 跨源收藏",
@@ -63,9 +42,28 @@ public sealed partial class MobileSongInteractionService(
             });
         }
 
+        actions.Add(new VelaActionSheetItem { Title = "添加到歌单", OnClick = () => _ = ShowAddToPlaylistDialogAsync(song) });
+        actions.Add(new VelaActionSheetItem
+        {
+            Title = "查看歌手", Subtitle = singerSubtitle,
+            IsEnabled = resolvedSingers.Count > 0,
+            OnClick = () => OpenSinger(resolvedSingers)
+        });
+
+        if (CanShowAlbumAction(song))
+        {
+            var albumName = song.AlbumName?.Trim();
+            actions.Add(new VelaActionSheetItem
+            {
+                Title = "查看专辑",
+                Subtitle = string.IsNullOrWhiteSpace(albumName) ? null : albumName,
+                OnClick = () => NavigateToAlbum(song)
+            });
+        }
+
         if (SongCommentViewModel.IsSongCommentSupported(song))
         {
-            actions.Insert(4, new VelaActionSheetItem
+            actions.Add(new VelaActionSheetItem
             {
                 Title = "查看评论",
                 OnClick = () =>
@@ -79,6 +77,21 @@ public sealed partial class MobileSongInteractionService(
             });
         }
 
+        actions.Add(new VelaActionSheetItem
+        {
+            Title = song.LocalTrackId > 0 ? "音频规格信息" : "歌曲信息",
+            Subtitle = song.LocalTrackId > 0 ? song.AudioSpecSummary : null,
+            OnClick = () =>
+            {
+                if (song.LocalTrackId > 0)
+                    ShowAudioSpecSheet(song);
+                else
+                    dialogs.CreateDialog().WithTitle(song.DisplayTitle)
+                        .WithContent($"{song.Singer}\n{song.AlbumName}\n{TimeSpan.FromSeconds(song.DurationSeconds):mm\\:ss}")
+                        .WithActionButton("完成", _ => { }, true, "primary").TryShow();
+            }
+        });
+
         if (navigation is MobileNavigationService { CurrentPage: HistoryViewModel historyVm })
         {
             actions.Add(new VelaActionSheetItem
@@ -91,6 +104,15 @@ public sealed partial class MobileSongInteractionService(
         }
 
         sheets.ShowActionSheet(actions, new TextBlock { Text = song.DisplayTitle, FontSize = 18 });
+    }
+
+    private bool CanShowAlbumAction(SongItem song)
+    {
+        if (!SongInteractionService.TryResolveOnlineAlbumId(song, out var albumId))
+            return false;
+
+        return navigation.CurrentPage is not IActiveAlbumPage activeAlbum ||
+               activeAlbum.ActiveAlbumId != albumId;
     }
 
     internal void OpenSinger(SongItem song, Action<SingerLite>? onSelect = null) =>
@@ -341,6 +363,8 @@ public sealed partial class MobileSongInteractionService(
         else
             _ = MatchAndOpenAsync(singer);
     }
+
+    public void NavigateToAlbum(SongItem song) => core.NavigateToAlbum(song);
 
     private async Task MatchAndOpenAsync(SingerLite singer)
     {

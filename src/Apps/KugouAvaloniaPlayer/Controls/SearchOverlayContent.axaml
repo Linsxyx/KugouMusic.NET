@@ -98,7 +98,8 @@
                         PlayCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).PlaySongCommand}"
                         AddToNextCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).AddSongToNextCommand}"
                         ShowPlaylistDialogCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ShowSongPlaylistDialogCommand}"
-                        ViewSingerCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ViewSongSingerCommand}" />
+                        ViewSingerCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ViewSongSingerCommand}"
+                        ViewAlbumCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ViewSongAlbumCommand}" />
                 </DataTemplate>
             </ListBox.ItemTemplate>
         </ListBox>

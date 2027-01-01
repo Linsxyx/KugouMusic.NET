@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
-public partial class SingerViewModel : PageViewModelBase, IDetailLoadErrorState, IDisposable
+public partial class SingerViewModel : PageViewModelBase, IDetailLoadErrorState, IActiveAlbumPage, IDisposable
 {
     private const string HotSortText = "热门";
     private const string NewSortText = "最新";
@@ -142,6 +142,7 @@ public partial class SingerViewModel : PageViewModelBase, IDetailLoadErrorState,
     }
 
     public override string DisplayName => "歌手详情";
+    public long ActiveAlbumId => IsAlbumDetailVisible ? _currentAlbumId : 0;
     public override string Icon => CoverAssets.Singer;
 
     public IReadOnlyList<string> SortOptions { get; } = [HotSortText, NewSortText, AlbumsText];

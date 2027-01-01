@@ -455,6 +455,7 @@
                                                 AddToNextCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).AddToNextCommand}"
                                                 ShowPlaylistDialogCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ShowPlaylistDialogCommand}"
                                                 ViewSingerCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ViewSingerCommand}"
+                                                ViewAlbumCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ViewAlbumCommand}"
                                                 MatchLocalLyricsCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).MatchLocalLyricsCommand}"
                                                 RemoveFromHistoryCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).RemoveFromHistoryCommand}" />
                                         </Grid>

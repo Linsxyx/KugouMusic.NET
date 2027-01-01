@@ -23,9 +23,10 @@ public sealed class MobilePage(string title, object model) : PageViewModelBase
 
 // The same AppCore model drives the list and its pushed detail. Keep the two
 // navigation entries distinct, including while the Activity has no visual tree.
-internal sealed class PlaylistPage(PageViewModelBase source) : PageViewModelBase
+internal sealed class PlaylistPage(PageViewModelBase source) : PageViewModelBase, IActiveAlbumPage
 {
     public PageViewModelBase Source { get; } = source;
+    public long ActiveAlbumId => Source is IActiveAlbumPage albumPage ? albumPage.ActiveAlbumId : 0;
     public override string DisplayName => Source.DisplayName;
     public override string Icon => "";
 }

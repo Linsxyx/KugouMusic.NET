@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using ZLinq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,7 +20,7 @@ using KaMusic.Core.Favorites;
 
 namespace KugouAvaloniaPlayer.ViewModels;
 
-public partial class MyPlaylistsViewModel : PageViewModelBase, IDetailLoadErrorState, IDisposable
+public partial class MyPlaylistsViewModel : PageViewModelBase, IDetailLoadErrorState, IActiveAlbumPage, IDisposable
 {
     private const string DefaultSortText = "默认排序";
     private const string ArtistSortText = "按歌手排序";
@@ -137,6 +138,14 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDetailLoadErrorS
 
     // 标识当前选中的歌单是否为网络歌单
     public bool IsOnlinePlaylist => SelectedPlaylist?.Type == PlaylistType.Online;
+
+    public long ActiveAlbumId =>
+        IsShowingSongs &&
+        SelectedPlaylist?.Type == PlaylistType.Album &&
+        long.TryParse(SelectedPlaylist.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out var albumId) &&
+        albumId > 0
+            ? albumId
+            : 0;
 
     public override string DisplayName => "我的歌单";
     public override string Icon => "/Assets/music-player-svgrepo-com.svg";
