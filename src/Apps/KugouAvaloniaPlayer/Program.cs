@@ -14,27 +14,39 @@ internal sealed class Program
 {
     private static readonly StartupInstanceCoordinator StartupCoordinator = new();
 
+    internal static bool ShouldStartActivationServer => StartupCoordinator.OwnsInstanceLock;
+
     [STAThread]
     public static void Main(string[] args)
     {
+        VelopackApp.Build().Run();
+
         CrashReporting.ConfigureLogging();
         CrashReporting.RegisterGlobalHandlers();
 
-        var launchResult = StartupCoordinator.TryAcquireOrForward(args);
-        if (launchResult == StartupInstanceLaunchResult.ForwardedToPrimary)
+        if (ShouldEnforceSingleInstance(args))
         {
-            Log.CloseAndFlush();
-            return;
+            var launchResult = StartupCoordinator.TryAcquireOrForward(args);
+            if (launchResult == StartupInstanceLaunchResult.ForwardedToPrimary)
+            {
+                Log.CloseAndFlush();
+                return;
+            }
+
+            if (launchResult == StartupInstanceLaunchResult.PrimaryRunningWithoutAck)
+            {
+                Log.Warning("检测到已有主实例运行且激活通道未在重试窗口内响应，本次启动已退出以避免多开。");
+                Log.CloseAndFlush();
+                return;
+            }
         }
 
 #if KUGOU_WINDOWS
         WindowsAppIdentity.Register();
 #endif
-        var velopack = VelopackApp.Build();
 
         try
         {
-            velopack.Run();
             BuildAvaloniaApp()
                 .StartWithClassicDesktopLifetime(args);
         }
@@ -46,8 +58,28 @@ internal sealed class Program
         finally
         {
             AppDatabase.CloseAllPools();
+            ShutdownStartupCoordinator();
             Log.CloseAndFlush();
         }
+    }
+
+    internal static bool ShouldEnforceSingleInstance(string[]? args)
+    {
+#if DEBUG
+        if (args is null || args.Length == 0)
+            return false;
+
+        foreach (var arg in args)
+        {
+            if (string.Equals(arg, StartupActivationConstants.EnforceSingleInstanceArg, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+#else
+        _ = args;
+        return true;
+#endif
     }
 
     internal static void ShutdownStartupCoordinator()

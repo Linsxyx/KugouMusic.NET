@@ -107,7 +107,8 @@ public partial class App : Application
                 }
 
                 mainWindow.Opened += InitializeGlobalShortcuts;
-                startupActivationServer.Start();
+                if (Program.ShouldStartActivationServer)
+                    startupActivationServer.Start();
                 if (taskbarLyricsService.IsSupported)
                     taskbarLyricsService.SetEnabled(SettingsManager.Settings.EnableTaskbarLyrics);
 
