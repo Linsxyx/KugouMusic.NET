@@ -42,12 +42,8 @@ public sealed class PlaybackQueueCacheStore(
             if (model?.Items == null || model.Items.Count == 0)
                 return null;
 
-            model.SchemaVersion = model.SchemaVersion <= 0 ? CacheSchemaVersion : model.SchemaVersion;
-            model.UpdatedAt = string.IsNullOrWhiteSpace(model.UpdatedAt)
-                ? DateTimeOffset.Now.ToString("O")
-                : model.UpdatedAt;
             var rawCurrentIndex = model.CurrentIndex ?? -1;
-            var validItems = new List<PlaybackQueueCacheItem>(model.Items.Count);
+            var tracks = new List<Track>(model.Items.Count);
             var mappedCurrentIndex = -1;
             for (var i = 0; i < model.Items.Count; i++)
             {
@@ -56,21 +52,19 @@ public sealed class PlaybackQueueCacheStore(
                     continue;
 
                 if (i == rawCurrentIndex)
-                    mappedCurrentIndex = validItems.Count;
+                    mappedCurrentIndex = tracks.Count;
 
-                validItems.Add(item);
+                tracks.Add(ToTrack(item));
             }
 
-            model.Items = validItems;
-
-            if (model.Items.Count == 0)
+            if (tracks.Count == 0)
                 return null;
 
             return new PlaybackQueueTrackSnapshot
             {
                 CurrentTrackKey = model.CurrentSongKey ?? "",
                 CurrentIndex = mappedCurrentIndex,
-                Tracks = model.Items.AsValueEnumerable().Select(ToTrack).ToList()
+                Tracks = tracks
             };
         }
         catch (Exception ex)

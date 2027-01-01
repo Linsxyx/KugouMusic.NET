@@ -224,6 +224,24 @@ public sealed class DeferredPageLoadTests : IDisposable
         Assert.Equal(2, transport.Requests.Count);
     }
 
+    [AvaloniaFact]
+    public async Task DesktopDiscoveryWaitsForNavigationAndStillLoadsRanks()
+    {
+        var options = new PageLoadOptions { DeferDiscoveryLoad = true };
+        var transport = new PageTransport();
+        var client = new RankClient(transport);
+        var rank = new RankViewModel(client, null!, null!, NullLogger<RankViewModel>.Instance, options);
+        var discover = new DiscoverViewModel(null!, null!, client, rank, null!, null!, null!, null!,
+            new WeakReferenceMessenger(), NullLogger<DiscoverViewModel>.Instance, options);
+        Assert.Empty(transport.Requests);
+        Assert.True(discover.IsLoading);
+        Assert.Null(discover.RefreshDiscoveryCommand.ExecutionTask);
+        Assert.False(options.DeferInitialLoad);
+        await rank.LoadAllRanksCommand.ExecuteAsync(null);
+        Assert.Single(rank.RankSections);
+        Assert.Equal("/ocean/v6/rank/list", Assert.Single(transport.Requests));
+    }
+
     public void Dispose() => _app.Shutdown();
 
     private sealed class PageTransport : IKgTransport

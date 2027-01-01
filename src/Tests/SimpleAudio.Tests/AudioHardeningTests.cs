@@ -10,6 +10,22 @@ public sealed class AudioHardeningTests : IDisposable
     public AudioHardeningTests() => SimpleAudioPlayer.Initialize(0);
 
     [Fact]
+    public void LimiterMatchesScalarCurveForMixedBlocksAndRemainders()
+    {
+        var width = System.Numerics.Vector<float>.Count;
+        var random = new Random(42);
+        for (var length = 0; length <= width * 5; length++)
+        {
+            var samples = new float[length];
+            for (var i = 0; i < length; i++)
+                samples[i] = (random.NextSingle() * 2 - 1) * (i < width ? 1 : 3);
+            var expected = samples.Select(x => MathF.Abs(x) <= 1 ? x : x * 65 / (1 + 64 * MathF.Abs(x))).ToArray();
+            SimpleAudioPlayer.ProcessOutputLimiterSamples(samples);
+            Assert.Equal(expected, samples);
+        }
+    }
+
+    [Fact]
     public async Task ConcurrentLoadStopWithAggressiveGc_DoesNotCrashUnmanagedSyncCallbacks()
     {
         var waveBytes = VolumeNormalizationTests.CreateLoudSineWaveBytes(durationSeconds: 1, amplitude: 0.3f);

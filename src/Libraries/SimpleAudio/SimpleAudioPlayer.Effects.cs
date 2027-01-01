@@ -1,3 +1,4 @@
+using System.Numerics;
 using ManagedBass;
 using ManagedBass.DirectX8;
 using ManagedBass.Fx;
@@ -179,7 +180,7 @@ public partial class SimpleAudioPlayer
         var totalEnergy = 0d;
         var highEnergy = 0d;
         var weightedFrequency = 0d;
-        var dcOffset = fft.Length > 0 ? 1 : 0;
+        const int dcOffset = 1;
         for (var i = dcOffset; i < fft.Length; i++)
         {
             var value = Math.Max(0f, fft[i]);
@@ -197,7 +198,7 @@ public partial class SimpleAudioPlayer
         var brightness = totalEnergy > 0 ? highEnergy / totalEnergy : 0d;
         var spectralCentroid = totalEnergy > 0 ? weightedFrequency / totalEnergy : 0d;
         var spectrumBands = _state.RealtimeSpectrumBands;
-        BuildSpectrumBands(fft, sampleRate, dcOffset, spectrumBands);
+        _state.SpectrumAnalyzer.Update(fft, sampleRate, spectrumBands);
         return new AudioAnalysisSnapshot
         {
             PositionSeconds = GetPosition().TotalSeconds,
@@ -209,44 +210,61 @@ public partial class SimpleAudioPlayer
         };
     }
 
-    private static void BuildSpectrumBands(float[] fft, int sampleRate, int dcOffset, float[] bands)
+    internal sealed class SpectrumBandAnalyzer
     {
-        Array.Clear(bands);
-        if (fft.Length <= dcOffset + 1 || sampleRate <= 0)
-        {
-            return;
-        }
+        private readonly (int Start, int End)[] _ranges = new (int, int)[RealtimeSpectrumBandCount];
+        private int _sampleRate;
+        private int _fftLength;
 
-        var minFreq = 42d;
-        var maxFreq = Math.Min(16000d, sampleRate / 2d);
-        if (maxFreq <= minFreq)
+        private void PrepareRanges(int sampleRate, int fftLength)
         {
-            return;
-        }
-
-        var freqScale = maxFreq / minFreq;
-        for (var bandIndex = 0; bandIndex < bands.Length; bandIndex++)
-        {
-            var startFreq = minFreq * Math.Pow(freqScale, bandIndex / (double)bands.Length);
-            var endFreq = minFreq * Math.Pow(freqScale, (bandIndex + 1d) / bands.Length);
-            var startIndex = Math.Clamp((int)Math.Floor(startFreq * 2048d / sampleRate), dcOffset, fft.Length - 1);
-            var endIndex = Math.Clamp((int)Math.Ceiling(endFreq * 2048d / sampleRate), startIndex + 1, fft.Length);
-
-            var peak = 0f;
-            var sum = 0f;
-            var count = 0;
-            for (var i = startIndex; i < endIndex; i++)
+            const double minFreq = 42;
+            var freqScale = Math.Min(16000d, sampleRate / 2d) / minFreq;
+            var startFreq = minFreq;
+            for (var i = 0; i < _ranges.Length; i++)
             {
-                var value = Math.Max(0f, fft[i]);
-                peak = Math.Max(peak, value);
-                sum += value;
-                count++;
+                var endFreq = minFreq * Math.Pow(freqScale, (i + 1d) / _ranges.Length);
+                // Skip DC. Adjacent bands can share a bin due to floor/ceiling.
+                var start = Math.Clamp((int)Math.Floor(startFreq * 2048d / sampleRate), 1, fftLength - 1);
+                var end = Math.Clamp((int)Math.Ceiling(endFreq * 2048d / sampleRate), start + 1, fftLength);
+                _ranges[i] = (start, end);
+                startFreq = endFreq;
             }
 
-            var average = count > 0 ? sum / count : 0f;
-            var magnitude = Math.Max(peak * 0.72f, average);
-            var normalized = (float)(Math.Log10(1 + magnitude * 220f) / 2.08d);
-            bands[bandIndex] = Math.Clamp(normalized, 0f, 1f);
+            _sampleRate = sampleRate;
+            _fftLength = fftLength;
+        }
+
+        public void Update(float[] fft, int sampleRate, float[] bands)
+        {
+            if (fft.Length <= 2 || sampleRate <= 84)
+            {
+                Array.Clear(bands);
+                return;
+            }
+
+            if (_sampleRate != sampleRate || _fftLength != fft.Length)
+                PrepareRanges(sampleRate, fft.Length);
+
+            for (var bandIndex = 0; bandIndex < bands.Length; bandIndex++)
+            {
+                var (startIndex, endIndex) = _ranges[bandIndex];
+                var peak = 0f;
+                var sum = 0f;
+                var count = 0;
+                for (var i = startIndex; i < endIndex; i++)
+                {
+                    var value = Math.Max(0f, fft[i]);
+                    peak = Math.Max(peak, value);
+                    sum += value;
+                    count++;
+                }
+
+                var average = count > 0 ? sum / count : 0f;
+                var magnitude = Math.Max(peak * 0.72f, average);
+                var normalized = (float)(Math.Log10(1 + magnitude * 220f) / 2.08d);
+                bands[bandIndex] = Math.Clamp(normalized, 0f, 1f);
+            }
         }
     }
 
@@ -549,10 +567,23 @@ public partial class SimpleAudioPlayer
 
     internal static void ProcessOutputLimiterSamples(Span<float> samples)
     {
-        for (var i = 0; i < samples.Length; i++)
+        // Most blocks are already within full scale. Avoid writing those samples back.
+        var i = 0;
+        if (Vector.IsHardwareAccelerated)
         {
-            samples[i] = ApplyOutputLimiter(samples[i]);
+            for (; i <= samples.Length - Vector<float>.Count; i += Vector<float>.Count)
+            {
+                var block = new Vector<float>(samples.Slice(i, Vector<float>.Count));
+                if (Vector.LessThanOrEqualAll(Vector.Abs(block), Vector<float>.One))
+                    continue;
+
+                for (var j = i; j < i + Vector<float>.Count; j++)
+                    samples[j] = ApplyOutputLimiter(samples[j]);
+            }
         }
+
+        for (; i < samples.Length; i++)
+            samples[i] = ApplyOutputLimiter(samples[i]);
     }
 
     private static float ApplyOutputLimiter(float sample)

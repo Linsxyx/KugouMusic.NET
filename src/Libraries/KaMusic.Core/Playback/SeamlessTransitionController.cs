@@ -169,13 +169,13 @@ public class SeamlessTransitionController<TTrack> : IDisposable where TTrack : c
         if (upcomingTrack == null)
             return;
 
-        var trackModel = _toTrack(upcomingTrack);
-        var nextKey = SeamlessTransitionPlanner.BuildTrackTransitionKey(trackModel);
         if (ReferenceEquals(_preparedNextTrack, upcomingTrack) &&
             player.HasPreparedTrack &&
             !string.IsNullOrWhiteSpace(_preparedNextSource))
             return;
 
+        var trackModel = _toTrack(upcomingTrack);
+        var nextKey = SeamlessTransitionPlanner.BuildTrackTransitionKey(trackModel);
         if (string.Equals(_prepareFailureKey, nextKey, StringComparison.Ordinal))
             return;
 
@@ -274,10 +274,10 @@ public class SeamlessTransitionController<TTrack> : IDisposable where TTrack : c
             preparedNextDescriptor == null || preparedNextTrack == null)
             return;
 
-        var nextKey = SeamlessTransitionPlanner.BuildTrackTransitionKey(_toTrack(preparedNextTrack));
         if (ReferenceEquals(_pendingTransitionTrack, preparedNextTrack) && _pendingTransitionProfile != null)
             return;
 
+        var nextKey = SeamlessTransitionPlanner.BuildTrackTransitionKey(_toTrack(preparedNextTrack));
         if (string.Equals(_analysisFailureKey, nextKey, StringComparison.Ordinal))
             return;
 

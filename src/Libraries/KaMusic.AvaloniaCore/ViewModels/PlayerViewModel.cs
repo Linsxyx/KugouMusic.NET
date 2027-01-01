@@ -58,7 +58,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     private bool _isSyncingFromEngine;
     private bool _preserveLyricsOnNextStop;
     private int _disposeState;
-    private bool _suppressSeekOnPositionChange;
+    private enum PositionUpdateSource { User, Sync, Timer }
+    private PositionUpdateSource _positionUpdateSource;
     private bool _isSyncingQualitySelection;
     private bool _isSyncingPlaybackSpeedSelection;
     private float _memorizedVolume;
@@ -275,6 +276,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     public string[] PlaybackSpeedOptions { get; } = PlaybackSpeedOptionLabels;
     public int DisplayPlaybackQueueCount => DisplayPlaybackQueue.Count;
     public bool HasDisplayPlaybackQueue => DisplayPlaybackQueue.Count > 0;
+    public int CurrentWholeSeconds => (int)CurrentPositionSeconds;
     public TimeSpan CurrentPosition => TimeSpan.FromSeconds(CurrentPositionSeconds);
 
     public bool IsRepeatOneMode => _engine.IsRepeatOneMode;

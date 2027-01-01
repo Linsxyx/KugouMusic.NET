@@ -348,7 +348,7 @@
                   ColumnDefinitions="Auto, *, Auto"
                   ColumnSpacing="10"
                   VerticalAlignment="Center">
-                <TextBlock Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}"
+                <TextBlock Text="{Binding Player.CurrentWholeSeconds, Converter={StaticResource SecondsToTimeConverter}}"
                            FontSize="11"
                            FontFamily="Monospace"
                            Classes="BarTime"
@@ -357,7 +357,7 @@
                                         Grid.Column="1"
                                         Minimum="0"
                                         Maximum="{Binding Player.TotalDurationSeconds}"
-                                        Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}"
+                                        Value="{Binding Player.CompactProgressSeconds, Mode=TwoWay}"
                                         behaviors:ProgressSeekBehavior.Player="{Binding Player}"
                                         Step="0.1"
                                         Classes="MediaProgress MediaDark"

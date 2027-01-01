@@ -232,7 +232,7 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
         _toastManager = toastManager;
         _messenger = messenger;
         _logger = logger;
-        if (pageLoadOptions?.DeferInitialLoad == true)
+        if (pageLoadOptions is { DeferInitialLoad: true } or { DeferDiscoveryLoad: true })
             IsLoading = IsTopCardsLoading = IsPlaylistsLoading = IsRanksLoading = true;
         else
             _ = LoadContentAsync();

@@ -1,6 +1,5 @@
 using KaMusic.Core.Contracts;
 using SimpleAudio;
-using ZLinq;
 
 namespace KaMusic.Core.Playback;
 
@@ -16,7 +15,8 @@ public readonly record struct PlaybackTelemetryPoint(
 public sealed class TailTelemetryBuffer(int capacity = TailTelemetryBuffer.DefaultCapacity)
 {
     public const int DefaultCapacity = 320;
-    private readonly List<PlaybackTelemetryPoint> _points = [];
+    private readonly Queue<PlaybackTelemetryPoint> _points = new();
+    private double _lastPosition;
 
     public int Count => _points.Count;
 
@@ -27,21 +27,24 @@ public sealed class TailTelemetryBuffer(int capacity = TailTelemetryBuffer.Defau
         if (snapshot.DurationSeconds <= 0 || snapshot.PositionSeconds < 0)
             return;
 
-        if (_points.Count > 0 && snapshot.PositionSeconds + 0.15 < _points[^1].PositionSeconds)
+        if (_points.Count > 0 && snapshot.PositionSeconds + 0.15 < _lastPosition)
             _points.Clear();
 
-        _points.Add(new PlaybackTelemetryPoint(
+        _lastPosition = snapshot.PositionSeconds;
+        if (capacity <= 0)
+            return;
+        if (_points.Count == capacity)
+            _points.Dequeue();
+
+        _points.Enqueue(new PlaybackTelemetryPoint(
             snapshot.PositionSeconds,
             snapshot.DurationSeconds,
             snapshot.Rms,
             snapshot.Brightness));
 
-        while (_points.Count > capacity)
-            _points.RemoveAt(0);
-
         var minPosition = Math.Max(0, snapshot.PositionSeconds - 15.0);
-        while (_points.Count > 0 && _points[0].PositionSeconds < minPosition)
-            _points.RemoveAt(0);
+        while (_points.Count > 0 && _points.Peek().PositionSeconds < minPosition)
+            _points.Dequeue();
     }
 
     public TailPlaybackMetrics? BuildMetrics()
@@ -49,24 +52,39 @@ public sealed class TailTelemetryBuffer(int capacity = TailTelemetryBuffer.Defau
         if (_points.Count == 0)
             return null;
 
-        var points = _points.AsValueEnumerable()
-            .Where(x => x.PositionSeconds >= _points[^1].PositionSeconds - 8.0)
-            .ToList();
-        if (points.Count == 0)
+        var cutoff = _lastPosition - 8.0;
+        var peakRms = double.NegativeInfinity;
+        var rms = 0d;
+        var brightness = 0d;
+        var count = 0;
+        foreach (var point in _points)
+        {
+            if (!(point.PositionSeconds >= cutoff))
+                continue;
+
+            peakRms = Math.Max(peakRms, point.Rms);
+            rms += point.Rms;
+            brightness += point.Brightness;
+            count++;
+        }
+
+        if (count == 0)
             return null;
 
-        var peakRms = points.AsValueEnumerable().Max(x => x.Rms);
         var silenceThreshold = Math.Max(peakRms * 0.18, 0.0025);
-        var lastActive = points.AsValueEnumerable().LastOrDefault(x => x.Rms >= silenceThreshold);
-        var lastPoint = points[^1];
+        var lastActive = default(PlaybackTelemetryPoint);
+        foreach (var point in _points)
+            if (point.PositionSeconds >= cutoff && point.Rms >= silenceThreshold)
+                lastActive = point;
+
         var tailSilenceSec = lastActive.PositionSeconds <= 0
             ? 0
-            : Math.Max(0, lastPoint.PositionSeconds - lastActive.PositionSeconds);
+            : Math.Max(0, _lastPosition - lastActive.PositionSeconds);
 
         return new TailPlaybackMetrics
         {
-            TailRms = points.AsValueEnumerable().Average(x => x.Rms),
-            TailBrightness = points.AsValueEnumerable().Average(x => x.Brightness),
+            TailRms = rms / count,
+            TailBrightness = brightness / count,
             TailSilenceSec = tailSilenceSec
         };
     }

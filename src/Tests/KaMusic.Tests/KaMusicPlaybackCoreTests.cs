@@ -406,6 +406,61 @@ public sealed class KaMusicPlaybackCoreTests : IDisposable
         versionedScheduler.Dispose();
     }
 
+    [Theory]
+    [InlineData(1.01, 1.02, 300, false)]
+    [InlineData(1.09, 1.11, 300, true)]
+    [InlineData(1.02, 1.01, 300, true)]
+    [InlineData(1.01, 1.02, 10, true)]
+    [InlineData(1.01, 1.02, 0, true)]
+    [InlineData(295.11, 295.12, 295.12, true)]
+    public void CompactProgressTracksShortClipsRewindsAndEnd(double before, double after, double duration, bool refresh)
+    {
+        Assert.Equal(refresh, PlayerViewModel.ShouldRefreshCompactProgress(before, after, duration));
+    }
+
+    [Fact]
+    public void QueueTrackViewsStayLiveAcrossShuffleUpdatesAndClear()
+    {
+        var queue = new PlaybackQueue(new Random(42));
+        var items = queue.Items;
+        var original = queue.OriginalItems;
+        queue.AddToEnd([new Track { Hash = "A" }, new Track { Hash = "B" }, new Track { Hash = "A" }]);
+        var id = queue.Entries[2].Id;
+        queue.SetShuffleMode(true);
+        var updated = new Track { Hash = "A", Name = "Updated" };
+        queue.UpdateEntryTrack(id, updated);
+        Assert.Same(updated, original[2]);
+        Assert.Same(updated, items[queue.IndexOfEntry(id)]);
+        queue.RemoveEntry(id);
+        Assert.Equal(queue.Entries.Select(e => e.Track), items);
+        Assert.Equal(queue.OriginalEntries.Select(e => e.Track), original);
+        queue.Clear();
+        Assert.Empty(items);
+        Assert.Empty(original);
+    }
+
+    [Fact]
+    public void TailTelemetryRetainsNewestSamplesAndIncludesEightSecondBoundary()
+    {
+        var buffer = new TailTelemetryBuffer(3);
+        foreach (var second in new[] { 1, 2, 3, 10 })
+            buffer.Capture(new AudioAnalysisSnapshot
+            {
+                PositionSeconds = second, DurationSeconds = 60, Rms = second == 10 ? 0 : second,
+                Brightness = second
+            });
+
+        Assert.Equal(3, buffer.Count);
+        var metrics = buffer.BuildMetrics()!.Value;
+        Assert.Equal(5d / 3, metrics.TailRms, 6);
+        Assert.Equal(5, metrics.TailBrightness);
+        Assert.Equal(7, metrics.TailSilenceSec);
+        buffer.Capture(new AudioAnalysisSnapshot { PositionSeconds = 26, DurationSeconds = 60 });
+        Assert.Equal(1, buffer.Count);
+        buffer.Clear();
+        Assert.Null(buffer.BuildMetrics());
+    }
+
     [Fact]
     public void TailTelemetryAndTransitionPlannerComputeExpectedProfiles()
     {

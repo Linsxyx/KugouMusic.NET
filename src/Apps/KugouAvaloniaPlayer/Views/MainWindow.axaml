@@ -7,7 +7,6 @@
                  xmlns:assist="using:Vela.Avalonia.Primitives"
                  xmlns:vela="using:Vela.Avalonia.Controls"
                  xmlns:chrome="clr-namespace:Avalonia.Controls.Chrome;assembly=Avalonia.Controls"
-                 xmlns:views="clr-namespace:KugouAvaloniaPlayer.Views"
                  xmlns:localControls="clr-namespace:KugouAvaloniaPlayer.Controls"
                  xmlns:asyncImageLoader="clr-namespace:AsyncImageLoader;assembly=AsyncImageLoader.Avalonia"
                  mc:Ignorable="d" d:DesignWidth="1060" d:DesignHeight="720"
@@ -700,8 +699,6 @@
                 </vela:VelaNavigationView>
 
                 <localControls:BottomPlaybackControl />
-                <views:NowPlayingView DataContext="{Binding NowPlaying}"
-                                      ZIndex="300" />
             </Grid>
             </vela:VelaDrawerHost>
             </vela:VelaCommandPalette>

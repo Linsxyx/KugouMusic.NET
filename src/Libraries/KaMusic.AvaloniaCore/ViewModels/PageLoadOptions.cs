@@ -4,4 +4,7 @@ namespace KugouAvaloniaPlayer.ViewModels;
 public sealed class PageLoadOptions
 {
     public bool DeferInitialLoad { get; init; }
+
+    // Desktop needs the sidebar playlists immediately, but discovery is a separate tab.
+    public bool DeferDiscoveryLoad { get; init; }
 }

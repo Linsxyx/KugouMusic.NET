@@ -637,6 +637,13 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ActivePage = page;
         _isUpdatingActivePageFromNavigation = false;
 
+        // Start each feed once. Returning from a detail page must preserve the list and scroll position.
+        if (page is DiscoverViewModel discover && discover.RefreshDiscoveryCommand.ExecutionTask is null)
+            _ = discover.RefreshDiscoveryCommand.ExecuteAsync(null);
+        if (page is RankViewModel { IsShowingSongs: false } rank && rank.Ranks.Count == 0 &&
+            !rank.LoadAllRanksCommand.IsRunning)
+            _ = rank.LoadAllRanksCommand.ExecuteAsync(null);
+
         _isUpdatingSelectedMenuPageFromNavigation = true;
         SelectedMenuPage = Pages.Contains(page) ? page : null;
         _isUpdatingSelectedMenuPageFromNavigation = false;

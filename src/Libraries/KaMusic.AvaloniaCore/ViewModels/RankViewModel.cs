@@ -87,7 +87,7 @@ public partial class RankViewModel : PageViewModelBase, ILoadErrorState, IDetail
         _navigationService = navigationService;
         _toastManager = toastManager;
         _logger = logger;
-        if (pageLoadOptions?.DeferInitialLoad != true)
+        if (pageLoadOptions is not ({ DeferInitialLoad: true } or { DeferDiscoveryLoad: true }))
             _ = LoadAllRanks();
     }
 

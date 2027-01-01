@@ -348,7 +348,7 @@
                                                     HorizontalAlignment="Stretch"
                                                     Classes="MediaProgress MediaDark" />
                             <Grid ColumnDefinitions="*,*">
-                                <TextBlock Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}"
+                                <TextBlock Text="{Binding Player.CurrentWholeSeconds, Converter={StaticResource SecondsToTimeConverter}}"
                                            FontSize="11.5"
                                            FontFeatures="+tnum"
                                            Foreground="#A8FFFFFF"
