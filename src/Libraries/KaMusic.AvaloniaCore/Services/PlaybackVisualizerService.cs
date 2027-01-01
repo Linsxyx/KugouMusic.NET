@@ -11,6 +11,19 @@ public sealed class PlaybackVisualizerService
     private const double VisualizerMinHeight = 6;
     private const double VisualizerHeightRange = 170;
 
+    private static readonly float[] CenterLift = BuildCenterLift();
+
+    private static float[] BuildCenterLift()
+    {
+        var lift = new float[VisualizerBarCount];
+        for (var i = 0; i < lift.Length; i++)
+        {
+            var phase = (float)i / (lift.Length - 1);
+            lift[i] = 0.82f + MathF.Sin(phase * MathF.PI) * 0.12f;
+        }
+        return lift;
+    }
+
     public PlaybackVisualizerService()
     {
         Reset();
@@ -49,10 +62,9 @@ public sealed class PlaybackVisualizerService
             var phase = barCount <= 1 ? 0f : (float)i / (barCount - 1);
             var band = SampleSpectrumBand(spectrumBands, phase);
             var shapedBand = MathF.Pow((float)Math.Clamp(band, 0d, 1d), 0.72f);
-            var centerLift = 0.82f + MathF.Sin(phase * MathF.PI) * 0.12f;
             var ripple = 1f + MathF.Sin((float)snapshot.PositionSeconds * 4.8f + i * 0.18f) * (float)energyBoost * 0.035f;
             var target = Math.Clamp(
-                (shapedBand * 0.58f + (float)energyBoost * 0.14f + (float)brightnessBoost * 0.04f) * centerLift * ripple,
+                (shapedBand * 0.58f + (float)energyBoost * 0.14f + (float)brightnessBoost * 0.04f) * CenterLift[i] * ripple,
                 0f,
                 1f);
             var targetHeight = (float)(VisualizerMinHeight + target * VisualizerHeightRange);

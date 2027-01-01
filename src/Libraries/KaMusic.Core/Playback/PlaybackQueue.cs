@@ -51,8 +51,6 @@ public sealed class PlaybackQueue
     private readonly int _maxQueueSize;
     private readonly List<PlaybackQueueEntry> _entries = [];
     private readonly List<PlaybackQueueEntry> _originalEntries = [];
-    private readonly List<Track> _items = [];
-    private readonly List<Track> _originalItems = [];
     private int _currentIndex = -1;
 
     public PlaybackQueue(Random? random = null, int maxQueueSize = DefaultMaxQueueSize)
@@ -60,14 +58,16 @@ public sealed class PlaybackQueue
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxQueueSize);
         _random = random ?? new Random();
         _maxQueueSize = maxQueueSize;
+        Items = new TrackView(_entries);
+        OriginalItems = new TrackView(_originalEntries);
     }
 
     public event Action<PlaybackQueueChange>? Changed;
 
     public IReadOnlyList<PlaybackQueueEntry> Entries => _entries;
     public IReadOnlyList<PlaybackQueueEntry> OriginalEntries => _originalEntries;
-    public IReadOnlyList<Track> Items => _items;
-    public IReadOnlyList<Track> OriginalItems => _originalItems;
+    public IReadOnlyList<Track> Items { get; }
+    public IReadOnlyList<Track> OriginalItems { get; }
     public int Count => _entries.Count;
     public int CurrentIndex => _currentIndex;
     public PlaybackQueueEntry? CurrentEntry =>
@@ -164,9 +164,6 @@ public sealed class PlaybackQueue
                 change = new PlaybackQueueChange(PlaybackQueueChangeKind.Reset, NewIndex: 0);
             }
         }
-
-        if (change is not null && change.Kind != PlaybackQueueChangeKind.CurrentChanged)
-            SyncTrackMirrors();
 
         if (change is not null)
             RaiseChanged(change);
@@ -287,7 +284,6 @@ public sealed class PlaybackQueue
         if (origIdx >= 0)
             _originalEntries[origIdx] = updated;
 
-        SyncTrackMirrors();
         if (idx >= 0)
         {
             RaiseChanged(new PlaybackQueueChange(
@@ -311,7 +307,6 @@ public sealed class PlaybackQueue
         }
 
         _currentIndex = currentIndex >= 0 && currentIndex < _entries.Count ? currentIndex : -1;
-        SyncTrackMirrors();
         RaiseChanged(new PlaybackQueueChange(PlaybackQueueChangeKind.Reset, NewIndex: _currentIndex));
     }
 
@@ -352,7 +347,6 @@ public sealed class PlaybackQueue
             : (_entries.Count > 0 ? 0 : -1);
         IsShuffleMode = snapshot.IsShuffleMode;
         IsRepeatOneMode = snapshot.IsRepeatOneMode && !snapshot.IsShuffleMode;
-        SyncTrackMirrors();
         RaiseChanged(new PlaybackQueueChange(PlaybackQueueChangeKind.Reset, NewIndex: _currentIndex));
         return true;
     }
@@ -394,7 +388,6 @@ public sealed class PlaybackQueue
             _originalEntries.Add(entry);
 
         _currentIndex = current == null ? -1 : FindExactIdIndex(_entries, current.Id);
-        SyncTrackMirrors();
 
         if (existingIndex >= 0)
         {
@@ -455,8 +448,6 @@ public sealed class PlaybackQueue
         if (currentEntry != null)
             _currentIndex = FindExactIdIndex(_entries, currentEntry.Id);
 
-        SyncTrackMirrors();
-
         if (existingIdx >= 0)
         {
             if (existingIdx != insertedIndex)
@@ -491,7 +482,6 @@ public sealed class PlaybackQueue
             added.Add(entry);
         }
 
-        SyncTrackMirrors();
         RaiseChanged(new PlaybackQueueChange(
             PlaybackQueueChangeKind.Add,
             NewIndex: startIndex,
@@ -523,7 +513,6 @@ public sealed class PlaybackQueue
         if (_currentIndex >= clamped)
             _currentIndex++;
 
-        SyncTrackMirrors();
         RaiseChanged(new PlaybackQueueChange(
             PlaybackQueueChangeKind.Add,
             NewIndex: clamped,
@@ -545,7 +534,6 @@ public sealed class PlaybackQueue
         else if (index == _currentIndex && _currentIndex >= _entries.Count)
             _currentIndex = _entries.Count - 1;
 
-        SyncTrackMirrors();
         RaiseChanged(new PlaybackQueueChange(
             PlaybackQueueChangeKind.Remove,
             OldIndex: index,
@@ -559,13 +547,7 @@ public sealed class PlaybackQueue
         if (idx >= 0)
             return RemoveAt(idx);
 
-        if (RemoveById(_originalEntries, entryId))
-        {
-            SyncTrackMirrors();
-            return true;
-        }
-
-        return false;
+        return RemoveById(_originalEntries, entryId);
     }
 
     public bool Remove(Track track)
@@ -578,7 +560,6 @@ public sealed class PlaybackQueue
         if (origIdx >= 0)
         {
             _originalEntries.RemoveAt(origIdx);
-            SyncTrackMirrors();
             return true;
         }
 
@@ -619,7 +600,6 @@ public sealed class PlaybackQueue
         if (currentId.HasValue)
             _currentIndex = FindExactIdIndex(_entries, currentId.Value);
 
-        SyncTrackMirrors();
         RaiseChanged(new PlaybackQueueChange(
             PlaybackQueueChangeKind.Move,
             OldIndex: oldIndex,
@@ -635,8 +615,6 @@ public sealed class PlaybackQueue
 
         _entries.Clear();
         _originalEntries.Clear();
-        _items.Clear();
-        _originalItems.Clear();
         _currentIndex = -1;
         RaiseChanged(new PlaybackQueueChange(PlaybackQueueChangeKind.Reset, NewIndex: -1));
     }
@@ -725,7 +703,6 @@ public sealed class PlaybackQueue
             _currentIndex = anchor != null ? FindEntryIndex(_entries, anchor) : -1;
         }
 
-        SyncTrackMirrors();
         RaiseChanged(new PlaybackQueueChange(PlaybackQueueChangeKind.Reset, NewIndex: _currentIndex));
     }
 
@@ -816,15 +793,19 @@ public sealed class PlaybackQueue
             : TakeWindowAround(source, target, maxCount, static (a, b) => a.Track.HasSameIdentity(b.Track));
     }
 
-    private void SyncTrackMirrors()
+    // Keep both public views live without copying every track on each queue edit.
+    private sealed class TrackView(List<PlaybackQueueEntry> entries) : IReadOnlyList<Track>
     {
-        _items.Clear();
-        for (var i = 0; i < _entries.Count; i++)
-            _items.Add(_entries[i].Track);
+        public int Count => entries.Count;
+        public Track this[int index] => entries[index].Track;
 
-        _originalItems.Clear();
-        for (var i = 0; i < _originalEntries.Count; i++)
-            _originalItems.Add(_originalEntries[i].Track);
+        public IEnumerator<Track> GetEnumerator()
+        {
+            foreach (var entry in entries)
+                yield return entry.Track;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private static int FindEntryIndex(IReadOnlyList<PlaybackQueueEntry> list, PlaybackQueueEntry? target)

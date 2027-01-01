@@ -72,6 +72,27 @@ public sealed class PlayerReliabilityTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void PlaybackClockNotifiesOnlyWhenDisplayedSecondChanges()
+    {
+        _vm.IsDraggingProgress = true;
+        _vm.CurrentPositionSeconds = 0;
+        var seconds = new List<int>();
+        _vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PlayerViewModel.CurrentWholeSeconds))
+                seconds.Add(_vm.CurrentWholeSeconds);
+        };
+
+        _vm.CurrentPositionSeconds = 0.99;
+        _vm.CurrentPositionSeconds = 1;
+        _vm.CurrentPositionSeconds = 1.75;
+        Assert.Equal(1.75, _vm.CurrentPosition.TotalSeconds);
+        _vm.CurrentPositionSeconds = 65.25;
+        _vm.CurrentPositionSeconds = 0.5;
+        Assert.Equal([1, 65, 0], seconds);
+    }
+
+    [AvaloniaFact]
     public async Task EditingQueueKeepsUnchangedPreloadAndReplacesItWhenNextChanges()
     {
         await _vm.PlaySongAsync(_song);

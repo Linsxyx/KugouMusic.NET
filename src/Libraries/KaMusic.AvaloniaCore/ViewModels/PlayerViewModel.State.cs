@@ -14,6 +14,13 @@ namespace KugouAvaloniaPlayer.ViewModels;
 
 public partial class PlayerViewModel
 {
+    // Compact desktop sliders have a 0.1 s step. Keep the actual clock and all user input precise.
+    public double CompactProgressSeconds
+    {
+        get => CurrentPositionSeconds;
+        set => CurrentPositionSeconds = value;
+    }
+
     private void OnPlaybackTimerTick(object? sender, EventArgs e)
     {
         if (_engine.ShouldSkipTick(IsDraggingProgress))
@@ -48,7 +55,7 @@ public partial class PlayerViewModel
         }
         else
         {
-            SetCurrentPositionSilently(tick.PositionSeconds);
+            SetCurrentPositionSilently(tick.PositionSeconds, fromTimer: true);
         }
 
         if (runVisualizer && analysisSnapshot is { } snapshot)
@@ -223,18 +230,21 @@ public partial class PlayerViewModel
             OnPropertyChanged(nameof(FloatingLyricPosition));
     }
 
-    private void SetCurrentPositionSilently(double seconds)
+    private void SetCurrentPositionSilently(double seconds) => SetCurrentPositionSilently(seconds, fromTimer: false);
+
+    private void SetCurrentPositionSilently(double seconds, bool fromTimer)
     {
         SetLastKnownPosition(seconds);
         _engine.SetCurrentPositionForHost(seconds);
-        _suppressSeekOnPositionChange = true;
+        var previousSource = _positionUpdateSource;
+        _positionUpdateSource = fromTimer ? PositionUpdateSource.Timer : PositionUpdateSource.Sync;
         try
         {
             CurrentPositionSeconds = seconds;
         }
         finally
         {
-            _suppressSeekOnPositionChange = false;
+            _positionUpdateSource = previousSource;
         }
     }
 
@@ -256,20 +266,35 @@ public partial class PlayerViewModel
         _engine.SeekTo(TimeSpan.FromSeconds(targetSeconds));
     }
 
-    partial void OnCurrentPositionSecondsChanged(double value)
+    internal static bool ShouldRefreshCompactProgress(double oldValue, double newValue, double duration)
     {
+        // Bound the visual lag to 1/2000 of the track, or one slider step for longer songs.
+        var step = Math.Min(0.1, duration / 2000);
+        return step <= 0 || newValue >= duration || newValue < oldValue ||
+               Math.Floor(oldValue / step) != Math.Floor(newValue / step);
+    }
+
+    partial void OnCurrentPositionSecondsChanged(double oldValue, double newValue)
+    {
+        if (_positionUpdateSource != PositionUpdateSource.Timer ||
+            ShouldRefreshCompactProgress(oldValue, newValue, TotalDurationSeconds))
+            OnPropertyChanged(nameof(CompactProgressSeconds));
+
+        if ((int)oldValue != (int)newValue)
+            OnPropertyChanged(nameof(CurrentWholeSeconds));
+
         if (!IsBackgroundSuspended && HasBackgroundPositionConsumer)
             OnPropertyChanged(nameof(FloatingLyricPosition));
 
         if (IsDraggingProgress)
             return;
 
-        _systemMediaSessionService.UpdateTimeline(value, TotalDurationSeconds);
+        _systemMediaSessionService.UpdateTimeline(newValue, TotalDurationSeconds);
 
-        if (_suppressSeekOnPositionChange)
+        if (_positionUpdateSource != PositionUpdateSource.User)
             return;
 
-        RequestSeek(ClampSeekSeconds(value));
+        RequestSeek(ClampSeekSeconds(newValue));
     }
 
     [RelayCommand]
@@ -320,6 +345,8 @@ public partial class PlayerViewModel
         if (!_isSyncingFromEngine)
             _engine.SyncExternalPlayingState(value);
 
+        if (!value)
+            OnPropertyChanged(nameof(CompactProgressSeconds));
         _systemMediaSessionService.UpdatePlaybackState(value);
     }
 

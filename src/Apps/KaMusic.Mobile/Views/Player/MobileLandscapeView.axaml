@@ -128,7 +128,7 @@
           <Border x:Name="Transport" Grid.Row="2" MaxWidth="580" CornerRadius="24" Padding="12,0,12,7">
             <Grid RowDefinitions="44,48">
               <Grid ColumnDefinitions="Auto,*,Auto">
-                <TextBlock Classes="time" VerticalAlignment="Center" Text="{Binding Player.CurrentPositionSeconds, Converter={StaticResource SecondsToTimeConverter}}" />
+                <TextBlock Classes="time" VerticalAlignment="Center" Text="{Binding Player.CurrentWholeSeconds, Converter={StaticResource SecondsToTimeConverter}}" />
                 <v:VelaElasticSlider x:Name="ProgressSlider" Grid.Column="1" Classes="seek" Minimum="0" Maximum="{Binding Player.TotalDurationSeconds}"
                                      Value="{Binding Player.CurrentPositionSeconds, Mode=TwoWay}" AutomationProperties.Name="播放进度" />
                 <TextBlock Grid.Column="2" Classes="time" VerticalAlignment="Center" Text="{Binding Player.TotalDurationSeconds, Converter={StaticResource SecondsToTimeConverter}}" />

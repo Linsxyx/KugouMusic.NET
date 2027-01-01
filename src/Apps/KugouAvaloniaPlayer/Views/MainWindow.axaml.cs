@@ -403,6 +403,10 @@ public partial class MainWindow : KugouWindow
                 newViewModel.DialogManager.OnDialogDismissed += OnDialogDismissed;
                 newViewModel.PropertyChanged += OnMainViewModelPropertyChanged;
                 newViewModel.Search.PropertyChanged += OnSearchViewModelPropertyChanged;
+                if (newViewModel.NowPlaying.IsOpen)
+                    AttachNowPlaying(newViewModel.NowPlaying);
+                else
+                    newViewModel.NowPlaying.PropertyChanging += OnNowPlayingOpening;
                 PopulateNavigationItems(newViewModel);
                 SyncSelectedNavItem(newViewModel.SelectedMenuPage);
             }
@@ -581,8 +585,32 @@ public partial class MainWindow : KugouWindow
         SearchPalette.EnableGlobalShortcut = true;
     }
 
+    private NowPlayingView? _nowPlayingView;
+
+    private void OnNowPlayingOpening(object? sender, PropertyChangingEventArgs e)
+    {
+        // Attach before IsOpen changes so the first open runs the same transitions as later opens.
+        if (e.PropertyName == nameof(NowPlayingViewModel.IsOpen) && sender is NowPlayingViewModel vm)
+            AttachNowPlaying(vm);
+    }
+
+    private void AttachNowPlaying(NowPlayingViewModel vm)
+    {
+        vm.PropertyChanging -= OnNowPlayingOpening;
+        _nowPlayingView = new NowPlayingView { DataContext = vm, ZIndex = 300 };
+        MainGrid.Children.Add(_nowPlayingView);
+    }
+
     private void UnsubscribeDialogEvents(MainWindowViewModel vm)
     {
+        vm.NowPlaying.PropertyChanging -= OnNowPlayingOpening;
+        if (_nowPlayingView != null)
+        {
+            MainGrid.Children.Remove(_nowPlayingView);
+            _nowPlayingView.DataContext = null;
+            _nowPlayingView = null;
+        }
+
         vm.PropertyChanged -= OnMainViewModelPropertyChanged;
         vm.Search.PropertyChanged -= OnSearchViewModelPropertyChanged;
         vm.ToastManager.DetachHost(ToastHost);

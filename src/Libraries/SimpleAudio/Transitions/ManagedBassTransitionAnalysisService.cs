@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Buffers;
+using System.Runtime.InteropServices;
 using ManagedBass;
 using ManagedBass.Fx;
 using SimpleAudio.Codecs;
@@ -549,13 +550,14 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
             var introWindowSec = Math.Min(IntroWindowSec, effectiveDuration);
             var introSilence = EstimateEdgeSilence(handle, 0, introWindowSec, sampleRate, channels,
                 scanFromTail: false, out var introAvailable, out var introActivityRatio, out var startRms);
-            var startBrightness = ReadWindowBrightness(handle, 0, introWindowSec, sampleRate);
+            var fft = new float[1024];
+            var startBrightness = ReadWindowBrightness(handle, 0, introWindowSec, sampleRate, fft);
 
             var tailStart = Math.Max(0, effectiveDuration - OutroWindowSec);
             var tailWindowSec = Math.Min(OutroWindowSec, effectiveDuration);
             var tailSilence = EstimateEdgeSilence(handle, tailStart, tailWindowSec, sampleRate, channels,
                 scanFromTail: true, out var tailAvailable, out var tailActivityRatio, out var endRms);
-            var endBrightness = ReadWindowBrightness(handle, tailStart, tailWindowSec, sampleRate);
+            var endBrightness = ReadWindowBrightness(handle, tailStart, tailWindowSec, sampleRate, fft);
             var tailScanStart = Math.Max(0, effectiveDuration - TailScanWindowSec);
             var tailScanSec = Math.Min(TailScanWindowSec, effectiveDuration);
             var invalidTailSec = EstimateInvalidTail(handle, tailScanStart, tailScanSec, sampleRate, channels,
@@ -641,7 +643,7 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         return Math.Sqrt(sumSquares / sampleCount);
     }
 
-    private static double ReadWindowBrightness(int handle, double startSec, double windowSec, int sampleRate)
+    private static double ReadWindowBrightness(int handle, double startSec, double windowSec, int sampleRate, float[] fft)
     {
         if (windowSec <= 0)
         {
@@ -649,42 +651,30 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         }
 
         var probeCount = windowSec >= 4.0 ? 5 : windowSec >= 1.5 ? 3 : 1;
-        var values = new double[probeCount];
+        Span<double> values = stackalloc double[probeCount];
         var valueCount = 0;
         var maxOffset = Math.Max(0, windowSec - 0.08);
         for (var i = 0; i < probeCount; i++)
         {
             var offset = probeCount == 1 ? 0 : maxOffset * i / (probeCount - 1);
-            var brightness = ReadPointBrightness(handle, startSec + offset, sampleRate);
+            var brightness = ReadPointBrightness(handle, startSec + offset, sampleRate, fft);
             if (brightness > 0)
             {
                 values[valueCount++] = brightness;
             }
         }
 
-        if (valueCount == 0)
-        {
-            return 0;
-        }
-
-        if (valueCount == values.Length)
-        {
-            return Percentile(values, 0.5);
-        }
-
-        var compact = new double[valueCount];
-        Array.Copy(values, compact, valueCount);
-        return Percentile(compact, 0.5);
+        return PercentileInPlace(values[..valueCount], 0.5);
     }
 
-    private static double ReadPointBrightness(int handle, double startSec, int sampleRate)
+    private static double ReadPointBrightness(int handle, double startSec, int sampleRate, float[] fft)
     {
         if (!TrySeekSeconds(handle, startSec))
         {
             return 0;
         }
 
-        var fft = new float[1024];
+        Array.Clear(fft);
         var bytesRead = Bass.ChannelGetData(handle, fft, (int)(DataFlags.FFT2048 | DataFlags.FFTNoWindow | DataFlags.FFTRemoveDC));
         if (bytesRead <= 0)
         {
@@ -896,8 +886,11 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
             return windowSec;
         }
 
-        var smoothed = SmoothMovingAverage(rms.ToArray(), 5);
-        var floor = Percentile(smoothed, 0.40);
+        var smoothed = SmoothMovingAverage(CollectionsMarshal.AsSpan(rms), 5);
+        // The original RMS samples are no longer needed. Keep smoothed in time order.
+        var scratch = CollectionsMarshal.AsSpan(rms);
+        smoothed.CopyTo(scratch);
+        var floor = PercentileInPlace(scratch, 0.40);
         var threshold = Math.Max(Math.Max(peak * 0.065, floor * 0.62), 4e-5);
         var lastActiveFrame = -1;
         for (var i = 0; i < smoothed.Length; i++)
@@ -979,11 +972,11 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         }
     }
 
-    private static double[] SmoothMovingAverage(double[] values, int windowSize)
+    private static double[] SmoothMovingAverage(ReadOnlySpan<double> values, int windowSize)
     {
         if (values.Length == 0 || windowSize <= 1)
         {
-            return values;
+            return values.ToArray();
         }
 
         var radius = Math.Max(1, windowSize / 2);
@@ -1006,17 +999,16 @@ public sealed class ManagedBassTransitionAnalysisService : ITransitionAnalysisSe
         return smoothed;
     }
 
-    private static double Percentile(double[] values, double percentile)
+    private static double PercentileInPlace(Span<double> values, double percentile)
     {
         if (values.Length == 0)
         {
             return 0;
         }
 
-        var ordered = values.ToArray();
-        Array.Sort(ordered);
-        var index = (int)Math.Clamp(Math.Round((ordered.Length - 1) * percentile), 0, ordered.Length - 1);
-        return ordered[index];
+        values.Sort();
+        var index = (int)Math.Clamp(Math.Round((values.Length - 1) * percentile), 0, values.Length - 1);
+        return values[index];
     }
 
     private static bool TrySeekSeconds(int handle, double seconds)

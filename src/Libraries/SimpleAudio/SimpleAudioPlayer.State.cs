@@ -42,6 +42,7 @@ public partial class SimpleAudioPlayer
         public int PeakEqHandle { get; set; }
         public float PlaybackSpeed { get; set; } = 1.0f;
         public float[] RealtimeFftBuffer { get; } = new float[1024];
+        public SpectrumBandAnalyzer SpectrumAnalyzer { get; } = new();
         public float[] RealtimeSpectrumBands { get; } = new float[RealtimeSpectrumBandCount];
         public float TransitionGain { get; set; } = 1.0f;
         public float TransitionToneDepth { get; set; }
