@@ -227,8 +227,13 @@
         </ResourceDictionary>
     </Styles.Resources>
 
-    <Style Selector="Button:not(.primary):not(.secondary):not(.ghost):not(.danger)">
+    <!-- Apply KugouButtonTheme at Style priority so ControlTemplate-internal buttons
+         with explicit Theme="{StaticResource ...}" (Template priority) are never hijacked. -->
+    <Style Selector="Button">
         <Setter Property="Theme" Value="{StaticResource KugouButtonTheme}" />
+    </Style>
+    <Style Selector="Button.primary, Button.secondary, Button.ghost, Button.danger">
+        <Setter Property="Theme" Value="{DynamicResource {x:Type Button}}" />
     </Style>
 
     <!-- Keep auto-hiding scrollbars over the content, as in the original desktop layout. -->
