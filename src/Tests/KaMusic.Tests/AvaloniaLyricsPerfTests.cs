@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
+using Avalonia.Media;
 using AvaloniaLyrics;
 
 namespace KaMusic.Tests;
@@ -242,6 +244,136 @@ public sealed class AvaloniaLyricsPerfTests
         Assert.Equal(0, control.MaterializedWordVisualCount);
     }
 
+    [Fact]
+    public void LyricView_ViewportCullingLimitsTrackedSpringsAndParksOffscreenContainers()
+    {
+        const int lineCount = 120;
+        var lines = CreateTimedSong(lineCount, 4);
+        var view = new TestLyricView
+        {
+            Preset = LyricViewPreset.AppleMusicClassic,
+            IsActive = true,
+            Lines = lines,
+            Position = TimeSpan.FromSeconds(50 * 5 + 1) // activeIndex = 50
+        };
+        view.Arrange(new Rect(0, 0, 520, 600));
+        view.MaterializeContainers(lines, containerHeight: 60);
+
+        view.ApplyMeasuredLayout();
+
+        var activeCount = view.Presenters.Count(static p => p.IsHitTestVisible);
+        Assert.InRange(activeCount, 8, 26);
+        Assert.Equal(activeCount, view.TrackedSpringCount);
+        Assert.True(view.Presenters[50].IsHitTestVisible);
+        Assert.False(view.Presenters[0].IsHitTestVisible);
+        Assert.Equal(0d, view.Presenters[0].Opacity);
+        Assert.False(view.Presenters[119].IsHitTestVisible);
+        Assert.Equal(0d, view.Presenters[119].Opacity);
+        // Containers stay IsVisible=true so culling never triggers Canvas Measure/Arrange spikes.
+        Assert.All(view.Presenters, static p => Assert.True(p.IsVisible));
+
+        // Settle entrance animation, then advance one line and verify only viewport-band lines activate.
+        for (var frame = 0; frame < 120; frame++)
+            if (!view.StepAnimationFrame(1d / 60d))
+                break;
+
+        Assert.Equal(0, view.ActiveSpringCount);
+
+        view.Position = TimeSpan.FromSeconds(51 * 5 + 1); // activeIndex = 51
+        view.ApplyMeasuredLayout();
+        Assert.InRange(view.ActiveSpringCount, 8, 26);
+        Assert.False(view.Presenters[0].IsHitTestVisible);
+        Assert.False(view.Presenters[119].IsHitTestVisible);
+
+        // Run animation to completion; lines that exited the buffer must be parked and evicted.
+        var stillRunning = true;
+        for (var frame = 0; frame < 120; frame++)
+        {
+            stillRunning = view.StepAnimationFrame(1d / 60d);
+            if (!stillRunning)
+                break;
+        }
+
+        Assert.False(stillRunning);
+        Assert.Equal(0, view.ActiveSpringCount);
+        Assert.Equal(view.Presenters.Count(static p => p.IsHitTestVisible), view.TrackedSpringCount);
+    }
+
+    [Fact]
+    public void LyricView_StaggerAnimationDoesNotStallWhenAllLinesWaitForDelay()
+    {
+        // Short 6-line song: every line sits inside the viewport and can have non-zero stagger delay.
+        var lines = CreateTimedSong(6, 3);
+        var view = new TestLyricView
+        {
+            Preset = LyricViewPreset.AppleMusicClassic,
+            IsActive = true,
+            Lines = lines,
+            Position = TimeSpan.FromSeconds(1) // activeIndex = 0
+        };
+        view.Arrange(new Rect(0, 0, 520, 600));
+        view.MaterializeContainers(lines, containerHeight: 60);
+
+        view.ApplyMeasuredLayout();
+        for (var frame = 0; frame < 120; frame++)
+            if (!view.StepAnimationFrame(1d / 60d))
+                break;
+
+        var initialTopLine0 = GetTranslateY(view.Presenters[0]);
+        var initialTopLine5 = GetTranslateY(view.Presenters[5]);
+
+        // Advance active line 0 -> 1.
+        // Line 0 leads immediately (0ms), while line 5 waits 100ms before starting its cascade rise.
+        view.Position = TimeSpan.FromSeconds(6);
+        view.ApplyMeasuredLayout();
+
+        // First frame (16.7ms): line 0 begins moving while line 5 is still waiting on its stagger delay.
+        Assert.True(view.StepAnimationFrame(1d / 60d));
+        Assert.True(GetTranslateY(view.Presenters[0]) < initialTopLine0);
+        Assert.Equal(initialTopLine5, GetTranslateY(view.Presenters[5]), precision: 3);
+
+        var frames = 0;
+        while (frames < 120 && view.StepAnimationFrame(1d / 60d))
+            frames++;
+
+        Assert.InRange(frames, 10, 119);
+        Assert.Equal(0, view.ActiveSpringCount);
+        Assert.True(GetTranslateY(view.Presenters[0]) < initialTopLine0 - 40d);
+        Assert.True(GetTranslateY(view.Presenters[5]) < initialTopLine5 - 40d);
+    }
+
+    [Fact]
+    public void LyricView_ViewportStaggerAnchorsToFirstVisibleLineAndReversesOnBackStep()
+    {
+        // Forward step: top visible line starts immediately (0ms), active line starts after only visible predecessors.
+        Assert.Equal(TimeSpan.Zero, LyricView.GetViewportStaggerDelay(
+            index: 12, activeIndex: 15, previousActiveIndex: 14, firstVisibleIndex: 12, lastVisibleIndex: 20));
+        Assert.Equal(TimeSpan.FromMilliseconds(60), LyricView.GetViewportStaggerDelay(
+            index: 15, activeIndex: 15, previousActiveIndex: 14, firstVisibleIndex: 12, lastVisibleIndex: 20));
+        Assert.Equal(TimeSpan.Zero, LyricView.GetViewportStaggerDelay(
+            index: 10, activeIndex: 15, previousActiveIndex: 14, firstVisibleIndex: 12, lastVisibleIndex: 20));
+
+        // Backward step: wave leads from bottom visible line to avoid downward overlap.
+        Assert.Equal(TimeSpan.Zero, LyricView.GetViewportStaggerDelay(
+            index: 20, activeIndex: 14, previousActiveIndex: 15, firstVisibleIndex: 12, lastVisibleIndex: 20));
+        Assert.Equal(TimeSpan.FromMilliseconds(120), LyricView.GetViewportStaggerDelay(
+            index: 14, activeIndex: 14, previousActiveIndex: 15, firstVisibleIndex: 12, lastVisibleIndex: 20));
+
+        // Large seek jump or unchanged active index: no stagger delay.
+        Assert.Equal(TimeSpan.Zero, LyricView.GetViewportStaggerDelay(
+            index: 50, activeIndex: 50, previousActiveIndex: 10, firstVisibleIndex: 47, lastVisibleIndex: 56));
+        Assert.Equal(TimeSpan.Zero, LyricView.GetViewportStaggerDelay(
+            index: 15, activeIndex: 15, previousActiveIndex: 15, firstVisibleIndex: 12, lastVisibleIndex: 20));
+    }
+
+    private static double GetTranslateY(Control container) =>
+        container.RenderTransform switch
+        {
+            TranslateTransform t => t.Y,
+            TransformGroup g => g.Children.OfType<TranslateTransform>().First().Y,
+            _ => 0d
+        };
+
     private static List<LyricLine> CreateTimedSong(int lineCount, int wordsPerLine)
     {
         var lines = new List<LyricLine>(lineCount);
@@ -277,7 +409,9 @@ public sealed class AvaloniaLyricsPerfTests
     {
         private readonly List<ContentPresenter> _presenters = [];
 
-        public IReadOnlyList<LyricLineControl> MaterializeContainers(IReadOnlyList<LyricLine> lines)
+        public IReadOnlyList<ContentPresenter> Presenters => _presenters;
+
+        public IReadOnlyList<LyricLineControl> MaterializeContainers(IReadOnlyList<LyricLine> lines, double containerHeight = 0d)
         {
             _presenters.Clear();
             var controls = new List<LyricLineControl>(lines.Count);
@@ -295,6 +429,8 @@ public sealed class AvaloniaLyricsPerfTests
                     Content = built
                 };
                 presenter.UpdateChild();
+                if (containerHeight > 0d)
+                    presenter.Arrange(new Rect(0, 0, Math.Max(1d, Bounds.Width), containerHeight));
                 Assert.Same(built, presenter.Child);
                 _presenters.Add(presenter);
                 controls.Add(built);
@@ -305,5 +441,8 @@ public sealed class AvaloniaLyricsPerfTests
 
         internal override Control? GetContainerForIndex(int index) =>
             index >= 0 && index < _presenters.Count ? _presenters[index] : null;
+
+        internal override bool ShouldRunLayoutPass() =>
+            IsActive && IsVisible && ItemCount > 0 && Bounds.Height > 0d && Bounds.Width > 0d;
     }
 }

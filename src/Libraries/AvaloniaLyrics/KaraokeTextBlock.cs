@@ -236,6 +236,12 @@ public class KaraokeTextBlock : Control
             return;
         }
 
+        if (progress >= 1d)
+        {
+            context.DrawText(GetPlayedFormattedText(Bounds.Width), origin);
+            return;
+        }
+
         var clipWidth = ClipMode switch
         {
             KaraokeClipMode.ByControlWidth => Bounds.Width * progress,

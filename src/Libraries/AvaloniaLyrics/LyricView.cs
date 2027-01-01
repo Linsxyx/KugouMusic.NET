@@ -26,8 +26,11 @@ public class LyricView : ItemsControl
 
     private const int StaggerRange = 10;
     private const int StaggerStepMs = 20;
+    private const int MaxStaggerSeekDelta = 3;
     private const int EntranceStepMs = 12;
     private const double EntranceRiseOffset = 48;
+    private const double ViewportBufferRatio = 0.45d;
+    private const double MinViewportBufferDip = 220d;
     private const double BaseSpringStiffness = 0.075;
     private const double BaseSpringDamping = 0.76;
     private const double BaseScrollDurationMs = 256;
@@ -40,6 +43,7 @@ public class LyricView : ItemsControl
     private const double SettleManualOffsetThreshold = 0.35;
     private const double SettleManualVelocityThreshold = 0.2;
     private const double SettleOpacityThreshold = 0.008;
+    private const double SettleScaleThreshold = 0.001;
 
     private const double DefaultEstimatedLineHeight = 72d;
     private const double VisualTopUpdateThreshold = 0.05d;
@@ -155,6 +159,7 @@ public class LyricView : ItemsControl
         AvaloniaProperty.RegisterDirect<LyricView, TimeSpan>(nameof(RenderPosition), o => o.RenderPosition);
 
     private readonly HashSet<Control> _activeContainers = new();
+    private readonly List<Control> _staleStateBuffer = [];
 
     private readonly Dictionary<int, double> _knownHeights = new();
     private readonly Dictionary<Control, SpringState> _springStates = new();
@@ -165,6 +170,11 @@ public class LyricView : ItemsControl
     private Button? _seekIndicatorButton;
     private TextBlock? _seekIndicatorTextBlock;
     private int _activeIndex = -1;
+    private int _lastLayoutActiveIndex = -1;
+    private int _visibleRangeStart;
+    private int _visibleRangeEnd = -1;
+    private double _lastMeasuredWidth;
+    private double _smoothedFrameSeconds = 1d / 60d;
     private LyricLine? _activeLine;
     private LyricLineControl? _activeLineControl;
     private TopLevel? _topLevel;
@@ -177,8 +187,10 @@ public class LyricView : ItemsControl
     private bool _isUserScrolling;
     private TimeSpan _lastFrameTimestamp;
     private bool _layoutUpdateQueued;
+    private Control?[] _containers = [];
     private double[] _lineCenters = [];
     private double[] _lineHeights = [];
+    private double[] _targetTops = [];
     private IReadOnlyList<LyricLine> _linesSnapshot = [];
     private int? _lockedActiveIndex;
     private double _manualOffset;
@@ -434,6 +446,15 @@ public class LyricView : ItemsControl
         UnhookLifecycleEvents();
     }
 
+    protected override void PrepareContainerForItemOverride(Control container, object? item, int index)
+    {
+        base.PrepareContainerForItemOverride(container, item, index);
+        Canvas.SetLeft(container, 0d);
+        Canvas.SetTop(container, 0d);
+        if (Bounds.Width > 0d && Math.Abs(container.Width - Bounds.Width) > 0.01d)
+            container.Width = Bounds.Width;
+    }
+
     protected override void ClearContainerForItemOverride(Control container)
     {
         if (_activeLineControl != null && ReferenceEquals(FindLineControl(container), _activeLineControl))
@@ -659,12 +680,42 @@ public class LyricView : ItemsControl
             change.Property == EnableAnimationProperty ||
             change.Property == EnableStaggerProperty ||
             change.Property == EnableScaleProperty ||
-            change.Property == UseLightweightScrollAnimationProperty)
+            change.Property == UseLightweightScrollAnimationProperty ||
+            change.Property == ShowTranslationProperty ||
+            change.Property == ShowRomanizationProperty ||
+            change.Property == FontFamilyProperty ||
+            change.Property == TextAlignmentProperty ||
+            change.Property == PrimaryFontSizeProperty ||
+            change.Property == TranslationFontSizeProperty ||
+            change.Property == RomanizationFontSizeProperty ||
+            change.Property == ItemMarginProperty ||
+            change.Property == SecondaryTopSpacingProperty)
         {
             if (change.Property == UseLightweightScrollAnimationProperty)
             {
                 StopAnimationFrames();
                 _springStates.Clear();
+            }
+
+            if (change.Property == BoundsProperty)
+            {
+                if (Math.Abs(Bounds.Width - _lastMeasuredWidth) > 0.5d)
+                {
+                    _knownHeights.Clear();
+                    _lastMeasuredWidth = Bounds.Width;
+                }
+            }
+            else if (change.Property == ShowTranslationProperty ||
+                     change.Property == ShowRomanizationProperty ||
+                     change.Property == FontFamilyProperty ||
+                     change.Property == TextAlignmentProperty ||
+                     change.Property == PrimaryFontSizeProperty ||
+                     change.Property == TranslationFontSizeProperty ||
+                     change.Property == RomanizationFontSizeProperty ||
+                     change.Property == ItemMarginProperty ||
+                     change.Property == SecondaryTopSpacingProperty)
+            {
+                _knownHeights.Clear();
             }
 
             if (IsActive)
@@ -954,12 +1005,12 @@ public class LyricView : ItemsControl
         }, DispatcherPriority.Render);
     }
 
-    private void ApplyMeasuredLayout()
+    internal void ApplyMeasuredLayout()
     {
         if (ItemCount == 0 || Bounds.Height <= 0 || Bounds.Width <= 0)
             return;
 
-        if (!ShouldRunAnimationFrames())
+        if (!ShouldRunLayoutPass())
             return;
 
         SyncActiveLineControl();
@@ -971,47 +1022,83 @@ public class LyricView : ItemsControl
         if (activeIndex < 0 || activeIndex >= ItemCount)
             activeIndex = 0;
 
-        EnsureLayoutBuffers(ItemCount);
+        var itemCount = ItemCount;
+        var viewportHeight = Bounds.Height;
+        var viewportWidth = Bounds.Width;
+        var cullMargin = GetViewportBufferMargin(viewportHeight);
+
+        var widthChanged = Math.Abs(viewportWidth - _lastMeasuredWidth) > 0.5d;
+        if (widthChanged)
+        {
+            _knownHeights.Clear();
+            _lastMeasuredWidth = viewportWidth;
+        }
+
+        EnsureLayoutBuffers(itemCount);
 
         var naturalTop = 0d;
-        for (var i = 0; i < ItemCount; i++)
+        for (var i = 0; i < itemCount; i++)
         {
-            if (ContainerFromIndex(i) is not Control container)
-                continue;
+            var container = GetContainerForIndex(i);
+            _containers[i] = container;
 
-            var height = container.Bounds.Height;
-            if (height <= 0d)
-                height = container.DesiredSize.Height;
-            if (height <= 0d)
-                height = _knownHeights.GetValueOrDefault(i, DefaultEstimatedLineHeight);
+            double height;
+            if (container != null)
+            {
+                if (widthChanged && Math.Abs(container.Width - viewportWidth) > 0.01d)
+                    container.Width = viewportWidth;
+
+                height = container.Bounds.Height;
+                if (height <= 0d)
+                    height = container.DesiredSize.Height;
+                if (height > 0d)
+                    _knownHeights[i] = height;
+                else
+                    height = _knownHeights.GetValueOrDefault(i, DefaultEstimatedLineHeight);
+            }
             else
-                _knownHeights[i] = height;
+            {
+                height = _knownHeights.GetValueOrDefault(i, DefaultEstimatedLineHeight);
+            }
 
             _lineHeights[i] = height;
             _lineCenters[i] = naturalTop + height / 2d;
             naturalTop += height + LineSpacing;
         }
 
-        var centerY = Bounds.Height * Math.Clamp(ActiveAnchorRatio, 0d, 1d) + _manualOffset;
-        var seekAnchorY = Bounds.Height * Math.Clamp(ActiveAnchorRatio, 0d, 1d);
+        var seekAnchorY = viewportHeight * Math.Clamp(ActiveAnchorRatio, 0d, 1d);
+        var centerY = seekAnchorY + _manualOffset;
         var activeNaturalCenter = _lineCenters[activeIndex];
-        _activeContainers.Clear();
         var seekLineIndex = -1;
         var seekLineDistance = double.MaxValue;
         var guideY = seekAnchorY;
+        var firstVisibleIndex = -1;
+        var lastVisibleIndex = -1;
+        var isLightweight = UseLightweightScrollAnimation && !_isUserScrolling;
 
-        for (var i = 0; i < ItemCount; i++)
+        for (var i = 0; i < itemCount; i++)
         {
-            if (ContainerFromIndex(i) is not Control container)
-                continue;
-
-            _activeContainers.Add(container);
-
             var height = _lineHeights[i];
             var targetTop = centerY + (_lineCenters[i] - activeNaturalCenter) - height / 2d;
-            Canvas.SetLeft(container, 0d);
-            Canvas.SetTop(container, 0d);
-            container.Width = Bounds.Width;
+            _targetTops[i] = targetTop;
+
+            var isVisibleInTarget = targetTop + height > 0d && targetTop < viewportHeight;
+            var isVisibleCurrently = false;
+            if (!isVisibleInTarget && _containers[i] is { } existingContainer)
+            {
+                if (!isLightweight && _springStates.TryGetValue(existingContainer, out var existing) && existing.IsInitialized)
+                    isVisibleCurrently = existing.CurrentTop + height > 0d && existing.CurrentTop < viewportHeight;
+                else if (isLightweight && existingContainer.Opacity > 0d &&
+                         existingContainer.RenderTransform is TranslateTransform currentT)
+                    isVisibleCurrently = currentT.Y + height > 0d && currentT.Y < viewportHeight;
+            }
+
+            if (isVisibleInTarget || isVisibleCurrently)
+            {
+                if (firstVisibleIndex < 0)
+                    firstVisibleIndex = i;
+                lastVisibleIndex = i;
+            }
 
             var targetCenter = targetTop + height / 2d;
             var distanceToSeekAnchor = Math.Abs(targetCenter - seekAnchorY);
@@ -1022,7 +1109,83 @@ public class LyricView : ItemsControl
                 // Put the guide in the gap below the selected lyric, outside its text.
                 guideY = targetTop + height + (LineSpacing + ItemMargin.Top - ItemMargin.Bottom) / 2;
             }
+        }
 
+        if (firstVisibleIndex < 0)
+        {
+            firstVisibleIndex = activeIndex;
+            lastVisibleIndex = activeIndex;
+        }
+
+        var isEntrance = EnableAnimation && _isFirstLayoutPass && !_isUserScrolling;
+        var previousActiveIndex = _lastLayoutActiveIndex;
+        var visibleRangeStart = int.MaxValue;
+        var visibleRangeEnd = -1;
+        var anySpringActive = false;
+        _activeContainers.Clear();
+
+        for (var i = 0; i < itemCount; i++)
+        {
+            var container = _containers[i];
+            if (container == null)
+                continue;
+
+            var height = _lineHeights[i];
+            var targetTop = _targetTops[i];
+            var inTargetBand = IsInViewportBand(targetTop, height, viewportHeight, cullMargin);
+
+            SpringState? existingState = null;
+            var inCurrentBand = false;
+            if (!isLightweight && _springStates.TryGetValue(container, out existingState) && existingState.IsInitialized)
+            {
+                inCurrentBand = IsInViewportBand(existingState.CurrentTop, height, viewportHeight, cullMargin);
+            }
+            else if (isLightweight && container.Opacity > 0d && container.RenderTransform is TranslateTransform currentTransform)
+            {
+                inCurrentBand = IsInViewportBand(currentTransform.Y, height, viewportHeight, cullMargin);
+            }
+
+            if (!inTargetBand && !inCurrentBand)
+            {
+                // Park off-screen containers via Opacity=0 instead of IsVisible=false so Avalonia's
+                // compositor skips drawing them without triggering Measure/Arrange/LayoutUpdated spikes.
+                if (container.Opacity != 0d)
+                    container.Opacity = 0d;
+                if (container.IsHitTestVisible)
+                    container.IsHitTestVisible = false;
+
+                if (existingState != null)
+                    _springStates.Remove(container);
+                else if (isLightweight && container.RenderTransform is TranslateTransform hiddenTransform &&
+                         hiddenTransform.Transitions != null)
+                    hiddenTransform.Transitions = null;
+
+                continue;
+            }
+
+            _activeContainers.Add(container);
+            if (i < visibleRangeStart)
+                visibleRangeStart = i;
+            if (i > visibleRangeEnd)
+                visibleRangeEnd = i;
+
+            var wasParked = !container.IsHitTestVisible && container.Opacity <= 0d && existingState == null;
+            if (!container.IsHitTestVisible)
+                container.IsHitTestVisible = true;
+
+            if (wasParked || existingState == null)
+            {
+                if (Canvas.GetLeft(container) != 0d)
+                    Canvas.SetLeft(container, 0d);
+                if (Canvas.GetTop(container) != 0d)
+                    Canvas.SetTop(container, 0d);
+            }
+
+            if (Math.Abs(container.Width - viewportWidth) > 0.01d)
+                container.Width = viewportWidth;
+
+            var targetCenter = targetTop + height / 2d;
+            var distanceToSeekAnchor = Math.Abs(targetCenter - seekAnchorY);
             var distance = _isUserScrolling
                 ? (int)Math.Round(distanceToSeekAnchor / Math.Max(1, height + LineSpacing))
                 : Math.Abs(i - activeIndex);
@@ -1042,13 +1205,50 @@ public class LyricView : ItemsControl
             if (EnableScale && distance > 0)
                 targetScale = InactiveScale;
 
-            UpdateSpringState(container, targetTop, targetOpacity, targetScale, i, activeIndex);
+            if (isLightweight)
+            {
+                _springStates.Remove(container);
+                ApplyLightweightVisualState(container, targetTop, targetOpacity,
+                    EnableAnimation && !_isFirstLayoutPass && !wasParked);
+                continue;
+            }
+
+            var topDelay = isEntrance
+                ? GetEntranceDelay(i, activeIndex)
+                : _isManualOffsetReturning || _isUserScrolling || !EnableAnimation || !EnableStagger || !inTargetBand
+                    ? TimeSpan.Zero
+                    : GetViewportStaggerDelay(i, activeIndex, previousActiveIndex, firstVisibleIndex, lastVisibleIndex);
+
+            if (UpdateSpringState(
+                    container,
+                    existingState,
+                    targetTop,
+                    targetOpacity,
+                    targetScale,
+                    height,
+                    i,
+                    activeIndex,
+                    topDelay,
+                    isEntrance,
+                    inTargetBand,
+                    wasParked,
+                    viewportHeight))
+            {
+                anySpringActive = true;
+            }
         }
 
+        if (itemCount < _containers.Length)
+            Array.Clear(_containers, itemCount, _containers.Length - itemCount);
+
+        _visibleRangeStart = visibleRangeEnd >= visibleRangeStart ? visibleRangeStart : 0;
+        _visibleRangeEnd = visibleRangeEnd;
         TrimStaleStates(_activeContainers);
         _isFirstLayoutPass = false;
+        _lastLayoutActiveIndex = activeIndex;
         UpdateSeekIndicator(seekLineIndex, guideY);
-        EnsureAnimationFrameRunning();
+        if (anySpringActive || _isManualOffsetReturning)
+            EnsureAnimationFrameRunning();
     }
 
     private void HideSeekIndicator()
@@ -1146,13 +1346,24 @@ public class LyricView : ItemsControl
 
     private void EnsureLayoutBuffers(int itemCount)
     {
-        if (_lineHeights.Length >= itemCount && _lineCenters.Length >= itemCount)
+        if (_lineHeights.Length >= itemCount &&
+            _lineCenters.Length >= itemCount &&
+            _targetTops.Length >= itemCount &&
+            _containers.Length >= itemCount)
             return;
 
         var capacity = Math.Max(itemCount, Math.Max(_lineHeights.Length, 8) * 2);
         _lineHeights = new double[capacity];
         _lineCenters = new double[capacity];
+        _targetTops = new double[capacity];
+        _containers = new Control?[capacity];
     }
+
+    internal static double GetViewportBufferMargin(double viewportHeight) =>
+        Math.Max(MinViewportBufferDip, viewportHeight * ViewportBufferRatio);
+
+    internal static bool IsInViewportBand(double top, double height, double viewportHeight, double bufferMargin) =>
+        top + height >= -bufferMargin && top <= viewportHeight + bufferMargin;
 
     private bool SyncActiveLine()
     {
@@ -1293,30 +1504,30 @@ public class LyricView : ItemsControl
         };
     }
 
-    private void UpdateSpringState(Control container, double targetTop, double targetOpacity, double targetScale,
-        int index, int activeIndex)
+    private bool UpdateSpringState(
+        Control container,
+        SpringState? existingState,
+        double targetTop,
+        double targetOpacity,
+        double targetScale,
+        double lineHeight,
+        int index,
+        int activeIndex,
+        TimeSpan topDelay,
+        bool isEntrance,
+        bool inTargetBand,
+        bool wasHidden,
+        double viewportHeight)
     {
-        if (UseLightweightScrollAnimation && !_isUserScrolling)
-        {
-            _springStates.Remove(container);
-            ApplyLightweightVisualState(container, targetTop, targetOpacity, !_isFirstLayoutPass);
-            return;
-        }
-
-        var isEntrance = EnableAnimation && _isFirstLayoutPass && !_isUserScrolling;
-        var topDelay = isEntrance
-            ? GetEntranceDelay(index, activeIndex)
-            : _isManualOffsetReturning
-                ? TimeSpan.Zero
-                : EnableStagger
-                    ? GetTopTransitionDelay(index, activeIndex + 1)
-                    : TimeSpan.Zero;
-
-        if (!_springStates.TryGetValue(container, out var state))
+        var state = existingState;
+        if (state == null)
         {
             state = new SpringState();
             _springStates[container] = state;
         }
+
+        state.LineHeight = lineHeight;
+        state.IsInTargetBand = inTargetBand;
 
         if (_isUserScrolling || !EnableAnimation)
         {
@@ -1329,21 +1540,25 @@ public class LyricView : ItemsControl
             state.TargetScale = targetScale;
             state.ClearPendingTarget();
             state.IsInitialized = true;
+            state.IsActive = false;
             ApplyVisualState(container, state);
-            return;
+            return false;
         }
 
         if (!state.IsInitialized)
         {
+            var entersDirectlyIntoViewport = !isEntrance && wasHidden && !_isManualOffsetReturning &&
+                                             targetTop + lineHeight > 0d && targetTop < viewportHeight;
+
             state.CurrentTop = isEntrance
                 ? targetTop + EntranceRiseOffset + Math.Abs(index - activeIndex) * 8d
                 : targetTop;
             state.Velocity = 0d;
-            state.CurrentOpacity = isEntrance ? 0d : targetOpacity;
+            state.CurrentOpacity = isEntrance || entersDirectlyIntoViewport ? 0d : targetOpacity;
             state.CurrentScale = isEntrance ? 0.985d : targetScale;
             state.IsInitialized = true;
 
-            if (topDelay > TimeSpan.Zero)
+            if (isEntrance && topDelay > TimeSpan.Zero)
             {
                 state.TargetTop = state.CurrentTop;
                 state.TargetOpacity = state.CurrentOpacity;
@@ -1356,13 +1571,15 @@ public class LyricView : ItemsControl
                 state.TargetOpacity = targetOpacity;
                 state.TargetScale = targetScale;
                 state.ClearPendingTarget();
+                state.IsActive = isEntrance || entersDirectlyIntoViewport;
             }
 
             ApplyVisualState(container, state);
-            return;
+            return state.IsActive;
         }
 
         state.ScheduleTarget(targetTop, targetOpacity, targetScale, topDelay.TotalSeconds);
+        return state.IsActive;
     }
 
     private double CalculateEdgeFadeFactor(double top, double height)
@@ -1388,14 +1605,34 @@ public class LyricView : ItemsControl
         return TimeSpan.FromMilliseconds(Math.Min(220, distance * EntranceStepMs));
     }
 
-    private static TimeSpan GetTopTransitionDelay(int index, int activeIndex)
+    internal static TimeSpan GetViewportStaggerDelay(
+        int index,
+        int activeIndex,
+        int previousActiveIndex,
+        int firstVisibleIndex,
+        int lastVisibleIndex)
     {
-        var delta = index - activeIndex;
-        if (Math.Abs(delta) > StaggerRange)
+        if (previousActiveIndex < 0 || activeIndex == previousActiveIndex)
             return TimeSpan.Zero;
 
-        var delayMs = (StaggerRange + delta) * StaggerStepMs;
-        return TimeSpan.FromMilliseconds(Math.Max(0, delayMs));
+        var activeDelta = activeIndex - previousActiveIndex;
+        if (Math.Abs(activeDelta) > MaxStaggerSeekDelta)
+            return TimeSpan.Zero;
+
+        if (activeDelta > 0)
+        {
+            if (index < firstVisibleIndex)
+                return TimeSpan.Zero;
+
+            var step = Math.Min(index - firstVisibleIndex, StaggerRange);
+            return TimeSpan.FromMilliseconds(step * StaggerStepMs);
+        }
+
+        if (index > lastVisibleIndex)
+            return TimeSpan.Zero;
+
+        var reverseStep = Math.Min(lastVisibleIndex - index, StaggerRange);
+        return TimeSpan.FromMilliseconds(reverseStep * StaggerStepMs);
     }
 
     private void ApplyLightweightVisualState(Control container, double targetTop, double targetOpacity, bool animate)
@@ -1438,10 +1675,17 @@ public class LyricView : ItemsControl
 
     private bool RefreshMeasuredHeights()
     {
+        var itemCount = ItemCount;
+        if (itemCount == 0 || _visibleRangeEnd < _visibleRangeStart)
+            return false;
+
+        var start = Math.Clamp(_visibleRangeStart, 0, itemCount - 1);
+        var end = Math.Clamp(_visibleRangeEnd, start, itemCount - 1);
         var changed = false;
-        for (var i = 0; i < ItemCount; i++)
+        for (var i = start; i <= end; i++)
         {
-            if (ContainerFromIndex(i) is not Control container)
+            var container = GetContainerForIndex(i);
+            if (container == null)
                 continue;
 
             var height = container.Bounds.Height;
@@ -1550,12 +1794,21 @@ public class LyricView : ItemsControl
         EnsurePositionClockRunning();
     }
 
+    private bool HasAnyActiveSpring()
+    {
+        foreach (var state in _springStates.Values)
+            if (state.IsInitialized && state.IsActive)
+                return true;
+
+        return false;
+    }
+
     private void EnsureAnimationFrameRunning()
     {
         if (!EnableAnimation)
             return;
 
-        if (_isUserScrolling || (_springStates.Count == 0 && !_isManualOffsetReturning))
+        if (_isUserScrolling || (!_isManualOffsetReturning && !HasAnyActiveSpring()))
             return;
 
         if (_animationFrameQueued || !ShouldRunAnimationFrames())
@@ -1583,20 +1836,196 @@ public class LyricView : ItemsControl
         _hasLastFrameTimestamp = false;
     }
 
+    internal virtual bool ShouldRunLayoutPass() =>
+        IsActive &&
+        IsVisible &&
+        IsEffectivelyVisible &&
+        !IsBackgroundSuspended &&
+        ItemCount > 0 &&
+        Bounds.Height > 0d &&
+        Bounds.Width > 0d &&
+        _topLevel is { } topLevel &&
+        topLevel is not Window { WindowState: WindowState.Minimized };
+
     internal bool ShouldRunAnimationFrames()
     {
         if (!EnableAnimation)
             return false;
 
-        return IsActive &&
-               IsVisible &&
-               IsEffectivelyVisible &&
-               !IsBackgroundSuspended &&
-               ItemCount > 0 &&
-               Bounds.Height > 0d &&
-               Bounds.Width > 0d &&
-               _topLevel is { } topLevel &&
-               topLevel is not Window { WindowState: WindowState.Minimized };
+        return ShouldRunLayoutPass();
+    }
+
+    internal int TrackedSpringCount => _springStates.Count;
+
+    internal int ActiveSpringCount
+    {
+        get
+        {
+            var count = 0;
+            foreach (var state in _springStates.Values)
+                if (state.IsInitialized && state.IsActive)
+                    count++;
+            return count;
+        }
+    }
+
+    internal bool StepAnimationFrame(double deltaSeconds)
+    {
+        if (_springStates.Count == 0 && !_isManualOffsetReturning)
+            return false;
+
+        var clampedDelta = Math.Clamp(deltaSeconds, 1d / 240d, 1d / 20d);
+        var frameFactor = clampedDelta * 60d;
+        var durationFactor = Math.Clamp(BaseScrollDurationMs / Math.Max(120d, ScrollDuration.TotalMilliseconds), 0.55d,
+            2.2d);
+        var springStiffness = BaseSpringStiffness * durationFactor * durationFactor;
+        var springDamping = Math.Pow(BaseSpringDamping, durationFactor);
+        var dampingFactor = Math.Pow(springDamping, frameFactor);
+        var opacityFactor = 1d - Math.Exp(-OpacityResponse * clampedDelta);
+        var viewportHeight = Bounds.Height;
+        var cullMargin = GetViewportBufferMargin(viewportHeight);
+
+        var hasActiveMotion = false;
+        if (UpdateManualOffset(frameFactor))
+        {
+            ApplyMeasuredLayout();
+            if (_isManualOffsetReturning)
+                hasActiveMotion = true;
+        }
+
+        _staleStateBuffer.Clear();
+
+        foreach (var (container, state) in _springStates)
+        {
+            if (!state.IsInitialized || !state.IsActive)
+                continue;
+
+            var stepDelta = clampedDelta;
+            var stepFrameFactor = frameFactor;
+            var stepDampingFactor = dampingFactor;
+            var stepOpacityFactor = opacityFactor;
+
+            if (state.HasPendingTarget)
+            {
+                var remainingDt = state.UpdatePendingTarget(clampedDelta);
+                if (state.HasPendingTarget)
+                {
+                    // Delay still counting down: only continue integrating if there is residual motion.
+                    var hasResidualMotion =
+                        Math.Abs(state.TargetTop - state.CurrentTop) > SettleTopThreshold ||
+                        Math.Abs(state.Velocity) > SettleVelocityThreshold ||
+                        Math.Abs(state.TargetOpacity - state.CurrentOpacity) > SettleOpacityThreshold ||
+                        Math.Abs(state.TargetScale - state.CurrentScale) > SettleScaleThreshold;
+                    if (!hasResidualMotion)
+                    {
+                        hasActiveMotion = true;
+                        continue;
+                    }
+                }
+                else if (remainingDt > 0d && remainingDt < clampedDelta)
+                {
+                    // Preserve sub-frame stagger phase so lines do not clump onto identical VSync ticks.
+                    stepDelta = remainingDt;
+                    stepFrameFactor = stepDelta * 60d;
+                    stepDampingFactor = Math.Pow(springDamping, stepFrameFactor);
+                    stepOpacityFactor = 1d - Math.Exp(-OpacityResponse * stepDelta);
+                }
+            }
+
+            var topDelta = state.TargetTop - state.CurrentTop;
+            var opacityDelta = state.TargetOpacity - state.CurrentOpacity;
+            var scaleDelta = state.TargetScale - state.CurrentScale;
+
+            var needsTopStep = Math.Abs(topDelta) > SettleTopThreshold ||
+                               Math.Abs(state.Velocity) > SettleVelocityThreshold;
+            var needsOpacityStep = Math.Abs(opacityDelta) > SettleOpacityThreshold;
+            var needsScaleStep = Math.Abs(scaleDelta) > SettleScaleThreshold;
+            var stepped = needsTopStep || needsOpacityStep || needsScaleStep;
+
+            if (needsTopStep)
+            {
+                state.Velocity += topDelta * springStiffness * stepFrameFactor;
+                state.Velocity *= stepDampingFactor;
+                state.CurrentTop += state.Velocity * stepFrameFactor;
+
+                if (Math.Abs(state.TargetTop - state.CurrentTop) <= SettleTopThreshold &&
+                    Math.Abs(state.Velocity) <= SettleVelocityThreshold)
+                {
+                    state.CurrentTop = state.TargetTop;
+                    state.Velocity = 0d;
+                    needsTopStep = false;
+                }
+            }
+            else
+            {
+                state.CurrentTop = state.TargetTop;
+                state.Velocity = 0d;
+            }
+
+            if (needsOpacityStep)
+            {
+                state.CurrentOpacity += opacityDelta * stepOpacityFactor;
+                if (Math.Abs(state.TargetOpacity - state.CurrentOpacity) <= SettleOpacityThreshold)
+                {
+                    state.CurrentOpacity = state.TargetOpacity;
+                    needsOpacityStep = false;
+                }
+            }
+            else
+            {
+                state.CurrentOpacity = state.TargetOpacity;
+            }
+
+            if (needsScaleStep)
+            {
+                state.CurrentScale += scaleDelta * stepOpacityFactor;
+                if (Math.Abs(state.TargetScale - state.CurrentScale) <= SettleScaleThreshold)
+                {
+                    state.CurrentScale = state.TargetScale;
+                    needsScaleStep = false;
+                }
+            }
+            else
+            {
+                state.CurrentScale = state.TargetScale;
+            }
+
+            var stillMoving = needsTopStep || needsOpacityStep || needsScaleStep;
+            var stillPending = state.HasPendingTarget;
+
+            if (!state.IsInTargetBand && !stillPending &&
+                !IsInViewportBand(state.CurrentTop, state.LineHeight, viewportHeight, cullMargin))
+            {
+                state.CurrentTop = state.TargetTop;
+                state.Velocity = 0d;
+                state.CurrentOpacity = 0d;
+                state.CurrentScale = state.TargetScale;
+                state.IsActive = false;
+                if (container.Opacity != 0d)
+                    container.Opacity = 0d;
+                if (container.IsHitTestVisible)
+                    container.IsHitTestVisible = false;
+                _staleStateBuffer.Add(container);
+                continue;
+            }
+
+            if (stepped || !state.HasAppliedVisualState)
+                ApplyVisualState(container, state);
+
+            if (stillMoving || stillPending)
+                hasActiveMotion = true;
+            else
+                state.IsActive = false;
+        }
+
+        if (_staleStateBuffer.Count > 0)
+        {
+            for (var i = 0; i < _staleStateBuffer.Count; i++)
+                _springStates.Remove(_staleStateBuffer[i]);
+            _staleStateBuffer.Clear();
+        }
+
+        return hasActiveMotion;
     }
 
     private void OnAnimationFrame(TimeSpan timestamp)
@@ -1608,67 +2037,22 @@ public class LyricView : ItemsControl
             return;
         }
 
-        if (_springStates.Count == 0 && !_isManualOffsetReturning)
-            return;
-
-        var elapsed = _hasLastFrameTimestamp
-            ? timestamp - _lastFrameTimestamp
-            : TimeSpan.FromSeconds(1d / 60d);
-        _hasLastFrameTimestamp = true;
-        _lastFrameTimestamp = timestamp;
-        var deltaSeconds = Math.Clamp(elapsed.TotalSeconds, 1d / 240d, 1d / 20d);
-        var frameFactor = deltaSeconds * 60d;
-        var durationFactor = Math.Clamp(BaseScrollDurationMs / Math.Max(120d, ScrollDuration.TotalMilliseconds), 0.55d,
-            2.2d);
-        var springStiffness = BaseSpringStiffness * durationFactor * durationFactor;
-        var springDamping = Math.Pow(BaseSpringDamping, durationFactor);
-        var opacityFactor = 1d - Math.Exp(-OpacityResponse * deltaSeconds);
-
-        var hasActiveMotion = false;
-        if (UpdateManualOffset(frameFactor))
-            ApplyMeasuredLayout();
-
-        foreach (var (container, state) in _springStates)
+        double deltaSeconds;
+        if (_hasLastFrameTimestamp)
         {
-            if (!state.IsInitialized)
-                continue;
-
-            state.UpdatePendingTarget(deltaSeconds);
-
-            var targetDelta = state.TargetTop - state.CurrentTop;
-            state.Velocity += targetDelta * springStiffness * frameFactor;
-            state.Velocity *= Math.Pow(springDamping, frameFactor);
-            state.CurrentTop += state.Velocity * frameFactor;
-
-            state.CurrentOpacity += (state.TargetOpacity - state.CurrentOpacity) * opacityFactor;
-            state.CurrentScale += (state.TargetScale - state.CurrentScale) * opacityFactor;
-
-            if (Math.Abs(targetDelta) > SettleTopThreshold ||
-                Math.Abs(state.Velocity) > SettleVelocityThreshold ||
-                Math.Abs(state.TargetOpacity - state.CurrentOpacity) > SettleOpacityThreshold)
-            {
-                hasActiveMotion = true;
-            }
-            else
-            {
-                state.CurrentTop = state.TargetTop;
-                state.Velocity = 0d;
-            }
-
-            if (Math.Abs(state.TargetOpacity - state.CurrentOpacity) > SettleOpacityThreshold)
-                hasActiveMotion = true;
-            else
-                state.CurrentOpacity = state.TargetOpacity;
-
-            if (Math.Abs(state.TargetScale - state.CurrentScale) > 0.001d)
-                hasActiveMotion = true;
-            else
-                state.CurrentScale = state.TargetScale;
-
-            ApplyVisualState(container, state);
+            deltaSeconds = (timestamp - _lastFrameTimestamp).TotalSeconds;
+            if (deltaSeconds is >= 1d / 240d and <= 1d / 24d)
+                _smoothedFrameSeconds = _smoothedFrameSeconds * 0.75d + deltaSeconds * 0.25d;
+        }
+        else
+        {
+            deltaSeconds = _smoothedFrameSeconds;
         }
 
-        if (!hasActiveMotion)
+        _hasLastFrameTimestamp = true;
+        _lastFrameTimestamp = timestamp;
+
+        if (!StepAnimationFrame(deltaSeconds))
         {
             _hasLastFrameTimestamp = false;
             return;
@@ -1734,16 +2118,28 @@ public class LyricView : ItemsControl
 
     private void TrimStaleStates(HashSet<Control> activeContainers)
     {
-        var stale = _springStates.Keys.AsValueEnumerable().Where(x => !activeContainers.Contains(x)).ToArray();
-        foreach (var container in stale)
-            _springStates.Remove(container);
+        if (_springStates.Count == 0)
+            return;
+
+        _staleStateBuffer.Clear();
+        foreach (var container in _springStates.Keys)
+            if (!activeContainers.Contains(container))
+                _staleStateBuffer.Add(container);
+
+        for (var i = 0; i < _staleStateBuffer.Count; i++)
+            _springStates.Remove(_staleStateBuffer[i]);
+        _staleStateBuffer.Clear();
     }
 
     private void ResetFirstLayoutState()
     {
         _isFirstLayoutPass = true;
+        _lastLayoutActiveIndex = -1;
+        _visibleRangeStart = 0;
+        _visibleRangeEnd = -1;
         _knownHeights.Clear();
         _springStates.Clear();
+        Array.Clear(_containers);
         EndUserScroll(resetManualOffset: true);
     }
 
@@ -1766,6 +2162,12 @@ public class LyricView : ItemsControl
     private sealed class SpringState
     {
         public bool IsInitialized { get; set; }
+
+        public bool IsActive { get; set; }
+
+        public bool IsInTargetBand { get; set; }
+
+        public double LineHeight { get; set; }
 
         public double CurrentTop { get; set; }
 
@@ -1832,6 +2234,7 @@ public class LyricView : ItemsControl
                 Math.Abs(currentRequestedScale - targetScale) <= 0.001d)
                 return;
 
+            IsActive = true;
             if (delaySeconds <= 0d)
             {
                 TargetTop = targetTop;
@@ -1851,21 +2254,24 @@ public class LyricView : ItemsControl
             PendingTargetScale = targetScale;
             DelayRemainingSeconds = Math.Max(0d, delaySeconds);
             HasPendingTarget = true;
+            IsActive = true;
         }
 
-        public void UpdatePendingTarget(double dt)
+        public double UpdatePendingTarget(double dt)
         {
             if (!HasPendingTarget)
-                return;
+                return dt;
 
             DelayRemainingSeconds -= dt;
             if (DelayRemainingSeconds > 0d)
-                return;
+                return 0d;
 
+            var leftover = -DelayRemainingSeconds;
             TargetTop = PendingTargetTop;
             TargetOpacity = PendingTargetOpacity;
             TargetScale = PendingTargetScale;
             ClearPendingTarget();
+            return leftover;
         }
 
         public void ClearPendingTarget()
