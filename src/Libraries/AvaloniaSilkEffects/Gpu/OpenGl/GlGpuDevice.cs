@@ -9,12 +9,17 @@ namespace AvaloniaSilkEffects.Gpu.OpenGl;
 /// </summary>
 internal sealed class GlGpuDevice : GpuDevice
 {
+    private const nuint StreamRingInitialCapacity = 256 * 1024;
+    private const nuint StreamRingAutoGrowCap = 2 * 1024 * 1024;
+
     private readonly uint _emptyVao;
     private readonly uint _streamVbo;
     private readonly uint _instanceVbo;
     private readonly Dictionary<GpuVertexLayout, uint> _streamVaos = [];
     private readonly Dictionary<(long VertexBufferId, GpuVertexLayout VertexLayout, GpuVertexLayout InstanceLayout), uint> _instancedVaos = [];
     private nuint _streamCapacity;
+    private nuint _streamOffset;
+    private bool _streamWrappedInFrame;
     private nuint _instanceCapacity;
     private readonly GlGpuResource _streamLedger = new();
     private readonly GlGpuResource _instanceLedger = new();
@@ -102,6 +107,7 @@ internal sealed class GlGpuDevice : GpuDevice
 
     public override void BeginFrame(GpuRenderTarget output)
     {
+        _streamWrappedInFrame = false;
         InvalidateState();
         Gl.Disable(EnableCap.DepthTest);
         Gl.Disable(EnableCap.CullFace);
@@ -164,16 +170,34 @@ internal sealed class GlGpuDevice : GpuDevice
         }
         BindVao(vao);
         Gl.BindBuffer(BufferTargetARB.ArrayBuffer, _streamVbo);
+        var stride = (nuint)Math.Max(1, layout.Stride);
+        var alignedOffset = ((_streamOffset + stride - 1) / stride) * stride;
         var bytes = (nuint)vertices.Length;
-        if (bytes > _streamCapacity)
+        if (alignedOffset + bytes > _streamCapacity)
         {
-            _streamCapacity = EffectPrimitiveRenderer.GrowCapacity(bytes);
+            var nextCapacity = _streamCapacity;
+            if (bytes > nextCapacity)
+                nextCapacity = EffectPrimitiveRenderer.GrowCapacity(bytes);
+            else if (nextCapacity < StreamRingInitialCapacity)
+                nextCapacity = StreamRingInitialCapacity;
+            else if (_streamWrappedInFrame && nextCapacity < StreamRingAutoGrowCap)
+                nextCapacity = Math.Min(StreamRingAutoGrowCap, nextCapacity * 2);
+
+            if (nextCapacity != _streamCapacity)
+            {
+                _streamCapacity = nextCapacity;
+                Resources.Buffer(_streamLedger.Id, (long)_streamCapacity);
+            }
+
+            // Orphan previous GPU-referenced backing storage on wrap-around to avoid implicit driver sync stalls.
             Gl.BufferData(BufferTargetARB.ArrayBuffer, _streamCapacity, null, BufferUsageARB.StreamDraw);
-            Resources.Buffer(_streamLedger.Id, (long)_streamCapacity);
+            alignedOffset = 0;
+            _streamWrappedInFrame = true;
         }
         fixed (byte* data = vertices)
-            Gl.BufferSubData(BufferTargetARB.ArrayBuffer, 0, bytes, data);
-        Gl.DrawArrays(PrimitiveType.Triangles, 0, (uint)vertexCount);
+            Gl.BufferSubData(BufferTargetARB.ArrayBuffer, (nint)alignedOffset, bytes, data);
+        Gl.DrawArrays(PrimitiveType.Triangles, (int)(alignedOffset / stride), (uint)vertexCount);
+        _streamOffset = alignedOffset + bytes;
     }
 
     public override void Draw(GpuShader shader, GpuVertexLayout layout, GpuBuffer vertices, int firstVertex, int vertexCount)
@@ -216,9 +240,10 @@ internal sealed class GlGpuDevice : GpuDevice
         if (bytes > _instanceCapacity)
         {
             _instanceCapacity = EffectPrimitiveRenderer.GrowCapacity(bytes);
-            Gl.BufferData(BufferTargetARB.ArrayBuffer, _instanceCapacity, null, BufferUsageARB.StreamDraw);
             Resources.Buffer(_instanceLedger.Id, (long)_instanceCapacity);
         }
+        // GL 3.3 / GLES 3.0 lack baseInstance on DrawArraysInstanced; orphan before overwriting offset 0.
+        Gl.BufferData(BufferTargetARB.ArrayBuffer, _instanceCapacity, null, BufferUsageARB.StreamDraw);
         fixed (byte* data = instances)
             Gl.BufferSubData(BufferTargetARB.ArrayBuffer, 0, bytes, data);
         Resources.Uploaded(instances.Length);
@@ -472,6 +497,10 @@ internal sealed class GlGpuDevice : GpuDevice
         Gl.DeleteVertexArray(_emptyVao);
         Gl.DeleteBuffer(_streamVbo);
         Gl.DeleteBuffer(_instanceVbo);
+        _streamOffset = 0;
+        _streamCapacity = 0;
+        _streamWrappedInFrame = false;
+        _instanceCapacity = 0;
         Resources.ReleaseBuffer(_streamLedger.Id);
         Resources.ReleaseBuffer(_instanceLedger.Id);
     }

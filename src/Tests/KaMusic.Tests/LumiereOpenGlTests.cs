@@ -348,6 +348,60 @@ public sealed class LumiereOpenGlTests
         return new LumiereEffectScene(new LumiereSongContext("capture", program, theme, new LumiereSongMetadata("夜航星", "Lumiere", "Capture")));
     }
 
+    [MacOpenGlFact]
+    public void SharedBloomAndBatchedStarfallKeepRenderTargetsAndFlushesBounded()
+    {
+        WithGl(gl =>
+        {
+            var size = new PixelSize(1280, 720);
+            using var device = new EffectDevice(gl);
+            using var target = new EffectFramebuffer(gl);
+            target.EnsureSize(size.Width, size.Height);
+
+            var program = LumiereProgramCompiler.Compile(CaptureLines(), "perf-batch", 52, seamless: true);
+            var song = new LumiereSongContext("perf-batch", program, CaptureTheme, new LumiereSongMetadata("夜航星", "Lumiere", "Album"));
+
+            // Default GraphicsScale == 1.0: TextTarget aligns overscan and reuses GraphicsBloom (<= 15 RTs vs 22 previously).
+            var scene = new LumiereEffectScene(song);
+            scene.Initialize(device);
+            scene.Resize(size, 1);
+            try
+            {
+                var maxFlushes = 0;
+                var maxRts = 0;
+                for (var i = 0; i < 12; i++)
+                {
+                    var frame = new EffectFrame(TimeSpan.FromSeconds(1.2 + i * 0.25), TimeSpan.FromSeconds(1.0 / 60.0), size, 1, (ulong)i);
+                    device.Render(scene, frame, (int)target.Framebuffer, EffectColor.Transparent);
+                    Assert.Equal(GLEnum.NoError, gl.GetError());
+                    maxFlushes = Math.Max(maxFlushes, device.FrameMetrics.Flushes);
+                    maxRts = Math.Max(maxRts, device.FrameMetrics.GpuResources.RenderTargets);
+                }
+                Assert.True(maxRts <= 15, $"Expected shared LumiereBloom to use <= 15 RTs, got {maxRts}.");
+                Assert.True(maxFlushes <= 45, $"Expected batched Starfall to keep Flushes <= 45, got {maxFlushes}.");
+            }
+            finally { scene.DisposeGpuResources(); }
+
+            // Lower GraphicsScale == 0.7: falls back cleanly to secondary bloom without GL errors or thrashing.
+            var lowScaleScene = new LumiereEffectScene(song, new LumiereSceneOptions
+            {
+                Tuning = new LumiereSceneTuning { Echo = 0, Trails = true, Bloom = 0.6f, TextBloom = 0.6f, GraphicsScale = 0.7f }
+            });
+            lowScaleScene.Initialize(device);
+            lowScaleScene.Resize(size, 1);
+            try
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    var frame = new EffectFrame(TimeSpan.FromSeconds(2.0 + i * 0.2), TimeSpan.FromSeconds(1.0 / 60.0), size, 1, (ulong)i);
+                    device.Render(lowScaleScene, frame, (int)target.Framebuffer, EffectColor.Transparent);
+                    Assert.Equal(GLEnum.NoError, gl.GetError());
+                }
+            }
+            finally { lowScaleScene.DisposeGpuResources(); }
+        });
+    }
+
     /// <summary>A program of one paragraph with a single shot of <paramref name="kind"/> (gallery tiles).</summary>
     internal static LumiereProgram SingleShot(string kind, IReadOnlyList<LumiereLine> lines, double end) => new("gallery", false, 0, end, null,
     [

@@ -29,20 +29,20 @@ internal sealed class PendoloTextCache
         foreach (var entry in _entries.Values) entry.Used = false;
     }
 
-    public FormattedText Get(int slot, string text, Typeface typeface, double fontSize, double maxWidth, Color color)
+    public FormattedText Get(int slot, string text, Typeface typeface, double fontSize, double maxWidth, Color color, IBrush? brush = null)
     {
         var culture = CultureInfo.CurrentUICulture;
         if (!_entries.TryGetValue(slot, out var entry) || entry.Text != text || entry.Typeface != typeface ||
             entry.FontSize != fontSize || entry.Width != maxWidth || entry.Culture != culture.Name)
         {
             var layout = new FormattedText(text, culture, FlowDirection.LeftToRight, typeface, fontSize,
-                new SolidColorBrush(color)) { MaxTextWidth = maxWidth, TextAlignment = TextAlignment.Left };
+                brush ?? new SolidColorBrush(color)) { MaxTextWidth = maxWidth, TextAlignment = TextAlignment.Left };
             _entries[slot] = entry = new Entry(text, typeface, fontSize, maxWidth, culture.Name, layout, color);
         }
         else if (entry.LastColor != color)
         {
             // Replace the brush so retained draw commands from a previous frame remain immutable.
-            entry.Layout.SetForegroundBrush(new SolidColorBrush(color));
+            entry.Layout.SetForegroundBrush(brush ?? new SolidColorBrush(color));
             entry.LastColor = color;
         }
         entry.Used = true;

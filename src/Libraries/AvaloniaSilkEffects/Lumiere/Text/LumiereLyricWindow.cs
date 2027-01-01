@@ -115,6 +115,8 @@ internal sealed class LumiereLyricWindow : IDisposable
     private readonly LineTransform?[] _frameTransforms;
     private readonly PolylineNode _track = new() { TailAlpha = 1, HeadAlpha = 1 };
     private readonly List<Vector2> _trackPoints = new(TrackSamples + 1);
+    private readonly double[] _trackSampleTimes = new double[TrackSamples + 1];
+    private readonly LineTransform[] _trackSampleTransforms = new LineTransform[TrackSamples + 1];
 
     private sealed class LineMeta
     {
@@ -1096,8 +1098,8 @@ internal sealed class LumiereLyricWindow : IDisposable
         if (time > transform.SlideStart + Slide + TrackTime) return;
         var from = Math.Max(transform.SlideStart, time - TrackTime);
         if (time - from < 1e-3) return;
-        var samples = new double[TrackSamples + 1];
-        var transforms = new LineTransform[TrackSamples + 1];
+        var samples = _trackSampleTimes;
+        var transforms = _trackSampleTransforms;
         var anyFly = false;
         for (var i = 0; i <= TrackSamples; i++)
         {

@@ -111,6 +111,9 @@ public partial class NowPlayingView : UserControl
 
     private void UpdateSharedBackgroundFrame()
     {
+        if (_nowPlayingViewModel?.IsSharedCoverBackdropActive != true)
+            return;
+
         var target = _cachedMainGrid;
         if (target == null || !target.IsAttachedToVisualTree())
             target = _cachedMainGrid = FindMainGridAncestor();
@@ -216,6 +219,33 @@ public partial class NowPlayingView : UserControl
             if (_nowPlayingViewModel?.IsOpen == true)
                 LoadThemeContent();
             UpdateKomaChromeContrast();
+            return;
+        }
+
+        if (e.PropertyName == nameof(NowPlayingViewModel.IsSharedCoverBackdropActive))
+        {
+            if (_nowPlayingViewModel?.IsSharedCoverBackdropActive != true)
+            {
+                CancelPendingBackgroundBlur();
+                ClearCachedBackground();
+            }
+            else
+            {
+                UpdateSharedBackgroundFrame();
+                if (_cachedBlurredBackground is null && BackgroundSourceImage.Source is Bitmap bitmap)
+                {
+                    try
+                    {
+                        _backgroundSourceSnapshot = StaticImageBlurProcessor.CapturePixels(
+                            bitmap,
+                            maxWidth: StaticImageBlurProcessor.MaxOutputWidth);
+                        QueueBackgroundBlur(debounce: false);
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
         }
     }
 
@@ -358,6 +388,12 @@ public partial class NowPlayingView : UserControl
         CancelPendingBackgroundBlur();
         _backgroundSourceSnapshot = null;
 
+        if (_nowPlayingViewModel?.IsSharedCoverBackdropActive != true)
+        {
+            ClearCachedBackground();
+            return;
+        }
+
         if (e.NewValue is not Bitmap bitmap)
         {
             // Image loaders clear Source before applying a replacement. Keep the last
@@ -387,7 +423,7 @@ public partial class NowPlayingView : UserControl
     {
         var source = _backgroundSourceSnapshot;
         var viewModel = _nowPlayingViewModel;
-        if (source is null || viewModel?.IsOpen != true)
+        if (source is null || viewModel?.IsSharedCoverBackdropActive != true)
             return;
 
         CancelPendingBackgroundBlur();

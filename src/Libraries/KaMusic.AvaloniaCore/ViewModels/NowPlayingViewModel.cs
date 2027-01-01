@@ -95,6 +95,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsFoliaLatentMaterialActive))]
     [NotifyPropertyChangedFor(nameof(IsExternalLatentBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaBlurredCoverActive))]
+    [NotifyPropertyChangedFor(nameof(IsSharedCoverBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsThemePickerEnabled))]
     public partial bool IsOpen { get; set; }
 
@@ -161,6 +162,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsFoliaLatentMaterialActive))]
     [NotifyPropertyChangedFor(nameof(IsExternalLatentBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaBlurredCoverActive))]
+    [NotifyPropertyChangedFor(nameof(IsSharedCoverBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsLatentMaterialBackground))]
     [NotifyPropertyChangedFor(nameof(IsBlurredCoverBackground))]
     [NotifyPropertyChangedFor(nameof(FoliaBackgroundModeIndex))]
@@ -179,6 +181,7 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(IsFoliaLatentMaterialActive))]
     [NotifyPropertyChangedFor(nameof(IsExternalLatentBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsFoliaBlurredCoverActive))]
+    [NotifyPropertyChangedFor(nameof(IsSharedCoverBackdropActive))]
     [NotifyPropertyChangedFor(nameof(IsStandardLayoutVisible))]
     [NotifyPropertyChangedFor(nameof(CurrentThemePresetName))]
     public partial NowPlayingThemePreset SelectedThemePreset { get; set; } =
@@ -282,6 +285,26 @@ public partial class NowPlayingViewModel : ViewModelBase, IDisposable
 
     public bool IsFoliaBlurredCoverActive =>
         IsFoliaThemeActive && FoliaBackgroundMode == FoliaVisualizerBackgroundMode.BlurredCover;
+
+    /// <summary>当前是否需要宿主层共享封面/人像模糊背景；不透明 GL 主题（帧画或动态材质）完全遮挡该层，跳过解码、模糊与叠底重绘。</summary>
+    public bool IsSharedCoverBackdropActive =>
+        ShouldUseSharedCoverBackdrop(IsOpen, SelectedThemePreset, FoliaBackgroundMode);
+
+    public static bool ShouldUseSharedCoverBackdrop(
+        bool isOpen,
+        NowPlayingThemePreset preset,
+        FoliaVisualizerBackgroundMode foliaBackgroundMode)
+    {
+        if (!isOpen)
+            return false;
+
+        var normalized = NowPlayingThemePresetRegistry.Normalize(preset);
+        if (normalized == NowPlayingThemePreset.Koma)
+            return false;
+
+        var usesFoliaBackdrop = NowPlayingThemePresetRegistry.Get(normalized).UsesFoliaBackdrop;
+        return !(usesFoliaBackdrop && foliaBackgroundMode == FoliaVisualizerBackgroundMode.LatentMaterial);
+    }
 
     public bool IsLatentMaterialBackground =>
         FoliaBackgroundMode == FoliaVisualizerBackgroundMode.LatentMaterial;

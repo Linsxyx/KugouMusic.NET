@@ -16,6 +16,7 @@ internal sealed class LumiereStarfall
     private readonly EffectTexture _star;
     private readonly EffectTexture _streak;
     private readonly Star[] _stars;
+    private readonly int _brightStartIndex;
     private readonly Drop[] _drops;
 
     private readonly record struct Star(double X, double Y, double FromY, double Delay, double Fall, double Size, bool Bright,
@@ -49,6 +50,22 @@ internal sealed class LumiereStarfall
                 rng.Next() * Math.PI * 2,
                 0.4 + rng.Next() * 1.8);
         }
+        // Preserve RNG sequence above, then partition dim (_dot) before bright (_star) so Pass 1 batches into 2 flushes.
+        var dimCount = 0;
+        foreach (var star in _stars)
+            if (!star.Bright) dimCount++;
+        _brightStartIndex = dimCount;
+        if (dimCount > 0 && dimCount < _stars.Length)
+        {
+            var partitioned = new Star[_stars.Length];
+            int dimWrite = 0, brightWrite = dimCount;
+            foreach (var star in _stars)
+            {
+                if (star.Bright) partitioned[brightWrite++] = star;
+                else partitioned[dimWrite++] = star;
+            }
+            _stars = partitioned;
+        }
         _drops = new Drop[spec.Rain];
         for (var index = 0; index < _drops.Length; index++)
         {
@@ -72,12 +89,13 @@ internal sealed class LumiereStarfall
         IReadOnlyList<LumiereResolvedBeam> beams, Vector3 color, double fade)
     {
         var tint = LumiereColor.Tint(color);
-        // Folia keeps trails in a container under the points: draw every visible trail first, then the points.
-        for (var pass = 0; pass < 2; pass++)
+        var rainIn = Clamp01((local - _spec.Opening * 0.6) / 1.5);
+
+        void DrawStars(int start, int end, bool trails)
         {
-            var trails = pass == 0;
-            foreach (var star in _stars)
+            for (var index = start; index < end; index++)
             {
+                var star = _stars[index];
                 var progress = (local - star.Delay) / star.Fall;
                 if (progress <= 0) continue;
                 var y = star.FromY + (star.Y - star.FromY) * EaseOutCubic(progress);
@@ -91,8 +109,11 @@ internal sealed class LumiereStarfall
                 var alpha = Clamp01((baseline + lit * 0.8 + flash) * _spec.Brightness * fade);
                 Place(primitives, root, trails, star.Bright ? _star : _dot, star.X, y, star.Size * (1 + flash * 1.5), alpha, speed, tint);
             }
-            // Rain starts after the opening, fading in.
-            var rainIn = Clamp01((local - _spec.Opening * 0.6) / 1.5);
+        }
+
+        void DrawDrops(bool trails)
+        {
+            if (rainIn <= 0) return;
             foreach (var drop in _drops)
             {
                 var cycle = (time / drop.Period + drop.Phase) % 1;
@@ -105,6 +126,15 @@ internal sealed class LumiereStarfall
                 Place(primitives, root, trails, _dot, x, y, drop.Size, alpha, 1.25 / drop.Period, tint);
             }
         }
+
+        // Pass 0: all trails share _streak (1 batch).
+        DrawStars(0, _stars.Length, trails: true);
+        DrawDrops(trails: true);
+
+        // Pass 1: dim stars + rain share _dot (1 batch), then bright stars share _star (1 batch).
+        DrawStars(0, _brightStartIndex, trails: false);
+        DrawDrops(trails: false);
+        DrawStars(_brightStartIndex, _stars.Length, trails: false);
     }
 
     private void Place(EffectPrimitiveRenderer primitives, Matrix3x2 root, bool trail, EffectTexture texture,

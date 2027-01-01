@@ -254,4 +254,99 @@ public sealed class EngineOpenGlTests
 
         public override void Render(EffectRenderContext context) => context.Render(_rect);
     }
+
+    [MacOpenGlFact]
+    public unsafe void StreamingRingBufferWrapsAndRendersAccuratelyAcrossManyFlushes()
+    {
+        var previous = CGLGetCurrentContext();
+        Assert.Equal(0, CGLChoosePixelFormat([99, 0x4100, 73, 0], out var format, out _));
+        nint native = 0;
+        try
+        {
+            Assert.Equal(0, CGLCreateContext(format, 0, out native));
+            Assert.Equal(0, CGLSetCurrentContext(native));
+            var library = NativeLibrary.Load(Framework);
+            try
+            {
+                using var gl = GL.GetApi(name => NativeLibrary.TryGetExport(library, name, out var address) ? address : 0);
+                using var device = new EffectDevice(gl);
+                using var target = new EffectFramebuffer(gl);
+                var size = new PixelSize(320, 180);
+                target.EnsureSize(size.Width, size.Height);
+
+                var scene = new RingBufferStressScene();
+                scene.Initialize(device);
+                scene.Resize(size, 1);
+                try
+                {
+                    for (var i = 0; i < 6; i++)
+                    {
+                        var frame = new EffectFrame(TimeSpan.FromSeconds(i / 60.0), TimeSpan.FromSeconds(1.0 / 60.0), size, 1, (ulong)i);
+                        device.Render(scene, frame, (int)target.Framebuffer, new EffectColor(0, 0, 0, 1));
+                        Assert.Equal(GLEnum.NoError, gl.GetError());
+                    }
+
+                    Assert.True(device.FrameMetrics.Flushes >= 40, $"Expected >=40 flushes, got {device.FrameMetrics.Flushes}");
+                    Assert.True(device.FrameMetrics.UploadedBytes > 256 * 1024,
+                        $"Expected streaming uploads to exceed initial 256 KiB ring capacity, got {device.FrameMetrics.UploadedBytes}");
+
+                    var pixels = new byte[size.Width * size.Height * 4];
+                    fixed (byte* p = pixels)
+                        gl.ReadPixels(0, 0, (uint)size.Width, (uint)size.Height, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+                    Assert.Equal(GLEnum.NoError, gl.GetError());
+
+                    // Verify final flush quad at center (160, 90) rendered bright green after multiple ring wraps.
+                    var centerIdx = ((size.Height / 2) * size.Width + (size.Width / 2)) * 4;
+                    Assert.True(pixels[centerIdx + 1] > 200,
+                        $"Expected center green marker >200 after ring-buffer wraps, got RGBA=({pixels[centerIdx]},{pixels[centerIdx + 1]},{pixels[centerIdx + 2]},{pixels[centerIdx + 3]})");
+                }
+                finally { scene.DisposeGpuResources(); }
+            }
+            finally { NativeLibrary.Free(library); }
+        }
+        finally
+        {
+            _ = CGLSetCurrentContext(previous);
+            if (native != 0) _ = CGLDestroyContext(native);
+            _ = CGLDestroyPixelFormat(format);
+        }
+    }
+
+    private sealed class RingBufferStressScene : EffectScene
+    {
+        private EffectTexture? _texA;
+        private EffectTexture? _texB;
+
+        public override void Initialize(EffectDevice device)
+        {
+            base.Initialize(device);
+            _texA = device.Textures.CreateRgba([255, 80, 40, 255], 1, 1);
+            _texB = device.Textures.CreateRgba([40, 240, 90, 255], 1, 1);
+        }
+
+        public override void Render(EffectRenderContext context)
+        {
+            if (_texA is null || _texB is null) return;
+            // Alternate textures across 44 batches with 60 quads each (> 570 KiB/frame) to force multi-wrap + auto-grow.
+            for (var batch = 0; batch < 44; batch++)
+            {
+                var tex = (batch & 1) == 0 ? _texA : _texB;
+                for (var q = 0; q < 60; q++)
+                {
+                    var x = (batch * 7 + q * 3) % 300;
+                    var y = (batch * 5 + q * 2) % 160;
+                    context.Primitives.DrawTexture(tex, Matrix3x2.CreateTranslation(x, y), new Vector2(8, 8), 1f, EffectBlendMode.Alpha, EffectColor.White);
+                }
+            }
+            // Final marker quad at center using _texB (bright green).
+            context.Primitives.DrawTexture(_texB, Matrix3x2.CreateTranslation(140, 70), new Vector2(40, 40), 1f, EffectBlendMode.Alpha, EffectColor.White);
+        }
+
+        public override void DisposeGpuResources()
+        {
+            if (_texA is not null) Device.Textures.Release(_texA);
+            if (_texB is not null) Device.Textures.Release(_texB);
+            _texA = _texB = null;
+        }
+    }
 }

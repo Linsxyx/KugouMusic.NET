@@ -46,6 +46,8 @@ public sealed class MouseParallax3D(Control target) {
         MaxTilt = maxTilt;
         Response = response;
         Origin = new RelativePoint(originX, originY, RelativeUnit.Relative);
+        if (!enabled)
+            ResetToFlatIfDisabled();
     }
 
     private RelativePoint _origin = RelativePoint.Center;
@@ -80,10 +82,9 @@ public sealed class MouseParallax3D(Control target) {
             return;
         _attached = true;
 
-        // RenderTransformOrigin already defaults to 50%, 50% so the tilt pivots at the
-        // visual's center with a single pivot.
+        // Defer attaching Rotate3DTransform until parallax is actually enabled and tilted:
+        // leaving a perspective Rotate3DTransform on a flat control forces non-affine compositor paths.
         target.RenderTransformOrigin = Origin;
-        target.RenderTransform = _transform;
         _transform.Depth = ResolveDepth();
 
         _topLevel = TopLevel.GetTopLevel(target);
@@ -101,8 +102,7 @@ public sealed class MouseParallax3D(Control target) {
         _currentY = 0;
         _targetX = 0;
         _targetY = 0;
-        _transform.AngleX = 0;
-        _transform.AngleY = 0;
+        DetachTransformIfOwned();
     }
 
     public void Detach() {
@@ -122,7 +122,21 @@ public sealed class MouseParallax3D(Control target) {
         _topLevel = null;
         _windowBase = null;
         _tickQueued = false;
-        target.RenderTransform = null;
+        DetachTransformIfOwned();
+    }
+
+    private void EnsureTransformAttached() {
+        target.RenderTransformOrigin = Origin;
+        _transform.Depth = ResolveDepth();
+        if (!ReferenceEquals(target.RenderTransform, _transform))
+            target.RenderTransform = _transform;
+    }
+
+    private void DetachTransformIfOwned() {
+        _transform.AngleX = 0;
+        _transform.AngleY = 0;
+        if (ReferenceEquals(target.RenderTransform, _transform))
+            target.RenderTransform = null;
     }
 
     private void OnPointerMoved(object? sender, PointerEventArgs e) {
@@ -145,6 +159,11 @@ public sealed class MouseParallax3D(Control target) {
         var origin = Origin.ToPixels(size);
         _targetX = Math.Clamp((position.X - origin.X) / (size.Width * 0.5), -1, 1);
         _targetY = Math.Clamp((position.Y - origin.Y) / (size.Height * 0.5), -1, 1);
+        if (MaxTilt <= 0 && Math.Abs(_currentX) < 0.0005 && Math.Abs(_currentY) < 0.0005) {
+            DetachTransformIfOwned();
+            return;
+        }
+        EnsureTransformAttached();
         RequestTick();
     }
 
@@ -165,17 +184,21 @@ public sealed class MouseParallax3D(Control target) {
             return;
         _targetX = 0;
         _targetY = 0;
+        if (Math.Abs(_currentX) < 0.0005 && Math.Abs(_currentY) < 0.0005) {
+            _currentX = 0;
+            _currentY = 0;
+            _hasFrameTimestamp = false;
+            DetachTransformIfOwned();
+            return;
+        }
         RequestTick();
     }
 
     // Ensure the plane reads flat whenever the effect is disabled, even if the
     // state flips while the pointer stays still inside the window.
     private void ResetToFlatIfDisabled() {
-        if (_attached && !Enabled) {
-            _targetX = 0;
-            _targetY = 0;
-            RequestTick();
-        }
+        if (_attached && !Enabled)
+            ResetToFlat();
     }
 
     private void RequestTick() {
@@ -206,15 +229,25 @@ public sealed class MouseParallax3D(Control target) {
         _currentX += (_targetX - _currentX) * ease;
         _currentY += (_targetY - _currentY) * ease;
 
+        if (Math.Abs(_targetX - _currentX) < 0.0005 && Math.Abs(_targetY - _currentY) < 0.0005) {
+            _currentX = _targetX;
+            _currentY = _targetY;
+            _hasFrameTimestamp = false;
+            if (!Enabled || (_targetX == 0 && _targetY == 0)) {
+                DetachTransformIfOwned();
+            } else {
+                EnsureTransformAttached();
+                _transform.AngleY = _currentX * MaxTilt;
+                _transform.AngleX = -_currentY * MaxTilt;
+            }
+            return;
+        }
+
+        EnsureTransformAttached();
         // Positive AngleY pivots the right edge inward, positive AngleX pivots the
         // bottom edge toward the viewer, so mirror Y to sink the pointer's side under.
         _transform.AngleY = _currentX * MaxTilt;
         _transform.AngleX = -_currentY * MaxTilt;
-
-        if (Math.Abs(_targetX - _currentX) < 0.0005 && Math.Abs(_targetY - _currentY) < 0.0005) {
-            _hasFrameTimestamp = false;
-            return;
-        }
 
         RequestTick();
     }

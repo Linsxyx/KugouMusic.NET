@@ -221,56 +221,60 @@
                                  HorizontalAlignment="Left"
                                  VerticalAlignment="Top" />
             <Border Background="#FF000000" />
-            <Panel x:Name="SharedBackgroundFrame"
-                   HorizontalAlignment="Left"
-                   VerticalAlignment="Top"
-                   ClipToBounds="False"
+            <Panel x:Name="SharedCoverBackdropLayer"
+                   IsVisible="{Binding IsSharedCoverBackdropActive}"
                    IsHitTestVisible="False">
-                <Image x:Name="BackgroundSourceImage"
-                       behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsOpen}"
-                       behaviors:LocalArtworkImageBehavior.DecodePixelWidth="960"
-                       behaviors:LocalArtworkImageBehavior.DecodeInterpolationMode="HighQuality"
-                       behaviors:LocalArtworkImageBehavior.Source="{Binding NowPlayingBackgroundImageSource}"
-                       behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
-                       behaviors:NowPlayingRemoteImageBehavior.Source="{Binding NowPlayingBackgroundImageSource, Converter={StaticResource RemoteImageSourceConverter}}"
-                       Width="1"
-                       Height="1"
-                       Opacity="0"
-                       IsHitTestVisible="False"
+                <Panel x:Name="SharedBackgroundFrame"
                        HorizontalAlignment="Left"
-                       VerticalAlignment="Top" />
-                <Image x:Name="CachedBackgroundImage"
-                       RenderOptions.BitmapInterpolationMode="HighQuality"
-                       Stretch="UniformToFill"
-                       Margin="-96"
-                       Opacity="{Binding BackgroundImageOpacity}"
-                       Classes="NowPlayingBackgroundLayer" />
-                <Image behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
-                       behaviors:NowPlayingRemoteImageBehavior.UsePortraitPipeline="True"
-                       behaviors:NowPlayingRemoteImageBehavior.DecodePixelWidth="0"
-                       behaviors:NowPlayingRemoteImageBehavior.Source="{Binding PortraitBackgroundA, Converter={StaticResource RemoteImageSourceConverter}}"
-                       Stretch="UniformToFill"
-                       Opacity="{Binding PortraitLayerAOpacity}"
-                       Classes="NowPlayingBackgroundLayer" />
-                <Image behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsOpen}"
-                       behaviors:NowPlayingRemoteImageBehavior.UsePortraitPipeline="True"
-                       behaviors:NowPlayingRemoteImageBehavior.DecodePixelWidth="0"
-                       behaviors:NowPlayingRemoteImageBehavior.Source="{Binding PortraitBackgroundB, Converter={StaticResource RemoteImageSourceConverter}}"
-                       Stretch="UniformToFill"
-                       Opacity="{Binding PortraitLayerBOpacity}"
-                       Classes="NowPlayingBackgroundLayer" />
-            </Panel>
+                       VerticalAlignment="Top"
+                       ClipToBounds="False"
+                       IsHitTestVisible="False">
+                    <Image x:Name="BackgroundSourceImage"
+                           behaviors:LocalArtworkImageBehavior.IsEnabled="{Binding IsSharedCoverBackdropActive}"
+                           behaviors:LocalArtworkImageBehavior.DecodePixelWidth="960"
+                           behaviors:LocalArtworkImageBehavior.DecodeInterpolationMode="HighQuality"
+                           behaviors:LocalArtworkImageBehavior.Source="{Binding NowPlayingBackgroundImageSource}"
+                           behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsSharedCoverBackdropActive}"
+                           behaviors:NowPlayingRemoteImageBehavior.Source="{Binding NowPlayingBackgroundImageSource, Converter={StaticResource RemoteImageSourceConverter}}"
+                           Width="1"
+                           Height="1"
+                           Opacity="0"
+                           IsHitTestVisible="False"
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Top" />
+                    <Image x:Name="CachedBackgroundImage"
+                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                           Stretch="UniformToFill"
+                           Margin="-96"
+                           Opacity="{Binding BackgroundImageOpacity}"
+                           Classes="NowPlayingBackgroundLayer" />
+                    <Image behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsSharedCoverBackdropActive}"
+                           behaviors:NowPlayingRemoteImageBehavior.UsePortraitPipeline="True"
+                           behaviors:NowPlayingRemoteImageBehavior.DecodePixelWidth="0"
+                           behaviors:NowPlayingRemoteImageBehavior.Source="{Binding PortraitBackgroundA, Converter={StaticResource RemoteImageSourceConverter}}"
+                           Stretch="UniformToFill"
+                           Opacity="{Binding PortraitLayerAOpacity}"
+                           Classes="NowPlayingBackgroundLayer" />
+                    <Image behaviors:NowPlayingRemoteImageBehavior.IsEnabled="{Binding IsSharedCoverBackdropActive}"
+                           behaviors:NowPlayingRemoteImageBehavior.UsePortraitPipeline="True"
+                           behaviors:NowPlayingRemoteImageBehavior.DecodePixelWidth="0"
+                           behaviors:NowPlayingRemoteImageBehavior.Source="{Binding PortraitBackgroundB, Converter={StaticResource RemoteImageSourceConverter}}"
+                           Stretch="UniformToFill"
+                           Opacity="{Binding PortraitLayerBOpacity}"
+                           Classes="NowPlayingBackgroundLayer" />
+                </Panel>
 
-            <Border Background="#33000000" />
-            <Border>
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                        <GradientStop Color="#24000000" Offset="0" />
-                        <GradientStop Color="#64000000" Offset="0.48" />
-                        <GradientStop Color="#90000000" Offset="1" />
-                    </LinearGradientBrush>
-                </Border.Background>
-            </Border>
+                <Border Background="#33000000" />
+                <Border>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                            <GradientStop Color="#24000000" Offset="0" />
+                            <GradientStop Color="#64000000" Offset="0.48" />
+                            <GradientStop Color="#90000000" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+            </Panel>
         </Panel>
 
         <Image x:Name="FoliaCoverImage"

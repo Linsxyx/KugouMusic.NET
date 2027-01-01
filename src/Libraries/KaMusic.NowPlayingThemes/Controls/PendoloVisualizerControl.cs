@@ -25,6 +25,8 @@ public sealed class PendoloVisualizerControl : Control
     public int MaxFrameRate { get; set; }
 
     private const double ArcAngleRadians = 100d * Math.PI / 180d;
+    private const double LineSettleDistance = 5e-4;
+    private const double LineSettleVelocity = 1e-3;
     private const int MaxBrushCacheEntries = 128;
     private const int MaxPenCacheEntries = 128;
     private const int MaxGearGeometryCacheEntries = 16;
@@ -548,7 +550,7 @@ public sealed class PendoloVisualizerControl : Control
         return IsActive && _renderingActive && Player is not null &&
                Bounds.Width > 0 && Bounds.Height > 0 &&
                (Player.IsPlayingAudio || _needsFrame || _manualAnchorIndex.HasValue ||
-                Math.Abs(target - _displayLineIndex) >= 1e-6 || Math.Abs(_lineVelocity) >= 1e-5 ||
+                Math.Abs(target - _displayLineIndex) >= LineSettleDistance || Math.Abs(_lineVelocity) >= LineSettleVelocity ||
                 Math.Abs(_energyTracker.Current - ResolveAudioEnergy(Player)) >= 1e-5);
     }
 
@@ -609,7 +611,7 @@ public sealed class PendoloVisualizerControl : Control
 
         var targetEnergy = (float)ResolveAudioEnergy(Player);
         _energyTracker.Update(targetEnergy, (float)deltaSeconds, 10f, 4f);
-        if (Math.Abs(targetLineIndex - _displayLineIndex) < 1e-6 && Math.Abs(_lineVelocity) < 1e-5)
+        if (Math.Abs(targetLineIndex - _displayLineIndex) < LineSettleDistance && Math.Abs(_lineVelocity) < LineSettleVelocity)
         {
             _displayLineIndex = targetLineIndex;
             _lineVelocity = 0;
@@ -823,6 +825,13 @@ public sealed class PendoloVisualizerControl : Control
         var last = Math.Min(lines.Count - 1, focusIndex + 5);
         var angleStep = ArcAngleRadians / 8d;
         var baseFontSize = Math.Clamp(Math.Min(width, height) * 0.029, 20, 29);
+        // Use the narrowest arc-crest horizontal budget as a stable layout width so lines never reflow or thrash FormattedText while gliding.
+        var stableMaxTextWidth = Math.Max(150, width - (center.X + lyricRadius) - 34);
+        var focusFontSize = baseFontSize * 1.25;
+        var focusTypeface = new Typeface(LyricFontFamily, FontStyle.Normal, FontWeight.SemiBold);
+        var neighborTypeface = new Typeface(LyricFontFamily, FontStyle.Normal, FontWeight.Normal);
+        var focusUnsungColor = WithAlpha(LyricColor, (byte)(LyricColor.A * 133 / 255));
+        var focusUnsungBrush = GetBrush(focusUnsungColor);
 
         for (var index = first; index <= last; index++)
         {
@@ -832,45 +841,59 @@ public sealed class PendoloVisualizerControl : Control
                 continue;
 
             var distance = Math.Abs(offset);
-            var scale = index == focusIndex
-                ? 1.25
-                : Math.Max(0.7, 1 - distance * 0.08);
-            var curveAlpha = Math.Pow(Math.Max(0, Math.Cos(angle * 0.75)), 2.5);
-            var opacity = Math.Clamp(curveAlpha * (1 - distance * 0.18), 0.12, 1);
             var anchor = PolarPoint(center, lyricRadius, angle);
-            var maxTextWidth = Math.Max(150, width - anchor.X - 34);
             var line = lines[index];
-            var fontSize = baseFontSize * scale;
-            var typeface = new Typeface(
-                LyricFontFamily,
-                FontStyle.Normal,
-                index == focusIndex ? FontWeight.SemiBold : FontWeight.Normal);
-            var lineColor = index == focusIndex
-                ? WithAlpha(LyricColor, (byte)(LyricColor.A * 133 / 255))
-                : WithAlpha(LyricColor, (byte)Math.Round(opacity * LyricColor.A));
-            var text = _textCache.Get(index * 3, line.Text, typeface, fontSize, maxTextWidth, lineColor);
-
-            var origin = new Point(
-                anchor.X,
-                Math.Clamp(anchor.Y - text.Height * 0.5, 20, Math.Max(20, height - text.Height - 20)));
             var lineRotation = angle * 0.35;
-            var alternateHeight = index == focusIndex && HasVisibleAlternate(line) ? 27d : 0d;
-            var hitWidth = Math.Clamp(text.WidthIncludingTrailingWhitespace, 48, maxTextWidth);
-            _lyricHitTargets.Add(new LyricHitTarget(
-                new Rect(origin.X - 10, origin.Y - 8, hitWidth + 20, text.Height + alternateHeight + 16),
-                anchor,
-                lineRotation,
-                index,
-                line.Start));
 
-            using (context.PushTransform(Matrix.CreateRotation(lineRotation, anchor)))
+            if (index == focusIndex)
             {
-                context.DrawText(text, origin);
+                var text = _textCache.Get(index * 3, line.Text, focusTypeface, focusFontSize, stableMaxTextWidth, focusUnsungColor, focusUnsungBrush);
+                var origin = new Point(
+                    anchor.X,
+                    Math.Clamp(anchor.Y - text.Height * 0.5, 20, Math.Max(20, height - text.Height - 20)));
+                var alternateHeight = HasVisibleAlternate(line) ? 27d : 0d;
+                var hitWidth = Math.Clamp(text.WidthIncludingTrailingWhitespace, 48, stableMaxTextWidth);
+                _lyricHitTargets.Add(new LyricHitTarget(
+                    new Rect(origin.X - 10, origin.Y - 8, hitWidth + 20, text.Height + alternateHeight + 16),
+                    anchor,
+                    lineRotation,
+                    index,
+                    line.Start));
 
-                if (index == focusIndex)
+                using (context.PushTransform(Matrix.CreateRotation(lineRotation, anchor)))
                 {
-                    DrawActiveSweep(context, text, origin, line, player.CurrentPositionSeconds, typeface, fontSize, index);
-                    DrawAlternateText(context, line, origin, text.Height, maxTextWidth, index);
+                    context.DrawText(text, origin);
+                    DrawActiveSweep(context, text, origin, line, player.CurrentPositionSeconds, focusTypeface, focusFontSize, index);
+                    DrawAlternateText(context, line, origin, text.Height, stableMaxTextWidth, index);
+                }
+            }
+            else
+            {
+                var scale = Math.Max(0.7, 1 - distance * 0.08);
+                var curveAlpha = Math.Pow(Math.Max(0, Math.Cos(angle * 0.75)), 2.5);
+                var opacity = Math.Clamp(curveAlpha * (1 - distance * 0.18), 0.12, 1);
+                var lineColor = WithAlpha(LyricColor, (byte)Math.Round(opacity * LyricColor.A));
+                var text = _textCache.Get(index * 3, line.Text, neighborTypeface, baseFontSize, stableMaxTextWidth, lineColor, GetBrush(lineColor));
+                var scaledHeight = text.Height * scale;
+                var scaledWidth = text.WidthIncludingTrailingWhitespace * scale;
+                var origin = new Point(
+                    anchor.X,
+                    Math.Clamp(anchor.Y - scaledHeight * 0.5, 20, Math.Max(20, height - scaledHeight - 20)));
+                var hitWidth = Math.Clamp(scaledWidth, 48, Math.Max(150, width - anchor.X - 34));
+                _lyricHitTargets.Add(new LyricHitTarget(
+                    new Rect(origin.X - 10, origin.Y - 8, hitWidth + 20, scaledHeight + 16),
+                    anchor,
+                    lineRotation,
+                    index,
+                    line.Start));
+
+                var transform = Matrix.CreateTranslation(-origin.X, -origin.Y) *
+                                Matrix.CreateScale(scale, scale) *
+                                Matrix.CreateTranslation(origin.X, origin.Y) *
+                                Matrix.CreateRotation(lineRotation, anchor);
+                using (context.PushTransform(transform))
+                {
+                    context.DrawText(text, origin);
                 }
             }
         }
@@ -946,7 +969,7 @@ public sealed class PendoloVisualizerControl : Control
         if (sweepWidth <= 0)
             return;
 
-        var sung = _textCache.Get(index * 3 + 1, line.Text, typeface, fontSize, text.MaxTextWidth, LyricColor);
+        var sung = _textCache.Get(index * 3 + 1, line.Text, typeface, fontSize, text.MaxTextWidth, LyricColor, GetBrush(LyricColor));
         using (context.PushClip(new Rect(origin.X, origin.Y, sweepWidth, text.Height + 2)))
         {
             context.DrawText(sung, origin);
@@ -1022,15 +1045,16 @@ public sealed class PendoloVisualizerControl : Control
             return;
 
         var text = _textCache.Get(index * 3 + 2, alternate,
-            new Typeface(LyricFontFamily, FontStyle.Normal, FontWeight.Normal), 13, maxTextWidth, TranslationColor);
+            new Typeface(LyricFontFamily, FontStyle.Normal, FontWeight.Normal), 13, maxTextWidth, TranslationColor, GetBrush(TranslationColor));
         context.DrawText(text, new Point(origin.X, origin.Y + primaryHeight + 7));
     }
 
     private void DrawWaitingText(DrawingContext context, Point center, double lyricRadius)
     {
+        var waitingColor = WithAlpha(SecondaryColor, 180);
         var text = _textCache.Get(-1, "等待歌词时序",
             new Typeface(LyricFontFamily, FontStyle.Normal, FontWeight.Normal), 22, double.PositiveInfinity,
-            WithAlpha(SecondaryColor, 180));
+            waitingColor, GetBrush(waitingColor));
         context.DrawText(text, new Point(center.X + lyricRadius, center.Y - text.Height / 2));
     }
 

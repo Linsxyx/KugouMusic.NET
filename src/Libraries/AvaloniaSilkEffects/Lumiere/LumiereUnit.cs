@@ -62,14 +62,27 @@ public sealed class LumiereUnitOptions
 /// <summary>GPU objects shared by every unit of a scene.</summary>
 internal sealed class LumiereGpu(GpuDevice gpu, EffectTextureCache textures) : IDisposable
 {
+    private LumiereBloom? _secondaryBloom;
+
     public GpuDevice Gpu { get; } = gpu;
     public EffectTextureCache Textures { get; } = textures;
     public LumiereLightField LightField { get; } = new(gpu);
     public LumiereBloom GraphicsBloom { get; } = new(gpu);
-    public LumiereBloom TextBloom { get; } = new(gpu);
     public LumiereSprites Sprites { get; } = new(gpu);
     public GpuRenderTarget GraphicsTarget { get; } = gpu.CreateRenderTarget(depthStencil: false);
     public GpuRenderTarget TextTarget { get; } = gpu.CreateRenderTarget(depthStencil: false);
+
+    /// <summary>
+    /// 当目标尺寸与主图形缓冲一致时直接复用主 Bloom 金字塔（零每帧 FBO 重建，立减 9 张 RT）；
+    /// 仅在 GraphicsScale &lt; 1 等导致尺寸不一致时按需分配次级 Bloom。
+    /// </summary>
+    public LumiereBloom BloomFor(GpuRenderTarget target)
+    {
+        if (GraphicsTarget.Width <= 0 ||
+            (target.Width == GraphicsTarget.Width && target.Height == GraphicsTarget.Height))
+            return GraphicsBloom;
+        return _secondaryBloom ??= new LumiereBloom(Gpu);
+    }
 
     /// <summary>Binds <paramref name="target"/> and clears it to transparent.</summary>
     public void BindCleared(GpuRenderTarget target)
@@ -82,7 +95,8 @@ internal sealed class LumiereGpu(GpuDevice gpu, EffectTextureCache textures) : I
     {
         LightField.Dispose();
         GraphicsBloom.Dispose();
-        TextBloom.Dispose();
+        _secondaryBloom?.Dispose();
+        _secondaryBloom = null;
         Sprites.Dispose();
         GraphicsTarget.Dispose();
         TextTarget.Dispose();
