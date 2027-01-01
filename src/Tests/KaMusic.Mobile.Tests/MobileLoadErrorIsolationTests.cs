@@ -933,6 +933,7 @@ public sealed class MobileLoadErrorIsolationTests
     {
         public SongItem? CurrentPlayingSong => null;
         public Task PlayAsync(SongItem song, IReadOnlyList<SongItem>? context = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task PlayCollectionAsync(IReadOnlyList<SongItem> songs, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void TogglePlayPause() { }
         public Task PlayPreviousAsync(bool preservePlaybackState = false, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task PlayNextAsync(bool preservePlaybackState = false, CancellationToken cancellationToken = default) => Task.CompletedTask;

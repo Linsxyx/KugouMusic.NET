@@ -261,8 +261,8 @@
                     </Grid>
                   </Border>
                 </Button>
-                <Button x:Name="DailyPlay" Classes="ghost tile round hero-play" Command="{Binding PlaySongCommand}"
-                        CommandParameter="{Binding #DailyArtwork.DataContext}" IsHitTestVisible="{Binding !!Songs.Count}"
+                <Button x:Name="DailyPlay" Classes="ghost tile round hero-play" Command="{Binding PlayAllCommand}"
+                        IsHitTestVisible="{Binding !!Songs.Count}"
                         AutomationProperties.Name="播放每日推荐">
                   <Border Classes="disc">
                     <PathIcon Data="{x:Static player:PlayerIcons.Play}" Width="13" Height="15" Margin="2,0,0,0" Foreground="#1C2029" />
@@ -587,8 +587,8 @@
                   <TextBlock Classes="section" Text="今日精选" FontSize="18" />
                   <TextBlock Classes="byline" FontSize="11.5" Text="适合现在播放" />
                 </StackPanel>
-                <Button x:Name="PlayAll" Grid.Column="1" Classes="ghost tile round" Command="{Binding PlaySongCommand}"
-                        CommandParameter="{Binding #DailyArtwork.DataContext}" AutomationProperties.Name="播放全部">
+                <Button x:Name="PlayAll" Grid.Column="1" Classes="ghost tile round" Command="{Binding PlayAllCommand}"
+                        AutomationProperties.Name="播放全部">
                   <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource VelaAccentBrush}">
                     <PathIcon Width="11" Height="13" Margin="2,0,0,0" Data="{x:Static player:PlayerIcons.Play}"
                               Foreground="{DynamicResource VelaAccentForegroundBrush}" />

@@ -86,8 +86,8 @@ public sealed class CoreViewsTests
         foreach (var name in new[] { "PlayAll", "DailyPlay" })
         {
             var play = home.GetControl<Button>(name);
-            Assert.Same(daily.PlaySongCommand, play.Command);
-            Assert.Same(songs[0], play.CommandParameter);
+            Assert.Same(daily.PlayAllCommand, play.Command);
+            Assert.Null(play.CommandParameter);
         }
         var spotlight = home.GetControl<Border>("DailySpotlight");
         Assert.True(spotlight.IsEffectivelyVisible);
@@ -506,6 +506,8 @@ public sealed class CoreViewsTests
         host.Layout();
         Assert.Equal(4, tracks.Songs!.Count);
         host.Tap(view.GetControl<Button>("Shuffle"));
+        Assert.Equal(PlayMode.Shuffle, host.Shell.Player.CurrentPlayMode);
+        Assert.Equal(PlayMode.Shuffle, SettingsManager.Settings.PlaybackMode);
         Assert.Equal(tracks.Songs.OrderBy(s => s.Hash), host.Shell.Player.DisplayPlaybackQueue.OrderBy(s => s.Hash));
         Assert.Equal(songs, singer.Songs.Take(songs.Length));
         host.Tap(view.GetControl<Button>("Batch"));
@@ -1104,10 +1106,49 @@ public sealed class CoreViewsTests
         Assert.Equal(songs, tracks.Songs);
         host.Tap(detail.GetControl<Button>("Shuffle"));
         var queue = host.Shell.Player.DisplayPlaybackQueue;
+        Assert.Equal(PlayMode.Shuffle, host.Shell.Player.CurrentPlayMode);
+        Assert.Equal(PlayMode.Shuffle, SettingsManager.Settings.PlaybackMode);
         Assert.Equal(songs.OrderBy(song => song.Hash), queue.OrderBy(song => song.Hash));
         Assert.Equal(songs, host.Shell.Discover.SelectedDetailSongs);
+        host.Shell.Player.ApplyPlayMode(PlayMode.Normal, saveSettings: false);
+        Assert.Equal(songs.Select(song => song.Hash), host.Shell.Player.DisplayPlaybackQueue.Select(song => song.Hash));
         host.Tap(detail.GetControl<Button>("More"));
         Assert.Contains(Assert.Single(host.Visible<VelaActionSheet>()).Items, item => item.Title == "批量管理");
+    }
+
+    [AvaloniaFact]
+    public void ShuffleModePlayAllAvoidsFirstTrackLockAndShuffleButtonExitsRepeatOne()
+    {
+        using var host = new Host();
+        var card = new DiscoverTopCard { Title = "随机验证" };
+        var songs = Enumerable.Range(1, 6).Select(Track).ToArray();
+        card.Songs.AddRange(songs);
+        host.Shell.Discover.OpenTopCardCommand.Execute(card);
+        var detail = host.Check<MobileCollectionDetailView>(host.Shell.Discover);
+        var player = host.Shell.Player;
+
+        // 顺序模式下「播放全部」固定从第 1 首开始
+        player.ApplyPlayMode(PlayMode.Normal, saveSettings: false);
+        host.Tap(detail.GetControl<Button>("PlayAll"));
+        Assert.Equal(songs.Select(s => s.Hash), player.DisplayPlaybackQueue.Select(s => s.Hash));
+
+        // 切到随机模式后，当前曲为 songs[0]，再点「播放全部」应避开 songs[0] 且保持原序可还原
+        player.ApplyPlayMode(PlayMode.Shuffle, saveSettings: false);
+        host.Tap(detail.GetControl<Button>("PlayAll"));
+        var pickedAfterPlayAll = player.DisplayPlaybackQueue[0];
+        Assert.NotEqual(songs[0].Hash, pickedAfterPlayAll.Hash);
+        Assert.Equal(songs.OrderBy(s => s.Hash), player.DisplayPlaybackQueue.OrderBy(s => s.Hash));
+
+        // 处于单曲循环时点击「随机播放」按钮：应退出单曲循环并切到随机模式且持久化，避开当前曲并保留歌单原序
+        player.ApplyPlayMode(PlayMode.RepeatOne, saveSettings: false);
+        Assert.Equal(PlayMode.RepeatOne, player.CurrentPlayMode);
+        host.Tap(detail.GetControl<Button>("Shuffle"));
+        Assert.Equal(PlayMode.Shuffle, player.CurrentPlayMode);
+        Assert.Equal(PlayMode.Shuffle, SettingsManager.Settings.PlaybackMode);
+        Assert.NotEqual(pickedAfterPlayAll.Hash, player.DisplayPlaybackQueue[0].Hash);
+
+        player.ApplyPlayMode(PlayMode.Normal, saveSettings: false);
+        Assert.Equal(songs.Select(s => s.Hash), player.DisplayPlaybackQueue.Select(s => s.Hash));
     }
 
     [AvaloniaFact]
@@ -1529,6 +1570,7 @@ public sealed class CoreViewsTests
         private readonly ILogSink? _previous = Logger.Sink;
         private readonly List<string> _errors = [];
         private readonly bool _traceLayout;
+        private readonly string _savedSettings;
         public List<Control> LayoutEvents { get; } = [];
         private readonly MobileTestApp _app = Assert.IsType<MobileTestApp>(Application.Current);
         public MobileAppRoot Root => _app.EnsureRootInitialized();
@@ -1540,6 +1582,8 @@ public sealed class CoreViewsTests
             _traceLayout = traceLayout;
             Logger.Sink = this;
             Window.Content = _app.CreateMainView();
+            SettingsManager.Save();
+            _savedSettings = AppSqliteStore.LoadValue("settings", "app")!;
             Window.Show();
             Layout();
         }
@@ -1600,6 +1644,8 @@ public sealed class CoreViewsTests
         {
             Logger.Sink = _previous;
             Window.Close();
+            AppSqliteStore.SaveValue("settings", "app", _savedSettings);
+            SettingsManager.Load();
             _app.Shutdown();
             Assert.True(_errors.Count == 0, string.Join(Environment.NewLine, _errors));
         }

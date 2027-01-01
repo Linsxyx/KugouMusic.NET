@@ -147,6 +147,12 @@ public partial class DailyRecommendViewModel : PageViewModelBase, ILoadErrorStat
     }
 
     [RelayCommand]
+    private Task PlayAll() =>
+        Songs.Count == 0
+            ? Task.CompletedTask
+            : ((IPlaybackCommands)_player).PlayCollectionAsync(Songs);
+
+    [RelayCommand]
     private Task PlaySong(SongItem? song) =>
         song is null
             ? Task.CompletedTask

@@ -250,6 +250,76 @@ public sealed class PlaybackEngineConvergenceTests : IDisposable
     }
 
     [Fact]
+    public async Task PlayerViewModel_PlayCollectionAndReplaceQueue_RespectShuffleModeAndAvoidCurrentTrack()
+    {
+        using var harness = CreateHarness(queueRandom: new Random(42));
+        var songs = Enumerable.Range(0, 5)
+            .Select(i => Song($"H{i}", $"Track {i}"))
+            .ToArray();
+
+        // 1. 顺序与单曲循环模式：整表播放与替换队列始终从第 1 首开始
+        await harness.Player.PlayCollectionAsync(songs);
+        Assert.Same(songs[0], harness.Player.CurrentPlayingSong);
+        Assert.Equal(songs, harness.Player.PlaybackQueue);
+
+        harness.Player.ApplyPlayMode(PlayMode.RepeatOne, saveSettings: false);
+        await harness.Player.PlayCollectionAsync(songs);
+        Assert.Same(songs[0], harness.Player.CurrentPlayingSong);
+
+        // 2. 随机模式：当前正播 songs[0]，再次 PlayCollectionAsync 应避开 songs[0] 且保留原序
+        harness.Player.ApplyPlayMode(PlayMode.Shuffle, saveSettings: false);
+        await harness.Player.PlayCollectionAsync(songs);
+        var firstRandom = harness.Player.CurrentPlayingSong;
+        Assert.NotNull(firstRandom);
+        Assert.NotSame(songs[0], firstRandom);
+        Assert.Same(firstRandom, harness.Player.PlaybackQueue[0]);
+        Assert.Equal(songs.Select(s => s.Hash), harness.Engine.Queue.OriginalItems.Select(t => t.Hash));
+
+        // 3. 随机模式下 ReplacePlaybackQueueAsync 避开当前曲、立即按洗牌顺序建队且不二次洗牌
+        List<string>? orderOnQueueReset = null;
+        var resetCount = 0;
+        harness.Engine.Queue.Changed += change =>
+        {
+            if (change.Kind == PlaybackQueueChangeKind.Reset)
+            {
+                resetCount++;
+                orderOnQueueReset = harness.Engine.Queue.Entries.Select(e => e.Track.Hash).ToList();
+            }
+        };
+
+        await harness.Player.ReplacePlaybackQueueAsync(songs);
+        var secondRandom = harness.Player.CurrentPlayingSong;
+        Assert.NotNull(secondRandom);
+        Assert.NotSame(firstRandom, secondRandom);
+        Assert.Same(secondRandom, harness.Player.PlaybackQueue[0]);
+        Assert.Equal(1, resetCount);
+        Assert.Equal(orderOnQueueReset, harness.Player.PlaybackQueue.Select(s => s.Hash).ToList());
+        Assert.Equal(songs.Select(s => s.Hash), harness.Engine.Queue.OriginalItems.Select(t => t.Hash));
+
+        // 4. 切回顺序播放应无损还原歌单原序，同时保持当前曲目不变
+        harness.Player.ApplyPlayMode(PlayMode.Normal, saveSettings: false);
+        Assert.Equal(songs.Select(s => s.Hash), harness.Player.PlaybackQueue.Select(s => s.Hash));
+        Assert.Same(secondRandom, harness.Player.CurrentPlayingSong);
+
+        // 5. 随机模式下显式指定单曲播放或显式指定 startSong，仍严格以指定歌曲为第一首
+        harness.Player.ApplyPlayMode(PlayMode.Shuffle, saveSettings: false);
+        await harness.Player.PlaySongAsync(songs[2], songs);
+        Assert.Same(songs[2], harness.Player.CurrentPlayingSong);
+        Assert.Same(songs[2], harness.Player.PlaybackQueue[0]);
+
+        await harness.Player.ReplacePlaybackQueueAsync(songs, songs[3]);
+        Assert.Same(songs[3], harness.Player.CurrentPlayingSong);
+        Assert.Same(songs[3], harness.Player.PlaybackQueue[0]);
+
+        // 6. 全为同身份重复曲时安全回退不抛异常
+        var dup1 = Song("DUP", "Dup 1");
+        var dup2 = Song("DUP", "Dup 2");
+        await harness.Player.PlaySongAsync(dup1, [dup1, dup2]);
+        await harness.Player.ReplacePlaybackQueueAsync([dup1, dup2]);
+        Assert.Equal("DUP", harness.Player.CurrentPlayingSong?.Hash);
+    }
+
+    [Fact]
     public async Task TrayPlaybackPanel_ResyncsOnOpenAndUpdatesOnlyWhileVisibleInBackground()
     {
         using var harness = CreateHarness();

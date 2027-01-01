@@ -337,6 +337,28 @@ public sealed class PlaybackEngine : IDisposable
         PlaybackTriggerSource triggerSource = PlaybackTriggerSource.User) =>
         PlayEntryCoreAsync(entry, context, preservePersonalFm, triggerSource, startPositionSeconds: null);
 
+    public Task<bool> ReplaceQueueAndPlayAsync(
+        PlaybackQueueEntry selectedEntry,
+        IReadOnlyList<PlaybackQueueEntry> entries,
+        PlaybackTriggerSource triggerSource = PlaybackTriggerSource.User)
+    {
+        ArgumentNullException.ThrowIfNull(selectedEntry);
+        ArgumentNullException.ThrowIfNull(entries);
+
+        if (Volatile.Read(ref _disposeState) != 0)
+            return Task.FromResult(false);
+
+        if (_personalFm is { IsActive: true })
+            _personalFm.Clear();
+
+        _isPersonalFmQueue = false;
+        var activeEntry = _queue.SetupEntries(selectedEntry, entries, isPersonalFm: false);
+        ResetTransitionPipeline(cancelPreparedTrack: true);
+        QueueChanged?.Invoke();
+
+        return PlayEntryAsync(activeEntry, context: null, preservePersonalFm: false, triggerSource: triggerSource);
+    }
+
     private async Task<bool> PlayEntryCoreAsync(
         PlaybackQueueEntry? entry,
         IReadOnlyList<PlaybackQueueEntry>? context,

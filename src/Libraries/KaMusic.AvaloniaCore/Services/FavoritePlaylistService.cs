@@ -185,9 +185,7 @@ public sealed class FavoritePlaylistService
             selectedSongs =>
             {
                 DismissDialog();
-                return playbackCommands.ReplaceQueueAsync(
-                    selectedSongs.AsValueEnumerable().ToList(),
-                    selectedSongs[0]);
+                return playbackCommands.ReplaceQueueAsync(selectedSongs.AsValueEnumerable().ToList());
             },
             DismissDialog);
 

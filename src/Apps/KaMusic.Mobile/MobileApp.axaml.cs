@@ -254,7 +254,7 @@ public partial class MobileApp : Application
 
                 if (shell.DailyRecommend.Songs.Count > 0)
                 {
-                    await shell.Player.PlaySongAsync(shell.DailyRecommend.Songs[0], shell.DailyRecommend.Songs);
+                    await shell.Player.PlayCollectionAsync(shell.DailyRecommend.Songs);
                     if (shell.Player.IsPlayingAudio)
                         return true;
                 }
@@ -269,7 +269,7 @@ public partial class MobileApp : Application
                 var recent = await shell.Profile.GetRecentSongsAsync();
                 if (recent.Length > 0)
                 {
-                    await shell.Player.PlaySongAsync(recent[0], recent);
+                    await shell.Player.PlayCollectionAsync(recent);
                     if (shell.Player.IsPlayingAudio)
                         return true;
                 }
@@ -295,7 +295,7 @@ public partial class MobileApp : Application
             var dailySongs = await LoadHeadlessDailySongsAsync(headless.Runtime);
             if (dailySongs.Length > 0)
             {
-                await headless.Player.PlaySongAsync(dailySongs[0], dailySongs);
+                await headless.Player.PlayCollectionAsync(dailySongs);
                 if (headless.Player.IsPlayingAudio)
                     return true;
             }
@@ -310,7 +310,7 @@ public partial class MobileApp : Application
             var recent = await LoadHeadlessRecentSongsAsync(headless.Runtime);
             if (recent.Length > 0)
             {
-                await headless.Player.PlaySongAsync(recent[0], recent);
+                await headless.Player.PlayCollectionAsync(recent);
                 if (headless.Player.IsPlayingAudio)
                     return true;
             }

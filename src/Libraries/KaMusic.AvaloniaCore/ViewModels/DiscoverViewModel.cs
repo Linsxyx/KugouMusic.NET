@@ -392,7 +392,7 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
         if (ActiveTopCard is null || ActiveTopCard.Songs.Count == 0)
             return;
 
-        await _playbackCommands.PlayAsync(ActiveTopCard.Songs[0], ActiveTopCard.Songs);
+        await _playbackCommands.PlayCollectionAsync(ActiveTopCard.Songs);
     }
 
     [RelayCommand]
@@ -434,7 +434,7 @@ public partial class DiscoverViewModel : PageViewModelBase, ILoadErrorState, IDe
                 DurationSeconds = s.DurationMs / 1000.0
             }).ToArray();
 
-            await _playbackCommands.PlayAsync(songItems[0], songItems);
+            await _playbackCommands.PlayCollectionAsync(songItems);
         }
         catch (Exception ex)
         {

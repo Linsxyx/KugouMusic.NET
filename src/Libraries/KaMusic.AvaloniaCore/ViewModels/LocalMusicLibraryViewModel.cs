@@ -324,7 +324,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
             }
 
             var songs = tracks.AsValueEnumerable().Select(ToSongItem).ToArray();
-            await _playbackCommands.PlayAsync(songs[0], songs);
+            await _playbackCommands.PlayCollectionAsync(songs);
         }
         catch (Exception ex)
         {

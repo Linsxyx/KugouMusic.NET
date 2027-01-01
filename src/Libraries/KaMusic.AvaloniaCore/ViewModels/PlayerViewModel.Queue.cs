@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls.Notifications;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.Input;
+using KaMusic.Core.Contracts;
 using KaMusic.Core.Playback;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
@@ -110,6 +111,24 @@ public partial class PlayerViewModel
 
     void IPlaybackCommands.AddToQueue(IReadOnlyList<SongItem> songs) => AddLoadedSongsToQueue(songs);
 
+    Task IPlaybackCommands.PlayCollectionAsync(
+        IReadOnlyList<SongItem> songs,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return PlayCollectionAsync(songs);
+    }
+
+    public Task PlayCollectionAsync(IReadOnlyList<SongItem> songs)
+    {
+        if (songs.Count == 0 || Volatile.Read(ref _disposeState) != 0)
+            return Task.CompletedTask;
+
+        var contextList = songs as IList<SongItem> ?? songs.AsValueEnumerable().ToList();
+        var startSong = ResolveCollectionStartSong(songs);
+        return PlaySongAsync(startSong, contextList);
+    }
+
     Task IPlaybackCommands.ReplaceQueueAsync(
         IReadOnlyList<SongItem> songs,
         SongItem? startSong,
@@ -136,14 +155,13 @@ public partial class PlayerViewModel
                                   (contextList.AsValueEnumerable().Any(s => ReferenceEquals(s, startSong)) ||
                                    contextList.Contains(startSong))
             ? startSong
-            : contextList[0];
+            : ResolveCollectionStartSong(songs);
 
         if (IsPersonalFmSessionActive)
             ClearPersonalFmSession();
 
         var entries = _queueManager.BuildEntriesForContext(contextList, normalizedStartSong, out var selectedEntry);
-        _engine.Queue.RestoreEntries(entries);
-        await _engine.PlayEntryAsync(selectedEntry, entries);
+        await _engine.ReplaceQueueAndPlayAsync(selectedEntry, entries);
     }
 
     [RelayCommand]
@@ -494,9 +512,45 @@ public partial class PlayerViewModel
     }
 
     private SongItem ResolveStartupSong(IList<SongItem> songs, bool pickRandomTrackInShuffleMode) =>
-        pickRandomTrackInShuffleMode && IsShuffleMode && songs.Count > 1
-            ? songs[Random.Shared.Next(songs.Count)]
+        pickRandomTrackInShuffleMode
+            ? ResolveCollectionStartSong(songs as IReadOnlyList<SongItem> ?? songs.AsValueEnumerable().ToList(), avoidCurrentTrack: false)
             : songs[0];
+
+    internal SongItem ResolveCollectionStartSong(IReadOnlyList<SongItem> songs, bool avoidCurrentTrack = true)
+    {
+        if (songs.Count == 0)
+            throw new ArgumentException("歌曲列表不能为空。", nameof(songs));
+
+        var currentSong = avoidCurrentTrack ? CurrentPlayingSong : null;
+        var currentTrack = avoidCurrentTrack
+            ? currentSong?.ToTrack() ?? _engine.CurrentEntry?.Track ?? _engine.Queue.CurrentTrack
+            : null;
+
+        var index = _engine.Queue.ResolveCollectionStartIndex(
+            songs,
+            currentTrack is null ? null : song => MatchesTrackIdentity(song, currentSong, currentTrack));
+        return songs[index >= 0 ? index : 0];
+    }
+
+    private static bool MatchesTrackIdentity(SongItem song, SongItem? currentSong, Track currentTrack)
+    {
+        if (currentSong is not null && ReferenceEquals(song, currentSong))
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(song.LocalFilePath) &&
+            string.Equals(song.LocalFilePath, currentTrack.LocalFilePath, StringComparison.Ordinal))
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(song.Hash) &&
+            string.Equals(song.Hash, currentTrack.Hash, StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (!string.IsNullOrWhiteSpace(song.RemoteUrl) &&
+            string.Equals(song.RemoteUrl, currentTrack.RemoteUrl, StringComparison.Ordinal))
+            return true;
+
+        return false;
+    }
 
     partial void OnCurrentPlayingSongChanged(SongItem? value)
     {

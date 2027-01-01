@@ -5,6 +5,7 @@ using Avalonia.Data.Converters;
 using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using KaMusic.Mobile.Views;
+using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KaMusic.Mobile.Controls.Core;
@@ -64,19 +65,21 @@ public partial class MobileTrackList : UserControl
     public MobileTrackList() => InitializeComponent();
 
     [RelayCommand]
-    private Task PlayAllAsync() => ReplaceQueueAsync(shuffle: false);
+    private Task PlayAllAsync() => ReplaceQueueAsync(enableShuffleMode: false);
 
     [RelayCommand]
-    private Task ShuffleAsync() => ReplaceQueueAsync(shuffle: true);
+    private Task ShuffleAsync() => ReplaceQueueAsync(enableShuffleMode: true);
 
-    private async Task ReplaceQueueAsync(bool shuffle)
+    private async Task ReplaceQueueAsync(bool enableShuffleMode)
     {
         if (Songs is not { Count: > 0 } songs || this.FindAncestorOfType<MobileMainView>() is not { } view)
             return;
-        var queue = songs.ToArray();
-        if (shuffle)
-            Random.Shared.Shuffle(queue);
-        await view.Shell.Player.ReplacePlaybackQueueAsync(queue);
+
+        var player = view.Shell.Player;
+        if (enableShuffleMode)
+            player.ApplyPlayMode(PlayMode.Shuffle, saveSettings: true);
+
+        await player.ReplacePlaybackQueueAsync(songs.ToArray());
     }
 
     [RelayCommand]

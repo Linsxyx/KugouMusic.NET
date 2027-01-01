@@ -219,7 +219,7 @@ public partial class SongCollectionDetailView : UserControl
 
     public SongCollectionDetailView()
     {
-        PlayFirstSongCommand = new RelayCommand(PlayFirstSong);
+        PlayFirstSongCommand = new AsyncRelayCommand(PlayFirstSongAsync);
         OpenBatchActionsCommand = new RelayCommand(OpenBatchActions);
         ScrollToPlayingSongCommand = new RelayCommand(ScrollToPlayingSong);
         PlaySongCommand = new AsyncRelayCommand<SongItem?>(PlaySongAsync);
@@ -682,7 +682,7 @@ public partial class SongCollectionDetailView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void PlayFirstSong()
+    private async Task PlayFirstSongAsync()
     {
         if (PlayFirstCommand?.CanExecute(null) == true)
         {
@@ -690,9 +690,12 @@ public partial class SongCollectionDetailView : UserControl
             return;
         }
 
-        var firstSong = Songs?.AsValueEnumerable().OfType<SongItem>().FirstOrDefault();
-        if (firstSong != null && PlaySongCommand.CanExecute(firstSong))
-            PlaySongCommand.Execute(firstSong);
+        if (PlaybackCommands is null)
+            return;
+
+        var songs = Songs?.AsValueEnumerable().OfType<SongItem>().ToList();
+        if (songs is { Count: > 0 })
+            await PlaybackCommands.PlayCollectionAsync(songs);
     }
 
     private void OpenBatchActions()

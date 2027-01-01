@@ -14,6 +14,10 @@ public interface IPlaybackCommands
         IReadOnlyList<SongItem>? context = null,
         CancellationToken cancellationToken = default);
 
+    Task PlayCollectionAsync(
+        IReadOnlyList<SongItem> songs,
+        CancellationToken cancellationToken = default);
+
     void TogglePlayPause();
 
     Task PlayPreviousAsync(

@@ -706,6 +706,42 @@ public sealed class PlaybackQueue
         RaiseChanged(new PlaybackQueueChange(PlaybackQueueChangeKind.Reset, NewIndex: _currentIndex));
     }
 
+    /// <summary>
+    ///     为“未指定具体曲目的整表播放”解析起始索引：
+    ///     非随机模式固定返回 0；随机模式下在全列表均匀抽取，若提供 <paramref name="isCurrent" /> 且存在其他候选则优先避开当前曲目。
+    /// </summary>
+    public int ResolveCollectionStartIndex<T>(IReadOnlyList<T> items, Func<T, bool>? isCurrent = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 0)
+            return -1;
+
+        if (!IsShuffleMode || items.Count == 1)
+            return 0;
+
+        if (isCurrent is not null)
+        {
+            var eligibleCount = 0;
+            for (var i = 0; i < items.Count; i++)
+            {
+                if (!isCurrent(items[i]))
+                    eligibleCount++;
+            }
+
+            if (eligibleCount > 0)
+            {
+                var pick = _random.Next(eligibleCount);
+                for (var i = 0; i < items.Count; i++)
+                {
+                    if (!isCurrent(items[i]) && pick-- == 0)
+                        return i;
+                }
+            }
+        }
+
+        return _random.Next(items.Count);
+    }
+
     private void RaiseChanged(PlaybackQueueChange args) => Changed?.Invoke(args);
 
     public static List<T> TakeWindowAround<T>(
