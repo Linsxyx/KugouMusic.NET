@@ -21,6 +21,7 @@ public sealed class FumeVisualizerControl : SilkEffectControl
 
     private const double CameraScaleMin = 0.22;
     private const double CameraScaleMax = 2.24;
+    private const int IdleBackdropFrameRate = 15;
     private static readonly TimeSpan LayoutRebuildDelay = TimeSpan.FromMilliseconds(96);
 
     public static readonly StyledProperty<Color> LyricColorProperty =
@@ -300,6 +301,11 @@ public sealed class FumeVisualizerControl : SilkEffectControl
             _settleFrames = 90;
             RequestNextFrame();
         }
+        if (change.Property == BackdropPassProperty)
+        {
+            _animationPacer.Reset();
+            RequestNextFrame();
+        }
     }
 
     private void PublishFrame()
@@ -449,7 +455,7 @@ public sealed class FumeVisualizerControl : SilkEffectControl
                IsRenderingActive &&
                LogicalSize is { Width: > 1, Height: > 1 } &&
                TopLevel.GetTopLevel(this) != null &&
-               (Player?.IsPlayingAudio == true || _settleFrames > 0 || _layoutDirty);
+               (Player?.IsPlayingAudio == true || _settleFrames > 0 || _layoutDirty || BackdropPass is not null);
     }
 
     private void OnAnimationFrame(TimeSpan timestamp)
@@ -462,7 +468,14 @@ public sealed class FumeVisualizerControl : SilkEffectControl
             return;
         }
 
-        if (!_animationPacer.ShouldPresent(timestamp, TargetFrameRate))
+        var isIdleBackdropOnly = Player.IsPlayingAudio != true &&
+                                 _settleFrames <= 0 &&
+                                 !_layoutDirty &&
+                                 BackdropPass is not null;
+        var effectiveFrameRate = isIdleBackdropOnly
+            ? (TargetFrameRate > 0 ? Math.Min(TargetFrameRate, IdleBackdropFrameRate) : IdleBackdropFrameRate)
+            : TargetFrameRate;
+        if (!_animationPacer.ShouldPresent(timestamp, effectiveFrameRate))
         {
             RequestNextFrame();
             return;

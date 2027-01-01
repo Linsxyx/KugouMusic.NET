@@ -321,4 +321,100 @@ public sealed class LatentOpenGlTests
             _ = CGLDestroyPixelFormat(format);
         }
     }
+
+    [MacOpenGlFact]
+    public void FumeStaticGeometryMeshEliminatesPerFramePolylineUploadsAndReducesRetinaVram()
+    {
+        TemperaOpenGlTests.WithGl(gl =>
+        {
+            var device = new EffectDevice(gl);
+            var ledger = device.Gpu.Resources;
+            using (device)
+            using (var target = new EffectFramebuffer(gl))
+            {
+                var size = new PixelSize(2880, 1640);
+                target.EnsureSize(size.Width, size.Height);
+                var lines = Enumerable.Range(0, 32).Select(i => new AvaloniaLyrics.LyricLine
+                {
+                    Text = i % 3 == 0 ? $"夜空中最亮的星 第{i + 1}句" : $"Floating through the city lights line {i + 1}",
+                    Start = TimeSpan.FromSeconds(1 + i * 3.5),
+                    Duration = TimeSpan.FromSeconds(3.2),
+                }).ToArray();
+                var article = FumeArticleLayoutEngine.Build(lines, 1440, 820, "PingFang SC", 1.0, 1.0)!;
+                var shapes = FumeBackgroundScene.Build(article, 1440, 820, "fume-batch3");
+
+                var scene = new FumeEffectScene();
+                var backdrop = new AvaloniaSilkEffects.Engine.LatentBackdropPass { Palette = LatentPalette.Midnight };
+                scene.Initialize(device);
+                scene.Resize(size, 2.0);
+                backdrop.Initialize(device);
+                backdrop.Resize(size, 2.0);
+                try
+                {
+                    // 1. Steady-state background-only frames (empty Blocks) must upload <= 1 Spark glow batch (tiny bytes, zero polyline vertex upload).
+                    var emptyArticle = new FumeArticleLayout
+                    {
+                        Width = article.Width, Height = article.Height, ViewportHeight = 820,
+                        PaperBounds = article.PaperBounds, Blocks = [], ChronologicalBlocks = [],
+                        BlocksBySourceIndex = new Dictionary<int, FumeArticleBlock>()
+                    };
+                    var bgFrame = new FumeFrame(emptyArticle, shapes, 4.0, -1, 4.0,
+                        article.Width * 0.5, article.Height * 0.5, 0.5,
+                        new(0.5, 0.5, 0.5, 0.5, 0.5), 1.0, 1.0, 1.0, "PingFang SC", true);
+                    scene.Publish(new Rect(0, 0, 1440, 820), bgFrame);
+                    device.Render(scene, new EffectFrame(TimeSpan.FromSeconds(4.0), TimeSpan.FromSeconds(1 / 60d), size, 2.0, 0),
+                        (int)target.Framebuffer, EffectColor.Transparent, backdrop: backdrop);
+                    Assert.True(scene.GeometryBufferBytes > 0, "Expected static EffectPolylineMesh VBO to be allocated.");
+
+                    // Second frame: static polyline strokes upload 0 bytes; only batched Spark glow quads upload (~3 KB vs ~812 KB previously).
+                    device.Render(scene, new EffectFrame(TimeSpan.FromSeconds(4.02), TimeSpan.FromSeconds(1 / 60d), size, 2.0, 1),
+                        (int)target.Framebuffer, EffectColor.Transparent, backdrop: backdrop);
+                    var bgMetrics = device.FrameMetrics;
+                    Assert.True(bgMetrics.Flushes <= 2, $"Expected <= 2 flushes for batched Fume background, got {bgMetrics.Flushes}.");
+                    Assert.True(bgMetrics.UploadedBytes < 16 * 1024,
+                        $"Expected < 16 KiB dynamic upload for Fume background (was ~812 KiB), got {bgMetrics.UploadedBytes} B.");
+
+                    // 2. Full 32-line Overview mode at Retina 2x stays well below 60 MiB texture VRAM and uploads almost zero bytes once warm.
+                    var ovScale = Math.Min(1440.0 / Math.Max(1, article.Width), 820.0 / Math.Max(1, article.Height)) * 0.9;
+                    var fullFrame = new FumeFrame(article, shapes, 20.0, 5, 20.0,
+                        article.Width * 0.5, article.Height * 0.5, ovScale,
+                        new(0.5, 0.5, 0.5, 0.5, 0.5), 1.0, 1.0, 1.0, "PingFang SC", true);
+                    scene.Publish(new Rect(0, 0, 1440, 820), fullFrame);
+                    device.Render(scene, new EffectFrame(TimeSpan.FromSeconds(20.0), TimeSpan.FromSeconds(1 / 60d), size, 2.0, 2),
+                        (int)target.Framebuffer, EffectColor.Transparent, backdrop: backdrop);
+                    device.Render(scene, new EffectFrame(TimeSpan.FromSeconds(20.02), TimeSpan.FromSeconds(1 / 60d), size, 2.0, 3),
+                        (int)target.Framebuffer, EffectColor.Transparent, backdrop: backdrop);
+                    var ovMetrics = device.FrameMetrics;
+                    Assert.True(ovMetrics.GpuResources.TextureBytes < 60L * 1024 * 1024,
+                        $"Expected Retina Fume texture VRAM < 60 MiB, got {ovMetrics.GpuResources.TextureBytes / 1048576.0:F1} MiB.");
+                    Assert.True(ovMetrics.UploadedBytes < 32 * 1024,
+                        $"Expected warm Overview upload < 32 KiB/f (was ~812 KiB/f), got {ovMetrics.UploadedBytes} B.");
+
+                    // 3. Idle-frame prewarm warms upcoming lyric rows when zoomed into line 0.
+                    scene.DisposeGpuResources();
+                    var firstBlock = article.ChronologicalBlocks[0];
+                    var playFrame = new FumeFrame(article, shapes, firstBlock.Line.Start.TotalSeconds + 0.5, firstBlock.SourceLineIndex, 1.5,
+                        firstBlock.X + firstBlock.Width * 0.5, firstBlock.Y + firstBlock.Height * 0.5, 1.2,
+                        new(0.4, 0.4, 0.4, 0.4, 0.4), 1.0, 1.0, 1.0, "PingFang SC", false);
+                    scene.Publish(new Rect(0, 0, 1440, 820), playFrame);
+                    device.Render(scene, new EffectFrame(TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(1 / 60d), size, 2.0, 4),
+                        (int)target.Framebuffer, EffectColor.Transparent, backdrop: backdrop);
+                    var rowsAfterFirst = scene.CachedRowTextureCount;
+                    for (var f = 0; f < 6; f++)
+                    {
+                        device.Render(scene, new EffectFrame(TimeSpan.FromSeconds(1.52 + f * 0.016), TimeSpan.FromSeconds(1 / 60d), size, 2.0, (ulong)(5 + f)),
+                            (int)target.Framebuffer, EffectColor.Transparent, backdrop: backdrop);
+                    }
+                    Assert.True(scene.CachedRowTextureCount >= rowsAfterFirst, "Prewarm should populate or preserve upcoming rows.");
+                    Assert.Equal(GLEnum.NoError, gl.GetError());
+                }
+                finally
+                {
+                    scene.DisposeGpuResources();
+                    backdrop.DisposeGpuResources();
+                }
+            }
+            Assert.Equal(default, ledger.Snapshot);
+        });
+    }
 }

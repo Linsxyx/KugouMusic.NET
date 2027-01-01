@@ -403,6 +403,35 @@ public sealed class RenderingAndStartupPerfTests
         Assert.Equal(expected, KugouAvaloniaPlayer.ViewModels.NowPlayingViewModel.ShouldUseSharedCoverBackdrop(isOpen, preset, mode));
     }
 
+    [Theory]
+    [InlineData(false, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Fume, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.LatentMaterial, false, false, false)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Fume, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.LatentMaterial, false, true, false)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Fume, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.LatentMaterial, true, false, true)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Fume, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.BlurredCover, false, false, false)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Fume, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.BlurredCover, true, false, false)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Sonnet, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.LatentMaterial, false, false, false)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Sonnet, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.LatentMaterial, true, false, false)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Lumiere, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.LatentMaterial, true, false, false)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Tempera, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.LatentMaterial, true, false, false)]
+    [InlineData(true, KugouAvaloniaPlayer.Models.NowPlayingThemePreset.Koma, KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode.LatentMaterial, true, false, false)]
+    public void NowPlayingViewModel_FumeBackdropRouting_EnforcesSingleContextByDefaultAndParallaxFallback(
+        bool isOpen,
+        KugouAvaloniaPlayer.Models.NowPlayingThemePreset preset,
+        KugouAvaloniaPlayer.Models.FoliaVisualizerBackgroundMode mode,
+        bool fumeParallaxEnabled,
+        bool expectedInline,
+        bool expectedExternal)
+    {
+        var actualInline = KugouAvaloniaPlayer.ViewModels.NowPlayingViewModel.ShouldUseFumeInlineLatentBackdrop(
+            isOpen, preset, mode, fumeParallaxEnabled);
+        var actualExternal = KugouAvaloniaPlayer.ViewModels.NowPlayingViewModel.ShouldUseExternalLatentBackdrop(
+            isOpen, preset, mode, fumeParallaxEnabled);
+
+        Assert.Equal(expectedInline, actualInline);
+        Assert.Equal(expectedExternal, actualExternal);
+        Assert.False(actualInline && actualExternal, "Inline and external Latent backdrops must never be active simultaneously.");
+    }
+
     private static BgraPixelSnapshot CreateSplitBgraSnapshot(int width, int height)
     {
         var stride = width * 4;

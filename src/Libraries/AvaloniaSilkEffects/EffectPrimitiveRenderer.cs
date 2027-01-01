@@ -64,6 +64,44 @@ public sealed class EffectPrimitiveRenderer : IDisposable
         }
         """;
 
+    private const string StaticPolylineVertexShader = """
+        #version 330 core
+        layout (location = 0) in vec2 aBasePosition;
+        layout (location = 1) in vec2 aMiterVector;
+        layout (location = 2) in vec4 aColor;
+        uniform vec2 uViewport;
+        uniform vec4 uBasis;
+        uniform vec2 uTranslation;
+        uniform float uHalfWidth;
+        uniform float uAlpha;
+        uniform vec4 uTint;
+        uniform int uUsePointColors;
+        out vec4 vColor;
+        void main() {
+            vec2 colX = uBasis.xy;
+            vec2 colY = uBasis.zw;
+            vec2 center = aBasePosition.x * colX + aBasePosition.y * colY + uTranslation;
+            float basisScale = max(length(colX), 1e-6);
+            vec2 miterDir = (aMiterVector.x * colX + aMiterVector.y * colY) / basisScale;
+            vec2 pos = center + miterDir * uHalfWidth;
+            vec2 clip = vec2(pos.x * 2.0 / uViewport.x - 1.0,
+                             1.0 - pos.y * 2.0 / uViewport.y);
+            gl_Position = vec4(clip, 0.0, 1.0);
+            vec4 baseColor = uUsePointColors != 0 ? aColor : uTint;
+            float a = clamp(baseColor.a * uAlpha, 0.0, 1.0);
+            vColor = vec4(baseColor.rgb * a, a);
+        }
+        """;
+
+    private const string StaticPolylineFragmentShader = """
+        #version 330 core
+        in vec4 vColor;
+        out vec4 finalColor;
+        void main() {
+            finalColor = vColor;
+        }
+        """;
+
     internal static readonly GpuVertexLayout Layout = GpuVertexLayout.For<EffectVertex>(
         new GpuVertexAttribute(0, 2, 0),
         new GpuVertexAttribute(1, 2, 2 * sizeof(float)),
@@ -72,6 +110,7 @@ public sealed class EffectPrimitiveRenderer : IDisposable
 
     private readonly GpuDevice _device;
     private readonly GpuShader _shader;
+    private GpuShader? _staticPolylineShader;
     private readonly GpuTexture _whiteTexture;
     private readonly List<EffectVertex> _vertices = new(2048);
     private GpuTexture _activeTexture;
@@ -128,6 +167,54 @@ public sealed class EffectPrimitiveRenderer : IDisposable
                 DrawLine(shape.WorldTransform, Vector2.Zero, shape.Size, shape.StrokeWidth, color, shape.BlendMode);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Draws a shape slice from a retained <see cref="EffectPolylineMesh"/> with zero per-frame CPU tessellation
+    /// or dynamic vertex uploads. Intended for rigid similarity transforms (translation, rotation, uniform scale).
+    /// </summary>
+    public void DrawStaticPolyline(
+        EffectPolylineMesh mesh,
+        int shapeIndex,
+        Matrix3x2 transform,
+        float strokeWidth,
+        float alpha,
+        EffectColor? tintOverride = null,
+        EffectBlendMode blendMode = EffectBlendMode.Alpha)
+    {
+        ArgumentNullException.ThrowIfNull(mesh);
+        if (mesh.IsDisposed || mesh.Buffer is not { } buffer || (uint)shapeIndex >= (uint)mesh.ShapeCount)
+            return;
+
+        var clampedAlpha = Math.Clamp(alpha, 0f, 1f);
+        if (clampedAlpha <= 0f)
+            return;
+
+        var slice = mesh.Slices[shapeIndex];
+        if (slice.VertexCount <= 0)
+            return;
+
+        if (_vertices.Count > 0)
+            Flush();
+
+        _staticPolylineShader ??= _device.CreateShader(
+            StaticPolylineVertexShader,
+            StaticPolylineFragmentShader,
+            "effects-static-polyline");
+
+        var usePointColors = slice.HasPointColors && tintOverride is null;
+        var tint = tintOverride ?? EffectColor.White;
+        _staticPolylineShader.Set("uViewport", _viewport.X, _viewport.Y);
+        _staticPolylineShader.Set("uBasis", transform.M11, transform.M12, transform.M21, transform.M22);
+        _staticPolylineShader.Set("uTranslation", transform.M31, transform.M32);
+        _staticPolylineShader.Set("uHalfWidth", MathF.Max(0.01f, strokeWidth * 0.5f));
+        _staticPolylineShader.Set("uAlpha", clampedAlpha);
+        _staticPolylineShader.Set("uTint", tint);
+        _staticPolylineShader.Set("uUsePointColors", usePointColors ? 1 : 0);
+
+        _device.SetBlend(ToGpu(blendMode));
+        _device.Draw(_staticPolylineShader, EffectPolylineMesh.Layout, buffer, slice.FirstVertex, slice.VertexCount);
+        FrameDrawCalls++;
     }
 
     public void DrawPolyline(PolylineNode polyline)
@@ -434,6 +521,8 @@ public sealed class EffectPrimitiveRenderer : IDisposable
 
     public void Dispose()
     {
+        _staticPolylineShader?.Dispose();
+        _staticPolylineShader = null;
         _shader.Dispose();
         _whiteTexture.Dispose();
         _device.Resources.ReleaseTexture(_whiteTexture.Id);

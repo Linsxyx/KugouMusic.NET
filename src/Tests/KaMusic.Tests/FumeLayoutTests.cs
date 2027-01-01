@@ -71,4 +71,27 @@ public sealed class FumeLayoutTests
         }
     }
 
+    [Fact]
+    public void WarmArticleCompileStaysLowAllocationForLargeLyrics()
+    {
+        string[] texts = ["夜空中最亮的星，能否听清", "Hello world, AVATAR office flowing", "我们一起走过春夏秋冬", "风"];
+        var lines = Enumerable.Range(0, 100).Select(i => new LyricLine
+        {
+            Text = $"{texts[i % texts.Length]} {i}",
+            Start = TimeSpan.FromSeconds(i * 3),
+            Duration = TimeSpan.FromSeconds(3),
+        }).ToArray();
+
+        // Warm static typeface caches once.
+        _ = FumeArticleLayoutEngine.Build(lines, 1440, 820, "PingFang SC", 1, 1);
+
+        var allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        var article = FumeArticleLayoutEngine.Build(lines, 1440, 820, "PingFang SC", 1, 1)!;
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+
+        Assert.Equal(100, article.Blocks.Count);
+        Assert.True(allocated < 1_500_000,
+            $"Expected 100-line Fume layout build to allocate < 1.5 MB, got {allocated / 1024.0:F1} KB.");
+    }
+
 }

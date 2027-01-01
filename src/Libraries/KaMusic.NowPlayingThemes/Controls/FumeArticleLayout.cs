@@ -121,20 +121,10 @@ internal static class FumeArticleLayoutEngine
         var targetHeight = safeViewportHeight * TargetHeightRatio;
         var layoutSeed = BuildLayoutSeed(entries);
 
-        using var requestedBodyTypeface = SKTypeface.FromFamilyName(
-            fontFamily,
-            SKFontStyleWeight.Normal,
-            SKFontStyleWidth.Normal,
-            SKFontStyleSlant.Upright);
-        using var requestedHeroTypeface = SKTypeface.FromFamilyName(
-            fontFamily,
-            SKFontStyleWeight.SemiBold,
-            SKFontStyleWidth.Normal,
-            SKFontStyleSlant.Upright);
-        var bodyTypeface = requestedBodyTypeface ?? SKTypeface.Default;
-        var heroTypeface = requestedHeroTypeface ?? bodyTypeface;
+        var bodyTypeface = EffectTextMetrics.GetTypeface(fontFamily, 400);
+        var heroTypeface = EffectTextMetrics.GetTypeface(fontFamily, 600);
         using var paint = new SKPaint { IsAntialias = true };
-        using var measurements = new BuildMeasurements(paint, exactSearch);
+        using var measurements = new BuildMeasurements(entries, paint, exactSearch);
 
         AttemptOptions? best = null;
         var bestScore = double.PositiveInfinity;
@@ -222,20 +212,22 @@ internal static class FumeArticleLayoutEngine
         AttemptOptions options,
         bool includeDetails)
     {
-        var (arrangedEntries, forcedHeroIndex) = measurements.Arrange(entries, options);
+        var arranged = measurements.Arrange(entries, options);
         var horizontalMargin = Math.Max(viewportWidth * 0.86, 280);
         var verticalMargin = Math.Max(viewportHeight * 0.82, 220);
         var columnWidth = (options.PaperWidth - options.Gap * (options.Columns - 1)) / options.Columns;
-        var columnHeights = ValueEnumerable.Repeat(verticalMargin, options.Columns).ToArray();
-        var blocks = includeDetails ? new List<FumeArticleBlock>(arrangedEntries.Length) : null;
+        Span<double> columnHeights = stackalloc double[options.Columns];
+        columnHeights.Fill(verticalMargin);
+        Span<int> candidates = stackalloc int[options.Columns];
+        var blocks = includeDetails ? new List<FumeArticleBlock>(arranged.Length) : null;
         var bodyTieCursor = 0;
         var heroTieCursor = 0;
 
-        for (var blockIndex = 0; blockIndex < arrangedEntries.Length; blockIndex++)
+        for (var blockIndex = 0; blockIndex < arranged.Length; blockIndex++)
         {
-            var entry = arrangedEntries[blockIndex];
-            var isHero = blockIndex == forcedHeroIndex ||
-                         ChooseNaturalHero(entry.Line, blockIndex, arrangedEntries.Length);
+            var item = arranged[blockIndex];
+            var entry = item.Entry;
+            var isHero = item.IsHero;
             var spanColumns = isHero ? Math.Min(options.Columns, options.Columns <= 1 ? 1 : 2) : 1;
             var spanWidth = columnWidth * spanColumns + options.Gap * (spanColumns - 1);
             var availableWidth = isHero
@@ -245,11 +237,7 @@ internal static class FumeArticleLayoutEngine
                         ? columnWidth * 1.5 + options.Gap * 0.5
                         : spanWidth
                 : columnWidth;
-            var widthNoise = StableUnit($"{options.SeedKey}:width:{entry.Index}:{entry.Line.Text}");
-            var widthFactor = isHero
-                ? Mix(0.82, 0.98, widthNoise)
-                : Mix(0.74, 0.98, widthNoise);
-            var blockWidth = Math.Max(availableWidth * widthFactor, 120);
+            var blockWidth = Math.Max(availableWidth * item.WidthFactor, 120);
             var typeface = isHero ? heroTypeface : bodyTypeface;
             var prepared = PrepareText(
                 entry.Line,
@@ -264,10 +252,9 @@ internal static class FumeArticleLayoutEngine
                 includeDetails);
             var lineHeight = prepared.FontSize * (isHero ? 1.02 : 1.06);
             var blockHeight = prepared.LineCount * lineHeight;
-            var gapNoise = StableUnit($"{options.SeedKey}:gap:{entry.Index}:{entry.Line.Text}");
             var blockGap = isHero
-                ? Math.Max(Math.Round(lineHeight * Mix(0.28, 0.68, gapNoise)), 7)
-                : Math.Max(Math.Round(lineHeight * Mix(0.12, 0.44, gapNoise)), 3);
+                ? Math.Max(Math.Round(lineHeight * item.GapFactor), 7)
+                : Math.Max(Math.Round(lineHeight * item.GapFactor), 3);
 
             double x;
             double y;
@@ -275,17 +262,18 @@ internal static class FumeArticleLayoutEngine
             {
                 if (spanColumns == 1)
                 {
-                    y = columnHeights.AsValueEnumerable().Max();
-                    x = horizontalMargin + ResolveInlineOffset(
-                        options.SeedKey,
-                        entry,
-                        availableWidth - blockWidth);
+                    var maxH = columnHeights[0];
+                    for (var c = 1; c < columnHeights.Length; c++)
+                        if (columnHeights[c] > maxH) maxH = columnHeights[c];
+                    y = maxH;
+                    var freeWidth = availableWidth - blockWidth;
+                    x = horizontalMargin + (freeWidth <= 0.001 ? 0 : freeWidth * item.InlineFactor);
                     columnHeights[0] = y + blockHeight + blockGap;
                 }
                 else
                 {
                     var bestHeight = double.PositiveInfinity;
-                    var candidates = new List<int>();
+                    var candidateCount = 0;
                     for (var start = 0; start <= options.Columns - spanColumns; start++)
                     {
                         var coveredHeight = 0d;
@@ -295,34 +283,39 @@ internal static class FumeArticleLayoutEngine
                         if (coveredHeight < bestHeight - 0.001)
                         {
                             bestHeight = coveredHeight;
-                            candidates.Clear();
-                            candidates.Add(start);
+                            candidateCount = 0;
+                            candidates[candidateCount++] = start;
                         }
                         else if (Math.Abs(coveredHeight - bestHeight) < 0.001)
                         {
-                            candidates.Add(start);
+                            candidates[candidateCount++] = start;
                         }
                     }
 
-                    var targetStart = candidates.Count == 0
+                    var targetStart = candidateCount == 0
                         ? 0
-                        : candidates[heroTieCursor++ % candidates.Count];
+                        : candidates[heroTieCursor++ % candidateCount];
                     y = bestHeight;
+                    var freeWidth = spanWidth - blockWidth;
                     x = horizontalMargin + targetStart * (columnWidth + options.Gap) +
-                        ResolveInlineOffset(options.SeedKey, entry, spanWidth - blockWidth);
+                        (freeWidth <= 0.001 ? 0 : freeWidth * item.InlineFactor);
                     for (var column = targetStart; column < targetStart + spanColumns; column++)
                         columnHeights[column] = y + blockHeight + blockGap;
                 }
             }
             else
             {
-                var minHeight = columnHeights.AsValueEnumerable().Min();
-                var candidates = ValueEnumerable.Range(0, columnHeights.Length)
-                    .Where(index => Math.Abs(columnHeights[index] - minHeight) < 0.001)
-                    .ToArray();
-                var targetColumn = candidates[bodyTieCursor++ % candidates.Length];
+                var minHeight = columnHeights[0];
+                for (var c = 1; c < columnHeights.Length; c++)
+                    if (columnHeights[c] < minHeight) minHeight = columnHeights[c];
+                var candidateCount = 0;
+                for (var c = 0; c < columnHeights.Length; c++)
+                    if (Math.Abs(columnHeights[c] - minHeight) < 0.001)
+                        candidates[candidateCount++] = c;
+                var targetColumn = candidates[bodyTieCursor++ % candidateCount];
+                var freeWidth = columnWidth - blockWidth;
                 x = horizontalMargin + targetColumn * (columnWidth + options.Gap) +
-                    ResolveInlineOffset(options.SeedKey, entry, columnWidth - blockWidth);
+                    (freeWidth <= 0.001 ? 0 : freeWidth * item.InlineFactor);
                 y = columnHeights[targetColumn];
                 columnHeights[targetColumn] = y + blockHeight + blockGap;
             }
@@ -350,7 +343,10 @@ internal static class FumeArticleLayoutEngine
             }
         }
 
-        var articleHeight = columnHeights.AsValueEnumerable().Max() + verticalMargin;
+        var maxColumnHeight = columnHeights[0];
+        for (var c = 1; c < columnHeights.Length; c++)
+            if (columnHeights[c] > maxColumnHeight) maxColumnHeight = columnHeights[c];
+        var articleHeight = maxColumnHeight + verticalMargin;
         var paperBounds = new FumePaperBounds(
             horizontalMargin,
             verticalMargin,
@@ -371,6 +367,9 @@ internal static class FumeArticleLayoutEngine
         }
 
         var chronological = blocks.AsValueEnumerable().OrderBy(block => block.SourceLineIndex).ToArray();
+        var bySourceIndex = new Dictionary<int, FumeArticleBlock>(chronological.Length);
+        foreach (var block in chronological)
+            bySourceIndex[block.SourceLineIndex] = block;
         return new FumeArticleLayout
         {
             Width = options.PaperWidth + horizontalMargin * 2,
@@ -379,7 +378,7 @@ internal static class FumeArticleLayoutEngine
             PaperBounds = paperBounds,
             Blocks = blocks,
             ChronologicalBlocks = chronological,
-            BlocksBySourceIndex = chronological.AsValueEnumerable().ToDictionary(block => block.SourceLineIndex)
+            BlocksBySourceIndex = bySourceIndex
         };
     }
 
@@ -401,6 +400,8 @@ internal static class FumeArticleLayoutEngine
         var low = isHero ? 18d : 10d;
         var high = isHero ? 58d : 30d;
         var bestSize = low * lyricsFontScale * densityScale * (isHero ? heroScale : 1);
+        var needsFont = includeDetails || measurements.ExactSearch || measurement.RequiresExactMeasurement;
+        using var reusableFont = needsFont ? new SKFont(effectiveTypeface, (float)bestSize) : null;
 
         for (var iteration = 0; iteration < 8; iteration++)
         {
@@ -408,10 +409,10 @@ internal static class FumeArticleLayoutEngine
             var candidate = rawCandidate * lyricsFontScale * densityScale * (isHero ? heroScale : 1);
             // Keep the original discrete size search, but measure only the winning layout.
             var measured = measurement.Width * (float)candidate / TextMeasurement.ReferenceSize;
-            if (includeDetails || measurements.ExactSearch || measurement.RequiresExactMeasurement)
+            if (needsFont)
             {
-                using var font = new SKFont(effectiveTypeface, (float)candidate);
-                measured = font.MeasureText(line.Text, paint);
+                reusableFont!.Size = (float)candidate;
+                measured = reusableFont.MeasureText(line.Text, paint);
             }
             if (measured <= width)
             {
@@ -424,19 +425,17 @@ internal static class FumeArticleLayoutEngine
             }
         }
 
+        if (!needsFont)
+        {
+            var fastScale = (float)bestSize / TextMeasurement.ReferenceSize;
+            return new PreparedBlock(bestSize, effectiveTypeface.FamilyName, [], [], [], [], [],
+                CountRenderLinesScaled(measurement.Offsets, fastScale, width));
+        }
+
         var glyphOffsets = new double[graphemes.Count + 1];
-        if (includeDetails || measurements.ExactSearch || measurement.RequiresExactMeasurement)
-        {
-            using var finalFont = new SKFont(effectiveTypeface, (float)bestSize);
-            for (var index = 0; index < graphemes.Count; index++)
-                glyphOffsets[index + 1] = glyphOffsets[index] + finalFont.MeasureText(graphemes[index], paint);
-        }
-        else
-        {
-            var scale = (float)bestSize / TextMeasurement.ReferenceSize;
-            for (var index = 1; index < glyphOffsets.Length; index++)
-                glyphOffsets[index] = measurement.Offsets[index] * scale;
-        }
+        reusableFont!.Size = (float)bestSize;
+        for (var index = 0; index < graphemes.Count; index++)
+            glyphOffsets[index + 1] = glyphOffsets[index] + reusableFont.MeasureText(graphemes[index], paint);
 
         if (!includeDetails)
             return new PreparedBlock(bestSize, effectiveTypeface.FamilyName, [], [], [], [], [],
@@ -446,19 +445,28 @@ internal static class FumeArticleLayoutEngine
         if (!measurements.ExactSearch && !measurement.RequiresExactMeasurement)
         {
             var scale = (float)bestSize / TextMeasurement.ReferenceSize;
-            using var checkFont = new SKFont(effectiveTypeface, (float)bestSize);
-            var actualWidth = checkFont.MeasureText(line.Text, paint);
-            if (Math.Abs(actualWidth - measurement.Width * scale) > 0.01 ||
-                Enumerable.Range(1, glyphOffsets.Length - 1).Any(index =>
-                    Math.Abs(glyphOffsets[index] - measurement.Offsets[index] * scale) > 0.01))
+            var actualWidth = reusableFont.MeasureText(line.Text, paint);
+            if (Math.Abs(actualWidth - measurement.Width * scale) > 0.01)
             {
                 measurements.NeedsExactSearch = true;
+            }
+            else
+            {
+                for (var index = 1; index < glyphOffsets.Length; index++)
+                {
+                    if (Math.Abs(glyphOffsets[index] - measurement.Offsets[index] * scale) > 0.01)
+                    {
+                        measurements.NeedsExactSearch = true;
+                        break;
+                    }
+                }
             }
         }
 
         var renderLines = BuildRenderLines(graphemes, glyphOffsets, width);
         var wordRanges = BuildWordRanges(line, graphemes);
-        var rangeByGlyph = ValueEnumerable.Repeat(-1, graphemes.Count).ToArray();
+        var rangeByGlyph = new int[graphemes.Count];
+        Array.Fill(rangeByGlyph, -1);
         for (var rangeIndex = 0; rangeIndex < wordRanges.Count; rangeIndex++)
         {
             var range = wordRanges[rangeIndex];
@@ -494,26 +502,86 @@ internal static class FumeArticleLayoutEngine
         return Math.Max(count, 1);
     }
 
-    // Native typefaces and measurements live only for this Build; no cross-song cache.
-    private sealed class BuildMeasurements(SKPaint paint, bool exactSearch) : IDisposable
+    private static int CountRenderLinesScaled(double[] referenceOffsets, float scale, double width)
     {
-        private readonly Dictionary<(string, SKTypeface), TextMeasurement> _items = new();
-        private readonly Dictionary<int, (SourceEntry[] Entries, int Hero)> _arrangements = new();
-        public bool ExactSearch { get; } = exactSearch;
+        var count = 0;
+        var start = 0;
+        var lastIndex = referenceOffsets.Length - 1;
+        while (start < lastIndex)
+        {
+            var startOffset = referenceOffsets[start] * scale;
+            var end = start + 1;
+            while (end < referenceOffsets.Length && referenceOffsets[end] * scale - startOffset <= width)
+                end++;
+            start = Math.Max(start + 1, end - 1);
+            count++;
+        }
+        return Math.Max(count, 1);
+    }
 
-        public (SourceEntry[] Entries, int Hero) Arrange(
+    // Native typefaces and measurements live only for this Build; no cross-song cache.
+    private sealed class BuildMeasurements : IDisposable
+    {
+        private readonly SKPaint _paint;
+        private readonly Dictionary<(string, SKTypeface), TextMeasurement> _items = new();
+        private readonly Dictionary<int, ArrangedBlockInfo[]> _arrangements = new();
+        private readonly Dictionary<string, (IReadOnlyList<string> Graphemes, int NonWhitespace)> _graphemes;
+        private readonly Dictionary<(SKTypeface, int), SKTypeface?> _fallbackCache = new();
+        public bool ExactSearch { get; }
+
+        public BuildMeasurements(IReadOnlyList<SourceEntry> entries, SKPaint paint, bool exactSearch)
+        {
+            _paint = paint;
+            ExactSearch = exactSearch;
+            _graphemes = new Dictionary<string, (IReadOnlyList<string>, int)>(entries.Count, StringComparer.Ordinal);
+            foreach (var entry in entries)
+            {
+                var text = entry.Line.Text;
+                if (_graphemes.ContainsKey(text))
+                    continue;
+                var list = SplitGraphemes(text);
+                var nonWhitespace = 0;
+                for (var i = 0; i < list.Count; i++)
+                    if (!string.IsNullOrWhiteSpace(list[i]))
+                        nonWhitespace++;
+                _graphemes[text] = (list, nonWhitespace);
+            }
+        }
+
+        public ArrangedBlockInfo[] Arrange(
             IReadOnlyList<SourceEntry> entries, AttemptOptions options)
         {
-            // Density changes only sizes; order and hero selection are fixed per column count.
-            if (!_arrangements.TryGetValue(options.Columns, out var arrangement))
+            // Density changes only sizes; order, hero flags, width/gap/inline factors are fixed per column count.
+            if (!_arrangements.TryGetValue(options.Columns, out var arranged))
             {
                 var ordered = entries.AsValueEnumerable()
                     .OrderBy(entry => StableUnit($"{options.SeedKey}:{entry.Index}:{entry.Line.Text}"))
                     .ToArray();
-                arrangement = (ordered, ChooseFallbackHero(ordered));
-                _arrangements.Add(options.Columns, arrangement);
+                var forcedHero = ChooseFallbackHero(ordered, _graphemes);
+                arranged = new ArrangedBlockInfo[ordered.Length];
+                for (var i = 0; i < ordered.Length; i++)
+                {
+                    var entry = ordered[i];
+                    var nonWhitespace = _graphemes[entry.Line.Text].NonWhitespace;
+                    var isHero = i == forcedHero ||
+                                 ChooseNaturalHero(entry.Line, nonWhitespace, i, ordered.Length);
+                    var widthNoise = StableUnit($"{options.SeedKey}:width:{entry.Index}:{entry.Line.Text}");
+                    var widthFactor = isHero
+                        ? Mix(0.82, 0.98, widthNoise)
+                        : Mix(0.74, 0.98, widthNoise);
+                    var gapNoise = StableUnit($"{options.SeedKey}:gap:{entry.Index}:{entry.Line.Text}");
+                    var gapFactor = isHero
+                        ? Mix(0.28, 0.68, gapNoise)
+                        : Mix(0.12, 0.44, gapNoise);
+                    var alignment = StableUnit($"{options.SeedKey}:align:{entry.Index}:{entry.Line.Text}");
+                    var anchor = alignment < 0.32 ? 0 : alignment > 0.68 ? 1 : 0.5;
+                    var fineOffset = (StableUnit($"{options.SeedKey}:fine:{entry.Index}") - 0.5) * 0.16;
+                    var inlineFactor = Clamp(anchor + fineOffset, 0, 1);
+                    arranged[i] = new ArrangedBlockInfo(entry, isHero, widthFactor, gapFactor, inlineFactor);
+                }
+                _arrangements.Add(options.Columns, arranged);
             }
-            return arrangement;
+            return arranged;
         }
 
         public bool NeedsExactSearch { get; set; }
@@ -523,43 +591,57 @@ internal static class FumeArticleLayoutEngine
             var key = (line.Text, typeface);
             if (!_items.TryGetValue(key, out var value))
             {
-                value = new TextMeasurement(line.Text, typeface, paint);
+                var graphemes = _graphemes.TryGetValue(line.Text, out var cached)
+                    ? cached.Graphemes
+                    : SplitGraphemes(line.Text);
+                var resolved = ResolveTypeface(line.Text, typeface);
+                value = new TextMeasurement(line.Text, graphemes, resolved, _paint);
                 _items.Add(key, value);
             }
             return value;
         }
 
+        private SKTypeface ResolveTypeface(string text, SKTypeface typeface)
+        {
+            foreach (var rune in text.EnumerateRunes())
+            {
+                if (typeface.ContainsGlyph(rune.Value))
+                    continue;
+                var cacheKey = (typeface, rune.Value);
+                if (!_fallbackCache.TryGetValue(cacheKey, out var fallback))
+                {
+                    fallback = OperatingSystem.IsAndroid()
+                        ? SKFontManager.Default.MatchCharacter(null, typeface.FontStyle,
+                            EffectTextMetrics.IsKana(rune) ? ["ja"] : ["zh-Hans"], rune.Value)
+                        : SKFontManager.Default.MatchCharacter(rune.Value);
+                    _fallbackCache[cacheKey] = fallback;
+                }
+                return fallback ?? typeface;
+            }
+            return typeface;
+        }
+
         public void Dispose()
         {
-            foreach (var value in _items.Values)
-                value.Dispose();
+            foreach (var fallback in _fallbackCache.Values)
+                fallback?.Dispose();
+            _fallbackCache.Clear();
         }
     }
 
-    private sealed class TextMeasurement : IDisposable
+    private sealed class TextMeasurement
     {
         public const float ReferenceSize = 64;
-        private readonly SKTypeface? _fallback;
         public SKTypeface Typeface { get; }
         public IReadOnlyList<string> Graphemes { get; }
         public double Width { get; }
         public double[] Offsets { get; }
         public bool RequiresExactMeasurement { get; }
 
-        public TextMeasurement(string text, SKTypeface typeface, SKPaint paint)
+        public TextMeasurement(string text, IReadOnlyList<string> graphemes, SKTypeface typeface, SKPaint paint)
         {
-            Graphemes = SplitGraphemes(text);
-            foreach (var rune in text.EnumerateRunes())
-            {
-                if (typeface.ContainsGlyph(rune.Value))
-                    continue;
-                _fallback = OperatingSystem.IsAndroid()
-                    ? SKFontManager.Default.MatchCharacter(null, typeface.FontStyle,
-                        EffectTextMetrics.IsKana(rune) ? ["ja"] : ["zh-Hans"], rune.Value)
-                    : SKFontManager.Default.MatchCharacter(rune.Value);
-                break;
-            }
-            Typeface = _fallback ?? typeface;
+            Graphemes = graphemes;
+            Typeface = typeface;
             using var font = new SKFont(Typeface, ReferenceSize);
             Width = font.MeasureText(text, paint);
             Offsets = new double[Graphemes.Count + 1];
@@ -567,18 +649,16 @@ internal static class FumeArticleLayoutEngine
                 Offsets[index + 1] = Offsets[index] + font.MeasureText(Graphemes[index], paint);
 
             // Bitmap/color fonts may choose discrete strikes instead of scaling linearly.
-            using var probe = new SKFont(Typeface, 23.5f);
+            font.Size = 23.5f;
             var scale = 23.5 / ReferenceSize;
-            RequiresExactMeasurement = Math.Abs(probe.MeasureText(text, paint) - Width * scale) > 0.01;
+            RequiresExactMeasurement = Math.Abs(font.MeasureText(text, paint) - Width * scale) > 0.01;
             var offset = 0d;
             for (var index = 0; index < Graphemes.Count && !RequiresExactMeasurement; index++)
             {
-                offset += probe.MeasureText(Graphemes[index], paint);
+                offset += font.MeasureText(Graphemes[index], paint);
                 RequiresExactMeasurement = Math.Abs(offset - Offsets[index + 1] * scale) > 0.01;
             }
         }
-
-        public void Dispose() => _fallback?.Dispose();
     }
 
     private static IReadOnlyList<FumeRenderLine> BuildRenderLines(
@@ -646,73 +726,14 @@ internal static class FumeArticleLayoutEngine
     internal static IReadOnlyList<string> SplitGraphemes(string text) =>
         EffectTextMetrics.SplitGraphemes(text);
 
-    private static bool ChooseNaturalHero(LyricLine line, int index, int total)
+    private static bool ChooseNaturalHero(LyricLine line, int nonWhitespaceCount, int index, int total)
     {
-        var count = SplitGraphemes(line.Text).Count(value => !string.IsNullOrWhiteSpace(value));
-        if (count is < 4 or > 28)
+        if (nonWhitespaceCount is < 4 or > 28)
             return false;
 
         var centered = Math.Abs(index - total / 2d) / Math.Max(total, 1);
         return centered < 0.72 &&
                ((index + 1) % 6 == 0 || StableUnit($"{line.Text}:{index}") > 0.965);
-    }
-
-    private static HashSet<int> FindStructuralHeroSources_UNUSED(IReadOnlyList<SourceEntry> entries)
-    {
-        var repeatedGroups = entries
-            .AsValueEnumerable().Select(entry => new
-            {
-                Entry = entry,
-                Key = NormalizeStructureText(entry.Line.Text),
-                Length = SplitGraphemes(entry.Line.Text)
-                    .AsValueEnumerable().Count(value => !string.IsNullOrWhiteSpace(value))
-            })
-            .Where(item => item.Key.Length > 0 && item.Length is >= 4 and <= 26)
-            .GroupBy(item => item.Key, StringComparer.Ordinal)
-            .Where(group => group.AsValueEnumerable().Count() >= 2)
-            .Select(group =>
-            {
-                var items = group.AsValueEnumerable().OrderBy(item => item.Entry.Index).ToArray();
-                var span = items[^1].Entry.Index - items[0].Entry.Index;
-                var representativeLength = items[0].Length;
-                var comfortableLength = representativeLength is >= 6 and <= 20 ? 1d : 0.55;
-                var spread = span / (double)Math.Max(entries.Count - 1, 1);
-                var score = items.Length * 1.35 + comfortableLength + spread * 0.8 +
-                            StableUnit($"structural:{group.Key}") * 0.08;
-                return new { Items = items, Score = score };
-            })
-            .OrderByDescending(group => group.Score)
-            .ToArray();
-
-        if (repeatedGroups.Length == 0)
-            return [];
-
-        var distinctPhraseLimit = Math.Clamp(entries.Count / 10, 1, 4);
-        var totalHeroLimit = Math.Clamp(entries.Count / 5, 2, 7);
-        var result = new HashSet<int>();
-        foreach (var group in repeatedGroups.AsValueEnumerable().Take(distinctPhraseLimit))
-        {
-            foreach (var item in group.Items)
-            {
-                if (result.Count >= totalHeroLimit)
-                    return result;
-                result.Add(item.Entry.Index);
-            }
-        }
-
-        return result;
-    }
-
-    private static string NormalizeStructureText(string text)
-    {
-        var builder = new StringBuilder(text.Length);
-        foreach (var rune in text.EnumerateRunes())
-        {
-            if (!Rune.IsLetterOrDigit(rune))
-                continue;
-            builder.Append(Rune.ToLowerInvariant(rune));
-        }
-        return builder.ToString();
     }
 
     private static string BuildLayoutSeed(IReadOnlyList<SourceEntry> entries)
@@ -723,25 +744,16 @@ internal static class FumeArticleLayoutEngine
         return StableHash(builder.ToString()).ToString("X8", CultureInfo.InvariantCulture);
     }
 
-    private static double ResolveInlineOffset(string seedKey, SourceEntry entry, double freeWidth)
-    {
-        if (freeWidth <= 0.001)
-            return 0;
-
-        var alignment = StableUnit($"{seedKey}:align:{entry.Index}:{entry.Line.Text}");
-        var anchor = alignment < 0.32 ? 0 : alignment > 0.68 ? 1 : 0.5;
-        var fineOffset = (StableUnit($"{seedKey}:fine:{entry.Index}") - 0.5) * 0.16;
-        return Clamp(freeWidth * (anchor + fineOffset), 0, freeWidth);
-    }
-
     private static int ChooseFallbackHero(
-        IReadOnlyList<SourceEntry> entries)
+        IReadOnlyList<SourceEntry> entries,
+        Dictionary<string, (IReadOnlyList<string> Graphemes, int NonWhitespace)> graphemeCounts)
     {
         if (entries.Count == 0)
             return -1;
         for (var index = 0; index < entries.Count; index++)
         {
-            if (ChooseNaturalHero(entries[index].Line, index, entries.Count))
+            var count = graphemeCounts[entries[index].Line.Text].NonWhitespace;
+            if (ChooseNaturalHero(entries[index].Line, count, index, entries.Count))
                 return -1;
         }
 
@@ -749,8 +761,7 @@ internal static class FumeArticleLayoutEngine
         var bestScore = double.NegativeInfinity;
         for (var index = 0; index < entries.Count; index++)
         {
-            var count = SplitGraphemes(entries[index].Line.Text)
-                .AsValueEnumerable().Count(value => !string.IsNullOrWhiteSpace(value));
+            var count = graphemeCounts[entries[index].Line.Text].NonWhitespace;
             if (count is 0 or > 36)
                 continue;
 
@@ -764,11 +775,21 @@ internal static class FumeArticleLayoutEngine
             bestIndex = index;
         }
 
-        return bestIndex >= 0
-            ? bestIndex
-            : ValueEnumerable.Range(0, entries.Count)
-                .OrderBy(index => SplitGraphemes(entries[index].Line.Text).Count)
-                .First();
+        if (bestIndex >= 0)
+            return bestIndex;
+
+        var shortestIndex = 0;
+        var shortestCount = graphemeCounts[entries[0].Line.Text].Graphemes.Count;
+        for (var index = 1; index < entries.Count; index++)
+        {
+            var total = graphemeCounts[entries[index].Line.Text].Graphemes.Count;
+            if (total < shortestCount)
+            {
+                shortestCount = total;
+                shortestIndex = index;
+            }
+        }
+        return shortestIndex;
     }
 
     private static double StableUnit(string value)
@@ -795,6 +816,13 @@ internal static class FumeArticleLayoutEngine
         Math.Max(min, Math.Min(max, value));
 
     private readonly record struct SourceEntry(LyricLine Line, int Index);
+
+    private readonly record struct ArrangedBlockInfo(
+        SourceEntry Entry,
+        bool IsHero,
+        double WidthFactor,
+        double GapFactor,
+        double InlineFactor);
 
     private readonly record struct AttemptOptions(
         double PaperWidth,
