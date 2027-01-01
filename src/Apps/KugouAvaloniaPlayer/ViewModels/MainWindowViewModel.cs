@@ -45,13 +45,36 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private readonly IMessenger _messenger;
     private readonly INavigationService _navigationService;
     private readonly INetworkConnectivityService _networkConnectivityService;
+    private readonly StartupConnectivityCoordinator _connectivityCoordinator;
     private readonly IUiPreferencesState _uiPreferencesState;
     private readonly IVipEntitlementService _vipEntitlementService;
+    private readonly DiscoverViewModel _discoverViewModel;
+    private readonly LocalMusicLibraryViewModel _localMusicLibraryViewModel;
     private readonly UserCloudViewModel _userCloudViewModel;
     private readonly KgSessionManager _sessionManager;
     private readonly SettingViewModel _settingViewModel;
     private readonly TaskCompletionSource _startupDailyRecommendReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly int _startupPlayRequestVersion;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOfflineLocalMode))]
+    [NotifyPropertyChangedFor(nameof(IsReconnectingNetwork))]
+    [NotifyPropertyChangedFor(nameof(ShowOfflineModePill))]
+    [NotifyPropertyChangedFor(nameof(OfflineModePillText))]
+    [NotifyPropertyChangedFor(nameof(OfflineModeTooltip))]
+    public partial AppConnectivityState ConnectivityState { get; set; } = AppConnectivityState.Checking;
+
+    public bool IsOfflineLocalMode => ConnectivityState == AppConnectivityState.OfflineLocal;
+    public bool IsReconnectingNetwork => ConnectivityState == AppConnectivityState.Reconnecting;
+    public bool ShowOfflineModePill => ConnectivityState is AppConnectivityState.OfflineLocal or AppConnectivityState.Reconnecting;
+
+    public string OfflineModePillText => ConnectivityState == AppConnectivityState.Reconnecting
+        ? "正在重连..."
+        : "离线模式 · 重连";
+
+    public string OfflineModeTooltip => ConnectivityState == AppConnectivityState.Reconnecting
+        ? "正在检查网络连接并同步在线数据"
+        : "当前处于离线本地模式，点击重新检查网络连接并同步在线数据";
 
     [ObservableProperty]
     public partial PageViewModelBase ActivePage { get; set; }
@@ -144,6 +167,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     private bool _isUpdatingActivePageFromNavigation;
     private bool _isUpdatingSelectedMenuPageFromNavigation;
     private bool _isClosingDesktopLyricForShutdown;
+    private bool _hasUserNavigatedDuringStartup;
     private bool _isDisposed;
     private int _customBackgroundVersion;
 
@@ -172,6 +196,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         IUiPreferencesState uiPreferencesState,
         IVipEntitlementService vipEntitlementService,
         INetworkConnectivityService networkConnectivityService,
+        StartupConnectivityCoordinator connectivityCoordinator,
         INavigationService navigationService,
         NowPlayingViewModel nowPlaying,
         LoginViewModel loginViewModel,
@@ -199,7 +224,10 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _uiPreferencesState = uiPreferencesState;
         _vipEntitlementService = vipEntitlementService;
         _networkConnectivityService = networkConnectivityService;
+        _connectivityCoordinator = connectivityCoordinator;
         _navigationService = navigationService;
+        _discoverViewModel = discoverViewModel;
+        _localMusicLibraryViewModel = localMusicLibraryViewModel;
 
         LoginViewModel = loginViewModel;
         Search = searchViewModel;
@@ -245,6 +273,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         });
 
         _startupPlayRequestVersion = Player.PlayRequestVersion;
+        _connectivityCoordinator.StateChanged += OnConnectivityStateChanged;
 
         _ = InitializeStartupAsync();
 
@@ -257,22 +286,147 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             try
             {
-                await LoadLocalSessionOrLogin();
-                await GetDailyRecommendations();
+                await _connectivityCoordinator.RunStartupAsync(RunOnlineBootstrapAsync);
             }
             finally
             {
                 _startupDailyRecommendReady.TrySetResult();
             }
-
-            if (SettingsManager.Settings.AutoCheckUpdate)
-                await _appUpdateService.CheckForUpdatesAsync();
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "启动后台初始化任务失败");
         }
     }
+
+    private async Task RunOnlineBootstrapAsync(bool isRecovery, CancellationToken cancellationToken)
+    {
+        if (_isDisposed || cancellationToken.IsCancellationRequested)
+            return;
+
+        try
+        {
+            await LoadLocalSessionOrLogin();
+            if (_isDisposed || cancellationToken.IsCancellationRequested)
+                return;
+
+            var playlistsTask = PlaylistsViewModel.LoadAllPlaylistsCommand.ExecuteAsync(null);
+            var dailyTask = GetDailyRecommendations();
+            await Task.WhenAll(playlistsTask, dailyTask);
+        }
+        finally
+        {
+            _startupDailyRecommendReady.TrySetResult();
+        }
+
+        if (_isDisposed || cancellationToken.IsCancellationRequested)
+            return;
+
+        if (isRecovery)
+            await RefreshStaleOnlinePagesAfterRecoveryAsync();
+
+        if (!_isDisposed && !cancellationToken.IsCancellationRequested && SettingsManager.Settings.AutoCheckUpdate)
+        {
+            try
+            {
+                await _appUpdateService.CheckForUpdatesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "在线初始化阶段检查更新失败");
+            }
+        }
+    }
+
+    private async Task RefreshStaleOnlinePagesAfterRecoveryAsync()
+    {
+        try
+        {
+            var tasks = new List<Task>(2);
+
+            if ((ReferenceEquals(ActivePage, _discoverViewModel) ||
+                 _discoverViewModel.RefreshDiscoveryCommand.ExecutionTask is not null) &&
+                _discoverViewModel.TopCards.Count == 0 &&
+                _discoverViewModel.Playlists.Count == 0)
+            {
+                tasks.Add(_discoverViewModel.RefreshDiscoveryCommand.ExecuteAsync(null));
+            }
+
+            if (ReferenceEquals(ActivePage, _userCloudViewModel) && IsLoggedIn)
+                tasks.Add(_userCloudViewModel.LoadCloudCommand.ExecuteAsync(null));
+
+            if (tasks.Count > 0)
+                await Task.WhenAll(tasks);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "联网恢复后刷新在线页面失败");
+        }
+    }
+
+    private void OnConnectivityStateChanged(ConnectivityTransition transition)
+    {
+        if (_isDisposed)
+            return;
+
+        void Apply()
+        {
+            if (_isDisposed)
+                return;
+
+            ConnectivityState = transition.CurrentState;
+
+            if (transition.CurrentState == AppConnectivityState.OfflineLocal &&
+                transition.Trigger == ConnectivityProbeTrigger.Startup)
+            {
+                if (!_hasUserNavigatedDuringStartup && ReferenceEquals(ActivePage, _dailyRecommendViewModel))
+                    _navigationService.NavigateRoot(_localMusicLibraryViewModel);
+
+                ToastManager.CreateToast()
+                    .OfType(NotificationType.Information)
+                    .WithTitle("已进入离线本地模式")
+                    .WithContent("未检测到网络连接，已暂停在线请求；联网后将自动同步或可点击顶栏重连。")
+                    .Dismiss().After(TimeSpan.FromSeconds(4))
+                    .Dismiss().ByClicking()
+                    .Queue();
+                return;
+            }
+
+            if (transition.CurrentState == AppConnectivityState.OfflineLocal &&
+                transition.Trigger == ConnectivityProbeTrigger.Manual)
+            {
+                ToastManager.CreateToast()
+                    .OfType(NotificationType.Warning)
+                    .WithTitle("网络仍不可用")
+                    .WithContent("暂未检测到网络连接，继续保持本地模式。")
+                    .Dismiss().After(TimeSpan.FromSeconds(3))
+                    .Dismiss().ByClicking()
+                    .Queue();
+                return;
+            }
+
+            if (transition.CurrentState == AppConnectivityState.Online &&
+                transition.PreviousState == AppConnectivityState.Reconnecting)
+            {
+                ToastManager.CreateToast()
+                    .OfType(NotificationType.Success)
+                    .WithTitle("网络已恢复")
+                    .WithContent("已重新连接并同步账号与在线推荐数据。")
+                    .Dismiss().After(TimeSpan.FromSeconds(3))
+                    .Dismiss().ByClicking()
+                    .Queue();
+            }
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            Apply();
+        else
+            Dispatcher.UIThread.Post(Apply);
+    }
+
+    [RelayCommand]
+    private Task ReconnectNetworkAsync() =>
+        _connectivityCoordinator.TryReconnectAsync(ConnectivityProbeTrigger.Manual);
 
     private async Task ApplyDeferredStartupPreferencesAsync()
     {
@@ -299,18 +453,26 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
             if (!_isDisposed && SettingsManager.Settings.AutoPlayOnStartup)
             {
+                var hasLocalCachedTrack = !string.IsNullOrWhiteSpace(Player.CurrentPlayingSong?.LocalFilePath);
+                if (!hasLocalCachedTrack && _connectivityCoordinator.State == AppConnectivityState.Checking)
+                    await _startupDailyRecommendReady.Task;
+
                 await Player.TryAutoPlayOnStartupAsync(
                     _startupPlayRequestVersion,
                     async () =>
                     {
                         await _startupDailyRecommendReady.Task;
-                        if (_isDisposed)
+                        if (_isDisposed || _connectivityCoordinator.IsOfflineLocalMode)
                             return Array.Empty<SongItem>();
 
                         return await Dispatcher.UIThread.InvokeAsync(() =>
                             (IReadOnlyList<SongItem>)_dailyRecommendViewModel.Songs.ToList());
                     },
-                    shouldContinue: () => !_isDisposed && SettingsManager.Settings.AutoPlayOnStartup);
+                    shouldContinue: () =>
+                        !_isDisposed &&
+                        SettingsManager.Settings.AutoPlayOnStartup &&
+                        (!_connectivityCoordinator.IsOfflineLocalMode ||
+                         !string.IsNullOrWhiteSpace(Player.CurrentPlayingSong?.LocalFilePath)));
             }
         }
         catch (Exception ex)
@@ -662,6 +824,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private void NavigateToPage(PageViewModelBase page)
     {
+        _hasUserNavigatedDuringStartup = true;
+
         if (_navigationService.CurrentPage == page)
             return;
 
@@ -700,6 +864,8 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
     private async Task OnLoginSuccessAsync()
     {
+        _connectivityCoordinator.MarkOnlineConfirmed(bootstrapAlreadyCompleted: true);
+
         await Dispatcher.UIThread.InvokeAsync(() =>
         {
             DialogManager.DismissDialog();
@@ -714,7 +880,9 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _ = InitializeVipAndLikesAsync("初始化VIP或喜欢列表失败", LogLevel.Error);
 
-        await GetDailyRecommendations();
+        await Task.WhenAll(
+            PlaylistsViewModel.LoadAllPlaylistsCommand.ExecuteAsync(null),
+            GetDailyRecommendations());
     }
 
     private async Task InitializeVipAndLikesAsync(string failureMessage, LogLevel logLevel)
@@ -1039,6 +1207,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
 
         _isDisposed = true;
         _startupDailyRecommendReady.TrySetResult();
+        _connectivityCoordinator.StateChanged -= OnConnectivityStateChanged;
         Interlocked.Increment(ref _customBackgroundVersion);
         _messenger.UnregisterAll(this);
         _uiPreferencesState.PropertyChanged -= OnUiPreferencesChanged;

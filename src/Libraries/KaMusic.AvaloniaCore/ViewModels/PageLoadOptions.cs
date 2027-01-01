@@ -5,6 +5,9 @@ public sealed class PageLoadOptions
 {
     public bool DeferInitialLoad { get; init; }
 
-    // Desktop needs the sidebar playlists immediately, but discovery is a separate tab.
+    // Desktop needs the sidebar playlists immediately once online, while discovery is a separate tab.
     public bool DeferDiscoveryLoad { get; init; }
+
+    // Desktop gates online playlist loading behind startup connectivity check so offline boot fires zero Kugou requests.
+    public bool DeferOnlinePlaylistsLoad { get; init; }
 }

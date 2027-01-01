@@ -96,6 +96,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<IExternalPlaylistImportService>().As(Singleton).To<ExternalPlaylistImportService>()
         .Bind<ILoginInitializationService>().As(Singleton).To<LoginInitializationService>()
         .Bind<INetworkConnectivityService>().As(Singleton).To<NetworkConnectivityService>()
+        .Bind<StartupConnectivityCoordinator>().As(Singleton).To<StartupConnectivityCoordinator>()
         .Bind<ILoginDialogService>().As(Singleton).To<LoginDialogService>()
         .Bind<INavigationService>().As(Singleton).To<NavigationService>()
         .Bind<IMainWindowService, IDesktopMainWindowService>().As(Singleton).To<MainWindowService>()
@@ -139,7 +140,11 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<MainWindowViewModel>().To<MainWindowViewModel>()
         .Bind<DailyRecommendViewModel>().As(Singleton).To<DailyRecommendViewModel>()
         .Bind<HistoryViewModel>().As(Singleton).To<HistoryViewModel>()
-        .Bind<PageLoadOptions>().As(Singleton).To(_ => new PageLoadOptions { DeferDiscoveryLoad = true })
+        .Bind<PageLoadOptions>().As(Singleton).To(_ => new PageLoadOptions
+        {
+            DeferDiscoveryLoad = true,
+            DeferOnlinePlaylistsLoad = true
+        })
         .Bind<DiscoverViewModel>().As(Singleton).To<DiscoverViewModel>()
         .Bind<LocalMusicLibraryViewModel>().As(Singleton).To<LocalMusicLibraryViewModel>()
         .Bind<MyPlaylistsViewModel>().As(Singleton).To<MyPlaylistsViewModel>()

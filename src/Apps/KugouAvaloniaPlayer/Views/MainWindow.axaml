@@ -225,6 +225,29 @@
             <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
         </Style>
 
+        <Style Selector="Button#OfflineModePillButton">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="CornerRadius" Value="{StaticResource VelaRadiusPill}" />
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button#OfflineModePillButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource KugouAmbientInteractiveHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource KugouAmbientBorderBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button#OfflineModePillButton">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassPillSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+        <Style Selector="Border#WindowHost.custom-bg Button#OfflineModePillButton:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource KugouGlassInteractiveHoverBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource VelaGlassCardOuterHairlineBrush}" />
+        </Style>
+
         <!-- Prevent Tab navigation from escaping into obscured chrome while NowPlaying or SearchPalette overlay is active -->
         <Style Selector="Grid#MainGrid.now-playing-open vela|VelaNavigationView#AppNav">
             <Setter Property="KeyboardNavigation.TabNavigation" Value="None" />
@@ -477,6 +500,33 @@
                                         Spacing="8"
                                         VerticalAlignment="Center"
                                         chrome:WindowDecorationProperties.ElementRole="User">
+                                <Button x:Name="OfflineModePillButton"
+                                        IsVisible="{Binding ShowOfflineModePill}"
+                                        IsEnabled="{Binding !IsReconnectingNetwork}"
+                                        Command="{Binding ReconnectNetworkCommand}"
+                                        ToolTip.Tip="{Binding OfflineModeTooltip}"
+                                        AutomationProperties.Name="离线模式，点击重新连接网络"
+                                        VerticalAlignment="Center"
+                                        chrome:WindowDecorationProperties.ElementRole="User">
+                                    <StackPanel Orientation="Horizontal"
+                                                Spacing="6"
+                                                VerticalAlignment="Center">
+                                        <Ellipse Width="7"
+                                                 Height="7"
+                                                 Fill="{DynamicResource VelaWarningBrush}"
+                                                 VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding OfflineModePillText}"
+                                                   FontSize="{StaticResource VelaTextXs}"
+                                                   FontWeight="Medium"
+                                                   Foreground="{DynamicResource VelaForegroundBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <PathIcon Width="11"
+                                                  Height="11"
+                                                  Data="{x:Static localControls:KugouIcons.Refresh}"
+                                                  Foreground="{DynamicResource VelaTextSecondaryBrush}"
+                                                  VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
                                 <Button x:Name="TopBarSearchButton"
                                         Command="{Binding OpenSearchCommand}"
                                         VerticalAlignment="Center"

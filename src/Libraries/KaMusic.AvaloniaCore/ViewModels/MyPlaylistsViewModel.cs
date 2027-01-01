@@ -114,7 +114,7 @@ public partial class MyPlaylistsViewModel : PageViewModelBase, IDetailLoadErrorS
         _logger = logger;
         CurrentSortText = GetSortText(SettingsManager.Settings.UserPlaylistSongSortMode);
 
-        if (pageLoadOptions?.DeferInitialLoad != true)
+        if (pageLoadOptions is not ({ DeferInitialLoad: true } or { DeferOnlinePlaylistsLoad: true }))
             _ = LoadAllPlaylists();
 
         _messenger.Register<AuthStateChangedEvent>(this, (_, _) => RefreshIfLoaded());
