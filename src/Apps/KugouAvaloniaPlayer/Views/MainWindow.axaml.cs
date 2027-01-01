@@ -15,6 +15,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AvaloniaLyrics;
 using AvaloniaSilkEffects;
@@ -36,8 +37,11 @@ namespace KugouAvaloniaPlayer.Views;
 #endif
 public partial class MainWindow : KugouWindow
 {
+    private static readonly TimeSpan WindowStateSaveDebounceDelay = TimeSpan.FromMilliseconds(450);
+
     private PixelPoint? _lastNormalPosition;
     private Size? _lastNormalSize;
+    private DispatcherTimer? _windowStateSaveTimer;
     private bool _isDialogOpen;
     private bool _hasOpened;
     private bool _isClosed;
@@ -71,7 +75,7 @@ public partial class MainWindow : KugouWindow
 
         PositionChanged += (_, _) =>
         {
-            CaptureNormalBounds();
+            CaptureNormalBounds(schedulePersist: true);
             if (UiScale.Normalize(SettingsManager.Settings.UiScale) == UiScale.Auto)
                 ApplyUiScale();
         };
@@ -306,17 +310,24 @@ public partial class MainWindow : KugouWindow
 
     private void UpdateMinimumSize(Screen? screen, double scale)
     {
-        // 放大后的最小尺寸不能超过屏幕工作区，否则小屏上窗口会放不下。
-        var maxWidth = double.PositiveInfinity;
-        var maxHeight = double.PositiveInfinity;
-        if (screen is { Scaling: > 0 })
-        {
-            maxWidth = screen.WorkingArea.Width / screen.Scaling;
-            maxHeight = screen.WorkingArea.Height / screen.Scaling;
-        }
+        var minSize = MainWindowLayoutHelper.ResolveMinimumSize(
+            scale,
+            _baseMinWidth,
+            _baseMinHeight,
+            GetWorkingAreaLogicalSize(screen));
 
-        MinWidth = Math.Max(_baseMinWidth, Math.Min(_baseMinWidth * scale, maxWidth));
-        MinHeight = Math.Max(_baseMinHeight, Math.Min(_baseMinHeight * scale, maxHeight));
+        MinWidth = minSize.Width;
+        MinHeight = minSize.Height;
+    }
+
+    private static Size? GetWorkingAreaLogicalSize(Screen? screen)
+    {
+        if (screen is not { Scaling: > 0 })
+            return null;
+
+        return new Size(
+            screen.WorkingArea.Width / screen.Scaling,
+            screen.WorkingArea.Height / screen.Scaling);
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)
@@ -350,6 +361,7 @@ public partial class MainWindow : KugouWindow
     protected override void OnClosed(EventArgs e)
     {
         _isClosed = true;
+        DisposeWindowStateSaveTimer();
         ApplyBackgroundSuspensionState(shouldSuspend: false, DataContext as MainWindowViewModel);
 
         if (DataContext is MainWindowViewModel vm)
@@ -375,10 +387,10 @@ public partial class MainWindow : KugouWindow
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
-        _hasOpened = true;
-        CaptureNormalBounds();
-        UpdateBackgroundSuspensionState();
         ApplyUiScale();
+        _hasOpened = true;
+        CaptureNormalBounds(schedulePersist: false);
+        UpdateBackgroundSuspensionState();
 #if KUGOU_WINDOWS
         InitializeTaskbarThumbnailToolbar();
 #endif
@@ -412,8 +424,19 @@ public partial class MainWindow : KugouWindow
             }
         }
 
-        if (change.Property == BoundsProperty || change.Property == WindowStateProperty)
-            CaptureNormalBounds();
+        if (change.Property == BoundsProperty)
+        {
+            CaptureNormalBounds(schedulePersist: true);
+        }
+        else if (change.Property == WindowStateProperty)
+        {
+            CaptureNormalBounds(schedulePersist: true);
+            if (_hasOpened && !_isClosed && IsVisible &&
+                WindowState is WindowState.Normal or WindowState.Maximized)
+            {
+                ScheduleWindowStateSave();
+            }
+        }
 
         if (change.Property == WindowStateProperty ||
             change.Property == IsVisibleProperty ||
@@ -621,33 +644,105 @@ public partial class MainWindow : KugouWindow
 
     private void SaveWindowState()
     {
+        StopWindowStateSaveTimer();
+        if (!_hasOpened)
+            return;
+
         var settings = SettingsManager.Settings.MainWindowState;
-        var state = WindowState;
-
-        settings.State = state == WindowState.Maximized
-            ? SavedMainWindowState.Maximized
-            : SavedMainWindowState.Normal;
-
-        if (state == WindowState.Normal)
-        {
-            StoreBounds(settings, Position, ClientSize);
-        }
-        else
-        {
-            StoreBounds(
-                settings,
-                _lastNormalPosition ?? Position,
-                _lastNormalSize ?? ClientSize);
-        }
+        MainWindowLayoutHelper.TryUpdateSavedState(
+            settings,
+            WindowState,
+            Position,
+            ClientSize,
+            _lastNormalPosition,
+            _lastNormalSize,
+            MinWidth,
+            MinHeight,
+            allowTransientStates: true);
 
         SettingsManager.Save();
+    }
+
+    private void ScheduleWindowStateSave()
+    {
+        if (!_hasOpened || _isClosed)
+            return;
+
+        if (_windowStateSaveTimer is null)
+        {
+            _windowStateSaveTimer = new DispatcherTimer
+            {
+                Interval = WindowStateSaveDebounceDelay
+            };
+            _windowStateSaveTimer.Tick += OnWindowStateSaveTimerTick;
+        }
+
+        _windowStateSaveTimer.Stop();
+        _windowStateSaveTimer.Start();
+    }
+
+    private void StopWindowStateSaveTimer()
+    {
+        _windowStateSaveTimer?.Stop();
+    }
+
+    private void DisposeWindowStateSaveTimer()
+    {
+        if (_windowStateSaveTimer is null)
+            return;
+
+        _windowStateSaveTimer.Stop();
+        _windowStateSaveTimer.Tick -= OnWindowStateSaveTimerTick;
+        _windowStateSaveTimer = null;
+    }
+
+    private void OnWindowStateSaveTimerTick(object? sender, EventArgs e)
+    {
+        StopWindowStateSaveTimer();
+        if (!_hasOpened || _isClosed || !IsVisible)
+            return;
+
+        if (WindowState == WindowState.Normal &&
+            Screens.All.Count > 0 &&
+            !IsVisibleOnAnyScreen(Position))
+        {
+            return;
+        }
+
+        var settings = SettingsManager.Settings.MainWindowState;
+        var changed = MainWindowLayoutHelper.TryUpdateSavedState(
+            settings,
+            WindowState,
+            Position,
+            ClientSize,
+            _lastNormalPosition,
+            _lastNormalSize,
+            MinWidth,
+            MinHeight,
+            allowTransientStates: false);
+
+        if (changed)
+            SettingsManager.ScheduleSave(TimeSpan.Zero);
     }
 
     private void RestoreWindowState()
     {
         var settings = SettingsManager.Settings.MainWindowState;
         if (!settings.HasValue || !IsValidSavedSize(settings))
+        {
+            var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+            var scale = UiScale.Resolve(SettingsManager.Settings.UiScale, screen);
+            var defaultSize = MainWindowLayoutHelper.ResolveDefaultSize(
+                scale,
+                _baseMinWidth,
+                _baseMinHeight,
+                GetWorkingAreaLogicalSize(screen));
+
+            Width = defaultSize.Width;
+            Height = defaultSize.Height;
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
             return;
+        }
 
         Width = Math.Max(settings.Width, MinWidth);
         Height = Math.Max(settings.Height, MinHeight);
@@ -659,6 +754,10 @@ public partial class MainWindow : KugouWindow
             Position = position;
             _lastNormalPosition = position;
         }
+        else
+        {
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
 
         if (settings.State == SavedMainWindowState.Maximized)
             WindowState = WindowState.Maximized;
@@ -666,9 +765,7 @@ public partial class MainWindow : KugouWindow
 
     private static bool IsValidSavedSize(MainWindowStateSettings settings)
     {
-        return double.IsFinite(settings.Width)
-               && double.IsFinite(settings.Height)
-               && settings is { Width: > 0, Height: > 0 };
+        return MainWindowLayoutHelper.IsValidSize(settings.Width, settings.Height);
     }
 
     private bool IsVisibleOnAnyScreen(PixelPoint position)
@@ -677,21 +774,29 @@ public partial class MainWindow : KugouWindow
             screen.Bounds.Contains(position) || screen.WorkingArea.Contains(position));
     }
 
-    private void CaptureNormalBounds()
+    private void CaptureNormalBounds(bool schedulePersist)
     {
         if (!_hasOpened || _isClosed || !IsVisible || WindowState != WindowState.Normal)
             return;
 
         var position = Position;
         var size = ClientSize;
-        if (!IsValidSize(size.Width, size.Height))
+        if (!MainWindowLayoutHelper.IsValidSize(size.Width, size.Height))
             return;
 
         if (Screens.All.Count > 0 && !IsVisibleOnAnyScreen(position))
             return;
 
+        var changed = _lastNormalPosition != position
+                      || _lastNormalSize is not { } previousSize
+                      || Math.Abs(size.Width - previousSize.Width) >= 0.5d
+                      || Math.Abs(size.Height - previousSize.Height) >= 0.5d;
+
         _lastNormalPosition = position;
         _lastNormalSize = size;
+
+        if (schedulePersist && changed)
+            ScheduleWindowStateSave();
     }
 
     internal static bool TryStoreBounds(
@@ -701,31 +806,7 @@ public partial class MainWindow : KugouWindow
         double minWidth,
         double minHeight)
     {
-        if (!IsValidSize(size.Width, size.Height))
-            return false;
-
-        settings.Width = Math.Max(size.Width, minWidth);
-        settings.Height = Math.Max(size.Height, minHeight);
-        settings.X = position.X;
-        settings.Y = position.Y;
-        settings.HasValue = true;
-        return true;
-    }
-
-    private void StoreBounds(MainWindowStateSettings settings, PixelPoint position, Size size)
-    {
-        if (!_hasOpened)
-            return;
-
-        TryStoreBounds(settings, position, size, MinWidth, MinHeight);
-    }
-
-    private static bool IsValidSize(double width, double height)
-    {
-        return double.IsFinite(width)
-               && double.IsFinite(height)
-               && width > 0
-               && height > 0;
+        return MainWindowLayoutHelper.TryStoreBounds(settings, position, size, minWidth, minHeight);
     }
 
 #if KUGOU_WINDOWS
