@@ -81,7 +81,8 @@ public sealed record SourceFetchResult(
     List<SourceTrack> Tracks,
     string Mode,
     List<string> Feeds,
-    int FilteredRecent);
+    int FilteredRecent,
+    string? DiagnosticNote = null);
 
 public sealed class PlatformCredential
 {
@@ -194,10 +195,24 @@ public sealed record LocalRecProgress(
     Dictionary<string, string> PartialSubtitles,
     bool IsFinal);
 
+public sealed record PlatformSyncDiagnostics(
+    string Platform,
+    int FetchedCount,
+    int MatchedCount,
+    int FinalCount,
+    int CacheHitCount,
+    int SearchErrorCount,
+    int AuthorSearchErrorCount,
+    string? FetchMode,
+    string? FetchDiagnostic,
+    string? Error,
+    string? SampleMatchError);
+
 public sealed record LocalRecSyncResult(
     string DateStr,
     Dictionary<string, DailyRecommendResponse> Responses,
     Dictionary<string, string> Subtitles,
     List<string> ActivePlatforms,
     Dictionary<string, string> Errors,
-    double ElapsedSeconds);
+    double ElapsedSeconds,
+    Dictionary<string, PlatformSyncDiagnostics>? Diagnostics = null);

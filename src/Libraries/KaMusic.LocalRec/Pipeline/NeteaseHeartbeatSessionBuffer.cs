@@ -2,6 +2,7 @@ using KaMusic.LocalRec.Matching;
 using KaMusic.LocalRec.Models;
 using KaMusic.LocalRec.Sources;
 using KuGou.Net.Abstractions.Models;
+using Microsoft.Extensions.Logging;
 
 namespace KaMusic.LocalRec.Pipeline;
 
@@ -22,7 +23,8 @@ public sealed class NeteaseHeartbeatSessionBuffer(
     INeteaseHeartbeatClient client,
     KugouLocalTrackMatcher matcher,
     Func<int, int>? randomIndexProvider = null,
-    Func<long>? nowUnixProvider = null)
+    Func<long>? nowUnixProvider = null,
+    ILogger? logger = null)
 {
     private const int MatchConcurrency = 6;
     private const int MaxRefillAttemptsPerBatch = 3;
@@ -141,8 +143,9 @@ public sealed class NeteaseHeartbeatSessionBuffer(
                 {
                     loadedRecent = matcher.Store.LoadHeartbeatRecent(nowUnixOverride: _nowUnix());
                 }
-                catch
+                catch (Exception ex)
                 {
+                    logger?.LogWarning(ex, "读取网易云心动模式历史冷却记录失败，将从空冷却记录继续。");
                     loadedRecent = new Dictionary<string, long>(StringComparer.Ordinal);
                 }
 
@@ -293,9 +296,9 @@ public sealed class NeteaseHeartbeatSessionBuffer(
                     {
                         matcher.Store.RecordHeartbeatRecent(emittedIds, nowUnixOverride: nowUnix);
                     }
-                    catch
+                    catch (Exception ex)
                     {
-                        // Best-effort cooldown persistence must never disrupt playback.
+                        logger?.LogWarning(ex, "持久化网易云心动模式冷却记录失败。");
                     }
                 }
             }
@@ -581,9 +584,10 @@ public sealed class NeteaseHeartbeatSessionBuffer(
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
             // Non-auth detail failure falls back cleanly to liked tracks from intelligence/list.
+            logger?.LogWarning(ex, "网易云心动模式批量拉取红心歌曲详情失败，已降级使用 intelligence/list 候选。");
             return [];
         }
     }

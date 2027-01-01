@@ -97,7 +97,8 @@ public partial class DailyRecommendViewModel : PageViewModelBase, ILoadErrorStat
             () => _customDailyRecommendClient,
             () => _localRecService,
             () => _dailyCache,
-            () => _sessionManager);
+            () => _sessionManager,
+            new LoggerForwarder<DailyRecommendOrchestrator>(_logger));
 
         PersonalFm = new PersonalFmCardViewModel(
             _player,

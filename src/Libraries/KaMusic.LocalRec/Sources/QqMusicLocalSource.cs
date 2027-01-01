@@ -8,6 +8,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using KaMusic.LocalRec.Json;
 using KaMusic.LocalRec.Models;
+using Microsoft.Extensions.Logging;
 
 namespace KaMusic.LocalRec.Sources;
 
@@ -77,6 +78,7 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
     private readonly Func<HttpClient> _httpClientFactory;
     private readonly Func<HttpClient> _noRedirectHttpClientFactory;
     private readonly Action<PlatformCredential>? _onCredentialRefreshed;
+    private readonly ILogger? _logger;
 
     private static readonly SocketsHttpHandler SharedNoRedirectHandler = new()
     {
@@ -89,11 +91,13 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
     public QqMusicLocalSource(
         Func<HttpClient> httpClientFactory,
         Action<PlatformCredential>? onCredentialRefreshed = null,
-        Func<HttpClient>? noRedirectHttpClientFactory = null)
+        Func<HttpClient>? noRedirectHttpClientFactory = null,
+        ILogger? logger = null)
     {
         _httpClientFactory = httpClientFactory;
         _onCredentialRefreshed = onCredentialRefreshed;
         _noRedirectHttpClientFactory = noRedirectHttpClientFactory ?? (() => new HttpClient(SharedNoRedirectHandler, disposeHandler: false));
+        _logger = logger;
     }
 
     public string Name => LocalRecPlatforms.QqMusic;
@@ -562,9 +566,9 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
                     _onCredentialRefreshed?.Invoke(wrapped);
                 }
             }
-            catch
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // Continue using current key if refresh fails
+                _logger?.LogWarning(ex, "QQ 音乐会话主动续期失败，继续使用现有凭证重试。");
             }
         }
 
@@ -572,6 +576,7 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
         var stale = new List<SourceTrack>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var feeds = new List<string>();
+        var subErrors = new List<string>();
         var filteredRecent = 0;
 
         bool PushTrack(SourceTrack tr)
@@ -612,9 +617,10 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
                 if (added > 0) feeds.Add("每日30首");
             }
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Continue to Radar & Guess You Like
+            subErrors.Add($"每日30首:{ex.Message}");
+            _logger?.LogWarning(ex, "QQ 音乐拉取「每日30首」失败，继续尝试其他推荐源。");
         }
 
         // 2. Radar Recommend ("私人雷达")
@@ -644,8 +650,10 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
             }
             if (added > 0) feeds.Add("私人雷达");
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            subErrors.Add($"私人雷达:{ex.Message}");
+            _logger?.LogWarning(ex, "QQ 音乐拉取「私人雷达」失败，继续尝试其他推荐源。");
         }
 
         // 3. Guess You Like ("猜你喜欢")
@@ -675,8 +683,10 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
             }
             if (added > 0) feeds.Add("猜你喜欢");
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            subErrors.Add($"猜你喜欢:{ex.Message}");
+            _logger?.LogWarning(ex, "QQ 音乐拉取「猜你喜欢」失败。");
         }
 
         var target = ctx.MaxTracks + 5;
@@ -685,7 +695,11 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
         if (fresh.Count > target)
             fresh.RemoveRange(target, fresh.Count - target);
 
-        return new SourceFetchResult(Name, DisplayName, fresh, "authenticated", feeds, filteredRecent);
+        string? diagNote = null;
+        if (fresh.Count == 0)
+            diagNote = subErrors.Count > 0 ? $"subErrors=[{string.Join("; ", subErrors)}]" : "所有子推荐源均返回 0 首";
+
+        return new SourceFetchResult(Name, DisplayName, fresh, "authenticated", feeds, filteredRecent, diagNote);
     }
 
     private async Task<QqMusicCredentialData?> TryRefreshSessionAsync(QqMusicCredentialData cred, CancellationToken ct)
@@ -798,7 +812,10 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
             req.Headers.TryAddWithoutValidation("Cookie", cred.BuildCookieHeader());
             using var resp = await client.SendAsync(req, ct);
             if (!resp.IsSuccessStatusCode)
+            {
+                _logger?.LogWarning("QQ 音乐歌单详情返回非成功状态码: disstid={DisstId}, status={StatusCode}", disstid, (int)resp.StatusCode);
                 return [];
+            }
 
             var body = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(body);
@@ -819,8 +836,9 @@ public sealed partial class QqMusicLocalSource : ILocalRecommendSource
             }
             return list;
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _logger?.LogWarning(ex, "QQ 音乐拉取歌单歌曲失败: disstid={DisstId}, feed={Feed}", disstid, feedName);
             return [];
         }
     }

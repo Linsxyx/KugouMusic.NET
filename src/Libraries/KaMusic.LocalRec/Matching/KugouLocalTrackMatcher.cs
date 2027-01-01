@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using KaMusic.LocalRec.Models;
 using KaMusic.LocalRec.Storage;
 using KuGou.Net.Abstractions.Models;
+using Microsoft.Extensions.Logging;
 
 namespace KaMusic.LocalRec.Matching;
 
@@ -18,10 +19,60 @@ public delegate Task<JsonElement> KugouRawAuthorSearchDelegate(string keyword, i
 ///     - L1: KuGou native author-graph resolution (type="author" -> canonical AuthorId + AuthorName cached for 90 days)
 ///       to match cross-script / simplified-traditional / localized artist names by integer AuthorId without fragile tables.
 /// </summary>
+internal sealed class MatchDiagnosticsCollector
+{
+    private const int MaxErrorSamples = 3;
+
+    private readonly Lock _sampleLock = new();
+    private readonly List<string> _errorSamples = new(MaxErrorSamples);
+    private int _cacheHitCount;
+    private int _searchErrorCount;
+    private int _authorSearchErrorCount;
+
+    public int CacheHitCount => Volatile.Read(ref _cacheHitCount);
+    public int SearchErrorCount => Volatile.Read(ref _searchErrorCount);
+    public int AuthorSearchErrorCount => Volatile.Read(ref _authorSearchErrorCount);
+
+    public void RecordCacheHit() => Interlocked.Increment(ref _cacheHitCount);
+
+    public void RecordSearchError(string message)
+    {
+        Interlocked.Increment(ref _searchErrorCount);
+        AddSample(message);
+    }
+
+    public void RecordAuthorSearchError(string message)
+    {
+        Interlocked.Increment(ref _authorSearchErrorCount);
+        AddSample(message);
+    }
+
+    public string? GetSampleErrors()
+    {
+        lock (_sampleLock)
+            return _errorSamples.Count == 0 ? null : string.Join("; ", _errorSamples);
+    }
+
+    private void AddSample(string message)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+            return;
+
+        lock (_sampleLock)
+        {
+            if (_errorSamples.Count >= MaxErrorSamples)
+                return;
+            if (!_errorSamples.Contains(message, StringComparer.Ordinal))
+                _errorSamples.Add(message);
+        }
+    }
+}
+
 public sealed partial class KugouLocalTrackMatcher(
     KugouRawSearchDelegate searchRawAsync,
     LocalRecStore store,
-    KugouRawAuthorSearchDelegate? searchAuthorRawAsync = null)
+    KugouRawAuthorSearchDelegate? searchAuthorRawAsync = null,
+    ILogger? logger = null)
 {
     public const long CacheTtlSeconds = 30L * 86400L;
 
@@ -548,10 +599,17 @@ public sealed partial class KugouLocalTrackMatcher(
         return Math.Round(score, 2);
     }
 
-    public async Task<DailyRecommendSong?> MatchOneAsync(
+    public Task<DailyRecommendSong?> MatchOneAsync(
         SourceTrack src,
         bool useCache = true,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        MatchOneAsync(src, useCache, diagnostics: null, ct);
+
+    internal async Task<DailyRecommendSong?> MatchOneAsync(
+        SourceTrack src,
+        bool useCache,
+        MatchDiagnosticsCollector? diagnostics,
+        CancellationToken ct)
     {
         var cacheHash = src.CacheKeyHash;
         var srcIsInst = IsInstrumentalText($"{src.Title} {src.Album}");
@@ -564,6 +622,8 @@ public sealed partial class KugouLocalTrackMatcher(
                 if (!IsCachedMatchStillValid(src, srcIsInst, song))
                     store.RemoveCachedMatch(cacheHash);
                 else
+                {
+                    diagnostics?.RecordCacheHit();
                     return song with
                     {
                         RecommendReason = string.IsNullOrWhiteSpace(src.Reason) ? song.RecommendReason : src.Reason,
@@ -571,6 +631,7 @@ public sealed partial class KugouLocalTrackMatcher(
                         SourceFeed = src.FeedName,
                         SourceId = src.ExternalId
                     };
+                }
             }
         }
 
@@ -613,7 +674,14 @@ public sealed partial class KugouLocalTrackMatcher(
             try
             {
                 var raw = await searchRawAsync(queries[i], SearchPageSize, ct);
-                var batch = ExtractCandidateList(raw);
+                var batch = ExtractCandidateList(raw, out var apiError);
+                if (apiError != null)
+                {
+                    if (diagnostics != null)
+                        diagnostics.RecordSearchError($"song_api({apiError})");
+                    else
+                        logger?.LogWarning("酷狗曲目搜索返回非正常状态: platform={Platform}, query={Query}, detail={Detail}", src.Platform, queries[i], apiError);
+                }
                 foreach (var c in batch)
                 {
                     var h = GetStr(c, "FileHash");
@@ -626,9 +694,13 @@ public sealed partial class KugouLocalTrackMatcher(
             {
                 throw;
             }
-            catch
+            catch (Exception ex)
             {
-                // Ignore individual search failure and try fallback query
+                var err = DescribeException(ex);
+                if (diagnostics != null)
+                    diagnostics.RecordSearchError($"song_ex({err})");
+                else
+                    logger?.LogWarning(ex, "酷狗曲目搜索请求失败: platform={Platform}, query={Query}", src.Platform, queries[i]);
             }
 
             if (i == 0 && bestHasExactArtist && bestScore >= ConfidentScore)
@@ -644,7 +716,7 @@ public sealed partial class KugouLocalTrackMatcher(
             && src.Artists.Count > 0
             && !IsSourceCover(src))
         {
-            var resolvedAuthors = await ResolveKuGouAuthorsAsync(src.Artists, ct);
+            var resolvedAuthors = await ResolveKuGouAuthorsAsync(src.Artists, src.Platform, diagnostics, ct);
             if (resolvedAuthors.Count > 0)
             {
                 var authorIds = new HashSet<long>(resolvedAuthors.Select(static a => a.AuthorId));
@@ -669,15 +741,27 @@ public sealed partial class KugouLocalTrackMatcher(
                             try
                             {
                                 var raw = await searchRawAsync(retryQuery, SearchPageSize, ct);
-                                var retryBatch = ExtractCandidateList(raw);
+                                var retryBatch = ExtractCandidateList(raw, out var retryApiError);
+                                if (retryApiError != null)
+                                {
+                                    if (diagnostics != null)
+                                        diagnostics.RecordSearchError($"song_retry_api({retryApiError})");
+                                    else
+                                        logger?.LogWarning("酷狗曲目重试搜索返回非正常状态: platform={Platform}, query={Query}, detail={Detail}", src.Platform, retryQuery, retryApiError);
+                                }
                                 EvaluateBatch(retryBatch, authorIds, authorNames);
                             }
                             catch (OperationCanceledException)
                             {
                                 throw;
                             }
-                            catch
+                            catch (Exception ex)
                             {
+                                var err = DescribeException(ex);
+                                if (diagnostics != null)
+                                    diagnostics.RecordSearchError($"song_retry_ex({err})");
+                                else
+                                    logger?.LogWarning(ex, "酷狗曲目重试搜索请求失败: platform={Platform}, query={Query}", src.Platform, retryQuery);
                             }
                         }
                     }
@@ -733,6 +817,8 @@ public sealed partial class KugouLocalTrackMatcher(
 
     private async Task<List<ResolvedKuGouAuthor>> ResolveKuGouAuthorsAsync(
         IReadOnlyList<string> srcArtists,
+        string platform,
+        MatchDiagnosticsCollector? diagnostics,
         CancellationToken ct)
     {
         if (searchAuthorRawAsync == null || srcArtists.Count == 0)
@@ -767,8 +853,9 @@ public sealed partial class KugouLocalTrackMatcher(
             try
             {
                 var raw = await searchAuthorRawAsync(trimmed, 5, ct);
+                var status = raw.ValueKind == JsonValueKind.Object ? GetLong(raw, "status") : -1;
                 if (raw.ValueKind == JsonValueKind.Object
-                    && GetLong(raw, "status") == 1
+                    && status == 1
                     && raw.TryGetProperty("data", out var data)
                     && data.ValueKind == JsonValueKind.Object
                     && data.TryGetProperty("lists", out var lists)
@@ -795,17 +882,34 @@ public sealed partial class KugouLocalTrackMatcher(
                         if (rank >= 3)
                             break;
                     }
-                }
 
-                store.SaveCachedArtistAlias(normKey, fetched);
+                    store.SaveCachedArtistAlias(normKey, fetched);
+                }
+                else if (status != 1)
+                {
+                    var apiDetail = DescribeSearchApiFailure(raw);
+                    if (diagnostics != null)
+                        diagnostics.RecordAuthorSearchError($"author_api({apiDetail})");
+                    else
+                        logger?.LogWarning("酷狗歌手搜索返回非正常状态: platform={Platform}, artist={Artist}, detail={Detail}", platform, trimmed, apiDetail);
+                }
+                else
+                {
+                    store.SaveCachedArtistAlias(normKey, fetched);
+                }
             }
             catch (OperationCanceledException)
             {
                 throw;
             }
-            catch
+            catch (Exception ex)
             {
                 // Transient author lookup failure: do not cache empty result, simply continue.
+                var err = DescribeException(ex);
+                if (diagnostics != null)
+                    diagnostics.RecordAuthorSearchError($"author_ex({err})");
+                else
+                    logger?.LogWarning(ex, "酷狗歌手搜索请求失败: platform={Platform}, artist={Artist}", platform, trimmed);
             }
 
             foreach (var a in fetched)
@@ -844,14 +948,21 @@ public sealed partial class KugouLocalTrackMatcher(
         return false;
     }
 
-    private static List<JsonElement> ExtractCandidateList(JsonElement root)
+    private static List<JsonElement> ExtractCandidateList(JsonElement root, out string? apiError)
     {
+        apiError = null;
         if (root.ValueKind != JsonValueKind.Object)
+        {
+            apiError = $"rootKind={root.ValueKind}";
             return [];
+        }
 
         var status = GetLong(root, "status");
         if (status != 1)
+        {
+            apiError = DescribeSearchApiFailure(root);
             return [];
+        }
 
         if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
             return [];
@@ -881,6 +992,30 @@ public sealed partial class KugouLocalTrackMatcher(
         }
 
         return result;
+    }
+
+    private static string DescribeSearchApiFailure(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return $"rootKind={root.ValueKind}";
+
+        var status = GetLong(root, "status");
+        var errCode = GetLong(root, "error_code", "err_code", "errcode");
+        var errMsg = GetStr(root, "error_msg");
+        if (string.IsNullOrEmpty(errMsg))
+            errMsg = GetStr(root, "error");
+        if (string.IsNullOrEmpty(errMsg))
+            errMsg = GetStr(root, "errmsg");
+        return string.IsNullOrEmpty(errMsg)
+            ? $"status={status}, errcode={errCode}"
+            : $"status={status}, errcode={errCode}, msg={errMsg}";
+    }
+
+    private static string DescribeException(Exception ex)
+    {
+        return ex.InnerException is null
+            ? $"{ex.GetType().Name}: {ex.Message}"
+            : $"{ex.GetType().Name}: {ex.Message} (Inner={ex.InnerException.GetType().Name}: {ex.InnerException.Message})";
     }
 
     private static DailyRecommendSong ToDailySong(SourceTrack src, JsonElement cand, double score)

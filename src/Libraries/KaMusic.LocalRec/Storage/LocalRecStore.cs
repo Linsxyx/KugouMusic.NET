@@ -1,6 +1,7 @@
 using System.Text.Json;
 using KaMusic.LocalRec.Json;
 using KaMusic.LocalRec.Models;
+using Microsoft.Extensions.Logging;
 
 namespace KaMusic.LocalRec.Storage;
 
@@ -39,7 +40,8 @@ public interface ILocalRecSecretProtector
 
 public sealed class LocalRecStore(
     ILocalRecKeyValueStore backend,
-    ILocalRecSecretProtector? secretProtector = null)
+    ILocalRecSecretProtector? secretProtector = null,
+    ILogger? logger = null)
 {
     public const string CredentialScope = "local_rec_cred";
     public const string MatchCacheScope = "local_rec_match";
@@ -78,8 +80,9 @@ public sealed class LocalRecStore(
                 cred.RawSecret = secretProtector.Unprotect(cred.RawSecret);
             return cred;
         }
-        catch
+        catch (Exception ex)
         {
+            logger?.LogWarning(ex, "读取本地推荐平台凭据失败，已忽略损坏记录。platform={Platform}", norm);
             return null;
         }
     }
@@ -182,8 +185,9 @@ public sealed class LocalRecStore(
 
             return entry;
         }
-        catch
+        catch (Exception ex)
         {
+            logger?.LogWarning(ex, "读取曲目匹配缓存失败，已忽略损坏记录。key={CacheKey}", cacheKeyHash);
             return null;
         }
     }
@@ -413,8 +417,9 @@ public sealed class LocalRecStore(
                     result[sid] = entry.LastEmittedUnix;
             }
         }
-        catch
+        catch (Exception ex)
         {
+            logger?.LogWarning(ex, "读取心动模式冷却历史失败，已忽略损坏记录。");
         }
 
         return result;
@@ -489,8 +494,9 @@ public sealed class LocalRecStore(
             authors = entry.Authors;
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            logger?.LogWarning(ex, "读取歌手别名缓存失败，已忽略损坏记录。artist={ArtistKey}", normalizedArtistKey);
             return false;
         }
     }
@@ -523,8 +529,9 @@ public sealed class LocalRecStore(
         {
             return JsonSerializer.Deserialize(json, LocalRecJsonContext.Default.ListCooldownDayRecord) ?? [];
         }
-        catch
+        catch (Exception ex)
         {
+            logger?.LogWarning(ex, "读取日推冷却历史失败，已忽略损坏记录。platform={Platform}", norm);
             return [];
         }
     }

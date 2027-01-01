@@ -480,7 +480,10 @@ public sealed partial class YtMusicLocalSource(Func<HttpClient> httpClientFactor
         if (fresh.Count > target)
             fresh.RemoveRange(target, fresh.Count - target);
 
-        return new SourceFetchResult(Name, DisplayName, fresh, "authenticated_home_radio", feeds, filteredRecent);
+        var diagNote = fresh.Count == 0
+            ? $"shelves={shelves.Count}, discover={discoverSongs.Count}, quick={quickPickSongs.Count}, hot={hotRecSongs.Count}, radioSeeds={radioSeedPool.Count}"
+            : null;
+        return new SourceFetchResult(Name, DisplayName, fresh, "authenticated_home_radio", feeds, filteredRecent, diagNote);
     }
 
     private JsonObject BuildClientContext()

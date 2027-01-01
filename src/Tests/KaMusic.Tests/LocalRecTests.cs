@@ -16,6 +16,7 @@ using KuGou.Net.Protocol.Session;
 using KugouAvaloniaPlayer.Models;
 using KugouAvaloniaPlayer.Services;
 using KugouAvaloniaPlayer.ViewModels;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SkiaSharp;
 using KaMusic.Core.Recommendations;
@@ -1381,5 +1382,239 @@ public sealed class LocalRecTests
             DurationSec = 192
         };
         Assert.Null(await matcher.MatchOneAsync(coverTrack, useCache: false));
+    }
+
+    private sealed class CapturingLogger<T> : ILogger<T>
+    {
+        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => NullScope.Instance;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (Entries)
+                Entries.Add((logLevel, formatter(state, exception), exception));
+        }
+
+        private sealed class NullScope : IDisposable
+        {
+            public static readonly NullScope Instance = new();
+            public void Dispose() { }
+        }
+    }
+
+    private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request));
+    }
+
+    [Fact]
+    public async Task LocalDailyRecommendService_LogsWarningWhenNeteaseReturnsEmptyDailySongsWithoutLeakingSecret()
+    {
+        const string secretToken = "SUPER_SECRET_MUSIC_U_TOKEN_987654321";
+        var kv = new InMemoryKvStore();
+        var logger = new CapturingLogger<LocalDailyRecommendService>();
+
+        using var handler = new StubHttpMessageHandler(req =>
+        {
+            var url = req.RequestUri?.ToString() ?? string.Empty;
+            if (url.Contains("v3/discovery/recommend/songs", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"code":200,"data":{"dailySongs":[],"fromCache":false}}""", Encoding.UTF8, "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        });
+        using var httpClient = new HttpClient(handler);
+
+        var service = new LocalDailyRecommendService(
+            kv,
+            (_, _, _) => throw new InvalidOperationException("Should not search KuGou when fetch returns 0 tracks"),
+            () => httpClient,
+            new DailyRecommendCacheService(),
+            logger);
+
+        service.Store.SaveCredential(new PlatformCredential
+        {
+            Platform = LocalRecPlatforms.Netease,
+            RawSecret = $"MUSIC_U={secretToken}; __csrf=abc123; os=pc; appver=8.9.70",
+            AccountName = "测试号",
+            UpdatedAtUnix = 1000
+        });
+
+        var result = await service.SyncAsync(useMatchCache: false);
+
+        Assert.Empty(result.ActivePlatforms);
+        Assert.NotNull(result.Diagnostics);
+        Assert.True(result.Diagnostics!.TryGetValue(LocalRecPlatforms.Netease, out var diag));
+        Assert.Equal(0, diag!.FetchedCount);
+        Assert.Equal(0, diag.MatchedCount);
+        Assert.Contains("hasMusicU=True", diag.FetchDiagnostic);
+        Assert.Contains("rawCount=0", diag.FetchDiagnostic);
+
+        Assert.Contains(logger.Entries, e =>
+            e.Level == LogLevel.Warning
+            && e.Message.Contains("本地日推平台拉取结果为空", StringComparison.Ordinal)
+            && e.Message.Contains("platform=netease", StringComparison.Ordinal)
+            && e.Message.Contains("rawCount=0", StringComparison.Ordinal));
+        Assert.Contains(logger.Entries, e =>
+            e.Level == LogLevel.Information
+            && e.Message.Contains("bound=netease", StringComparison.Ordinal)
+            && e.Message.Contains("netease:fetched=0/matched=0/final=0", StringComparison.Ordinal));
+        Assert.All(logger.Entries, e => Assert.DoesNotContain(secretToken, e.Message, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LocalDailyRecommendService_LogsWarningWhenAllTracksFailKugouMatchingWithSearchErrors()
+    {
+        var kv = new InMemoryKvStore();
+        var logger = new CapturingLogger<LocalDailyRecommendService>();
+
+        using var handler = new StubHttpMessageHandler(req =>
+        {
+            var url = req.RequestUri?.ToString() ?? string.Empty;
+            if (url.Contains("v3/discovery/recommend/songs", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """
+                        {
+                          "code": 200,
+                          "data": {
+                            "dailySongs": [
+                              {"id": 101, "name": "晴天", "ar": [{"name": "周杰伦"}], "al": {"name": "叶惠美"}, "dt": 269000},
+                              {"id": 102, "name": "夜曲", "ar": [{"name": "周杰伦"}], "al": {"name": "十一月的萧邦"}, "dt": 226000}
+                            ]
+                          }
+                        }
+                        """,
+                        Encoding.UTF8,
+                        "application/json")
+                };
+            }
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        });
+        using var httpClient = new HttpClient(handler);
+
+        var service = new LocalDailyRecommendService(
+            kv,
+            (_, _, _) => Task.FromResult(JsonSerializer.SerializeToElement(new
+            {
+                status = 0,
+                error_code = 429,
+                error_msg = "rate limited"
+            })),
+            () => httpClient,
+            new DailyRecommendCacheService(),
+            logger,
+            searchAuthorRawAsync: (_, _, _) => throw new HttpRequestException("author endpoint premature EOF"));
+
+        service.Store.SaveCredential(new PlatformCredential
+        {
+            Platform = LocalRecPlatforms.Netease,
+            RawSecret = "MUSIC_U=valid_token; os=pc; appver=8.9.70",
+            AccountName = "测试号",
+            UpdatedAtUnix = 1001
+        });
+
+        var result = await service.SyncAsync(useMatchCache: false);
+
+        Assert.Empty(result.ActivePlatforms);
+        Assert.NotNull(result.Diagnostics);
+        var diag = result.Diagnostics![LocalRecPlatforms.Netease];
+        Assert.Equal(2, diag.FetchedCount);
+        Assert.Equal(0, diag.MatchedCount);
+        Assert.True(diag.SearchErrorCount >= 2);
+        Assert.True(diag.AuthorSearchErrorCount >= 1);
+        Assert.Contains("rate limited", diag.SampleMatchError);
+
+        Assert.Contains(logger.Entries, e =>
+            e.Level == LogLevel.Warning
+            && e.Message.Contains("本地日推平台曲库匹配全部失败", StringComparison.Ordinal)
+            && e.Message.Contains("platform=netease", StringComparison.Ordinal)
+            && e.Message.Contains("rate limited", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LocalDailyRecommendService_LogsWarningWhenQrConfirmMissingMusicUAndHeartbeatMatchesZero()
+    {
+        var kv = new InMemoryKvStore();
+        var logger = new CapturingLogger<LocalDailyRecommendService>();
+
+        using var handler = new StubHttpMessageHandler(req =>
+        {
+            var url = req.RequestUri?.ToString() ?? string.Empty;
+            if (url.Contains("login/qrcode/client/login", StringComparison.Ordinal))
+            {
+                var resp = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"code":803,"nickname":"扫码用户"}""", Encoding.UTF8, "application/json")
+                };
+                resp.Headers.Add("Set-Cookie", "NMTID=secret_nmtid_value; Path=/");
+                resp.Headers.Add("Set-Cookie", "__csrf=secret_csrf_value; Path=/");
+                return resp;
+            }
+
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        });
+        using var httpClient = new HttpClient(handler);
+
+        var emptyProfile = new NeteaseHeartbeatProfile(123, 456, ["1"], ["1"]);
+        var stubHeartbeat = new StubNeteaseHeartbeatClient(
+            emptyProfile,
+            (_, _) =>
+            [
+                new NeteaseHeartbeatTrack(
+                    new SourceTrack
+                    {
+                        Platform = LocalRecPlatforms.Netease,
+                        ExternalId = "999",
+                        Title = "Unmatchable",
+                        Artists = ["Nobody"],
+                        DurationSec = 200
+                    },
+                    IsRecommended: true)
+            ]);
+
+        var service = new LocalDailyRecommendService(
+            kv,
+            (_, _, _) => Task.FromResult(JsonSerializer.SerializeToElement(new { status = 1, data = new { lists = Array.Empty<object>() } })),
+            () => httpClient,
+            new DailyRecommendCacheService(),
+            logger,
+            heartbeatClient: stubHeartbeat);
+
+        var session = new QrLoginSession(LocalRecPlatforms.Netease, "netease_qr", "key-1", "https://music.163.com/login?codekey=key-1", [], "DEV1", 1000);
+        var poll = await service.PollNeteaseQrAsync(session);
+
+        Assert.Equal(QrPollState.Confirmed, poll.State);
+        Assert.Contains(logger.Entries, e =>
+            e.Level == LogLevel.Warning
+            && e.Message.Contains("网易云扫码登录确认后二次校验未通过", StringComparison.Ordinal)
+            && e.Message.Contains("hasMusicU=False", StringComparison.Ordinal)
+            && e.Message.Contains("NMTID", StringComparison.Ordinal));
+        Assert.All(logger.Entries, e =>
+        {
+            Assert.DoesNotContain("secret_nmtid_value", e.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("secret_csrf_value", e.Message, StringComparison.Ordinal);
+        });
+
+        var batch = await service.FetchNeteaseHeartbeatBatchAsync(freshOnly: true, count: 5);
+        Assert.Empty(batch);
+        Assert.Contains(logger.Entries, e =>
+            e.Level == LogLevel.Warning
+            && e.Message.Contains("网易云心动模式本批次未匹配到可用歌曲", StringComparison.Ordinal));
     }
 }

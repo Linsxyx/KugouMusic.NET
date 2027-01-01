@@ -72,11 +72,14 @@ public sealed class LocalDailyRecommendEngine
                 new Dictionary<string, string>(StringComparer.Ordinal),
                 [],
                 new Dictionary<string, string>(StringComparer.Ordinal),
-                0);
+                0,
+                new Dictionary<string, PlatformSyncDiagnostics>(StringComparer.Ordinal));
         }
 
         // 2. Fetch raw tracks across all bound platforms in parallel (with per-platform isolation & timeout)
         var errors = new Dictionary<string, string>(StringComparer.Ordinal);
+        var fetchErrorDetails = new Dictionary<string, string>(StringComparer.Ordinal);
+        var fetchResultsByPlatform = new Dictionary<string, SourceFetchResult>(StringComparer.Ordinal);
         var fetchedByPlatform = new Dictionary<string, SourceFetchResult>(StringComparer.Ordinal);
         var recentHashesByPlatform = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
 
@@ -92,18 +95,21 @@ public sealed class LocalDailyRecommendEngine
             try
             {
                 var res = await item.Source.FetchAsync(item.Cred, ctx, platformCts.Token);
-                return (item.Source.Name, item.RecentHashes, Result: (SourceFetchResult?)res, Error: (string?)null);
+                return (item.Source.Name, item.RecentHashes, Result: (SourceFetchResult?)res, Error: (string?)null, ErrorDetail: (string?)null);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 var hint = item.Source.Name == LocalRecPlatforms.YtMusic
                     ? "连接超时（请确认网络/代理可访问 YouTube Music）"
                     : "请求超时";
-                return (item.Source.Name, item.RecentHashes, Result: null, Error: hint);
+                return (item.Source.Name, item.RecentHashes, Result: null, Error: hint, ErrorDetail: $"{hint} (timeout={timeout.TotalSeconds:0}s)");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                return (item.Source.Name, item.RecentHashes, Result: null, Error: ex.Message);
+                var detail = ex.InnerException is null
+                    ? $"{ex.GetType().Name}: {ex.Message}"
+                    : $"{ex.GetType().Name}: {ex.Message} (Inner={ex.InnerException.GetType().Name}: {ex.InnerException.Message})";
+                return (item.Source.Name, item.RecentHashes, Result: null, Error: ex.Message, ErrorDetail: detail);
             }
         }).ToArray();
 
@@ -114,20 +120,35 @@ public sealed class LocalDailyRecommendEngine
         {
             recentHashesByPlatform[outcome.Name] = outcome.RecentHashes;
             if (outcome.Error != null)
+            {
                 errors[outcome.Name] = outcome.Error;
-            else if (outcome.Result != null && outcome.Result.Tracks.Count > 0)
-                fetchedByPlatform[outcome.Name] = outcome.Result;
+                fetchErrorDetails[outcome.Name] = outcome.ErrorDetail ?? outcome.Error;
+            }
+            else if (outcome.Result != null)
+            {
+                fetchResultsByPlatform[outcome.Name] = outcome.Result;
+                if (outcome.Result.Tracks.Count > 0)
+                    fetchedByPlatform[outcome.Name] = outcome.Result;
+            }
         }
 
         if (fetchedByPlatform.Count == 0)
         {
+            var emptyDiagnostics = BuildDiagnostics(
+                bound.Select(static b => b.Source.Name),
+                fetchResultsByPlatform,
+                fetchErrorDetails,
+                matchCollectors: null,
+                matchedSlots: null,
+                finalResponses: null);
             return new LocalRecSyncResult(
                 dateStr,
                 new Dictionary<string, DailyRecommendResponse>(StringComparer.Ordinal),
                 new Dictionary<string, string>(StringComparer.Ordinal),
                 [],
                 errors,
-                Math.Round(sw.Elapsed.TotalSeconds, 2));
+                Math.Round(sw.Elapsed.TotalSeconds, 2),
+                emptyDiagnostics);
         }
 
         // 3. Interleave raw candidates across active platforms so Wave 1 (top 8) covers every active platform evenly
@@ -136,14 +157,18 @@ public sealed class LocalDailyRecommendEngine
 
         // Track matched songs in original per-platform order
         var matchedSlots = new Dictionary<string, DailyRecommendSong?[]>(StringComparer.Ordinal);
+        var matchCollectors = new Dictionary<string, MatchDiagnosticsCollector>(StringComparer.Ordinal);
         foreach (var (platform, res) in fetchedByPlatform)
+        {
             matchedSlots[platform] = new DailyRecommendSong?[res.Tracks.Count];
+            matchCollectors[platform] = new MatchDiagnosticsCollector();
+        }
 
         var completedCount = 0;
 
         // 4. Progressive Wave 1 (first PriorityWaveCount tracks) -> fast first paint
         var wave1Count = Math.Min(PriorityWaveCount, workItems.Count);
-        await MatchChunkAsync(workItems, 0, wave1Count, matchedSlots, useMatchCache, ct);
+        await MatchChunkAsync(workItems, 0, wave1Count, matchedSlots, matchCollectors, useMatchCache, ct);
         completedCount += wave1Count;
 
         if (onProgress != null && completedCount < totalTracks)
@@ -170,7 +195,7 @@ public sealed class LocalDailyRecommendEngine
         for (var offset = wave1Count; offset < workItems.Count; offset += MatchBatchSize)
         {
             var count = Math.Min(MatchBatchSize, workItems.Count - offset);
-            await MatchChunkAsync(workItems, offset, count, matchedSlots, useMatchCache, ct);
+            await MatchChunkAsync(workItems, offset, count, matchedSlots, matchCollectors, useMatchCache, ct);
             completedCount += count;
 
             if (onProgress != null && completedCount < totalTracks)
@@ -224,13 +249,66 @@ public sealed class LocalDailyRecommendEngine
             finalSubtitles,
             IsFinal: true));
 
+        var diagnostics = BuildDiagnostics(
+            bound.Select(static b => b.Source.Name),
+            fetchResultsByPlatform,
+            fetchErrorDetails,
+            matchCollectors,
+            matchedSlots,
+            finalResponses);
+
         return new LocalRecSyncResult(
             dateStr,
             finalResponses,
             finalSubtitles,
             activePlatforms,
             errors,
-            Math.Round(sw.Elapsed.TotalSeconds, 2));
+            Math.Round(sw.Elapsed.TotalSeconds, 2),
+            diagnostics);
+    }
+
+    private static Dictionary<string, PlatformSyncDiagnostics> BuildDiagnostics(
+        IEnumerable<string> boundPlatforms,
+        Dictionary<string, SourceFetchResult> fetchResults,
+        Dictionary<string, string> fetchErrorDetails,
+        Dictionary<string, MatchDiagnosticsCollector>? matchCollectors,
+        Dictionary<string, DailyRecommendSong?[]>? matchedSlots,
+        Dictionary<string, DailyRecommendResponse>? finalResponses)
+    {
+        var diagnostics = new Dictionary<string, PlatformSyncDiagnostics>(StringComparer.Ordinal);
+        foreach (var platform in boundPlatforms)
+        {
+            fetchResults.TryGetValue(platform, out var fetchRes);
+            fetchErrorDetails.TryGetValue(platform, out var fetchErr);
+            MatchDiagnosticsCollector? collector = null;
+            matchCollectors?.TryGetValue(platform, out collector);
+
+            var matchedCount = 0;
+            if (matchedSlots != null && matchedSlots.TryGetValue(platform, out var slots))
+            {
+                matchedCount = CooldownAndMixer.DeduplicateByHash(
+                    slots.Where(static s => s != null).Select(static s => s!).ToList()).Count;
+            }
+
+            var finalCount = finalResponses != null && finalResponses.TryGetValue(platform, out var finalResp)
+                ? finalResp.Songs.Count
+                : 0;
+
+            diagnostics[platform] = new PlatformSyncDiagnostics(
+                Platform: platform,
+                FetchedCount: fetchRes?.Tracks.Count ?? 0,
+                MatchedCount: matchedCount,
+                FinalCount: finalCount,
+                CacheHitCount: collector?.CacheHitCount ?? 0,
+                SearchErrorCount: collector?.SearchErrorCount ?? 0,
+                AuthorSearchErrorCount: collector?.AuthorSearchErrorCount ?? 0,
+                FetchMode: fetchRes?.Mode,
+                FetchDiagnostic: fetchRes?.DiagnosticNote,
+                Error: fetchErr,
+                SampleMatchError: collector?.GetSampleErrors());
+        }
+
+        return diagnostics;
     }
 
     private async Task MatchChunkAsync(
@@ -238,6 +316,7 @@ public sealed class LocalDailyRecommendEngine
         int offset,
         int count,
         Dictionary<string, DailyRecommendSong?[]> matchedSlots,
+        Dictionary<string, MatchDiagnosticsCollector> matchCollectors,
         bool useMatchCache,
         CancellationToken ct)
     {
@@ -248,12 +327,13 @@ public sealed class LocalDailyRecommendEngine
         for (var i = 0; i < count; i++)
         {
             var item = workItems[offset + i];
+            var collector = matchCollectors[item.Platform];
             tasks[i] = Task.Run(async () =>
             {
                 await sem.WaitAsync(ct);
                 try
                 {
-                    var matched = await _matcher.MatchOneAsync(item.Track, useMatchCache, ct);
+                    var matched = await _matcher.MatchOneAsync(item.Track, useMatchCache, collector, ct);
                     matchedSlots[item.Platform][item.Index] = matched;
                 }
                 finally

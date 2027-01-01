@@ -159,17 +159,17 @@ public sealed class LocalDailyRecommendService
         var secretAdapter = sessionProtector is not null and not PassThroughSessionProtector
             ? new SessionProtectorLocalRecAdapter(sessionProtector, logger)
             : null;
-        _store = new LocalRecStore(kvStore, secretAdapter);
+        _store = new LocalRecStore(kvStore, secretAdapter, logger);
         _dailyCache = dailyCache;
         _preferences = preferences ?? NullCorePreferences.Instance;
         _logger = logger;
 
-        _netease = new NeteaseLocalSource(httpClientFactory);
-        _qqMusic = new QqMusicLocalSource(httpClientFactory, onCredentialRefreshed: _store.SaveCredential);
+        _netease = new NeteaseLocalSource(httpClientFactory, logger);
+        _qqMusic = new QqMusicLocalSource(httpClientFactory, onCredentialRefreshed: _store.SaveCredential, logger: logger);
         _ytMusic = new YtMusicLocalSource(httpClientFactory);
 
-        var matcher = new KugouLocalTrackMatcher(searchRawAsync, _store, searchAuthorRawAsync);
-        _heartbeatBuffer = new NeteaseHeartbeatSessionBuffer(heartbeatClient ?? _netease, matcher);
+        var matcher = new KugouLocalTrackMatcher(searchRawAsync, _store, searchAuthorRawAsync, logger);
+        _heartbeatBuffer = new NeteaseHeartbeatSessionBuffer(heartbeatClient ?? _netease, matcher, logger: logger);
         _engine = new LocalDailyRecommendEngine(
             _store,
             [_netease, _qqMusic, _ytMusic],
@@ -212,7 +212,7 @@ public sealed class LocalDailyRecommendService
         return cred.UpdatedAtUnix > 0 ? cred.UpdatedAtUnix : 1;
     }
 
-    public Task<List<DailyRecommendSong>> FetchNeteaseHeartbeatBatchAsync(
+    public async Task<List<DailyRecommendSong>> FetchNeteaseHeartbeatBatchAsync(
         bool freshOnly,
         int count = 5,
         bool forceNewSeed = false,
@@ -220,9 +220,22 @@ public sealed class LocalDailyRecommendService
     {
         var cred = _store.GetCredential(LocalRecPlatforms.Netease);
         if (cred == null || string.IsNullOrWhiteSpace(cred.RawSecret))
+        {
+            _logger.LogWarning("拉取网易云心动模式批次失败：未找到有效网易云凭据。");
             throw new InvalidOperationException("尚未绑定网易云账号，请先在设置中绑定网易云音乐");
+        }
 
-        return _heartbeatBuffer.NextMatchedBatchAsync(cred, freshOnly, count, forceNewSeed, ct);
+        var batch = await _heartbeatBuffer.NextMatchedBatchAsync(cred, freshOnly, count, forceNewSeed, ct);
+        if (batch.Count == 0 && !ct.IsCancellationRequested)
+        {
+            _logger.LogWarning(
+                "网易云心动模式本批次未匹配到可用歌曲: freshOnly={FreshOnly}, requested={Requested}, forceNewSeed={ForceNewSeed}",
+                freshOnly,
+                count,
+                forceNewSeed);
+        }
+
+        return batch;
     }
 
     public void MarkNeteaseHeartbeatDisliked(string? sourceId, string? kugouHash) =>
@@ -241,39 +254,107 @@ public sealed class LocalDailyRecommendService
         return string.Join("|", statuses.Where(static s => s.IsBound).Select(static s => $"{s.Platform}:{s.UpdatedAtUnix}"));
     }
 
-    public Task<QrLoginSession> StartNeteaseQrAsync(CancellationToken ct = default) =>
-        _netease.CreateQrSessionAsync(ct);
+    public async Task<QrLoginSession> StartNeteaseQrAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await _netease.CreateQrSessionAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "获取本地推荐平台登录二维码失败 platform={Platform}, method={Method}", LocalRecPlatforms.Netease, "netease_qr");
+            throw;
+        }
+    }
 
     public async Task<QrPollResult> PollNeteaseQrAsync(QrLoginSession session, CancellationToken ct = default)
     {
-        var result = await _netease.PollQrSessionAsync(session, ct);
-        if (result.State == QrPollState.Confirmed && result.Credential != null)
+        try
         {
-            _store.SaveCredential(result.Credential);
-            ResetNeteaseHeartbeatBuffer();
-            EvictLocalDailyCaches();
-        }
+            var result = await _netease.PollQrSessionAsync(session, ct);
+            if (result.State == QrPollState.Confirmed && result.Credential != null)
+            {
+                _store.SaveCredential(result.Credential);
+                ResetNeteaseHeartbeatBuffer();
+                EvictLocalDailyCaches();
+                _logger.LogInformation(
+                    "本地推荐平台扫码绑定成功 platform={Platform}, account={Account}",
+                    LocalRecPlatforms.Netease,
+                    result.AccountName ?? result.Credential.AccountName);
+            }
+            else if (result.State == QrPollState.Error)
+            {
+                _logger.LogWarning(
+                    "本地推荐平台扫码绑定异常 platform={Platform}, message={Message}",
+                    LocalRecPlatforms.Netease,
+                    result.Message);
+            }
 
-        return result;
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "轮询本地推荐平台扫码状态异常 platform={Platform}", LocalRecPlatforms.Netease);
+            throw;
+        }
     }
 
-    public Task<QrLoginSession> StartQqWeChatQrAsync(CancellationToken ct = default) =>
-        _qqMusic.CreateWeChatQrSessionAsync(ct);
+    public async Task<QrLoginSession> StartQqWeChatQrAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await _qqMusic.CreateWeChatQrSessionAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "获取本地推荐平台登录二维码失败 platform={Platform}, method={Method}", LocalRecPlatforms.QqMusic, "wx");
+            throw;
+        }
+    }
 
-    public Task<QrLoginSession> StartQqQrAsync(CancellationToken ct = default) =>
-        _qqMusic.CreateQqQrSessionAsync(ct);
+    public async Task<QrLoginSession> StartQqQrAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await _qqMusic.CreateQqQrSessionAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "获取本地推荐平台登录二维码失败 platform={Platform}, method={Method}", LocalRecPlatforms.QqMusic, "qq");
+            throw;
+        }
+    }
 
     public async Task<QrPollResult> PollQqQrAsync(QrLoginSession session, CancellationToken ct = default)
     {
-        var result = await _qqMusic.PollQrSessionAsync(session, ct);
-        if (result.State == QrPollState.Confirmed && result.Credential != null)
+        try
         {
-            _store.SaveCredential(result.Credential);
-            ResetNeteaseHeartbeatBuffer();
-            EvictLocalDailyCaches();
-        }
+            var result = await _qqMusic.PollQrSessionAsync(session, ct);
+            if (result.State == QrPollState.Confirmed && result.Credential != null)
+            {
+                _store.SaveCredential(result.Credential);
+                ResetNeteaseHeartbeatBuffer();
+                EvictLocalDailyCaches();
+                _logger.LogInformation(
+                    "本地推荐平台扫码绑定成功 platform={Platform}, account={Account}",
+                    LocalRecPlatforms.QqMusic,
+                    result.AccountName ?? result.Credential.AccountName);
+            }
+            else if (result.State == QrPollState.Error)
+            {
+                _logger.LogWarning(
+                    "本地推荐平台扫码绑定异常 platform={Platform}, message={Message}",
+                    LocalRecPlatforms.QqMusic,
+                    result.Message);
+            }
 
-        return result;
+            return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "轮询本地推荐平台扫码状态异常 platform={Platform}", LocalRecPlatforms.QqMusic);
+            throw;
+        }
     }
 
     public async Task<CredentialVerifyResult> BindByRawCredentialAsync(
@@ -291,7 +372,10 @@ public sealed class LocalDailyRecommendService
         };
 
         if (source == null)
+        {
+            _logger.LogWarning("本地推荐平台手动绑定失败：不支持的平台 platform={Platform}", platform);
             return new CredentialVerifyResult(false, string.Empty, $"不支持的平台：{platform}", null);
+        }
 
         var verify = await source.VerifyCredentialAsync(rawInput, ct);
         if (verify.Ok && verify.NormalizedCredential != null)
@@ -300,6 +384,17 @@ public sealed class LocalDailyRecommendService
             if (norm == LocalRecPlatforms.Netease)
                 ResetNeteaseHeartbeatBuffer();
             EvictLocalDailyCaches();
+            _logger.LogInformation(
+                "本地推荐平台手动绑定成功 platform={Platform}, account={Account}",
+                norm,
+                verify.AccountName);
+        }
+        else
+        {
+            _logger.LogWarning(
+                "本地推荐平台手动绑定校验失败 platform={Platform}, message={Message}",
+                norm,
+                verify.Message);
         }
 
         return verify;
@@ -316,6 +411,7 @@ public sealed class LocalDailyRecommendService
             ResetNeteaseHeartbeatBuffer(clearPersistedHistory: true);
         _dailyCache.Remove(BuildLocalCacheKey(norm));
         _dailyCache.Remove(BuildLocalCacheKey("all"));
+        _logger.LogInformation("已解绑本地推荐平台 platform={Platform}", norm);
     }
 
     public void EvictLocalDailyCaches()
@@ -350,18 +446,86 @@ public sealed class LocalDailyRecommendService
                 }
             }
 
-            if (result.Errors.Count > 0)
+            if (result.Diagnostics is { Count: > 0 } diagnostics)
             {
-                foreach (var (plat, err) in result.Errors)
-                    _logger.LogWarning("本地日推平台同步异常 platform={Platform}: {Error}", plat, err);
+                var boundList = new List<string>(diagnostics.Count);
+                var statParts = new List<string>(diagnostics.Count);
+
+                foreach (var plat in LocalRecPlatforms.All)
+                {
+                    if (!diagnostics.TryGetValue(plat, out var diag))
+                        continue;
+
+                    boundList.Add(plat);
+                    statParts.Add(
+                        $"{plat}:fetched={diag.FetchedCount}/matched={diag.MatchedCount}/final={diag.FinalCount}/cache={diag.CacheHitCount}/searchErr={diag.SearchErrorCount}/authorErr={diag.AuthorSearchErrorCount}");
+
+                    if (!string.IsNullOrWhiteSpace(diag.Error))
+                    {
+                        _logger.LogWarning(
+                            "本地日推平台同步异常 platform={Platform}: {Error}",
+                            plat,
+                            diag.Error);
+                    }
+                    else if (diag.FetchedCount == 0)
+                    {
+                        _logger.LogWarning(
+                            "本地日推平台拉取结果为空 platform={Platform}, mode={Mode}, detail={Detail}",
+                            plat,
+                            diag.FetchMode ?? "unknown",
+                            diag.FetchDiagnostic ?? "empty");
+                    }
+                    else if (diag.MatchedCount == 0)
+                    {
+                        _logger.LogWarning(
+                            "本地日推平台曲库匹配全部失败 platform={Platform}, fetched={Fetched}, cacheHits={CacheHits}, searchErrors={SearchErrors}, authorErrors={AuthorErrors}, sampleError={SampleError}",
+                            plat,
+                            diag.FetchedCount,
+                            diag.CacheHitCount,
+                            diag.SearchErrorCount,
+                            diag.AuthorSearchErrorCount,
+                            diag.SampleMatchError ?? "none");
+                    }
+                    else if (diag.SearchErrorCount > 0 || diag.AuthorSearchErrorCount > 0)
+                    {
+                        _logger.LogWarning(
+                            "本地日推平台匹配期间存在酷狗搜索异常 platform={Platform}, fetched={Fetched}, matched={Matched}, searchErrors={SearchErrors}, authorErrors={AuthorErrors}, sampleError={SampleError}",
+                            plat,
+                            diag.FetchedCount,
+                            diag.MatchedCount,
+                            diag.SearchErrorCount,
+                            diag.AuthorSearchErrorCount,
+                            diag.SampleMatchError ?? "none");
+                    }
+                }
+
+                _logger.LogInformation(
+                    "本地日推同步完成 bound={Bound}, active={Active}, stats=[{Stats}], elapsed={Elapsed}s",
+                    string.Join(",", boundList),
+                    string.Join(",", result.ActivePlatforms),
+                    string.Join("; ", statParts),
+                    result.ElapsedSeconds);
+            }
+            else
+            {
+                if (result.Errors.Count > 0)
+                {
+                    foreach (var (plat, err) in result.Errors)
+                        _logger.LogWarning("本地日推平台同步异常 platform={Platform}: {Error}", plat, err);
+                }
+
+                _logger.LogInformation(
+                    "本地日推同步完成 bound=none, active={Active}, elapsed={Elapsed}s",
+                    string.Join(",", result.ActivePlatforms),
+                    result.ElapsedSeconds);
             }
 
-            _logger.LogInformation(
-                "本地日推同步完成 active={Active}, elapsed={Elapsed}s",
-                string.Join(",", result.ActivePlatforms),
-                result.ElapsedSeconds);
-
             return result;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "本地日推同步过程发生未处理异常。");
+            throw;
         }
         finally
         {
@@ -396,7 +560,7 @@ public sealed class LocalDailyRecommendService
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "后台预热本地每日推荐失败");
+                _logger.LogWarning(ex, "后台预热本地每日推荐失败");
             }
             finally
             {

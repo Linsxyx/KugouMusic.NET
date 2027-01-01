@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using KaMusic.LocalRec.Models;
 using KaMusic.LocalRec.Qr;
+using Microsoft.Extensions.Logging;
 
 namespace KaMusic.LocalRec.Sources;
 
@@ -31,7 +32,9 @@ public interface INeteaseHeartbeatClient
 ///     NetEase Cloud Music WEAPI/EAPI direct client (QR login, Cookie verification, daily recommendations, Heartbeat Mode).
 ///     Ported faithfully from kamusic-rec/src/sources/netease.rs with zero external dependencies and full AOT safety.
 /// </summary>
-public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactory) : ILocalRecommendSource, INeteaseHeartbeatClient
+public sealed partial class NeteaseLocalSource(
+    Func<HttpClient> httpClientFactory,
+    ILogger? logger = null) : ILocalRecommendSource, INeteaseHeartbeatClient
 {
     private const string PresetKey = "0CoJUm6Qyw8W8jud";
     private const string IvText = "0102030405060708";
@@ -229,10 +232,22 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
         }
 
         if (cookieMap.Count == 0)
+        {
+            logger?.LogWarning("网易云扫码登录确认(803)但响应未携带任何 Set-Cookie。");
             return new QrPollResult(QrPollState.Error, "登录成功但未收到 Cookie，请重试。");
+        }
 
         var normalizedCookie = NormalizeCookieInput(string.Join("; ", cookieMap.Select(static kv => $"{kv.Key}={kv.Value}")));
         var verify = await VerifyCredentialAsync(normalizedCookie, ct);
+        if (!verify.Ok)
+        {
+            logger?.LogWarning(
+                "网易云扫码登录确认后二次校验未通过: message={Message}, hasMusicU={HasMusicU}, cookieKeys={CookieKeys}",
+                verify.Message,
+                cookieMap.ContainsKey("MUSIC_U"),
+                string.Join(",", cookieMap.Keys));
+        }
+
         var accountName = verify.Ok && !string.IsNullOrWhiteSpace(verify.AccountName)
             ? verify.AccountName
             : (string.IsNullOrWhiteSpace(fallbackNickname) ? "网易云用户" : fallbackNickname);
@@ -329,23 +344,31 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
 
             JsonElement songArray = default;
             var hasSongs = false;
-            if (root.TryGetProperty("data", out var data)
-                && data.ValueKind == JsonValueKind.Object
+            var hasData = root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object;
+            var hasDailySongs = false;
+            var hasRecommend = false;
+            if (hasData
                 && data.TryGetProperty("dailySongs", out var daily)
                 && daily.ValueKind == JsonValueKind.Array)
             {
                 songArray = daily;
+                hasDailySongs = true;
                 hasSongs = true;
             }
             else if (root.TryGetProperty("recommend", out var rec) && rec.ValueKind == JsonValueKind.Array)
             {
                 songArray = rec;
+                hasRecommend = true;
                 hasSongs = true;
             }
 
             if (!hasSongs)
-                return new SourceFetchResult(Name, DisplayName, [], "daily_recommend", ["网易云每日推荐"], 0);
+            {
+                var note = BuildEmptyDailyDiagnostic(cookie, code, root, hasData, data, hasDailySongs, hasRecommend, rawCount: 0, parsedCount: 0);
+                return new SourceFetchResult(Name, DisplayName, [], "daily_recommend", ["网易云每日推荐"], 0, note);
+            }
 
+            var rawCount = songArray.GetArrayLength();
             var fresh = new List<SourceTrack>();
             var stale = new List<SourceTrack>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -375,7 +398,10 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
                 filteredRecent = Math.Max(0, stale.Count - need);
             }
 
-            return new SourceFetchResult(Name, DisplayName, merged, "daily_recommend", ["网易云每日推荐"], filteredRecent);
+            string? diagNote = merged.Count == 0
+                ? BuildEmptyDailyDiagnostic(cookie, code, root, hasData, data, hasDailySongs, hasRecommend, rawCount, fresh.Count + stale.Count)
+                : null;
+            return new SourceFetchResult(Name, DisplayName, merged, "daily_recommend", ["网易云每日推荐"], filteredRecent, diagNote);
         }
     }
 
@@ -623,7 +649,10 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
                 if (code == 301)
                     throw new InvalidOperationException("网易云登录状态已过期，请重新绑定。");
                 if (code != 200)
+                {
+                    logger?.LogWarning("网易云 song/detail 批量查询返回非 200: code={Code}, batchCount={BatchCount}", code, count);
                     continue;
+                }
 
                 if (!root.TryGetProperty("songs", out var songsEl) || songsEl.ValueKind != JsonValueKind.Array)
                     continue;
@@ -888,6 +917,39 @@ public sealed partial class NeteaseLocalSource(Func<HttpClient> httpClientFactor
         if (v.ValueKind == JsonValueKind.String && long.TryParse(v.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var s))
             return s;
         return 0;
+    }
+
+    private static string BuildEmptyDailyDiagnostic(
+        string cookie,
+        int code,
+        JsonElement root,
+        bool hasData,
+        JsonElement data,
+        bool hasDailySongs,
+        bool hasRecommend,
+        int rawCount,
+        int parsedCount)
+    {
+        var hasMusicU = cookie.Contains("MUSIC_U=", StringComparison.OrdinalIgnoreCase);
+        var hasCsrf = !string.IsNullOrEmpty(ExtractCsrfToken(cookie));
+        var topKeys = CollectObjectKeys(root);
+        var dataKeys = hasData ? CollectObjectKeys(data) : string.Empty;
+        return $"code={code}, hasMusicU={hasMusicU}, hasCsrf={hasCsrf}, hasData={hasData}, hasDailySongs={hasDailySongs}, hasRecommend={hasRecommend}, rawCount={rawCount}, parsedCount={parsedCount}, topKeys=[{topKeys}], dataKeys=[{dataKeys}]";
+    }
+
+    private static string CollectObjectKeys(JsonElement obj)
+    {
+        if (obj.ValueKind != JsonValueKind.Object)
+            return string.Empty;
+
+        var keys = new List<string>(8);
+        foreach (var prop in obj.EnumerateObject())
+        {
+            keys.Add(prop.Name);
+            if (keys.Count >= 12)
+                break;
+        }
+        return string.Join(",", keys);
     }
 
     private static string EscapeJson(string s) => s.Replace("\\", "\\\\").Replace("\"", "\\\"");
