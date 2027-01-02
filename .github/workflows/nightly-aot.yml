@@ -1,19 +1,19 @@
-name: NativeAOT CI
+name: Nightly NativeAOT & Full Verification
 
 on:
-  push:
-    branches:
-      - master
+  schedule:
+    # Daily 03:00 CST (19:00 UTC)
+    - cron: '0 19 * * *'
   pull_request:
-    branches:
-      - master
+    types: [labeled]
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: nightly-aot-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -21,100 +21,48 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
-  test-core:
-    name: Core & CLI regression tests
+  gate:
+    name: Check whether heavy verification should run
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
+    if: github.event_name != 'pull_request' || github.event.label.name == 'verify-aot'
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
-          restore-keys: |
-            ${{ runner.os }}-test-nuget-
-
-      - name: Test CLI services
-        run: dotnet test src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj -c Release
-
-      - name: Test core player & effects logic
-        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release
-
-      - name: Test audio engine
-        run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release
-
-      - name: Test listening history
-        run: dotnet test src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj -c Release
-
-      - name: Test WebAPI security & contracts
-        run: dotnet test src/Tests/KgWebApi.Tests/KgWebApi.Tests.csproj -c Release
-
-      - name: Test mobile UI & services
-        run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
-
-      - name: Test desktop headless regressions
-        run: dotnet test src/Tests/KaMusic.Desktop.PerfTests/KaMusic.Desktop.PerfTests.csproj -c Release --filter "Category=Regression"
-
-      - name: Run CLI self-test
-        run: dotnet run --project src/Apps/KaMusic.Cli/KaMusic.Cli.csproj -c Release --no-build -- --self-test
-
-  desktop-perf:
-    name: Desktop headless perf & soak
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
-          restore-keys: |
-            ${{ runner.os }}-test-nuget-
-
-      - name: Run desktop headless perf & memory soak
-        run: dotnet test src/Tests/KaMusic.Desktop.PerfTests/KaMusic.Desktop.PerfTests.csproj -c Release --filter "Category=Benchmark" --logger "console;verbosity=normal"
-
-      - name: Publish perf report to job summary
-        if: always()
+      - name: Evaluate run condition
+        id: check
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          REPORT="artifacts/desktop-perf/headless-perf-report.md"
-          if [[ -f "$REPORT" ]]; then
-            cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Desktop headless perf report was not generated." >> "$GITHUB_STEP_SUMMARY"
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "schedule" ]]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            echo "Running full NativeAOT verification (trigger: \`${EVENT_NAME}\`)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
 
-      - name: Upload perf report artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-headless-perf-report
-          path: artifacts/desktop-perf/headless-perf-report.md
-          if-no-files-found: warn
-          retention-days: 14
+          LAST_SUCCESS_SHA=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/nightly-aot.yml/runs?branch=master&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || echo "")
+
+          if [[ -n "$LAST_SUCCESS_SHA" && "$LAST_SUCCESS_SHA" == "$HEAD_SHA" ]]; then
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+            echo "Skipped scheduled Nightly: HEAD \`${HEAD_SHA:0:8}\` already verified by the latest successful Nightly run." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            LAST_DISPLAY="${LAST_SUCCESS_SHA:0:8}"
+            echo "Running scheduled Nightly: HEAD \`${HEAD_SHA:0:8}\` (last verified: \`${LAST_DISPLAY:-none}\`)." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   publish-windows:
     name: Publish Windows x64 NativeAOT
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
     runs-on: windows-latest
     timeout-minutes: 35
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -131,14 +79,6 @@ jobs:
           key: ${{ runner.os }}-win-x64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-win-x64-nuget-
-
-      - name: Run Windows audio engine tests
-        shell: pwsh
-        run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release
-
-      - name: Run Windows core tests
-        shell: pwsh
-        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -192,11 +132,11 @@ jobs:
           }
 
   publish-macos:
-    name: Publish macOS arm64 NativeAOT
+    name: Publish macOS arm64 NativeAOT & tests
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
     runs-on: macos-15
-    continue-on-error: true
     timeout-minutes: 35
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -259,11 +199,12 @@ jobs:
 
   publish-linux:
     name: Publish Linux x64 NativeAOT
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
       image: ubuntu:22.04
-
     steps:
       - name: Install Linux NativeAOT prerequisites
         shell: bash
@@ -316,11 +257,68 @@ jobs:
           test ! -f "./artifacts/nativeaot/bassasio.dll"
           test ! -f "./artifacts/nativeaot/bassmix.dll"
 
+  cli-aot:
+    name: CLI NativeAOT self-test (${{ matrix.rid }})
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            rid: linux-x64
+          - os: windows-latest
+            rid: win-x64
+          - os: macos-15
+            rid: osx-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-cli-${{ matrix.rid }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-cli-${{ matrix.rid }}-nuget-
+
+      - name: Install native build dependencies
+        if: startsWith(matrix.rid, 'linux-')
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang zlib1g-dev libsqlite3-dev
+
+      - name: Publish CLI (NativeAOT)
+        shell: bash
+        run: >-
+          dotnet publish src/Apps/KaMusic.Cli/KaMusic.Cli.csproj
+          -c Release -r ${{ matrix.rid }} --self-contained true
+          -p:PublishAot=true -p:IlcSingleThreaded=true -o ./cli-test
+
+      - name: Run CLI NativeAOT self-test
+        shell: bash
+        run: |
+          if [[ '${{ matrix.rid }}' == win-* ]]; then
+            ./cli-test/KaMusic.Cli.exe --self-test
+          else
+            ./cli-test/KaMusic.Cli --self-test
+          fi
+
   build-android:
-    name: Build Android (PR check)
+    name: Build Android (arm64 Debug check)
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -353,3 +351,49 @@ jobs:
           -c Debug
           -f net10.0-android
           -p:RuntimeIdentifiers=android-arm64
+
+  desktop-perf:
+    name: Desktop headless perf & soak
+    needs: gate
+    if: needs.gate.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
+          restore-keys: |
+            ${{ runner.os }}-test-nuget-
+
+      - name: Run desktop headless perf & memory soak
+        run: dotnet test src/Tests/KaMusic.Desktop.PerfTests/KaMusic.Desktop.PerfTests.csproj -c Release --filter "Category=Benchmark" --logger "console;verbosity=normal"
+
+      - name: Publish perf report to job summary
+        if: always()
+        shell: bash
+        run: |
+          REPORT="artifacts/desktop-perf/headless-perf-report.md"
+          if [[ -f "$REPORT" ]]; then
+            cat "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Desktop headless perf report was not generated." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload perf report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-headless-perf-report
+          path: artifacts/desktop-perf/headless-perf-report.md
+          if-no-files-found: warn
+          retention-days: 14
