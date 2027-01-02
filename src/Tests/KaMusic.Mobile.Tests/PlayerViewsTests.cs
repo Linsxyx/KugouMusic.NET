@@ -936,6 +936,85 @@ public sealed class PlayerViewsTests
     }
 
     [AvaloniaFact]
+    public void ClassicLyricsWrapLongLinesAndRespectCenterAlignment()
+    {
+        using var host = new Host();
+        var player = host.Player;
+        var model = host.View.Shell.NowPlaying;
+        model.LyricFontSize = 36;
+        model.LyricTextAlignment = TextAlignment.Center;
+        host.SetTrack();
+        host.Sheet.Expand();
+        host.Layout();
+
+        var expanded = host.Expanded;
+        host.Click(expanded.Get<Button>("LyricsDot"));
+        var karaoke = expanded.Get<LyricView>("Karaoke");
+        Assert.True(karaoke.IsActive);
+
+        static LyricLine TimedLine(string text, TimeSpan start)
+        {
+            var words = text.Select((ch, i) => new LyricWord
+            {
+                Text = ch.ToString(),
+                Start = start + TimeSpan.FromMilliseconds(i * 250),
+                Duration = TimeSpan.FromMilliseconds(250)
+            }).ToArray();
+            return new LyricLine
+            {
+                Text = text,
+                Start = start,
+                Duration = TimeSpan.FromSeconds(5),
+                Words = words
+            };
+        }
+
+        var shortLine = TimedLine("短句", TimeSpan.Zero);
+        var longLine = TimedLine("一二三四五六七八九十甲乙丙丁", TimeSpan.FromSeconds(5));
+        player.RenderLyricLines.Add(shortLine);
+        player.RenderLyricLines.Add(longLine);
+        player.CurrentPositionSeconds = 8;
+        host.Layout();
+
+        // Containers inside Canvas must be constrained to LyricView's viewport width (never left as NaN).
+        for (var i = 0; i < player.RenderLyricLines.Count; i++)
+        {
+            var container = Assert.IsAssignableFrom<Control>(karaoke.ContainerFromIndex(i));
+            Assert.Equal(karaoke.Bounds.Width, container.Width, precision: 2);
+            Assert.Equal(karaoke.Bounds.Width, container.Bounds.Width, precision: 2);
+        }
+
+        // The 14-character active KRC line must wrap onto multiple rows with every word inside the viewport.
+        var activeControl = Assert.Single(
+            karaoke.GetVisualDescendants().OfType<LyricLineControl>(),
+            item => ReferenceEquals(item.Line, longLine));
+        var wordBlocks = activeControl.GetVisualDescendants().OfType<KaraokeTextBlock>().ToList();
+        Assert.Equal(14, wordBlocks.Count);
+        Assert.True(wordBlocks[^1].Bounds.Bottom > wordBlocks[0].Bounds.Bottom);
+
+        foreach (var word in wordBlocks)
+        {
+            var topLeft = word.TranslatePoint(new Point(0, 0), karaoke);
+            var bottomRight = word.TranslatePoint(new Point(word.Bounds.Width, word.Bounds.Height), karaoke);
+            Assert.NotNull(topLeft);
+            Assert.NotNull(bottomRight);
+            Assert.True(topLeft.Value.X >= 0d && bottomRight.Value.X <= karaoke.Bounds.Width + 0.5d);
+        }
+
+        // Center-aligned short line must be centered rather than pinned to the left edge.
+        player.CurrentPositionSeconds = 1;
+        host.Layout();
+        var shortControl = Assert.Single(
+            karaoke.GetVisualDescendants().OfType<LyricLineControl>(),
+            item => ReferenceEquals(item.Line, shortLine));
+        var shortWords = shortControl.GetVisualDescendants().OfType<KaraokeTextBlock>().ToList();
+        var firstWordLeft = shortWords[0].TranslatePoint(new Point(0, 0), karaoke)!.Value.X;
+        var lastWordRight = shortWords[^1].TranslatePoint(new Point(shortWords[^1].Bounds.Width, 0), karaoke)!.Value.X;
+        Assert.InRange((firstWordLeft + lastWordRight) / 2d, karaoke.Bounds.Width / 2d - 2d, karaoke.Bounds.Width / 2d + 2d);
+        host.AssertClean();
+    }
+
+    [AvaloniaFact]
     public async Task ArtworkPrewarmsWhileCollapsedAndReusesTheSameBitmapAcrossFiveFlights()
     {
         using var host = new Host();

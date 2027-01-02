@@ -366,6 +366,40 @@ public sealed class AvaloniaLyricsPerfTests
             index: 15, activeIndex: 15, previousActiveIndex: 15, firstVisibleIndex: 12, lastVisibleIndex: 20));
     }
 
+    [Fact]
+    public void LyricView_AssignsViewportWidthToDefaultNaNContainersAndUpdatesOnResize()
+    {
+        const int lineCount = 80;
+        var lines = CreateTimedSong(lineCount, 9);
+        var view = new TestLyricView
+        {
+            Preset = LyricViewPreset.AppleMusicClassic,
+            IsActive = true,
+            Lines = lines,
+            Position = TimeSpan.FromSeconds(40 * 5 + 1)
+        };
+        view.Arrange(new Rect(0, 0, 520, 600));
+        view.MaterializeContainers(lines, containerHeight: 60);
+
+        // Fresh ContentPresenter containers start with Width = NaN.
+        Assert.All(view.Presenters, static p => Assert.True(double.IsNaN(p.Width)));
+
+        // PrepareContainerForItemOverride must assign finite Bounds.Width even when container.Width is NaN.
+        var prepared = new ContentPresenter();
+        Assert.True(double.IsNaN(prepared.Width));
+        view.InvokePrepareContainer(prepared, lines[0], 0);
+        Assert.Equal(520d, prepared.Width);
+
+        // ApplyMeasuredLayout must assign viewport width to both visible and off-screen containers.
+        view.ApplyMeasuredLayout();
+        Assert.All(view.Presenters, static p => Assert.Equal(520d, p.Width));
+
+        // Resizing Bounds.Width must propagate the new width to every container (not swallowed by BoundsProperty).
+        view.Arrange(new Rect(0, 0, 360, 600));
+        view.ApplyMeasuredLayout();
+        Assert.All(view.Presenters, static p => Assert.Equal(360d, p.Width));
+    }
+
     private static double GetTranslateY(Control container) =>
         container.RenderTransform switch
         {
@@ -438,6 +472,9 @@ public sealed class AvaloniaLyricsPerfTests
 
             return controls;
         }
+
+        public void InvokePrepareContainer(Control container, object? item, int index) =>
+            PrepareContainerForItemOverride(container, item, index);
 
         internal override Control? GetContainerForIndex(int index) =>
             index >= 0 && index < _presenters.Count ? _presenters[index] : null;

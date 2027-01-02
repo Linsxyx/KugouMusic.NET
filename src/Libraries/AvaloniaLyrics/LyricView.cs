@@ -451,8 +451,16 @@ public class LyricView : ItemsControl
         base.PrepareContainerForItemOverride(container, item, index);
         Canvas.SetLeft(container, 0d);
         Canvas.SetTop(container, 0d);
-        if (Bounds.Width > 0d && Math.Abs(container.Width - Bounds.Width) > 0.01d)
-            container.Width = Bounds.Width;
+        EnsureContainerWidth(container, Bounds.Width);
+    }
+
+    private static void EnsureContainerWidth(Control container, double viewportWidth)
+    {
+        if (!double.IsFinite(viewportWidth) || viewportWidth <= 0d)
+            return;
+
+        if (!double.IsFinite(container.Width) || Math.Abs(container.Width - viewportWidth) > 0.01d)
+            container.Width = viewportWidth;
     }
 
     protected override void ClearContainerForItemOverride(Control container)
@@ -700,10 +708,7 @@ public class LyricView : ItemsControl
             if (change.Property == BoundsProperty)
             {
                 if (Math.Abs(Bounds.Width - _lastMeasuredWidth) > 0.5d)
-                {
                     _knownHeights.Clear();
-                    _lastMeasuredWidth = Bounds.Width;
-                }
             }
             else if (change.Property == ShowTranslationProperty ||
                      change.Property == ShowRomanizationProperty ||
@@ -1045,8 +1050,8 @@ public class LyricView : ItemsControl
             double height;
             if (container != null)
             {
-                if (widthChanged && Math.Abs(container.Width - viewportWidth) > 0.01d)
-                    container.Width = viewportWidth;
+                if (widthChanged || !double.IsFinite(container.Width))
+                    EnsureContainerWidth(container, viewportWidth);
 
                 height = container.Bounds.Height;
                 if (height <= 0d)
@@ -1181,8 +1186,7 @@ public class LyricView : ItemsControl
                     Canvas.SetTop(container, 0d);
             }
 
-            if (Math.Abs(container.Width - viewportWidth) > 0.01d)
-                container.Width = viewportWidth;
+            EnsureContainerWidth(container, viewportWidth);
 
             var targetCenter = targetTop + height / 2d;
             var distanceToSeekAnchor = Math.Abs(targetCenter - seekAnchorY);
