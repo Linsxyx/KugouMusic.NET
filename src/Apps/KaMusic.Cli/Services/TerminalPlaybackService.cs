@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using ATL;
 using KaMusic.Cli.Models;
 using KaMusic.Core.Contracts;
 using KaMusic.Core.History;
@@ -7,6 +8,7 @@ using KuGou.Net.Abstractions;
 using KuGou.Net.Clients;
 using KugouPlayer.ListeningHistory;
 using SimpleAudio;
+using CoreTrack = KaMusic.Core.Contracts.Track;
 
 namespace KaMusic.Cli.Services;
 
@@ -16,6 +18,10 @@ namespace KaMusic.Cli.Services;
 /// </summary>
 internal sealed class TerminalPlaybackService : IDisposable
 {
+    private const double PreviousTrackRestartThresholdSeconds = 3.0;
+
+    private static readonly float[] PlaybackSpeedSteps = [0.5f, 0.75f, 0.85f, 1.0f, 1.15f, 1.25f, 1.5f, 1.75f, 2.0f];
+
     private static readonly AudioChannelMode[] ChannelModes =
     [
         AudioChannelMode.Auto,
@@ -29,6 +35,7 @@ internal sealed class TerminalPlaybackService : IDisposable
     private readonly TerminalAppSettings _settings;
     private readonly TerminalPersonalFmService? _personalFm;
     private readonly ListeningRecorder? _listeningRecorder;
+    private readonly PlaybackQueueCacheStore? _queueCacheStore;
     private readonly IPlaybackCoordinator _coordinator;
     private readonly bool _ownsCoordinator;
     private readonly PlaybackEngine _engine;
@@ -39,6 +46,12 @@ internal sealed class TerminalPlaybackService : IDisposable
     private readonly Lock _projectionLock = new();
     private List<TerminalSongItem> _queueProjection = [];
     private TerminalSongItem? _currentSongProjection;
+    private PlaybackEngineQueueSnapshot? _lastClearedQueueSnapshot;
+    private CancellationTokenSource? _queueCacheSaveCts;
+    private string? _cachedLocalMetaPath;
+    private string _cachedLocalMetaSummary = "";
+    private bool _isRestoringCachedQueue;
+    private bool _hasQueueMutation;
     private int _disposeState;
 
     public TerminalPlaybackService(
@@ -52,12 +65,14 @@ internal sealed class TerminalPlaybackService : IDisposable
         ListeningRecorder? listeningRecorder = null,
         IPlaybackCoordinator? coordinator = null,
         ITrackSourceRecoveryService? sourceRecovery = null,
-        PlaybackHistoryService? historyService = null)
+        PlaybackHistoryService? historyService = null,
+        PlaybackQueueCacheStore? queueCacheStore = null)
     {
         _lyricsService = lyricsService;
         _settingsStore = settingsStore;
         _settings = settings;
         _personalFm = personalFm;
+        _queueCacheStore = queueCacheStore;
         // 接入统一 PlaybackHistoryService 后由 PlaybackEngine 驱动本地落库与云端同步，不再重复维护独立记录器。
         _listeningRecorder = historyService is null ? listeningRecorder : null;
 
@@ -81,7 +96,7 @@ internal sealed class TerminalPlaybackService : IDisposable
         _engine = new PlaybackEngine(
             _coordinator,
             recovery,
-            queueCacheStore: null,
+            queueCacheStore: _queueCacheStore,
             historyService: historyService,
             personalFm: personalFm?.CoreEngine,
             queue: new PlaybackQueue(maxQueueSize: int.MaxValue),
@@ -124,12 +139,34 @@ internal sealed class TerminalPlaybackService : IDisposable
 
     public event Action<TerminalSongItem>? LoginRequired;
 
+    internal Func<TimeSpan>? PlaybackPositionProviderForTest { get; set; }
+    internal Action<TimeSpan>? SeekOverrideForTest { get; set; }
+    internal Func<IReadOnlyList<AudioOutputDevice>>? OutputDeviceEnumeratorForTest { get; set; }
+    internal Func<int, bool>? SetOutputDeviceOverrideForTest { get; set; }
+
     public string StatusMessage { get; private set; } = "就绪";
 
     public bool IsRepeatOne => _settings.RepeatOne;
     public string MusicQuality => _settings.MusicQuality;
     public AudioChannelMode AudioChannelMode => _settings.AudioChannelMode;
+    public float PlaybackSpeed => _settings.PlaybackSpeed;
+    public bool EnableVolumeNormalization => _settings.EnableVolumeNormalization;
+    public string EqPreset => _settings.EqPreset;
+    public int OutputDeviceId => _settings.OutputDeviceId;
     public float[] EqGains => _settings.CustomEqGains;
+    public bool CanUndoClearQueue => _lastClearedQueueSnapshot is { IsEmpty: false };
+    public int CurrentQueueIndex
+    {
+        get
+        {
+            lock (_projectionLock)
+            {
+                if (_currentSongProjection == null)
+                    return -1;
+                return _queueProjection.IndexOf(_currentSongProjection);
+            }
+        }
+    }
     public TerminalSongItem? CurrentSong
     {
         get
@@ -212,10 +249,21 @@ internal sealed class TerminalPlaybackService : IDisposable
         await _engine.PlayNextAsync(trackFinished ? PlaybackTriggerSource.AutoAdvance : PlaybackTriggerSource.User);
     }
 
-    public async Task PlayPreviousAsync()
+    public Task PlayPreviousAsync() => PlayPreviousAsync(forcePrevious: false);
+
+    public async Task PlayPreviousAsync(bool forcePrevious)
     {
         if (Volatile.Read(ref _disposeState) != 0)
             return;
+
+        if (!forcePrevious &&
+            CurrentSong != null &&
+            GetCurrentPlaybackPosition().TotalSeconds >= PreviousTrackRestartThresholdSeconds)
+        {
+            SeekTo(TimeSpan.Zero);
+            StatusMessage = "重新播放当前歌曲";
+            return;
+        }
 
         if (_personalFm is { IsActive: true })
         {
@@ -232,6 +280,136 @@ internal sealed class TerminalPlaybackService : IDisposable
 
         await _engine.PlayPreviousAsync();
     }
+
+    public bool RestoreCachedQueue()
+    {
+        if (Volatile.Read(ref _disposeState) != 0 || _queueCacheStore == null)
+            return false;
+
+        _isRestoringCachedQueue = true;
+        try
+        {
+            var restored = _engine.RestoreCachedQueue();
+            if (!restored)
+                return false;
+
+            SyncProjectionFromEngine();
+            var current = CurrentSong;
+            if (current != null)
+                _ = _lyricsService.LoadSongLyricsAsync(current);
+
+            StatusMessage = $"已恢复上次队列（共 {Queue.Count} 首）";
+            return true;
+        }
+        finally
+        {
+            _isRestoringCachedQueue = false;
+        }
+    }
+
+    public async Task<bool> RestoreCachedQueueAsync()
+    {
+        if (Volatile.Read(ref _disposeState) != 0 || _queueCacheStore == null)
+            return false;
+
+        var snapshot = await _engine.LoadCachedQueueSnapshotAsync().ConfigureAwait(false);
+        if (Volatile.Read(ref _disposeState) != 0 || snapshot is not { Tracks.Count: > 0 })
+            return false;
+
+        _isRestoringCachedQueue = true;
+        try
+        {
+            if (!_engine.TryApplyCachedQueueSnapshot(snapshot))
+                return false;
+
+            SyncProjectionFromEngine();
+            var current = CurrentSong;
+            if (current != null)
+                _ = _lyricsService.LoadSongLyricsAsync(current);
+
+            StatusMessage = $"已恢复上次队列（共 {Queue.Count} 首）";
+            return true;
+        }
+        finally
+        {
+            _isRestoringCachedQueue = false;
+        }
+    }
+
+    public bool MoveQueueItem(int oldIndex, int newIndex)
+    {
+        if (Volatile.Read(ref _disposeState) != 0)
+            return false;
+
+        if (_personalFm is { IsActive: true })
+        {
+            StatusMessage = "私人 FM 模式下不支持调整队列顺序";
+            return false;
+        }
+
+        if (!_engine.MoveQueueItem(oldIndex, newIndex))
+            return false;
+
+        StatusMessage = $"已调整队列顺序（#{oldIndex + 1} → #{newIndex + 1}）";
+        return true;
+    }
+
+    public bool ClearQueue()
+    {
+        if (Volatile.Read(ref _disposeState) != 0 || Queue.Count == 0)
+            return false;
+
+        var snapshot = _engine.CaptureQueueSnapshot();
+        if (!snapshot.IsEmpty)
+            _lastClearedQueueSnapshot = snapshot;
+
+        _engine.ClearQueue();
+        _lyricsService.Clear();
+        StatusMessage = "已清空播放队列（按 z 撤回）";
+        return true;
+    }
+
+    public async Task<bool> UndoClearQueueAsync()
+    {
+        if (Volatile.Read(ref _disposeState) != 0)
+            return false;
+
+        var snapshot = _lastClearedQueueSnapshot;
+        if (snapshot is null || snapshot.IsEmpty)
+        {
+            StatusMessage = "没有可撤回的队列快照";
+            return false;
+        }
+
+        var restored = await _engine.RestoreQueueSnapshotAsync(snapshot, resumePlaybackIfWasPlaying: snapshot.WasPlaying);
+        if (!restored)
+        {
+            StatusMessage = "撤回清空队列失败";
+            return false;
+        }
+
+        _lastClearedQueueSnapshot = null;
+        SyncProjectionFromEngine();
+        if (!snapshot.WasPlaying && CurrentSong != null)
+            _ = _lyricsService.LoadSongLyricsAsync(CurrentSong);
+
+        StatusMessage = $"已撤回清空队列（共 {Queue.Count} 首）";
+        return true;
+    }
+
+    public void SeekTo(TimeSpan target)
+    {
+        if (SeekOverrideForTest != null)
+        {
+            SeekOverrideForTest(target);
+            return;
+        }
+
+        _engine.SeekTo(target);
+    }
+
+    private TimeSpan GetCurrentPlaybackPosition() =>
+        PlaybackPositionProviderForTest?.Invoke() ?? _engine.Player.GetPosition();
 
     public void TogglePlayPause()
     {
@@ -286,11 +464,61 @@ internal sealed class TerminalPlaybackService : IDisposable
             StatusMessage = delta.TotalSeconds >= 0 ? $"快进到 {target.Value:mm\\:ss}" : $"快退到 {target.Value:mm\\:ss}";
     }
 
-    public void ChangeVolume(float delta)
+    public void Play()
     {
-        _settings.Volume = Math.Clamp(_settings.Volume + delta, 0f, 1f);
+        if (!_engine.Player.IsPlaying)
+            TogglePlayPause();
+    }
+
+    public void Pause()
+    {
+        if (_engine.Player.IsPlaying)
+        {
+            _engine.Pause(PlaybackPauseReason.User);
+            StatusMessage = "已暂停";
+        }
+    }
+
+    public void SetVolume(float volume)
+    {
+        _settings.Volume = Math.Clamp(volume, 0f, 1f);
         _engine.SetVolume(_settings.Volume);
         _settingsStore.Save(_settings);
+    }
+
+    public void SetPlaybackSpeed(float speed)
+    {
+        var clamped = Math.Clamp(
+            float.IsFinite(speed) ? speed : 1.0f,
+            AudioProcessingProfile.MinPlaybackSpeed,
+            AudioProcessingProfile.MaxPlaybackSpeed);
+        _settings.PlaybackSpeed = clamped;
+        _engine.SetPlaybackSpeed(clamped);
+        StatusMessage = $"播放倍速：{clamped:0.##}x";
+        _settingsStore.Save(_settings);
+    }
+
+    public void SetShuffle(bool enabled)
+    {
+        if (_settings.Shuffle == enabled)
+            return;
+
+        ToggleShuffle();
+    }
+
+    public void SetRepeatOne(bool enabled)
+    {
+        if (_settings.RepeatOne == enabled)
+            return;
+
+        ToggleRepeatOne();
+    }
+
+    public string? GetFormattedLrcLyrics() => _lyricsService.FormatAsLrc();
+
+    public void ChangeVolume(float delta)
+    {
+        SetVolume(_settings.Volume + delta);
     }
 
     public void RemoveFromQueueAt(int index)
@@ -376,6 +604,146 @@ internal sealed class TerminalPlaybackService : IDisposable
         _settingsStore.Save(_settings);
     }
 
+    public void CyclePlaybackSpeed(int direction = 1)
+    {
+        var current = _settings.PlaybackSpeed;
+        var nearestIdx = 0;
+        var minDiff = float.MaxValue;
+        for (var i = 0; i < PlaybackSpeedSteps.Length; i++)
+        {
+            var diff = MathF.Abs(PlaybackSpeedSteps[i] - current);
+            if (diff < minDiff)
+            {
+                minDiff = diff;
+                nearestIdx = i;
+            }
+        }
+
+        var step = direction >= 0 ? 1 : -1;
+        var nextIdx = Math.Clamp(nearestIdx + step, 0, PlaybackSpeedSteps.Length - 1);
+        if (nextIdx == nearestIdx)
+            nextIdx = (nearestIdx + step + PlaybackSpeedSteps.Length) % PlaybackSpeedSteps.Length;
+
+        var nextSpeed = PlaybackSpeedSteps[nextIdx];
+        _settings.PlaybackSpeed = nextSpeed;
+        _engine.SetPlaybackSpeed(nextSpeed);
+        StatusMessage = $"播放倍速：{nextSpeed:0.##}x";
+        _settingsStore.Save(_settings);
+    }
+
+    public void ToggleVolumeNormalization()
+    {
+        _settings.EnableVolumeNormalization = !_settings.EnableVolumeNormalization;
+        var enabled = _settings.EnableVolumeNormalization;
+        _ = ApplyVolumeNormalizationAsync(enabled);
+        StatusMessage = enabled ? "音量平衡（响度归一化）已开启" : "音量平衡（响度归一化）已关闭";
+        _settingsStore.Save(_settings);
+    }
+
+    public void CycleEqPreset(int direction = 1)
+    {
+        var presets = TerminalEqualizerPresets.CycleOrder;
+        var currentIdx = Array.IndexOf(presets, _settings.EqPreset);
+        var step = direction >= 0 ? 1 : -1;
+        var nextIdx = currentIdx < 0
+            ? (direction >= 0 ? 0 : presets.Length - 1)
+            : (currentIdx + step + presets.Length) % presets.Length;
+
+        var nextPreset = presets[nextIdx];
+        var gains = TerminalEqualizerPresets.GetGains(nextPreset);
+        _settings.EqPreset = nextPreset;
+        Array.Copy(gains, _settings.CustomEqGains, Math.Min(gains.Length, _settings.CustomEqGains.Length));
+        _engine.SetEq(_settings.CustomEqGains);
+        StatusMessage = $"均衡器预设：{nextPreset}";
+        _settingsStore.Save(_settings);
+    }
+
+    public IReadOnlyList<AudioOutputDevice> GetOutputDevices()
+    {
+        if (OutputDeviceEnumeratorForTest != null)
+            return OutputDeviceEnumeratorForTest();
+
+        try
+        {
+            var devices = SimpleAudioPlayer.GetOutputDevices();
+            return devices.Count > 0 ? devices : [AudioOutputDevice.SystemDefault];
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("Audio", "枚举音频输出设备失败，已回退系统默认设备", ex);
+            return [AudioOutputDevice.SystemDefault];
+        }
+    }
+
+    public string GetCurrentOutputDeviceName()
+    {
+        var devices = GetOutputDevices();
+        foreach (var device in devices)
+        {
+            if (device.DeviceId == _settings.OutputDeviceId)
+                return device.Name;
+        }
+
+        return AudioOutputDevice.SystemDefault.Name;
+    }
+
+    public bool CycleOutputDevice(int direction = 1)
+    {
+        var devices = GetOutputDevices();
+        if (devices.Count == 0)
+            return false;
+
+        var currentIdx = -1;
+        for (var i = 0; i < devices.Count; i++)
+        {
+            if (devices[i].DeviceId == _settings.OutputDeviceId)
+            {
+                currentIdx = i;
+                break;
+            }
+        }
+
+        if (currentIdx < 0)
+            currentIdx = 0;
+
+        var step = direction >= 0 ? 1 : -1;
+        var target = devices[(currentIdx + step + devices.Count) % devices.Count];
+        return SetOutputDevice(target.DeviceId, target.Name);
+    }
+
+    public bool SetOutputDevice(int deviceId, string? displayName = null)
+    {
+        var switched = SetOutputDeviceOverrideForTest != null
+            ? SetOutputDeviceOverrideForTest(deviceId)
+            : _engine.SetOutputDevice(deviceId);
+
+        if (switched)
+        {
+            _settings.OutputDeviceId = deviceId;
+            _settingsStore.Save(_settings);
+            var resolvedName = string.IsNullOrWhiteSpace(displayName) ? GetCurrentOutputDeviceName() : displayName;
+            StatusMessage = $"音频输出设备：{resolvedName}";
+            return true;
+        }
+
+        if (deviceId != AudioOutputDevice.SystemDefault.DeviceId)
+        {
+            var fallback = SetOutputDeviceOverrideForTest != null
+                ? SetOutputDeviceOverrideForTest(AudioOutputDevice.SystemDefault.DeviceId)
+                : _engine.SetOutputDevice(AudioOutputDevice.SystemDefault.DeviceId);
+            if (fallback)
+            {
+                _settings.OutputDeviceId = AudioOutputDevice.SystemDefault.DeviceId;
+                _settingsStore.Save(_settings);
+                StatusMessage = "目标输出设备不可用，已回退系统默认设备";
+                return false;
+            }
+        }
+
+        StatusMessage = "切换音频输出设备失败";
+        return false;
+    }
+
     public void CycleLyricMode()
     {
         _settings.LyricMode = _settings.LyricMode switch
@@ -394,8 +762,21 @@ internal sealed class TerminalPlaybackService : IDisposable
             return;
 
         _settings.CustomEqGains[index] = Math.Clamp(_settings.CustomEqGains[index] + delta, -12f, 12f);
+        _settings.EqPreset = TerminalEqualizerPresets.CustomName;
         _engine.SetEq(_settings.CustomEqGains);
         _settingsStore.Save(_settings);
+    }
+
+    private async Task ApplyVolumeNormalizationAsync(bool enabled)
+    {
+        try
+        {
+            await _engine.SetVolumeNormalizationEnabledAsync(enabled).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("Audio", $"切换音量平衡失败 enabled={enabled}", ex);
+        }
     }
 
     public PlaybackStateSnapshot GetSnapshot()
@@ -425,6 +806,10 @@ internal sealed class TerminalPlaybackService : IDisposable
             AudioChannelMode = _settings.AudioChannelMode,
             EnableSeamlessTransition = _settings.EnableSeamlessTransition,
             IsCrossfading = player.IsCrossfading,
+            PlaybackSpeed = _settings.PlaybackSpeed,
+            EnableVolumeNormalization = _settings.EnableVolumeNormalization,
+            EqPreset = _settings.EqPreset,
+            AudioInfoText = BuildAudioInfoText(current, player),
             Volume = _settings.Volume,
             Position = position,
             Duration = duration,
@@ -450,6 +835,19 @@ internal sealed class TerminalPlaybackService : IDisposable
         _engine.PlaybackError -= OnEnginePlaybackError;
         _engine.PreparedNextChanged -= OnEnginePreparedNextChanged;
         _engine.AutoCrossfadeCompleted -= OnEngineAutoCrossfadeCompleted;
+
+        CancelPendingQueueCacheSave();
+        if (_queueCacheStore != null && _hasQueueMutation && _personalFm is not { IsActive: true })
+        {
+            try
+            {
+                _engine.SaveQueueCache();
+            }
+            catch (Exception ex)
+            {
+                CliLog.Warn("Playback", "退出时保存播放队列缓存失败", ex);
+            }
+        }
 
         StopListeningSession();
         _engine.Dispose();
@@ -545,7 +943,84 @@ internal sealed class TerminalPlaybackService : IDisposable
             }
 
             _queueProjection = nextList;
-            _currentSongProjection = currentEntry != null ? _entriesById.GetValueOrDefault(currentEntry.Id) : null;
+            _currentSongProjection = currentEntry != null && nextList.Count > 0
+                ? _entriesById.GetValueOrDefault(currentEntry.Id)
+                : null;
+        }
+
+        if (!_isRestoringCachedQueue)
+        {
+            _hasQueueMutation = true;
+            ScheduleQueueCacheSave();
+        }
+    }
+
+    private void ScheduleQueueCacheSave()
+    {
+        if (Volatile.Read(ref _disposeState) != 0 ||
+            _queueCacheStore == null ||
+            _isRestoringCachedQueue ||
+            _personalFm is { IsActive: true })
+        {
+            return;
+        }
+
+        var nextCts = new CancellationTokenSource();
+        var previous = Interlocked.Exchange(ref _queueCacheSaveCts, nextCts);
+        if (previous != null)
+        {
+            try
+            {
+                previous.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        _ = SaveQueueCacheAfterDelayAsync(nextCts);
+    }
+
+    private async Task SaveQueueCacheAfterDelayAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cts.Token).ConfigureAwait(false);
+            if (Volatile.Read(ref _disposeState) == 0)
+            {
+                await Task.Run(_engine.SaveQueueCache, cts.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("Playback", "后台保存播放队列缓存失败", ex);
+        }
+        finally
+        {
+            if (ReferenceEquals(_queueCacheSaveCts, cts))
+            {
+                Interlocked.CompareExchange(ref _queueCacheSaveCts, null, cts);
+            }
+
+            cts.Dispose();
+        }
+    }
+
+    private void CancelPendingQueueCacheSave()
+    {
+        var pending = Interlocked.Exchange(ref _queueCacheSaveCts, null);
+        if (pending == null)
+            return;
+
+        try
+        {
+            pending.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 
@@ -577,13 +1052,13 @@ internal sealed class TerminalPlaybackService : IDisposable
         LoginRequired?.Invoke(song);
     }
 
-    private void OnEngineSourceFailure(Track track, PlaybackSourceFailureReason reason)
+    private void OnEngineSourceFailure(CoreTrack track, PlaybackSourceFailureReason reason)
     {
         CliLog.Warn("Playback", $"获取播放地址失败 song=\"{track.Name}\" reason={reason} quality={_settings.MusicQuality}");
         StatusMessage = $"无法播放：{track.Name}";
     }
 
-    private void OnEnginePlaybackError(Track track, string stage, string detail)
+    private void OnEnginePlaybackError(CoreTrack track, string stage, string detail)
     {
         CliLog.Warn("Playback", $"播放失败 stage={stage} song=\"{track.Name}\" detail={detail}");
         StatusMessage = track.IsLocalFile
@@ -610,9 +1085,85 @@ internal sealed class TerminalPlaybackService : IDisposable
         _engine.ApplyProcessingProfile(
             _engine.Player.ProcessingProfile
                 .WithVolume(_settings.Volume)
+                .WithPlaybackSpeed(_settings.PlaybackSpeed)
+                .WithVolumeNormalization(_settings.EnableVolumeNormalization)
                 .WithEq(_settings.CustomEqGains)
                 .WithSurround(_settings.EnableSurround)
                 .WithChannelMode(_settings.AudioChannelMode));
+
+        if (_settings.OutputDeviceId != AudioOutputDevice.SystemDefault.DeviceId)
+        {
+            var devices = GetOutputDevices();
+            if (devices.Any(d => d.DeviceId == _settings.OutputDeviceId))
+            {
+                _ = SetOutputDevice(_settings.OutputDeviceId);
+            }
+            else
+            {
+                _settings.OutputDeviceId = AudioOutputDevice.SystemDefault.DeviceId;
+            }
+        }
+    }
+
+    private string BuildAudioInfoText(TerminalSongItem? current, DualTrackAudioPlayer player)
+    {
+        var parts = new List<string>(4);
+        if (current is { IsLocalFile: true, LocalFilePath: { Length: > 0 } localPath })
+        {
+            var localMeta = GetLocalAudioMetaSummary(localPath);
+            parts.Add(string.IsNullOrWhiteSpace(localMeta) ? "本地音频" : localMeta);
+        }
+        else if (current is { IsRemoteStream: true })
+        {
+            parts.Add("远程流");
+        }
+        else
+        {
+            parts.Add(_settings.MusicQuality);
+        }
+
+        if (player.SourceChannelCount > 2 && !string.IsNullOrWhiteSpace(player.SourceChannelLayoutName))
+        {
+            var outputName = string.IsNullOrWhiteSpace(player.OutputChannelLayoutName)
+                ? $"{player.OutputChannelCount}ch"
+                : player.OutputChannelLayoutName;
+            parts.Add($"{player.SourceChannelLayoutName}→{outputName}");
+        }
+
+        if (MathF.Abs(_settings.PlaybackSpeed - 1.0f) >= 0.01f)
+            parts.Add($"{_settings.PlaybackSpeed:0.##}x");
+
+        if (_settings.EnableVolumeNormalization)
+            parts.Add("RG");
+
+        return string.Join(" · ", parts);
+    }
+
+    private string GetLocalAudioMetaSummary(string filePath)
+    {
+        if (string.Equals(_cachedLocalMetaPath, filePath, StringComparison.Ordinal))
+            return _cachedLocalMetaSummary;
+
+        _cachedLocalMetaPath = filePath;
+        try
+        {
+            var track = new ATL.Track(filePath);
+            var ext = Path.GetExtension(filePath).TrimStart('.').ToUpperInvariant();
+            var segments = new List<string>(3);
+            if (!string.IsNullOrWhiteSpace(ext))
+                segments.Add(ext);
+            if (track.SampleRate > 0)
+                segments.Add($"{track.SampleRate / 1000.0:0.#}kHz");
+            if (track.Bitrate > 0)
+                segments.Add($"{track.Bitrate}kbps");
+            _cachedLocalMetaSummary = string.Join(" ", segments);
+        }
+        catch
+        {
+            _cachedLocalMetaSummary = Path.GetExtension(filePath).TrimStart('.').ToUpperInvariant();
+        }
+
+        return _cachedLocalMetaSummary;
     }
 
     private void RecordTrackStarted(TerminalSongItem song)
@@ -677,7 +1228,7 @@ internal sealed class TerminalPlaybackService : IDisposable
         Action<string> reportStatus) : ITrackSourceRecoveryService
     {
         public async Task<PlaybackSourceResult> ResolveWithRecoveryAsync(
-            Track track,
+            CoreTrack track,
             string quality,
             CancellationToken cancellationToken)
         {

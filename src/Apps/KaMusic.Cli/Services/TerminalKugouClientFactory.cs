@@ -29,6 +29,7 @@ internal sealed class TerminalKugouClients(KaMusicRuntime runtime) : IDisposable
     public RankClient Rank => Runtime.KuGou.Rank;
     public AlbumClient Album => Runtime.KuGou.Album;
     public ArtistClient Artist => Runtime.KuGou.Artist;
+    public CommentClient Comment => Runtime.KuGou.Comment;
 
     public void Dispose()
     {

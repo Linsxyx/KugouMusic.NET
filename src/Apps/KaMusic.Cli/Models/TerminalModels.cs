@@ -1,5 +1,6 @@
 using KuGou.Net.Abstractions;
 using KuGou.Net.Abstractions.Models;
+using KugouPlayer.ListeningHistory;
 using KaMusic.Cli.Graphics;
 using SimpleAudio;
 
@@ -17,7 +18,23 @@ internal enum TerminalPage
     MyPlaylists,
     Queue,
     Settings,
-    Account
+    Account,
+    History
+}
+
+internal enum TerminalSearchTab
+{
+    Songs,
+    Playlists,
+    Albums,
+    Singers
+}
+
+internal enum TerminalHistoryTab
+{
+    Timeline,
+    TopSongs,
+    TopArtists
 }
 
 internal enum TerminalPlaylistKind
@@ -112,6 +129,7 @@ internal sealed class TerminalPlaylistItem
     public string Subtitle { get; set; } = "";
     public string? Cover { get; set; }
     public int Count { get; set; }
+    public int IsDefault { get; set; }
     public TerminalPlaylistKind Kind { get; set; }
     public long RankId { get; set; }
     public long LocalPlaylistId { get; set; }
@@ -177,6 +195,10 @@ internal sealed class PlaybackStateSnapshot
     public AudioChannelMode AudioChannelMode { get; init; }
     public bool EnableSeamlessTransition { get; init; }
     public bool IsCrossfading { get; init; }
+    public float PlaybackSpeed { get; init; } = 1.0f;
+    public bool EnableVolumeNormalization { get; init; }
+    public string EqPreset { get; init; } = TerminalEqualizerPresets.FlatName;
+    public string AudioInfoText { get; init; } = "";
     public float Volume { get; init; }
     public TimeSpan Position { get; init; }
     public TimeSpan Duration { get; init; }
@@ -191,6 +213,9 @@ internal sealed class TerminalAppSettings
 {
     public string MusicQuality { get; set; } = AudioQuality.HiRes;
     public AudioChannelMode AudioChannelMode { get; set; } = AudioChannelMode.Auto;
+    public int OutputDeviceId { get; set; } = AudioOutputDevice.SystemDefault.DeviceId;
+    public float PlaybackSpeed { get; set; } = 1.0f;
+    public bool EnableVolumeNormalization { get; set; }
     public float Volume { get; set; } = 0.8f;
     public bool EnableSurround { get; set; }
     public bool EnableSeamlessTransition { get; set; }
@@ -199,6 +224,7 @@ internal sealed class TerminalAppSettings
     public TerminalLyricMode LyricMode { get; set; } = TerminalLyricMode.Translation;
     public TerminalImageMode ImageMode { get; set; } = TerminalImageMode.Auto;
     public TerminalThemeMode ThemeMode { get; set; } = TerminalThemeMode.Auto;
+    public string EqPreset { get; set; } = TerminalEqualizerPresets.FlatName;
     public float[] CustomEqGains { get; set; } = new float[10];
     public bool CustomDailyRecommendEnabled { get; set; }
     public string CustomDailyRecommendUrl { get; set; } = string.Empty;
@@ -241,4 +267,45 @@ internal sealed class TerminalSingerDetail
 
     public IReadOnlyList<TerminalSongItem> CurrentSongs =>
         Tab == TerminalSingerTab.NewSongs ? NewSongs : HotSongs;
+}
+
+internal sealed class TerminalCommentItem
+{
+    public string Id { get; init; } = "";
+    public string UserName { get; init; } = "";
+    public string Content { get; init; } = "";
+    public string TimeText { get; init; } = "";
+    public string Location { get; init; } = "";
+    public int LikeCount { get; init; }
+    public int ReplyCount { get; init; }
+    public bool IsHot { get; init; }
+    public bool IsStar { get; init; }
+}
+
+internal sealed class TerminalCommentPage
+{
+    public bool Success { get; init; }
+    public string ErrorMessage { get; init; } = "";
+    public int TotalCount { get; init; }
+    public int Page { get; init; } = 1;
+    public bool HasMore { get; init; }
+    public IReadOnlyList<TerminalCommentItem> Comments { get; init; } = [];
+}
+
+internal sealed class TerminalHistorySongEntry
+{
+    public required TerminalSongItem Song { get; init; }
+    public int Plays { get; init; }
+    public long ListenedMs { get; init; }
+    public string TimeLabel { get; init; } = "";
+}
+
+internal sealed class TerminalHistorySnapshot
+{
+    public ListeningRangeKind RangeKind { get; init; } = ListeningRangeKind.Last30Days;
+    public ListeningSummary Summary { get; init; }
+    public IReadOnlyList<HourlyListening> Hourly { get; init; } = [];
+    public IReadOnlyList<TerminalHistorySongEntry> Timeline { get; init; } = [];
+    public IReadOnlyList<TerminalHistorySongEntry> TopSongs { get; init; } = [];
+    public IReadOnlyList<ArtistRank> TopArtists { get; init; } = [];
 }

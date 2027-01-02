@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using KaMusic.Cli.Models;
 using KaMusic.Core.Lyrics;
 using KuGou.Net.Clients;
@@ -11,6 +13,8 @@ internal sealed class TerminalLyricsService
 {
     private readonly LyricRepository _repository;
     private ParsedLyricDocument _current = ParsedLyricDocument.Empty;
+    private ParsedLyricDocument? _formattedForDoc;
+    private string? _cachedLrcText;
 
     public TerminalLyricsService(LyricRepository repository)
     {
@@ -20,6 +24,60 @@ internal sealed class TerminalLyricsService
     public TerminalLyricsService(LyricClient lyricClient)
         : this(new LyricRepository(lyricClient))
     {
+    }
+
+    public void Clear()
+    {
+        _current = ParsedLyricDocument.Empty;
+        _formattedForDoc = null;
+        _cachedLrcText = null;
+    }
+
+    internal void SetDocumentForTest(ParsedLyricDocument document)
+    {
+        _current = document ?? ParsedLyricDocument.Empty;
+        _formattedForDoc = null;
+        _cachedLrcText = null;
+    }
+
+    /// <summary>
+    ///     将当前已解析歌词格式化为标准 LRC 文本（供 Linux MPRIS xesam:asText 暴露给状态栏/歌词组件）。
+    /// </summary>
+    public string? FormatAsLrc()
+    {
+        var doc = _current;
+        if (ReferenceEquals(doc, _formattedForDoc))
+            return _cachedLrcText;
+
+        var lines = doc.Lines;
+        if (lines.Count == 0)
+        {
+            _formattedForDoc = doc;
+            _cachedLrcText = null;
+            return null;
+        }
+
+        var sb = new StringBuilder(lines.Count * 32);
+        foreach (var line in lines)
+        {
+            if (string.IsNullOrWhiteSpace(line.Content))
+                continue;
+
+            var ms = Math.Max(0, line.StartTime);
+            var ts = TimeSpan.FromMilliseconds(ms);
+            var minutes = (int)ts.TotalMinutes;
+            var seconds = ts.Seconds;
+            var centiseconds = ts.Milliseconds / 10;
+            var tag = string.Create(CultureInfo.InvariantCulture, $"[{minutes:00}:{seconds:00}.{centiseconds:00}]");
+            sb.Append(tag).AppendLine(line.Content.Trim());
+            if (!string.IsNullOrWhiteSpace(line.Translation))
+                sb.Append(tag).AppendLine(line.Translation.Trim());
+        }
+
+        var formatted = sb.Length > 0 ? sb.ToString().TrimEnd() : null;
+        _formattedForDoc = doc;
+        _cachedLrcText = formatted;
+        return formatted;
     }
 
     public async Task LoadSongLyricsAsync(TerminalSongItem song, CancellationToken cancellationToken = default)

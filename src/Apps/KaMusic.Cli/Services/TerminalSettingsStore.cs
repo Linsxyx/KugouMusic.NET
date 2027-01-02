@@ -45,6 +45,11 @@ internal sealed class TerminalSettingsStore
                 settings.CustomEqGains = new float[10];
             }
 
+            settings.EqPreset = TerminalEqualizerPresets.NormalizeName(settings.EqPreset);
+            settings.PlaybackSpeed = Math.Clamp(
+                float.IsFinite(settings.PlaybackSpeed) ? settings.PlaybackSpeed : 1.0f,
+                AudioProcessingProfile.MinPlaybackSpeed,
+                AudioProcessingProfile.MaxPlaybackSpeed);
             settings.Volume = Math.Clamp(settings.Volume, 0f, 1f);
             if (!Enum.IsDefined(settings.AudioChannelMode))
             {

@@ -14,7 +14,10 @@ internal sealed class TerminalTestContext : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"kamusic-tests-{Guid.NewGuid():N}");
     private readonly CoreStorageContext _storage;
 
-    public TerminalTestContext(Func<KgRequest, JsonElement>? respond = null, bool shuffle = false)
+    public TerminalTestContext(
+        Func<KgRequest, JsonElement>? respond = null,
+        bool shuffle = false,
+        bool useQueueCacheStore = false)
     {
         Directory.CreateDirectory(_directory);
         _storage = new CoreStorageContext(
@@ -27,9 +30,23 @@ internal sealed class TerminalTestContext : IDisposable
         Settings = new TerminalAppSettings { Shuffle = shuffle };
         Data = new TerminalDataService(Clients, new TerminalLocalMusicService(Clients.Runtime.LocalLibrary));
         PersonalFm = new TerminalPersonalFmService(Clients, Data.IsLiked);
-        Playback = new TerminalPlaybackService(Clients.Song, new TerminalLyricsService(Clients.Runtime.Lyrics),
-            new TerminalSettingsStore(Path.Combine(_directory, "settings.json")), Settings, personalFm: PersonalFm);
+        Playback = new TerminalPlaybackService(
+            Clients.Song,
+            new TerminalLyricsService(Clients.Runtime.Lyrics),
+            new TerminalSettingsStore(Path.Combine(_directory, "settings.json")),
+            Settings,
+            personalFm: PersonalFm,
+            queueCacheStore: useQueueCacheStore ? Clients.Runtime.QueueCacheStore : null);
     }
+
+    public TerminalPlaybackService CreatePlaybackWithSameCache(TerminalAppSettings? settings = null) =>
+        new(
+            Clients.Song,
+            new TerminalLyricsService(Clients.Runtime.Lyrics),
+            new TerminalSettingsStore(Path.Combine(_directory, "settings.json")),
+            settings ?? new TerminalAppSettings(),
+            personalFm: new TerminalPersonalFmService(Clients, Data.IsLiked),
+            queueCacheStore: Clients.Runtime.QueueCacheStore);
 
     public RecordingTransport Transport { get; }
     public TerminalKugouClients Clients { get; }

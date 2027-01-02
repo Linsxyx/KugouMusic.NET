@@ -1,8 +1,10 @@
 using KaMusic.Cli.Graphics;
 using KaMusic.Cli.Models;
 using KaMusic.Cli.Services;
+using KaMusic.Cli.Services.MediaSession;
 using KaMusic.Cli.Tui;
 using KaMusic.Cli.Views;
+using KuGou.Net.Abstractions.Models;
 using KugouPlayer.ListeningHistory;
 
 namespace KaMusic.Cli;
@@ -19,12 +21,13 @@ internal enum LocalInputModalMode
 {
     None,
     ImportPath,
-    CreatePlaylist
+    CreatePlaylist,
+    CreateOnlinePlaylist
 }
 
 internal sealed class TerminalApp : IAsyncDisposable
 {
-    private const int SettingsHeaderItemCount = 10;
+    private const int SettingsHeaderItemCount = 14;
     private const int SeekStepSeconds = 10;
     private static int SettingsItemCount => SettingsHeaderItemCount + 10;
 
@@ -38,7 +41,8 @@ internal sealed class TerminalApp : IAsyncDisposable
         TerminalPage.MyPlaylists,
         TerminalPage.Queue,
         TerminalPage.Settings,
-        TerminalPage.Account
+        TerminalPage.Account,
+        TerminalPage.History
     ];
 
     private static readonly TerminalImageMode[] ImageModes =
@@ -67,6 +71,7 @@ internal sealed class TerminalApp : IAsyncDisposable
     private readonly TerminalLyricsService _lyrics;
     private readonly TerminalPersonalFmService _personalFm;
     private readonly TerminalPlaybackService _playback;
+    private readonly ITerminalMediaSession _mediaSession;
     private readonly ImageCache _images;
     private readonly Canvas _canvas = new();
     private readonly TerminalRenderer _renderer = new();
@@ -92,6 +97,26 @@ internal sealed class TerminalApp : IAsyncDisposable
     private FocusZone _focus = FocusZone.Content;
     private readonly List<TerminalSongItem> _songs = [];
     private readonly List<TerminalPlaylistItem> _playlists = [];
+    private readonly List<TerminalPlaylistItem> _searchAlbums = [];
+    private readonly List<SearchAuthorItem> _searchSingers = [];
+    private TerminalSearchTab _searchTab = TerminalSearchTab.Songs;
+    private TerminalHistorySnapshot _historySnapshot = new();
+    private TerminalHistoryTab _historyTab = TerminalHistoryTab.Timeline;
+    private ListeningRangeKind _historyRange = ListeningRangeKind.Last30Days;
+    private bool _commentModalOpen;
+    private TerminalSongItem? _commentTargetSong;
+    private MusicCommentOrder _commentOrder = MusicCommentOrder.Hot;
+    private int _commentPageNumber = 1;
+    private TerminalCommentPage? _commentPage;
+    private int _commentSelectedIndex;
+    private bool _commentLoading;
+    private int _commentLoadVersion;
+    private bool _confirmModalOpen;
+    private string _confirmTitle = "";
+    private string _confirmMessage = "";
+    private string _confirmLabel = "确认";
+    private bool _confirmSelected = true;
+    private Func<Task>? _confirmAction;
     private TerminalPlaylistItem? _openedPlaylist;
     private int _playlistReturnIndex;
     private TerminalSingerDetail? _openedSinger;
@@ -116,7 +141,6 @@ internal sealed class TerminalApp : IAsyncDisposable
     private int _loadVersion;
     private bool _isLoading;
     private bool _showingSongs = true;
-    private bool _searchShowsPlaylists;
     private bool _searchModalOpen;
     private LocalInputModalMode _localModalMode;
     private bool _loginPromptOpen;
@@ -155,7 +179,8 @@ internal sealed class TerminalApp : IAsyncDisposable
 
             RequestRender();
         });
-        // 复用 KaMusicRuntime 统一的 PlaybackHistoryService（共用 kugou-player.db，且联动云端历史、CSCC 与听歌等级同步）。
+        // 复用 KaMusicRuntime 统一的 PlaybackHistoryService（共用 kugou-player.db，且联动云端历史、CSCC 与听歌等级同步）
+        // 以及 QueueCacheStore（与桌面端共享播放队列缓存，实现跨端无缝续播）。
         _playback = new TerminalPlaybackService(
             _clients.Song,
             _lyrics,
@@ -167,10 +192,12 @@ internal sealed class TerminalApp : IAsyncDisposable
             listeningRecorder: null,
             _clients.Runtime.PlaybackCoordinator,
             _clients.Runtime.TrackSourceRecovery,
-            _clients.Runtime.PlaybackHistory);
+            _clients.Runtime.PlaybackHistory,
+            _clients.Runtime.QueueCacheStore);
         if (_clients.User.IsLoggedIn())
             _clients.Runtime.CloudListeningSync.NotifyAuthStateChanged(true);
         _playback.LoginRequired += OnPlaybackLoginRequired;
+        _mediaSession = TerminalMediaSessionFactory.Create(_playback, _dispatcher, _clients.Runtime.HttpClientFactory);
         _images = new ImageCache(RequestRender);
         _login = new LoginController(_clients, _images, RequestRender, OnLoginCompletedAsync);
         _renderer.ColorDepth = TerminalCapabilities.DetectColorDepth();
@@ -204,6 +231,7 @@ internal sealed class TerminalApp : IAsyncDisposable
         _renderer.Enter();
         _detectedThemeKind = TerminalCapabilities.DetectThemeKind();
         ApplyTheme();
+        _mediaSession.Start();
         _input = new TerminalInput(_dispatcher.Wake);
 
         var loopPhase = "Init";
@@ -347,6 +375,11 @@ internal sealed class TerminalApp : IAsyncDisposable
     private async Task InitializeAsync()
     {
         _ = CheckUpdateInBackgroundAsync(silentWhenLatest: true);
+        if (await _playback.RestoreCachedQueueAsync())
+        {
+            RequestRender();
+        }
+
         _profile = await _data.GetUserProfileAsync();
         if (_profile.IsLoggedIn)
         {
@@ -457,6 +490,12 @@ internal sealed class TerminalApp : IAsyncDisposable
             return;
         }
 
+        if (_confirmModalOpen)
+        {
+            await HandleConfirmModalKeyAsync(key);
+            return;
+        }
+
         if (_loginPromptOpen)
         {
             await HandleLoginPromptKeyAsync(key);
@@ -467,6 +506,12 @@ internal sealed class TerminalApp : IAsyncDisposable
         {
             _helpModalOpen = false;
             _renderer.Invalidate();
+            return;
+        }
+
+        if (_commentModalOpen)
+        {
+            await HandleCommentModalKeyAsync(key);
             return;
         }
 
@@ -544,10 +589,11 @@ internal sealed class TerminalApp : IAsyncDisposable
             return;
         }
 
-        // 数字键 1-9 直接切页
-        if (key.KeyChar is >= '1' and <= '9' && !(_page == TerminalPage.Account && _focus == FocusZone.Content))
+        // 数字键 1-9 与 0 直接切页
+        if ((key.KeyChar is >= '1' and <= '9' || key.KeyChar == '0') &&
+            !(_page == TerminalPage.Account && _focus == FocusZone.Content))
         {
-            var idx = key.KeyChar - '1';
+            var idx = key.KeyChar == '0' ? 9 : key.KeyChar - '1';
             if (idx < Pages.Length)
             {
                 _focus = FocusZone.Content;
@@ -615,7 +661,12 @@ internal sealed class TerminalApp : IAsyncDisposable
                 break;
             case ConsoleKey.UpArrow:
             case ConsoleKey.K:
-                if (_focus == FocusZone.Navigation)
+                if (_focus == FocusZone.Content && IsQueueViewActive() &&
+                    ((key.Modifiers & ConsoleModifiers.Shift) != 0 || key.KeyChar == 'K'))
+                {
+                    MoveSelectedQueueItem(-1);
+                }
+                else if (_focus == FocusZone.Navigation)
                 {
                     await CyclePageAsync(-1);
                 }
@@ -631,7 +682,12 @@ internal sealed class TerminalApp : IAsyncDisposable
                 break;
             case ConsoleKey.DownArrow:
             case ConsoleKey.J:
-                if (_focus == FocusZone.Navigation)
+                if (_focus == FocusZone.Content && IsQueueViewActive() &&
+                    ((key.Modifiers & ConsoleModifiers.Shift) != 0 || key.KeyChar == 'J'))
+                {
+                    MoveSelectedQueueItem(1);
+                }
+                else if (_focus == FocusZone.Navigation)
                 {
                     await CyclePageAsync(1);
                 }
@@ -701,6 +757,14 @@ internal sealed class TerminalApp : IAsyncDisposable
                 {
                     CycleExploreTab(-1);
                 }
+                else if (IsSearchViewActive())
+                {
+                    CycleSearchTab(-1);
+                }
+                else if (IsHistoryViewActive())
+                {
+                    CycleHistoryTab(-1);
+                }
                 else
                 {
                     _playback.SeekRelative(TimeSpan.FromSeconds(-SeekStepSeconds));
@@ -715,6 +779,14 @@ internal sealed class TerminalApp : IAsyncDisposable
                 else if (IsExploreCardViewActive())
                 {
                     CycleExploreTab(1);
+                }
+                else if (IsSearchViewActive())
+                {
+                    CycleSearchTab(1);
+                }
+                else if (IsHistoryViewActive())
+                {
+                    CycleHistoryTab(1);
                 }
                 else
                 {
@@ -731,6 +803,10 @@ internal sealed class TerminalApp : IAsyncDisposable
                 {
                     await CycleExploreTagAsync(-1);
                 }
+                else
+                {
+                    _playback.CyclePlaybackSpeed(-1);
+                }
 
                 break;
             case ConsoleKey.OemPeriod:
@@ -741,6 +817,10 @@ internal sealed class TerminalApp : IAsyncDisposable
                 else if (IsExploreCardViewActive() && _exploreState.ActiveTab == TerminalExploreTab.Playlists)
                 {
                     await CycleExploreTagAsync(1);
+                }
+                else
+                {
+                    _playback.CyclePlaybackSpeed(1);
                 }
 
                 break;
@@ -803,7 +883,15 @@ internal sealed class TerminalApp : IAsyncDisposable
 
                 break;
             case ConsoleKey.P:
-                CycleImageMode();
+                if (key.KeyChar == 'P' && IsQueueViewActive())
+                {
+                    JumpToCurrentQueueTrack();
+                }
+                else
+                {
+                    CycleImageMode();
+                }
+
                 break;
             case ConsoleKey.I:
                 _isImmersive = true;
@@ -823,18 +911,28 @@ internal sealed class TerminalApp : IAsyncDisposable
                         : TerminalPersonalFmSongPoolId.Taste;
                     await SwitchPersonalFmSongPoolAsync(nextPool);
                 }
-                else if (_page == TerminalPage.Search && _openedPlaylist == null)
+                else if (IsSearchViewActive())
                 {
-                    _searchShowsPlaylists = !_searchShowsPlaylists;
-                    _showingSongs = !_searchShowsPlaylists;
-                    _selectedIndex = 0;
+                    CycleSearchTab(1);
+                }
+                else if (IsHistoryViewActive())
+                {
+                    CycleHistoryTab(1);
                 }
 
+                break;
+            case ConsoleKey.W:
+                await OpenCommentsModalAsync();
                 break;
             case ConsoleKey.M:
                 if (_page == TerminalPage.PersonalFm && _openedPlaylist == null && _openedSinger == null)
                 {
                     await SwitchPersonalFmModeAsync(TerminalPersonalFmPresentation.GetNextMode(_fmMode));
+                }
+                else if (IsHistoryViewActive())
+                {
+                    _historyRange = HistoryView.NextRange(_historyRange);
+                    await LoadPageAsync(TerminalPage.History, force: true);
                 }
 
                 break;
@@ -846,13 +944,35 @@ internal sealed class TerminalApp : IAsyncDisposable
 
                 break;
             case ConsoleKey.C:
-                if (_page == TerminalPage.LocalMusic && _openedPlaylist == null)
+                if (key.KeyChar == 'C' && IsQueueViewActive())
+                {
+                    ClearPlaybackQueue();
+                }
+                else if (_page == TerminalPage.LocalMusic && _openedPlaylist == null)
                 {
                     OpenLocalInputModal(LocalInputModalMode.CreatePlaylist);
+                }
+                else if (_page == TerminalPage.MyPlaylists && _openedPlaylist == null && _openedSinger == null)
+                {
+                    if (!_profile.IsLoggedIn)
+                    {
+                        ShowLoginPrompt("新建在线歌单");
+                    }
+                    else
+                    {
+                        OpenLocalInputModal(LocalInputModalMode.CreateOnlinePlaylist);
+                    }
                 }
                 else if (_page == TerminalPage.PersonalFm && _openedPlaylist == null && _openedSinger == null)
                 {
                     await ToggleFavoriteForCurrentOrSelectedAsync();
+                }
+
+                break;
+            case ConsoleKey.Z:
+                if (IsQueueViewActive() || _playback.CanUndoClearQueue)
+                {
+                    await UndoClearPlaybackQueueAsync();
                 }
 
                 break;
@@ -868,6 +988,10 @@ internal sealed class TerminalApp : IAsyncDisposable
                 else if (_page == TerminalPage.LocalMusic)
                 {
                     await DeleteSelectedLocalItemAsync();
+                }
+                else if (_page == TerminalPage.MyPlaylists && _openedSinger == null)
+                {
+                    RequestDeleteSelectedOnlineItem();
                 }
 
                 break;
@@ -963,7 +1087,15 @@ internal sealed class TerminalApp : IAsyncDisposable
                 _playback.CycleLyricMode();
                 break;
             case ConsoleKey.P:
-                CycleImageMode();
+                if (key.KeyChar == 'P' && IsQueueViewActive())
+                {
+                    JumpToCurrentQueueTrack();
+                }
+                else
+                {
+                    CycleImageMode();
+                }
+
                 break;
             case ConsoleKey.S:
                 _playback.ToggleShuffle();
@@ -982,6 +1114,15 @@ internal sealed class TerminalApp : IAsyncDisposable
                 break;
             case ConsoleKey.G:
                 await JumpToSingerAsync();
+                break;
+            case ConsoleKey.W:
+                await OpenCommentsModalAsync();
+                break;
+            case ConsoleKey.OemComma:
+                _playback.CyclePlaybackSpeed(-1);
+                break;
+            case ConsoleKey.OemPeriod:
+                _playback.CyclePlaybackSpeed(1);
                 break;
         }
     }
@@ -1015,7 +1156,7 @@ internal sealed class TerminalApp : IAsyncDisposable
     private void OpenLocalInputModal(LocalInputModalMode mode)
     {
         _localModalMode = mode;
-        if (mode == LocalInputModalMode.CreatePlaylist)
+        if (mode is LocalInputModalMode.CreatePlaylist or LocalInputModalMode.CreateOnlinePlaylist)
         {
             _localPlaylistNameInput.Text = "";
         }
@@ -1023,7 +1164,7 @@ internal sealed class TerminalApp : IAsyncDisposable
 
     private async Task HandleLocalModalKeyAsync(ConsoleKeyInfo key)
     {
-        var activeInput = _localModalMode == LocalInputModalMode.CreatePlaylist
+        var activeInput = _localModalMode is LocalInputModalMode.CreatePlaylist or LocalInputModalMode.CreateOnlinePlaylist
             ? _localPlaylistNameInput
             : _localPathInput;
 
@@ -1049,11 +1190,25 @@ internal sealed class TerminalApp : IAsyncDisposable
         activeInput.HandleKey(key);
     }
 
-    // 执行本地音乐歌单导入或新建操作，并同步刷新本地音乐库视图。
+    // 执行本地音乐歌单导入、新建本地歌单或新建在线歌单操作，并同步刷新对应视图。
     private async Task ExecuteLocalModalActionAsync(LocalInputModalMode mode, string rawValue)
     {
         try
         {
+            if (mode == LocalInputModalMode.CreateOnlinePlaylist)
+            {
+                _status = $"正在创建在线歌单「{rawValue}」...";
+                RequestRender();
+                var (ok, message) = await _data.CreateOnlinePlaylistAsync(rawValue);
+                _status = message;
+                if (ok)
+                {
+                    await LoadPageAsync(TerminalPage.MyPlaylists, force: true);
+                }
+
+                return;
+            }
+
             if (mode == LocalInputModalMode.CreatePlaylist)
             {
                 var created = await _data.LocalMusic.CreatePlaylistAsync(rawValue);
@@ -1549,20 +1704,22 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         if (_page == TerminalPage.Settings)
         {
-            var relY = mouse.Y - inner.Y;
-            if (relY >= 0 && relY < SettingsHeaderItemCount)
+            var visible = Math.Max(1, inner.H);
+            var start = WorkspaceViews.ComputeScrollStart(_settingsIndex, SettingsItemCount, visible);
+            var rowIndex = start + (mouse.Y - inner.Y);
+            if (rowIndex >= 0 && rowIndex < SettingsHeaderItemCount)
             {
-                var same = _settingsIndex == relY;
-                _settingsIndex = relY;
+                var same = _settingsIndex == rowIndex;
+                _settingsIndex = rowIndex;
                 if (same || mouse.Kind == MouseKind.LeftDoubleClick || mouse.X >= inner.X + 20)
                 {
                     AdjustSetting(1);
                 }
             }
-            else if (relY >= SettingsHeaderItemCount + 2 && relY < SettingsHeaderItemCount + 12)
+            else if (rowIndex >= SettingsHeaderItemCount && rowIndex < SettingsItemCount)
             {
-                var band = relY - (SettingsHeaderItemCount + 2);
-                _settingsIndex = SettingsHeaderItemCount + band;
+                var band = rowIndex - SettingsHeaderItemCount;
+                _settingsIndex = rowIndex;
                 var sliderX = inner.X + 20;
                 var sliderW = Math.Clamp(inner.W - 32, 12, 28);
                 if (mouse.X >= sliderX && mouse.X < sliderX + sliderW)
@@ -1580,6 +1737,100 @@ internal sealed class TerminalApp : IAsyncDisposable
         if (IsExploreCardViewActive())
         {
             await HandleExploreMouseAsync(mouse);
+            return;
+        }
+
+        if (IsHistoryViewActive())
+        {
+            if (HistoryView.HitTestRangeToggle(area, mouse.X, mouse.Y))
+            {
+                _historyRange = HistoryView.NextRange(_historyRange);
+                await LoadPageAsync(TerminalPage.History, force: true);
+                return;
+            }
+
+            var hitHistoryTab = HistoryView.HitTestTab(area, mouse.X, mouse.Y);
+            if (hitHistoryTab.HasValue)
+            {
+                _historyTab = hitHistoryTab.Value;
+                _selectedIndex = 0;
+                RequestRender();
+                return;
+            }
+
+            var historyListArea = HistoryView.GetListArea(area);
+            var historyCount = CurrentListCount();
+            if (historyListArea.Contains(mouse.X, mouse.Y) && historyCount > 0)
+            {
+                var visible = Math.Max(1, historyListArea.H);
+                var start = WorkspaceViews.ComputeScrollStart(_selectedIndex, historyCount, visible);
+                var idx = start + (mouse.Y - historyListArea.Y);
+                if (idx >= 0 && idx < historyCount)
+                {
+                    var wasSelected = _selectedIndex == idx;
+                    _selectedIndex = idx;
+                    if (mouse.Kind == MouseKind.LeftDoubleClick || wasSelected)
+                        await ActivateSelectionAsync();
+                    else
+                        RequestRender();
+                }
+            }
+
+            return;
+        }
+
+        if (IsSearchViewActive())
+        {
+            var hitSearchTab = WorkspaceViews.HitTestSearchTab(
+                area,
+                mouse.X,
+                mouse.Y,
+                _songs.Count,
+                _playlists.Count,
+                _searchAlbums.Count,
+                _searchSingers.Count);
+            if (hitSearchTab.HasValue)
+            {
+                SetSearchTab(hitSearchTab.Value);
+                RequestRender();
+                return;
+            }
+
+            var contentArea = inner.SkipTop(2);
+            if (_searchTab is TerminalSearchTab.Playlists or TerminalSearchTab.Albums)
+            {
+                var items = _searchTab == TerminalSearchTab.Albums ? _searchAlbums : _playlists;
+                if (_selectedIndex >= 0 && _selectedIndex < items.Count && contentArea.H >= 12 &&
+                    EffectiveImageMode() != TerminalImageMode.Off)
+                {
+                    if (mouse.Y < contentArea.Y + 5)
+                    {
+                        await ActivateSelectionAsync();
+                        return;
+                    }
+
+                    contentArea = contentArea.SkipTop(6);
+                }
+            }
+
+            var rows = contentArea.SkipTop(2);
+            var count = CurrentListCount();
+            if (rows.Contains(mouse.X, mouse.Y) && count > 0)
+            {
+                var visible = Math.Max(1, rows.H);
+                var start = WorkspaceViews.ComputeScrollStart(_selectedIndex, count, visible);
+                var idx = start + (mouse.Y - rows.Y);
+                if (idx >= 0 && idx < count)
+                {
+                    var wasSelected = _selectedIndex == idx;
+                    _selectedIndex = idx;
+                    if (mouse.Kind == MouseKind.LeftDoubleClick || wasSelected)
+                        await ActivateSelectionAsync();
+                    else
+                        RequestRender();
+                }
+            }
+
             return;
         }
 
@@ -1753,6 +2004,7 @@ internal sealed class TerminalApp : IAsyncDisposable
         _page = TerminalPage.Search;
         _focus = FocusZone.Content;
         _openedPlaylist = null;
+        _openedSinger = null;
         _selectedIndex = 0;
         var version = ++_loadVersion;
         _isLoading = true;
@@ -1760,6 +2012,8 @@ internal sealed class TerminalApp : IAsyncDisposable
         _status = $"正在搜索 \"{keyword}\"...";
         _songs.Clear();
         _playlists.Clear();
+        _searchAlbums.Clear();
+        _searchSingers.Clear();
         RequestRender();
 
         try
@@ -1767,7 +2021,9 @@ internal sealed class TerminalApp : IAsyncDisposable
             var localTask = _data.LocalMusic.SearchTracksAsync(keyword);
             var songsTask = _data.SearchSongsAsync(keyword);
             var playlistsTask = _data.SearchPlaylistsAsync(keyword);
-            await Task.WhenAll(localTask, songsTask, playlistsTask);
+            var albumsTask = _data.SearchAlbumsAsync(keyword);
+            var singersTask = _data.SearchSingersAsync(keyword);
+            await Task.WhenAll(localTask, songsTask, playlistsTask, albumsTask, singersTask);
             if (version != _loadVersion)
             {
                 return;
@@ -1776,9 +2032,19 @@ internal sealed class TerminalApp : IAsyncDisposable
             _songs.AddRange(await localTask);
             _songs.AddRange(await songsTask);
             _playlists.AddRange(await playlistsTask);
-            _searchShowsPlaylists = _songs.Count == 0 && _playlists.Count > 0;
-            _showingSongs = !_searchShowsPlaylists;
-            _status = $"找到歌曲 {_songs.Count} 首 · 歌单 {_playlists.Count} 个（按 v 切换）";
+            _searchAlbums.AddRange(await albumsTask);
+            _searchSingers.AddRange(await singersTask);
+            var defaultTab = _songs.Count > 0
+                ? TerminalSearchTab.Songs
+                : _playlists.Count > 0
+                    ? TerminalSearchTab.Playlists
+                    : _searchAlbums.Count > 0
+                        ? TerminalSearchTab.Albums
+                        : _searchSingers.Count > 0
+                            ? TerminalSearchTab.Singers
+                            : TerminalSearchTab.Songs;
+            SetSearchTab(defaultTab);
+            _status = $"找到歌曲 {_songs.Count} · 歌单 {_playlists.Count} · 专辑 {_searchAlbums.Count} · 歌手 {_searchSingers.Count}（按 v 或 [/] 切换）";
         }
         catch (Exception ex)
         {
@@ -1836,17 +2102,16 @@ internal sealed class TerminalApp : IAsyncDisposable
         _singerReturnFromSinger = false;
         _singerPickerOpen = false;
         _playlistPickerOpen = false;
-        _searchShowsPlaylists = false;
         await LoadPageAsync(page);
     }
 
     private async Task LoadPageAsync(TerminalPage page, bool force = false)
     {
         if (page == TerminalPage.Search && !force && !string.IsNullOrEmpty(_searchKeyword) &&
-            (_songs.Count > 0 || _playlists.Count > 0))
+            (_songs.Count > 0 || _playlists.Count > 0 || _searchAlbums.Count > 0 || _searchSingers.Count > 0))
         {
             _title = $"搜索：{_searchKeyword}";
-            _showingSongs = !_searchShowsPlaylists;
+            _showingSongs = _searchTab == TerminalSearchTab.Songs;
             return;
         }
 
@@ -1860,6 +2125,12 @@ internal sealed class TerminalApp : IAsyncDisposable
         _isLoading = true;
         _songs.Clear();
         _playlists.Clear();
+        if (page == TerminalPage.Search)
+        {
+            _searchAlbums.Clear();
+            _searchSingers.Clear();
+        }
+
         _title = WorkspaceViews.PageTitle(page);
         if (page == TerminalPage.PersonalFm)
         {
@@ -1909,6 +2180,9 @@ internal sealed class TerminalApp : IAsyncDisposable
                 case TerminalPage.Queue:
                     _songs.AddRange(_playback.Queue);
                     break;
+                case TerminalPage.History:
+                    _historySnapshot = await _data.GetHistorySnapshotAsync(_historyRange);
+                    break;
                 case TerminalPage.Account:
                     _profile = await _data.GetUserProfileAsync();
                     _login.EnsureStarted();
@@ -1934,6 +2208,18 @@ internal sealed class TerminalApp : IAsyncDisposable
                 _status = _playlists.Count > 0
                     ? $"共 {_playlists.Count} 个本地歌单 · o 导入音频目录或文件 · c 新建歌单 · r 刷新文件夹"
                     : "暂无本地歌单 · 按 o 或 Enter 导入本地音乐文件夹（与桌面端共享本地库）";
+            }
+            else if (page == TerminalPage.MyPlaylists)
+            {
+                _status = _playlists.Count > 0
+                    ? $"共 {_playlists.Count} 个在线歌单 · Enter 打开 · c 新建歌单 · x 删除选中"
+                    : _profile.IsLoggedIn
+                        ? "暂无在线歌单 · 按 c 新建在线歌单"
+                        : "登录后查看我的歌单（按 F5 扫码 / F6 短信）";
+            }
+            else if (page == TerminalPage.History)
+            {
+                _status = $"听歌历史（{HistoryView.RangeLabel(_historyRange)}）：共 {_historySnapshot.Summary.Plays} 次播放 · m 切周期 · [ / ] 切标签";
             }
             else if (page == TerminalPage.Discover)
             {
@@ -2006,10 +2292,65 @@ internal sealed class TerminalApp : IAsyncDisposable
             return;
         }
 
-        if (_page == TerminalPage.Search && _songs.Count == 0 && _playlists.Count == 0)
+        if (_page == TerminalPage.Search && _songs.Count == 0 && _playlists.Count == 0 &&
+            _searchAlbums.Count == 0 && _searchSingers.Count == 0)
         {
             _searchModalOpen = true;
             return;
+        }
+
+        if (IsHistoryViewActive())
+        {
+            if (_historyTab == TerminalHistoryTab.TopArtists)
+            {
+                if (_selectedIndex >= 0 && _selectedIndex < _historySnapshot.TopArtists.Count)
+                {
+                    var artist = _historySnapshot.TopArtists[_selectedIndex];
+                    await OpenSingerPageAsync(artist.SingerId, artist.Name);
+                }
+
+                return;
+            }
+
+            var historySongs = CurrentSongContext();
+            if (_selectedIndex >= 0 && _selectedIndex < historySongs.Count)
+            {
+                await _playback.PlayAsync(historySongs[_selectedIndex], historySongs);
+                SyncPlayingFlag();
+            }
+
+            return;
+        }
+
+        if (IsSearchViewActive())
+        {
+            switch (_searchTab)
+            {
+                case TerminalSearchTab.Songs:
+                    if (_selectedIndex >= 0 && _selectedIndex < _songs.Count)
+                    {
+                        await _playback.PlayAsync(_songs[_selectedIndex], _songs);
+                        SyncPlayingFlag();
+                    }
+
+                    return;
+                case TerminalSearchTab.Playlists:
+                    if (_selectedIndex >= 0 && _selectedIndex < _playlists.Count)
+                        await OpenPlaylistDetailAsync(_playlists[_selectedIndex], _selectedIndex);
+                    return;
+                case TerminalSearchTab.Albums:
+                    if (_selectedIndex >= 0 && _selectedIndex < _searchAlbums.Count)
+                        await OpenPlaylistDetailAsync(_searchAlbums[_selectedIndex], _selectedIndex);
+                    return;
+                case TerminalSearchTab.Singers:
+                    if (_selectedIndex >= 0 && _selectedIndex < _searchSingers.Count)
+                    {
+                        var author = _searchSingers[_selectedIndex];
+                        await OpenSingerPageAsync(author.AuthorId, author.Name);
+                    }
+
+                    return;
+            }
         }
 
         if (_page == TerminalPage.LocalMusic && !_showingSongs && _playlists.Count == 0)
@@ -2109,12 +2450,17 @@ internal sealed class TerminalApp : IAsyncDisposable
         }
 
         _openedPlaylist = null;
-        _showingSongs = _page == TerminalPage.Search && !_searchShowsPlaylists;
+        _showingSongs = _page == TerminalPage.Search && _searchTab == TerminalSearchTab.Songs;
         _songs.Clear();
         if (_page == TerminalPage.Discover)
         {
             var cardCount = _exploreState.GetActiveCards().Count;
             _exploreState.SelectedCardIndex = Math.Clamp(_playlistReturnIndex, 0, Math.Max(0, cardCount - 1));
+        }
+        else if (_page == TerminalPage.Search)
+        {
+            var count = CurrentListCount();
+            _selectedIndex = Math.Clamp(_playlistReturnIndex, 0, Math.Max(0, count - 1));
         }
         else
         {
@@ -2323,6 +2669,391 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         var (_, _, message) = await _data.ToggleFavoriteAsync(target);
         _status = message;
+        SyncPlayingFlag();
+        RequestRender();
+    }
+
+    private bool IsSearchViewActive() =>
+        _page == TerminalPage.Search && _openedPlaylist == null && _openedSinger == null;
+
+    private bool IsHistoryViewActive() =>
+        _page == TerminalPage.History && _openedPlaylist == null && _openedSinger == null;
+
+    private void SetSearchTab(TerminalSearchTab tab)
+    {
+        _searchTab = tab;
+        _showingSongs = tab == TerminalSearchTab.Songs;
+        _selectedIndex = 0;
+    }
+
+    private void CycleSearchTab(int delta)
+    {
+        TerminalSearchTab[] tabs =
+        [
+            TerminalSearchTab.Songs,
+            TerminalSearchTab.Playlists,
+            TerminalSearchTab.Albums,
+            TerminalSearchTab.Singers
+        ];
+        var idx = Array.IndexOf(tabs, _searchTab);
+        idx = (idx + delta + tabs.Length) % tabs.Length;
+        SetSearchTab(tabs[idx]);
+        RequestRender();
+    }
+
+    private void CycleHistoryTab(int delta)
+    {
+        TerminalHistoryTab[] tabs =
+        [
+            TerminalHistoryTab.Timeline,
+            TerminalHistoryTab.TopSongs,
+            TerminalHistoryTab.TopArtists
+        ];
+        var idx = Array.IndexOf(tabs, _historyTab);
+        idx = (idx + delta + tabs.Length) % tabs.Length;
+        _historyTab = tabs[idx];
+        _selectedIndex = 0;
+        RequestRender();
+    }
+
+    private async Task OpenCommentsModalAsync()
+    {
+        var target = ResolveTargetSong();
+        if (target == null)
+        {
+            _status = "没有可查看评论的歌曲";
+            RequestRender();
+            return;
+        }
+
+        _commentTargetSong = target;
+        _commentOrder = MusicCommentOrder.Hot;
+        _commentPageNumber = 1;
+        _commentSelectedIndex = 0;
+        _commentPage = null;
+        _commentModalOpen = true;
+        await LoadCommentsPageAsync();
+    }
+
+    private async Task LoadCommentsPageAsync()
+    {
+        if (_commentTargetSong == null)
+            return;
+
+        var version = ++_commentLoadVersion;
+        _commentLoading = true;
+        RequestRender();
+
+        try
+        {
+            var page = await _data.GetSongCommentsAsync(_commentTargetSong, _commentOrder, _commentPageNumber, pageSize: 20);
+            if (version != _commentLoadVersion)
+                return;
+
+            _commentPage = page;
+            _commentSelectedIndex = 0;
+        }
+        finally
+        {
+            if (version == _commentLoadVersion)
+            {
+                _commentLoading = false;
+                RequestRender();
+            }
+        }
+    }
+
+    private async Task HandleCommentModalKeyAsync(ConsoleKeyInfo key)
+    {
+        var count = _commentPage?.Comments.Count ?? 0;
+        switch (key.Key)
+        {
+            case ConsoleKey.Escape:
+            case ConsoleKey.Q:
+            case ConsoleKey.W:
+            case ConsoleKey.Backspace:
+                _commentModalOpen = false;
+                _renderer.Invalidate();
+                return;
+            case ConsoleKey.UpArrow:
+            case ConsoleKey.K:
+                if (count > 0)
+                    _commentSelectedIndex = Math.Max(0, _commentSelectedIndex - 1);
+                return;
+            case ConsoleKey.DownArrow:
+            case ConsoleKey.J:
+                if (count > 0)
+                    _commentSelectedIndex = Math.Min(count - 1, _commentSelectedIndex + 1);
+                return;
+            case ConsoleKey.PageUp:
+                if (count > 0)
+                    _commentSelectedIndex = Math.Max(0, _commentSelectedIndex - 5);
+                return;
+            case ConsoleKey.PageDown:
+                if (count > 0)
+                    _commentSelectedIndex = Math.Min(count - 1, _commentSelectedIndex + 5);
+                return;
+            case ConsoleKey.Oem4:
+            case ConsoleKey.LeftArrow when key.KeyChar != 'b':
+                await CycleCommentOrderAsync(-1);
+                return;
+            case ConsoleKey.Oem6:
+            case ConsoleKey.Tab:
+                await CycleCommentOrderAsync(1);
+                return;
+            case ConsoleKey.N:
+            case ConsoleKey.RightArrow:
+                if (_commentPage is { HasMore: true } && !_commentLoading)
+                {
+                    _commentPageNumber++;
+                    await LoadCommentsPageAsync();
+                }
+
+                return;
+            case ConsoleKey.B:
+                if (_commentPageNumber > 1 && !_commentLoading)
+                {
+                    _commentPageNumber--;
+                    await LoadCommentsPageAsync();
+                }
+
+                return;
+        }
+    }
+
+    private async Task CycleCommentOrderAsync(int delta)
+    {
+        MusicCommentOrder[] orders = [MusicCommentOrder.Hot, MusicCommentOrder.New, MusicCommentOrder.All];
+        var idx = Array.IndexOf(orders, _commentOrder);
+        idx = (idx + delta + orders.Length) % orders.Length;
+        _commentOrder = orders[idx];
+        _commentPageNumber = 1;
+        await LoadCommentsPageAsync();
+    }
+
+    private void RequestDeleteSelectedOnlineItem()
+    {
+        if (!_profile.IsLoggedIn)
+        {
+            ShowLoginPrompt("管理在线歌单");
+            return;
+        }
+
+        if (_openedPlaylist?.Kind == TerminalPlaylistKind.Online)
+        {
+            var playlist = _openedPlaylist;
+            var song = SelectedSong();
+            if (song == null)
+                return;
+
+            if (song.FileId <= 0)
+            {
+                _status = "该歌曲缺少 FileId，无法从在线歌单移除";
+                RequestRender();
+                return;
+            }
+
+            OpenConfirmModal(
+                "确认移除歌曲",
+                $"确定从「{playlist.Name}」移除《{song.Name}》吗？",
+                "移除",
+                async () =>
+                {
+                    var (ok, message) = await _data.RemoveSongFromOnlinePlaylistAsync(playlist, song);
+                    _status = message;
+                    if (ok && ReferenceEquals(_openedPlaylist, playlist))
+                    {
+                        var removeIdx = _songs.IndexOf(song);
+                        if (removeIdx >= 0)
+                        {
+                            _songs.RemoveAt(removeIdx);
+                            _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, _songs.Count - 1));
+                            if (playlist.Count > 0)
+                                playlist.Count--;
+                        }
+                    }
+
+                    RequestRender();
+                });
+            return;
+        }
+
+        var selectedPlaylist = SelectedPlaylist();
+        if (selectedPlaylist == null || selectedPlaylist.Kind is not (TerminalPlaylistKind.Online or TerminalPlaylistKind.Album))
+            return;
+
+        if (selectedPlaylist.IsDefault == 2 || string.Equals(selectedPlaylist.ListId, "2", StringComparison.Ordinal))
+        {
+            _status = "默认「我喜欢」歌单不能删除";
+            RequestRender();
+            return;
+        }
+
+        var isAlbum = selectedPlaylist.Kind == TerminalPlaylistKind.Album;
+        OpenConfirmModal(
+            isAlbum ? "确认取消收藏专辑" : "确认删除在线歌单",
+            isAlbum
+                ? $"确定取消收藏专辑「{selectedPlaylist.Name}」吗？"
+                : $"确定删除在线歌单「{selectedPlaylist.Name}」吗？删除后无法恢复。",
+            isAlbum ? "取消收藏" : "删除歌单",
+            async () =>
+            {
+                var (ok, message) = await _data.DeleteOnlinePlaylistAsync(selectedPlaylist);
+                _status = message;
+                if (ok)
+                {
+                    var removeIdx = _playlists.IndexOf(selectedPlaylist);
+                    if (removeIdx >= 0)
+                    {
+                        _playlists.RemoveAt(removeIdx);
+                        _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, _playlists.Count - 1));
+                    }
+                }
+
+                RequestRender();
+            });
+    }
+
+    private void OpenConfirmModal(string title, string message, string confirmLabel, Func<Task> onConfirm)
+    {
+        _confirmTitle = title;
+        _confirmMessage = message;
+        _confirmLabel = confirmLabel;
+        _confirmAction = onConfirm;
+        _confirmSelected = true;
+        _confirmModalOpen = true;
+        RequestRender();
+    }
+
+    private async Task HandleConfirmModalKeyAsync(ConsoleKeyInfo key)
+    {
+        switch (key.Key)
+        {
+            case ConsoleKey.Y:
+                await ExecutePendingConfirmAsync();
+                break;
+            case ConsoleKey.Enter:
+            case ConsoleKey.Spacebar:
+                if (_confirmSelected)
+                {
+                    await ExecutePendingConfirmAsync();
+                }
+                else
+                {
+                    _confirmModalOpen = false;
+                    _confirmAction = null;
+                    _renderer.Invalidate();
+                }
+
+                break;
+            case ConsoleKey.Escape:
+            case ConsoleKey.N:
+            case ConsoleKey.Backspace:
+            case ConsoleKey.Q:
+                _confirmModalOpen = false;
+                _confirmAction = null;
+                _renderer.Invalidate();
+                break;
+            case ConsoleKey.LeftArrow:
+            case ConsoleKey.RightArrow:
+            case ConsoleKey.Tab:
+            case ConsoleKey.H:
+            case ConsoleKey.L:
+                _confirmSelected = !_confirmSelected;
+                break;
+        }
+    }
+
+    private async Task ExecutePendingConfirmAsync()
+    {
+        var action = _confirmAction;
+        _confirmModalOpen = false;
+        _confirmAction = null;
+        _renderer.Invalidate();
+        if (action != null)
+        {
+            await action();
+        }
+    }
+
+    private bool IsQueueViewActive() =>
+        _page == TerminalPage.Queue && _openedPlaylist == null && _openedSinger == null;
+
+    private void MoveSelectedQueueItem(int delta)
+    {
+        if (!IsQueueViewActive() || _songs.Count < 2)
+        {
+            return;
+        }
+
+        var targetIndex = _selectedIndex + delta;
+        if (targetIndex < 0 || targetIndex >= _songs.Count)
+        {
+            return;
+        }
+
+        if (_playback.MoveQueueItem(_selectedIndex, targetIndex))
+        {
+            _songs.Clear();
+            _songs.AddRange(_playback.Queue);
+            _selectedIndex = targetIndex;
+            _status = _playback.StatusMessage;
+            RequestRender();
+        }
+        else
+        {
+            _status = _playback.StatusMessage;
+            RequestRender();
+        }
+    }
+
+    private void JumpToCurrentQueueTrack()
+    {
+        if (!IsQueueViewActive())
+        {
+            return;
+        }
+
+        var currentIndex = _playback.CurrentQueueIndex;
+        if (currentIndex < 0 || currentIndex >= _songs.Count)
+        {
+            _status = "当前没有正在播放的队列曲目";
+            RequestRender();
+            return;
+        }
+
+        _selectedIndex = currentIndex;
+        _status = $"已定位到当前曲目：#{currentIndex + 1} {_songs[currentIndex].Name}";
+        RequestRender();
+    }
+
+    private void ClearPlaybackQueue()
+    {
+        if (!IsQueueViewActive() || !_playback.ClearQueue())
+        {
+            return;
+        }
+
+        _songs.Clear();
+        _selectedIndex = 0;
+        _status = _playback.StatusMessage;
+        RequestRender();
+    }
+
+    private async Task UndoClearPlaybackQueueAsync()
+    {
+        var restored = await _playback.UndoClearQueueAsync();
+        if (restored && IsQueueViewActive())
+        {
+            _songs.Clear();
+            _songs.AddRange(_playback.Queue);
+            var currentIndex = _playback.CurrentQueueIndex;
+            _selectedIndex = currentIndex >= 0
+                ? currentIndex
+                : Math.Clamp(_selectedIndex, 0, Math.Max(0, _songs.Count - 1));
+        }
+
+        _status = _playback.StatusMessage;
         SyncPlayingFlag();
         RequestRender();
     }
@@ -2798,6 +3529,29 @@ internal sealed class TerminalApp : IAsyncDisposable
             return _exploreState.GetActiveCards().Count;
         }
 
+        if (IsHistoryViewActive())
+        {
+            return _historyTab switch
+            {
+                TerminalHistoryTab.Timeline => _historySnapshot.Timeline.Count,
+                TerminalHistoryTab.TopSongs => _historySnapshot.TopSongs.Count,
+                TerminalHistoryTab.TopArtists => _historySnapshot.TopArtists.Count,
+                _ => 0
+            };
+        }
+
+        if (IsSearchViewActive())
+        {
+            return _searchTab switch
+            {
+                TerminalSearchTab.Songs => _songs.Count,
+                TerminalSearchTab.Playlists => _playlists.Count,
+                TerminalSearchTab.Albums => _searchAlbums.Count,
+                TerminalSearchTab.Singers => _searchSingers.Count,
+                _ => 0
+            };
+        }
+
         return _showingSongs ? CurrentSongContext().Count : _playlists.Count;
     }
 
@@ -2806,6 +3560,16 @@ internal sealed class TerminalApp : IAsyncDisposable
         if (_openedSinger != null && _openedPlaylist == null)
         {
             return _openedSinger.CurrentSongs;
+        }
+
+        if (IsHistoryViewActive())
+        {
+            return _historyTab switch
+            {
+                TerminalHistoryTab.Timeline => _historySnapshot.Timeline.Select(static e => e.Song).ToList(),
+                TerminalHistoryTab.TopSongs => _historySnapshot.TopSongs.Select(static e => e.Song).ToList(),
+                _ => []
+            };
         }
 
         return _page == TerminalPage.Queue && _openedPlaylist == null ? _playback.Queue : _songs;
@@ -2822,12 +3586,45 @@ internal sealed class TerminalApp : IAsyncDisposable
             return _selectedIndex >= 0 && _selectedIndex < list.Count ? list[_selectedIndex] : null;
         }
 
+        if (IsHistoryViewActive())
+        {
+            if (_historyTab == TerminalHistoryTab.TopArtists)
+                return null;
+
+            var entries = _historyTab == TerminalHistoryTab.Timeline
+                ? _historySnapshot.Timeline
+                : _historySnapshot.TopSongs;
+            return _selectedIndex >= 0 && _selectedIndex < entries.Count ? entries[_selectedIndex].Song : null;
+        }
+
+        if (IsSearchViewActive())
+        {
+            return _searchTab == TerminalSearchTab.Songs && _selectedIndex >= 0 && _selectedIndex < _songs.Count
+                ? _songs[_selectedIndex]
+                : null;
+        }
+
         var context = CurrentSongContext();
         return _showingSongs && _selectedIndex >= 0 && _selectedIndex < context.Count ? context[_selectedIndex] : null;
     }
 
-    private TerminalPlaylistItem? SelectedPlaylist() =>
-        !_showingSongs && _openedSinger == null && _selectedIndex >= 0 && _selectedIndex < _playlists.Count ? _playlists[_selectedIndex] : null;
+    private TerminalPlaylistItem? SelectedPlaylist()
+    {
+        if (_openedSinger != null)
+            return null;
+
+        if (IsSearchViewActive())
+        {
+            return _searchTab switch
+            {
+                TerminalSearchTab.Playlists when _selectedIndex >= 0 && _selectedIndex < _playlists.Count => _playlists[_selectedIndex],
+                TerminalSearchTab.Albums when _selectedIndex >= 0 && _selectedIndex < _searchAlbums.Count => _searchAlbums[_selectedIndex],
+                _ => null
+            };
+        }
+
+        return !_showingSongs && _selectedIndex >= 0 && _selectedIndex < _playlists.Count ? _playlists[_selectedIndex] : null;
+    }
 
     private void AdjustSetting(int direction)
     {
@@ -2837,31 +3634,43 @@ internal sealed class TerminalApp : IAsyncDisposable
                 _playback.CycleQuality();
                 break;
             case 1:
-                _playback.CycleChannelMode(direction);
+                _playback.CycleOutputDevice(direction);
                 break;
             case 2:
-                _playback.ToggleSurround();
+                _playback.CycleChannelMode(direction);
                 break;
             case 3:
-                _playback.ToggleSeamlessTransition();
+                _playback.CyclePlaybackSpeed(direction);
                 break;
             case 4:
-                _playback.ToggleShuffle();
+                _playback.ToggleVolumeNormalization();
                 break;
             case 5:
-                _playback.ToggleRepeatOne();
+                _playback.ToggleSurround();
                 break;
             case 6:
-                _playback.CycleLyricMode();
+                _playback.ToggleSeamlessTransition();
                 break;
             case 7:
-                CycleImageMode(direction);
+                _playback.ToggleShuffle();
                 break;
             case 8:
-                CycleThemeMode(direction);
+                _playback.ToggleRepeatOne();
                 break;
             case 9:
+                _playback.CycleLyricMode();
+                break;
+            case 10:
+                CycleImageMode(direction);
+                break;
+            case 11:
+                CycleThemeMode(direction);
+                break;
+            case 12:
                 TriggerCheckOrApplyUpdate();
+                break;
+            case 13:
+                _playback.CycleEqPreset(direction);
                 break;
             default:
                 _playback.SetEqBand(_settingsIndex - SettingsHeaderItemCount, direction);
@@ -2958,6 +3767,18 @@ internal sealed class TerminalApp : IAsyncDisposable
             song.IsPlaying = song.IsSameTrack(current);
             song.IsFavorite = _data.IsLiked(song.Hash);
         }
+
+        foreach (var entry in _historySnapshot.Timeline)
+        {
+            entry.Song.IsPlaying = entry.Song.IsSameTrack(current);
+            entry.Song.IsFavorite = _data.IsLiked(entry.Song.Hash);
+        }
+
+        foreach (var entry in _historySnapshot.TopSongs)
+        {
+            entry.Song.IsPlaying = entry.Song.IsSameTrack(current);
+            entry.Song.IsFavorite = _data.IsLiked(entry.Song.Hash);
+        }
     }
 
     private void RenderFrame()
@@ -2978,6 +3799,7 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         SyncPlayingFlag();
         var snapshot = _playback.GetSnapshot();
+        _mediaSession.SyncSnapshot(snapshot, _playback.GetFormattedLrcLyrics());
 
         if (_isImmersive)
         {
@@ -3005,22 +3827,44 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         if (_localModalMode != LocalInputModalMode.None)
         {
-            var isCreate = _localModalMode == LocalInputModalMode.CreatePlaylist;
-            var modalTitle = isCreate
-                ? "新建本地歌单"
-                : _openedPlaylist?.Kind == TerminalPlaylistKind.Local
-                    ? $"导入本地音频到《{_openedPlaylist.Name}》"
-                    : "导入本地歌单（支持音频文件夹或音频文件路径）";
-            var modalHint = isCreate
-                ? "Enter 创建本地歌单   Esc 取消"
-                : "Enter 立即扫描并写入共享本地音乐库   Esc 取消";
-            var input = isCreate ? _localPlaylistNameInput : _localPathInput;
+            var isCreateLocal = _localModalMode == LocalInputModalMode.CreatePlaylist;
+            var isCreateOnline = _localModalMode == LocalInputModalMode.CreateOnlinePlaylist;
+            var modalTitle = isCreateOnline
+                ? "新建在线歌单"
+                : isCreateLocal
+                    ? "新建本地歌单"
+                    : _openedPlaylist?.Kind == TerminalPlaylistKind.Local
+                        ? $"导入本地音频到《{_openedPlaylist.Name}》"
+                        : "导入本地歌单（支持音频文件夹或音频文件路径）";
+            var modalHint = isCreateOnline
+                ? "Enter 创建在线歌单并同步到酷狗账号   Esc 取消"
+                : isCreateLocal
+                    ? "Enter 创建本地歌单   Esc 取消"
+                    : "Enter 立即扫描并写入共享本地音乐库   Esc 取消";
+            var input = isCreateLocal || isCreateOnline ? _localPlaylistNameInput : _localPathInput;
             WorkspaceViews.RenderLocalInputModal(_canvas, modalTitle, modalHint, input, _theme);
+        }
+
+        if (_commentModalOpen && _commentTargetSong != null)
+        {
+            WorkspaceViews.RenderCommentModal(
+                _canvas,
+                _commentTargetSong.Name,
+                _commentOrder,
+                _commentPage,
+                _commentSelectedIndex,
+                _commentLoading,
+                _theme);
         }
 
         if (_loginPromptOpen)
         {
             WorkspaceViews.RenderLoginRequiredModal(_canvas, _loginPromptSongName, _theme);
+        }
+
+        if (_confirmModalOpen)
+        {
+            WorkspaceViews.RenderConfirmModal(_canvas, _confirmTitle, _confirmMessage, _confirmLabel, _confirmSelected, _theme);
         }
 
         if (_helpModalOpen)
@@ -3139,6 +3983,31 @@ internal sealed class TerminalApp : IAsyncDisposable
             return;
         }
 
+        if (IsHistoryViewActive())
+        {
+            HistoryView.Render(_canvas, area, _historySnapshot, _historyTab, _selectedIndex, focused, _isLoading, _theme);
+            return;
+        }
+
+        if (IsSearchViewActive())
+        {
+            WorkspaceViews.RenderSearchPage(
+                _canvas,
+                area,
+                _searchKeyword,
+                _searchTab,
+                _songs,
+                _playlists,
+                _searchAlbums,
+                _searchSingers,
+                _selectedIndex,
+                focused,
+                _isLoading,
+                _images,
+                _theme);
+            return;
+        }
+
         if (_openedSinger != null && _openedPlaylist == null)
         {
             WorkspaceViews.RenderSingerPage(
@@ -3190,9 +4059,11 @@ internal sealed class TerminalApp : IAsyncDisposable
     {
         if (_openedPlaylist != null)
         {
-            return _openedPlaylist.Kind == TerminalPlaylistKind.Local
-                ? $"共 {_songs.Count} 首 · Enter 播放 · o 导入音频 · x 移除 · Backspace 返回"
-                : $"共 {_songs.Count} 首 · Enter 播放 · a 下一首 · f 加歌单 · g 歌手 · Backspace 返回";
+            if (_openedPlaylist.Kind == TerminalPlaylistKind.Local)
+                return $"共 {_songs.Count} 首 · Enter 播放 · o 导入音频 · x 移除 · Backspace 返回";
+            if (_page == TerminalPage.MyPlaylists && _openedPlaylist.Kind == TerminalPlaylistKind.Online)
+                return $"共 {_songs.Count} 首 · Enter 播放 · a 下一首 · f 加歌单 · w 热评 · x 移除 · Backspace 返回";
+            return $"共 {_songs.Count} 首 · Enter 播放 · a 下一首 · f 加歌单 · g 歌手 · w 热评 · Backspace 返回";
         }
 
         if (_page == TerminalPage.LocalMusic)
@@ -3200,16 +4071,21 @@ internal sealed class TerminalApp : IAsyncDisposable
             return $"共 {_playlists.Count} 个本地歌单 · Enter 打开 · o 导入目录/文件 · c 新建歌单 · r 刷新 · x 删除";
         }
 
+        if (_page == TerminalPage.MyPlaylists)
+        {
+            return $"共 {_playlists.Count} 个在线歌单 · Enter 打开 · c 新建歌单 · x 删除歌单 · r 刷新";
+        }
+
         if (_page == TerminalPage.Search)
         {
-            return _searchShowsPlaylists
-                ? $"歌单 ({_playlists.Count}) · 按 v 切到歌曲 ({_songs.Count}) · / 重新搜索"
-                : $"歌曲 ({_songs.Count}) · 按 v 切到歌单 ({_playlists.Count}) · / 重新搜索";
+            return $"歌曲 {_songs.Count} · 歌单 {_playlists.Count} · 专辑 {_searchAlbums.Count} · 歌手 {_searchSingers.Count} · v 切换";
         }
 
         if (_page == TerminalPage.Queue)
         {
-            return $"共 {_songs.Count} 首 · a 下一首 · f 加歌单 · g 歌手 · x 移除选中";
+            return _playback.CanUndoClearQueue
+                ? $"共 {_songs.Count} 首 · J/K(Shift+↑/↓) 调序 · P 定位当前 · C 清空 · z 撤回清空 · x 移除"
+                : $"共 {_songs.Count} 首 · J/K(Shift+↑/↓) 调序 · P 定位当前 · C 清空 · x 移除";
         }
 
         if (_page == TerminalPage.PersonalFm)
@@ -3483,6 +4359,7 @@ internal sealed class TerminalApp : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        _mediaSession.Dispose();
         _renderer.Dispose();
         _input?.Dispose();
         _login.Dispose();

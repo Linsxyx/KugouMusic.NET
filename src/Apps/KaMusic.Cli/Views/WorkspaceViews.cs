@@ -2,6 +2,7 @@ using KaMusic.Cli.Graphics;
 using KaMusic.Cli.Models;
 using KaMusic.Cli.Services;
 using KaMusic.Cli.Tui;
+using KuGou.Net.Abstractions.Models;
 using SimpleAudio;
 
 namespace KaMusic.Cli.Views;
@@ -66,20 +67,22 @@ internal static class WorkspaceViews
                 canvas.Fill(rowRect, style);
             }
 
+            var keyLabel = i < 9 ? $"{i + 1} " : "0 ";
             canvas.Spans(inner.X + 1, y, inner.W - 2,
-                ($"{i + 1} ", numStyle),
+                (keyLabel, numStyle),
                 (PageTitle(page), style));
             y++;
         }
 
-        var footerY = inner.Bottom - 5;
+        var footerY = inner.Bottom - 6;
         if (footerY > y)
         {
             canvas.HLine(inner.X + 1, footerY++, inner.W - 2, theme.FaintStyle);
             canvas.Text(inner.X + 1, footerY++, "/ 搜索   i 沉浸页", theme.FaintStyle, inner.W - 2);
             canvas.Text(inner.X + 1, footerY++, "Space 暂停  n/b 切歌", theme.FaintStyle, inner.W - 2);
             canvas.Text(inner.X + 1, footerY++, "f 加歌单 a 下一首", theme.FaintStyle, inner.W - 2);
-            canvas.Text(inner.X + 1, footerY++, "g 歌手   p 图片协议", theme.FaintStyle, inner.W - 2);
+            canvas.Text(inner.X + 1, footerY++, "g 歌手   w 热评", theme.FaintStyle, inner.W - 2);
+            canvas.Text(inner.X + 1, footerY++, "p 图片协议 ? 帮助", theme.FaintStyle, inner.W - 2);
             canvas.Text(inner.X + 1, footerY, "q / Esc 返回或退出", theme.FaintStyle, inner.W - 2);
         }
     }
@@ -532,9 +535,12 @@ internal static class WorkspaceViews
         var items = new (string Label, string Value, string Hint)[]
         {
             ("音质选择", playback.MusicQuality, "128 / 320 / flac / hires"),
+            ("音频输出设备", playback.GetCurrentOutputDeviceName(), "←/→ 切换输出声卡/耳机设备"),
             ("多声道适配",
                 TerminalPlaybackService.FormatChannelMode(settings.AudioChannelMode),
                 $"当前设备 {SimpleAudioPlayer.GetCurrentOutputDeviceSpeakerCount()} 声道 · 自动 / 耳机3D / 强制2.0 / 直出"),
+            ("播放倍速", $"{settings.PlaybackSpeed:0.##}x", "0.5x ~ 2.0x（快捷键 ,/. 或设置页 ←/→）"),
+            ("音量平衡", settings.EnableVolumeNormalization ? "开启" : "关闭", "响度归一化（ReplayGain / EBU R128）"),
             ("环绕音效", settings.EnableSurround ? "开启" : "关闭", "立体声空间增强"),
             ("智能无缝过渡", settings.EnableSeamlessTransition ? "开启" : "关闭", "自动分析拍点与交叉混音"),
             ("随机播放", settings.Shuffle ? "开启" : "关闭", "快捷键 s（与单曲循环互斥）"),
@@ -550,42 +556,19 @@ internal static class WorkspaceViews
                     ? $"自动（当前：{TerminalCapabilities.DisplayName(effectiveThemeKind)}）"
                     : TerminalCapabilities.DisplayName(settings.ThemeMode),
                 "自动探测终端背景 / 深色 / 浅色"),
-            ("版本与更新", updater.DisplayValue, updater.HintText)
+            ("版本与更新", updater.DisplayValue, updater.HintText),
+            ("均衡器预设", settings.EqPreset, "原声 / 流行 / 摇滚 / 爵士 / 古典 / 嘻哈 / 布鲁斯 / 电子 / 金属")
         };
 
-        var y = inner.Y;
-        for (var i = 0; i < items.Length && y < inner.Bottom; i++)
-        {
-            var selected = i == selectedIndex;
-            var bg = selected ? focused ? theme.SelectionBg : theme.SelectionDimBg : (Rgb?)null;
-            if (bg.HasValue)
-            {
-                canvas.Fill(new Rect(inner.X, y, inner.W, 1), new CellStyle(Bg: bg));
-            }
-
-            var (label, value, hint) = items[i];
-            DrawRowMarker(canvas, inner.X + 1, y, selected, focused, bg, theme);
-            canvas.Text(inner.X + 3, y, label,
-                new CellStyle(theme.Text, bg, selected ? TextAttr.Bold : TextAttr.None), 17);
-            canvas.Text(inner.X + 20, y, $"‹ {value} ›", new CellStyle(theme.Accent, bg, TextAttr.Bold), 28);
-            if (inner.W > 52)
-            {
-                canvas.Text(inner.X + 49, y, hint, new CellStyle(theme.Muted, bg), inner.W - 50);
-            }
-
-            y++;
-        }
-
-        y++;
-        if (y < inner.Bottom)
-        {
-            canvas.Text(inner.X + 1, y++, "10 段均衡器 (EQ) · ←/→ 或 -/+ 调节增益 (-12dB ~ +12dB)", theme.MutedStyle, inner.W - 2);
-        }
-
         string[] eqFreqs = ["31Hz", "62Hz", "125Hz", "250Hz", "500Hz", "1kHz", "2kHz", "4kHz", "8kHz", "16kHz"];
-        for (var i = 0; i < playback.EqGains.Length && y < inner.Bottom; i++)
+        var totalRows = items.Length + playback.EqGains.Length;
+        var visible = Math.Max(1, inner.H);
+        var start = ComputeScrollStart(selectedIndex, totalRows, visible);
+
+        for (var visualRow = 0; visualRow < visible && start + visualRow < totalRows; visualRow++)
         {
-            var rowIndex = items.Length + i;
+            var rowIndex = start + visualRow;
+            var y = inner.Y + visualRow;
             var selected = rowIndex == selectedIndex;
             var bg = selected ? focused ? theme.SelectionBg : theme.SelectionDimBg : (Rgb?)null;
             if (bg.HasValue)
@@ -593,14 +576,29 @@ internal static class WorkspaceViews
                 canvas.Fill(new Rect(inner.X, y, inner.W, 1), new CellStyle(Bg: bg));
             }
 
-            var gain = playback.EqGains[i];
             DrawRowMarker(canvas, inner.X + 1, y, selected, focused, bg, theme);
-            canvas.Text(inner.X + 3, y, $"EQ {i + 1,2} ({eqFreqs[i],5})",
-                new CellStyle(theme.Text, bg, selected ? TextAttr.Bold : TextAttr.None), 17);
-            DrawEqSlider(canvas, inner.X + 20, y, Math.Clamp(inner.W - 32, 12, 28), gain, bg, theme);
-            canvas.Text(inner.X + 20 + Math.Clamp(inner.W - 32, 12, 28) + 2, y, $"{gain:+0.0;-0.0;0.0} dB",
-                new CellStyle(theme.Accent, bg), 10);
-            y++;
+            if (rowIndex < items.Length)
+            {
+                var (label, value, hint) = items[rowIndex];
+                canvas.Text(inner.X + 3, y, label,
+                    new CellStyle(theme.Text, bg, selected ? TextAttr.Bold : TextAttr.None), 17);
+                canvas.Text(inner.X + 20, y, $"‹ {value} ›", new CellStyle(theme.Accent, bg, TextAttr.Bold), 28);
+                if (inner.W > 52)
+                {
+                    canvas.Text(inner.X + 49, y, hint, new CellStyle(theme.Muted, bg), inner.W - 50);
+                }
+            }
+            else
+            {
+                var eqIndex = rowIndex - items.Length;
+                var gain = playback.EqGains[eqIndex];
+                var sliderW = Math.Clamp(inner.W - 32, 12, 28);
+                canvas.Text(inner.X + 3, y, $"EQ {eqIndex + 1,2} ({eqFreqs[eqIndex],5})",
+                    new CellStyle(theme.Text, bg, selected ? TextAttr.Bold : TextAttr.None), 17);
+                DrawEqSlider(canvas, inner.X + 20, y, sliderW, gain, bg, theme);
+                canvas.Text(inner.X + 20 + sliderW + 2, y, $"{gain:+0.0;-0.0;0.0} dB",
+                    new CellStyle(theme.Accent, bg), 10);
+            }
         }
     }
 
@@ -680,13 +678,14 @@ internal static class WorkspaceViews
 
         if (inner.Bottom - y >= 3)
         {
+            var audioBadge = string.IsNullOrWhiteSpace(snapshot.AudioInfoText) ? quality : snapshot.AudioInfoText;
             canvas.HLine(inner.X, inner.Bottom - 3, inner.W, theme.FaintStyle);
             canvas.Text(inner.X, inner.Bottom - 2,
-                $"音质 {quality}  音量 {(int)Math.Round(snapshot.Volume * 100)}%  队列 {snapshot.Queue.Count}",
+                $"{audioBadge}  音量 {(int)Math.Round(snapshot.Volume * 100)}%  队列 {snapshot.Queue.Count}",
                 theme.MutedStyle, inner.W);
             var playMode = snapshot.IsRepeatOne ? "单曲循环" : snapshot.IsShuffle ? "随机" : "顺序";
             var flags =
-                $"模式 {playMode} · 环绕 {(snapshot.EnableSurround ? "开" : "关")} · 过渡 {(snapshot.EnableSeamlessTransition ? "开" : "关")}";
+                $"模式 {playMode} · EQ {snapshot.EqPreset} · 过渡 {(snapshot.EnableSeamlessTransition ? "开" : "关")}";
             canvas.Text(inner.X, inner.Bottom - 1, flags, theme.FaintStyle, inner.W);
         }
     }
@@ -748,12 +747,467 @@ internal static class WorkspaceViews
 
         canvas.ClearImages(modal);
         canvas.Fill(modal, new CellStyle(theme.Text, theme.PanelBg));
-        canvas.Box(modal, new CellStyle(theme.Accent, theme.PanelBg), "搜索歌曲与歌单",
+        canvas.Box(modal, new CellStyle(theme.Accent, theme.PanelBg), "搜索歌曲、歌单、专辑与歌手",
             new CellStyle(theme.Accent, theme.PanelBg, TextAttr.Bold));
         input.Render(canvas, modal.X + 2, modal.Y + 2, modal.W - 4, true, theme);
-        canvas.Text(modal.X + 2, modal.Y + 3, "Enter 搜索   Esc 取消   在搜索结果页按 v 切换歌曲/歌单",
+        canvas.Text(modal.X + 2, modal.Y + 3, "Enter 搜索   Esc 取消   在搜索结果页按 v 或 [ / ] 切换分类",
             new CellStyle(theme.Muted, theme.PanelBg), modal.W - 4);
     }
+
+    public static void RenderSearchPage(
+        Canvas canvas,
+        Rect area,
+        string keyword,
+        TerminalSearchTab activeTab,
+        IReadOnlyList<TerminalSongItem> songs,
+        IReadOnlyList<TerminalPlaylistItem> playlists,
+        IReadOnlyList<TerminalPlaylistItem> albums,
+        IReadOnlyList<SearchAuthorItem> singers,
+        int selectedIndex,
+        bool focused,
+        bool isLoading,
+        ImageCache images,
+        Theme theme)
+    {
+        var border = focused ? new CellStyle(theme.Accent) : theme.BorderStyle;
+        var header = string.IsNullOrWhiteSpace(keyword)
+            ? "搜索 · 按 / 输入关键词"
+            : $"搜索：{keyword} · v 或 [ / ] 切换分类 · / 重新搜索";
+        canvas.Box(area, border, header, focused ? theme.AccentBold : theme.Bold);
+        var inner = area.Inset(2, 1);
+        if (inner.H < 3 || inner.W < 16)
+        {
+            return;
+        }
+
+        var y = inner.Y;
+        var col = inner.X;
+        (TerminalSearchTab Tab, string Label)[] tabs =
+        [
+            (TerminalSearchTab.Songs, $" [歌曲 {songs.Count}] "),
+            (TerminalSearchTab.Playlists, $" [歌单 {playlists.Count}] "),
+            (TerminalSearchTab.Albums, $" [专辑 {albums.Count}] "),
+            (TerminalSearchTab.Singers, $" [歌手 {singers.Count}] ")
+        ];
+
+        foreach (var (tab, label) in tabs)
+        {
+            var style = tab == activeTab
+                ? new CellStyle(theme.Text, theme.SelectionBg, TextAttr.Bold)
+                : theme.MutedStyle;
+            var w = TextWidth.Of(label);
+            if (col + w > inner.Right)
+                break;
+            canvas.Text(col, y, label, style, w);
+            col += w + 1;
+        }
+
+        y++;
+        canvas.HLine(inner.X, y++, inner.W, theme.FaintStyle);
+        var contentArea = new Rect(inner.X, y, inner.W, Math.Max(0, inner.Bottom - y));
+        if (contentArea.H < 2)
+        {
+            return;
+        }
+
+        if (isLoading)
+        {
+            canvas.TextAligned(contentArea, contentArea.Y + contentArea.H / 2, "正在搜索...", theme.AccentStyle, 1);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(keyword))
+        {
+            canvas.TextAligned(contentArea, contentArea.Y + contentArea.H / 2, "按 / 或 Enter 输入关键词，同时检索本地与在线曲库", theme.MutedStyle, 1);
+            return;
+        }
+
+        switch (activeTab)
+        {
+            case TerminalSearchTab.Songs:
+                RenderSongsTable(canvas, contentArea, songs, selectedIndex, focused, theme);
+                break;
+            case TerminalSearchTab.Playlists:
+                RenderSearchPlaylistList(canvas, contentArea, playlists, "歌单名称", "暂无匹配歌单", selectedIndex, focused, images, theme);
+                break;
+            case TerminalSearchTab.Albums:
+                RenderSearchPlaylistList(canvas, contentArea, albums, "专辑名称", "暂无匹配专辑", selectedIndex, focused, images, theme);
+                break;
+            case TerminalSearchTab.Singers:
+                RenderSearchSingers(canvas, contentArea, singers, selectedIndex, focused, theme);
+                break;
+        }
+    }
+
+    public static TerminalSearchTab? HitTestSearchTab(
+        Rect contentRect,
+        int mouseX,
+        int mouseY,
+        int songCount,
+        int playlistCount,
+        int albumCount,
+        int singerCount)
+    {
+        var inner = contentRect.Inset(2, 1);
+        if (mouseY != inner.Y)
+            return null;
+
+        (TerminalSearchTab Tab, string Label)[] tabs =
+        [
+            (TerminalSearchTab.Songs, $" [歌曲 {songCount}] "),
+            (TerminalSearchTab.Playlists, $" [歌单 {playlistCount}] "),
+            (TerminalSearchTab.Albums, $" [专辑 {albumCount}] "),
+            (TerminalSearchTab.Singers, $" [歌手 {singerCount}] ")
+        ];
+
+        var col = inner.X;
+        foreach (var (tab, label) in tabs)
+        {
+            var w = TextWidth.Of(label);
+            if (mouseX >= col && mouseX < col + w)
+                return tab;
+            col += w + 1;
+        }
+
+        return null;
+    }
+
+    private static void RenderSearchPlaylistList(
+        Canvas canvas,
+        Rect area,
+        IReadOnlyList<TerminalPlaylistItem> items,
+        string nameHeader,
+        string emptyMessage,
+        int selectedIndex,
+        bool focused,
+        ImageCache images,
+        Theme theme)
+    {
+        var listArea = area;
+        if (selectedIndex >= 0 && selectedIndex < items.Count && area.H >= 12 &&
+            canvas.ImageMode != TerminalImageMode.Off)
+        {
+            var current = items[selectedIndex];
+            var preview = area.TakeTop(5);
+            var artBox = new Rect(preview.X, preview.Y, 10, 5);
+            var cover = images.Get(current.Cover);
+            if (cover != null)
+            {
+                canvas.Image("search-preview", artBox, cover);
+            }
+            else
+            {
+                canvas.Box(artBox, theme.FaintStyle);
+                canvas.TextAligned(artBox, artBox.Y + 2, "COVER", theme.FaintStyle, 1);
+            }
+
+            var infoX = artBox.Right + 2;
+            var infoW = Math.Max(0, preview.Right - infoX);
+            canvas.Text(infoX, preview.Y + 1, current.Name, theme.Bold, infoW);
+            canvas.Text(infoX, preview.Y + 2, current.Subtitle, theme.MutedStyle, infoW);
+            canvas.Text(infoX, preview.Y + 3,
+                current.Count > 0 ? $"共 {current.Count} 首 · Enter 打开" : "按 Enter 打开详情",
+                theme.AccentStyle, infoW);
+            canvas.HLine(area.X, preview.Bottom, area.W, theme.FaintStyle);
+            listArea = area.SkipTop(6);
+        }
+
+        var numW = 4;
+        var countW = 7;
+        var rest = Math.Max(10, listArea.W - numW - countW - 3);
+        var subW = Math.Clamp(rest / 3, 12, 26);
+        var nameW = Math.Max(10, rest - subW);
+
+        var x = listArea.X;
+        canvas.Text(x, listArea.Y, "#", theme.MutedStyle, numW);
+        x += numW + 1;
+        canvas.Text(x, listArea.Y, nameHeader, theme.MutedStyle, nameW);
+        x += nameW + 1;
+        canvas.Text(x, listArea.Y, "说明", theme.MutedStyle, subW);
+        x += subW + 1;
+        canvas.Text(x, listArea.Y, "曲目", theme.MutedStyle, countW);
+        canvas.HLine(listArea.X, listArea.Y + 1, listArea.W, theme.FaintStyle);
+
+        var rowsArea = listArea.SkipTop(2);
+        if (items.Count == 0)
+        {
+            canvas.TextAligned(rowsArea, rowsArea.Y + rowsArea.H / 2, emptyMessage, theme.MutedStyle, 1);
+            return;
+        }
+
+        var visible = Math.Max(1, rowsArea.H);
+        var start = ComputeScrollStart(selectedIndex, items.Count, visible);
+        for (var row = 0; row < visible && start + row < items.Count; row++)
+        {
+            var idx = start + row;
+            var item = items[idx];
+            var selected = idx == selectedIndex;
+            var y = rowsArea.Y + row;
+            var bg = selected ? focused ? theme.SelectionBg : theme.SelectionDimBg : (Rgb?)null;
+            if (bg.HasValue)
+                canvas.Fill(new Rect(rowsArea.X - 1, y, rowsArea.W + 2, 1), new CellStyle(Bg: bg));
+
+            var primary = new CellStyle(theme.Text, bg, selected ? TextAttr.Bold : TextAttr.None);
+            var secondary = new CellStyle(theme.Muted, bg);
+            var col = rowsArea.X;
+            canvas.Text(col, y, selected ? "▸" : $"{idx + 1}", primary, numW);
+            col += numW + 1;
+            canvas.Text(col, y, item.Name, primary, nameW);
+            col += nameW + 1;
+            canvas.Text(col, y, item.Subtitle, secondary, subW);
+            col += subW + 1;
+            canvas.Text(col, y, item.Count > 0 ? item.Count.ToString() : "-", secondary, countW);
+        }
+    }
+
+    private static void RenderSearchSingers(
+        Canvas canvas,
+        Rect area,
+        IReadOnlyList<SearchAuthorItem> singers,
+        int selectedIndex,
+        bool focused,
+        Theme theme)
+    {
+        var numW = 4;
+        var countW = 10;
+        var heatW = 12;
+        var nameW = Math.Max(10, area.W - numW - countW - heatW - 3);
+
+        var x = area.X;
+        canvas.Text(x, area.Y, "#", theme.MutedStyle, numW);
+        x += numW + 1;
+        canvas.Text(x, area.Y, "歌手名称", theme.MutedStyle, nameW);
+        x += nameW + 1;
+        canvas.Text(x, area.Y, "收录歌曲", theme.MutedStyle, countW);
+        x += countW + 1;
+        canvas.Text(x, area.Y, "热度", theme.MutedStyle, heatW);
+        canvas.HLine(area.X, area.Y + 1, area.W, theme.FaintStyle);
+
+        var rowsArea = area.SkipTop(2);
+        if (singers.Count == 0)
+        {
+            canvas.TextAligned(rowsArea, rowsArea.Y + rowsArea.H / 2, "暂无匹配歌手", theme.MutedStyle, 1);
+            return;
+        }
+
+        var visible = Math.Max(1, rowsArea.H);
+        var start = ComputeScrollStart(selectedIndex, singers.Count, visible);
+        for (var row = 0; row < visible && start + row < singers.Count; row++)
+        {
+            var idx = start + row;
+            var singer = singers[idx];
+            var selected = idx == selectedIndex;
+            var y = rowsArea.Y + row;
+            var bg = selected ? focused ? theme.SelectionBg : theme.SelectionDimBg : (Rgb?)null;
+            if (bg.HasValue)
+                canvas.Fill(new Rect(rowsArea.X - 1, y, rowsArea.W + 2, 1), new CellStyle(Bg: bg));
+
+            var primary = new CellStyle(theme.Text, bg, selected ? TextAttr.Bold : TextAttr.None);
+            var secondary = new CellStyle(theme.Muted, bg);
+            var col = rowsArea.X;
+            canvas.Text(col, y, selected ? "▸" : $"{idx + 1}", primary, numW);
+            col += numW + 1;
+            canvas.Text(col, y, singer.Name, primary, nameW);
+            col += nameW + 1;
+            canvas.Text(col, y, singer.AudioCount > 0 ? $"{singer.AudioCount} 首" : "-", secondary, countW);
+            col += countW + 1;
+            canvas.Text(col, y, singer.Heat > 0 ? FormatCompactNumber(singer.Heat) : "-", secondary, heatW);
+        }
+    }
+
+    public static void RenderCommentModal(
+        Canvas canvas,
+        string songTitle,
+        MusicCommentOrder order,
+        TerminalCommentPage? page,
+        int selectedIndex,
+        bool isLoading,
+        Theme theme)
+    {
+        var modalW = Math.Min(86, canvas.Width - 4);
+        var modalH = Math.Min(26, canvas.Height - 2);
+        var modal = canvas.Bounds.Center(modalW, modalH);
+        if (modal.IsEmpty)
+            return;
+
+        canvas.ClearImages(modal);
+        canvas.Fill(modal, new CellStyle(theme.Text, theme.PanelBg));
+        var totalText = page is { TotalCount: > 0 } ? $" ({page.TotalCount} 条)" : "";
+        var title = $"歌曲评论 · 《{songTitle}》{totalText}";
+        canvas.Box(modal, new CellStyle(theme.Accent, theme.PanelBg), title,
+            new CellStyle(theme.Accent, theme.PanelBg, TextAttr.Bold));
+
+        var inner = modal.Inset(2, 1);
+        if (inner.H < 4 || inner.W < 20)
+            return;
+
+        var y = inner.Y;
+        var hotStyle = order == MusicCommentOrder.Hot
+            ? new CellStyle(theme.Text, theme.SelectionBg, TextAttr.Bold)
+            : new CellStyle(theme.Muted, theme.PanelBg);
+        var newStyle = order == MusicCommentOrder.New
+            ? new CellStyle(theme.Text, theme.SelectionBg, TextAttr.Bold)
+            : new CellStyle(theme.Muted, theme.PanelBg);
+        var allStyle = order == MusicCommentOrder.All
+            ? new CellStyle(theme.Text, theme.SelectionBg, TextAttr.Bold)
+            : new CellStyle(theme.Muted, theme.PanelBg);
+
+        var tabX = inner.X;
+        canvas.Text(tabX, y, " [热评] ", hotStyle, 8);
+        tabX += 9;
+        canvas.Text(tabX, y, " [最新] ", newStyle, 8);
+        tabX += 9;
+        canvas.Text(tabX, y, " [全部] ", allStyle, 8);
+        tabX += 10;
+
+        var pageInfo = page != null ? $"第 {page.Page} 页{(page.HasMore ? " · n 下一页" : "")}" : "";
+        var hint = $"{pageInfo}  [ / ] 切排序 · ↑/↓ 浏览 · Esc/w 关闭".Trim();
+        if (inner.Right - tabX > 6)
+            canvas.Text(tabX, y, hint, new CellStyle(theme.Faint, theme.PanelBg), inner.Right - tabX);
+
+        y++;
+        canvas.HLine(inner.X, y++, inner.W, new CellStyle(theme.Faint, theme.PanelBg));
+        var listArea = new Rect(inner.X, y, inner.W, Math.Max(0, inner.Bottom - y));
+        if (listArea.H < 2)
+            return;
+
+        if (isLoading)
+        {
+            canvas.TextAligned(listArea, listArea.Y + listArea.H / 2, "正在加载评论...",
+                new CellStyle(theme.Accent, theme.PanelBg), 1);
+            return;
+        }
+
+        if (page == null || (!page.Success && page.Comments.Count == 0))
+        {
+            var err = string.IsNullOrWhiteSpace(page?.ErrorMessage) ? "暂无评论" : page.ErrorMessage;
+            canvas.TextAligned(listArea, listArea.Y + listArea.H / 2, err,
+                new CellStyle(theme.Muted, theme.PanelBg), 1);
+            return;
+        }
+
+        if (page.Comments.Count == 0)
+        {
+            canvas.TextAligned(listArea, listArea.Y + listArea.H / 2, "当前分类暂无评论",
+                new CellStyle(theme.Muted, theme.PanelBg), 1);
+            return;
+        }
+
+        // 每条评论占 3 行（1 行作者/赞/时间 + 最多 2 行正文）
+        const int blockHeight = 3;
+        var visibleItems = Math.Max(1, listArea.H / blockHeight);
+        var start = ComputeScrollStart(selectedIndex, page.Comments.Count, visibleItems);
+        var curY = listArea.Y;
+
+        for (var i = 0; i < visibleItems && start + i < page.Comments.Count && curY + 2 <= listArea.Bottom; i++)
+        {
+            var idx = start + i;
+            var item = page.Comments[idx];
+            var selected = idx == selectedIndex;
+            var bg = selected ? theme.SelectionBg : theme.PanelBg;
+            var linesToFill = Math.Min(blockHeight, listArea.Bottom - curY);
+            canvas.Fill(new Rect(listArea.X, curY, listArea.W, linesToFill), new CellStyle(Bg: bg));
+
+            var badge = item.IsStar ? "[精选] " : item.IsHot ? "[热评] " : "";
+            var metaRight = $"♥ {item.LikeCount}{(item.ReplyCount > 0 ? $" · {item.ReplyCount}回复" : "")}" +
+                            $"{(string.IsNullOrWhiteSpace(item.TimeText) ? "" : $" · {item.TimeText}")}";
+            var rightW = Math.Min(listArea.W / 2, TextWidth.Of(metaRight));
+            var leftW = Math.Max(8, listArea.W - rightW - 2);
+            var marker = selected ? "▸ " : "  ";
+            var userHeader = $"{marker}{badge}{item.UserName}" +
+                             (string.IsNullOrWhiteSpace(item.Location) ? "" : $" ({item.Location})");
+            canvas.Text(listArea.X, curY, userHeader,
+                new CellStyle(item.IsHot || item.IsStar ? theme.Accent : theme.Text, bg, TextAttr.Bold), leftW);
+            canvas.Text(listArea.Right - rightW, curY, metaRight, new CellStyle(theme.Muted, bg), rightW);
+
+            var wrapped = WrapText(item.Content, Math.Max(10, listArea.W - 3), maxLines: 2);
+            for (var lineIdx = 0; lineIdx < wrapped.Count && curY + 1 + lineIdx < listArea.Bottom; lineIdx++)
+            {
+                canvas.Text(listArea.X + 2, curY + 1 + lineIdx, wrapped[lineIdx],
+                    new CellStyle(theme.Text, bg), listArea.W - 2);
+            }
+
+            curY += blockHeight;
+        }
+    }
+
+    public static void RenderConfirmModal(
+        Canvas canvas,
+        string title,
+        string message,
+        string confirmLabel,
+        bool confirmSelected,
+        Theme theme)
+    {
+        var modal = canvas.Bounds.Center(Math.Min(56, canvas.Width - 6), 7);
+        if (modal.IsEmpty)
+            return;
+
+        canvas.ClearImages(modal);
+        canvas.Fill(modal, new CellStyle(theme.Text, theme.PanelBg));
+        canvas.Box(modal, new CellStyle(theme.Warning, theme.PanelBg), title,
+            new CellStyle(theme.Warning, theme.PanelBg, TextAttr.Bold));
+
+        canvas.TextAligned(modal, modal.Y + 2, message,
+            new CellStyle(theme.Text, theme.PanelBg, TextAttr.Bold), 1);
+
+        var yesStyle = confirmSelected
+            ? new CellStyle(theme.Text, theme.SelectionBg, TextAttr.Bold)
+            : new CellStyle(theme.Muted, theme.InputBg);
+        var noStyle = !confirmSelected
+            ? new CellStyle(theme.Text, theme.SelectionBg, TextAttr.Bold)
+            : new CellStyle(theme.Muted, theme.InputBg);
+
+        var btnY = modal.Y + 4;
+        var centerX = modal.X + modal.W / 2;
+        var yesText = $"  {confirmLabel} (Enter/y)  ";
+        var yesW = TextWidth.Of(yesText);
+        canvas.Text(centerX - yesW - 2, btnY, yesText, yesStyle, yesW);
+        canvas.Text(centerX + 2, btnY, "  取消 (Esc)  ", noStyle, 14);
+    }
+
+    private static List<string> WrapText(string text, int maxCols, int maxLines)
+    {
+        var result = new List<string>(maxLines);
+        if (string.IsNullOrWhiteSpace(text) || maxCols <= 2)
+            return result;
+
+        var start = 0;
+        while (start < text.Length && result.Count < maxLines)
+        {
+            var isLastLine = result.Count == maxLines - 1;
+            var limit = isLastLine ? maxCols : maxCols;
+            var width = 0;
+            var idx = start;
+            while (idx < text.Length)
+            {
+                var rune = System.Text.Rune.GetRuneAt(text, idx);
+                var cw = TextWidth.Of(rune);
+                if (width + cw > limit)
+                    break;
+                width += cw;
+                idx += rune.Utf16SequenceLength;
+            }
+
+            if (idx == start)
+                idx = Math.Min(text.Length, start + 1);
+
+            var slice = text[start..idx];
+            if (isLastLine && idx < text.Length)
+                slice = TextWidth.Truncate(slice, Math.Max(2, maxCols - 1)) + "…";
+            result.Add(slice);
+            start = idx;
+        }
+
+        return result;
+    }
+
+    private static string FormatCompactNumber(long count) => count switch
+    {
+        >= 100_000_000 => $"{count / 100_000_000.0:0.#}亿",
+        >= 10_000 => $"{count / 10_000.0:0.#}万",
+        _ => count.ToString()
+    };
 
     public static void RenderLocalInputModal(Canvas canvas, string title, string hint, TextField input, Theme theme)
     {
@@ -819,28 +1273,20 @@ internal static class WorkspaceViews
         (string Key, string Desc)[] rows =
         [
             ("↑ / ↓ / ← / → (h/j/k/l)", "列表上下选择；探索发现页中二维移动卡片焦点"),
-            ("[ / ] 与 , / .", "探索发现页或歌手页切换标签栏；非探索页快退/快进"),
+            ("[ / ] 与 , / .", "探索/歌手/搜索/历史切标签；其他页快退快进 / 调倍速"),
             ("PgUp / PgDn / Home / End", "翻页 / 跳到首尾"),
             ("Tab", "切换焦点区域（导航栏 ↔ 内容区）"),
-            ("1 - 9", "直接切换到对应页面（3 探索发现 / 4 本地音乐）"),
-            ("Enter", "播放歌曲 / 打开探索卡片或歌单 / 打开歌手专辑"),
+            ("1 - 9 / 0", "直接切换页面（0 听歌历史与统计 / 3 探索 / 4 本地）"),
+            ("Enter", "播放歌曲 / 打开卡片、歌单或专辑 / 打开歌手主页"),
             ("Backspace / Esc", "从歌手主页、歌单或卡片详情返回上一层 / 关闭弹窗"),
-            ("o / c / x（本地音乐页）", "导入本地文件夹或音频路径 / 新建本地歌单 / 删除歌单或曲目"),
-            ("m / v / d / c（私人 FM）", "切换频道（红心/小众/速览）/ 口味与风格 / 不喜欢 / 红心收藏"),
-            ("Space", "播放 / 暂停"),
-            ("n / b", "下一首 / 上一首"),
-            ("- / +", "调整音量（设置页中调整 EQ 增益）"),
-            ("a / x", "将当前或选中歌曲插入下一首播放 / 从队列移除"),
-            ("f", "添加到歌单（弹出自建歌单与“我喜欢”列表）"),
-            ("g", "跳转当前或选中歌曲的歌手主页（热门/最新/专辑）"),
-            ("s", "歌手页切换热门/最新排序；其他页面切换随机播放"),
-            ("v", "在搜索页切换歌曲/歌单结果；在歌手页切换单曲/专辑"),
-            ("i", "进入 / 退出沉浸式播放页（大封面 + 逐字歌词 + 频谱）"),
-            ("p", "循环切换终端图片协议（Kitty / iTerm2 / Sixel / 半块 / 关）"),
-            ("t / l", "智能过渡 / 歌词模式切换"),
-            ("F5 / F6 / L", "扫码登录 / 短信登录 / 退出登录"),
-            ("u / U", "检查 npm 更新 / 发现新版本时一键更新重启"),
-            ("/   r / R   q", "搜索 / 刷新当前页 · 单曲循环 / 退出程序")
+            ("o / c / x（本地 & 歌单）", "本地导入 / 新建歌单（含在线歌单）/ 删除歌单或移除曲目"),
+            ("J/K  P  C  z（队列页）", "上下调序(Shift+↑/↓) / 定位当前曲 / 清空队列 / 撤回清空"),
+            ("m / v / d / c（FM & 历史）", "FM切模式·历史切周期 / 切池子或标签 / 不喜欢 / 红心收藏"),
+            ("Space / n / b", "播放暂停 / 下一首 / 上一首（>3秒重头播）"),
+            ("- / +", "调整音量（设置页调整输出设备、倍速、EQ 预设与增益）"),
+            ("a / f / g / w", "插入下一首 / 添加到歌单 / 跳转歌手主页 / 查看歌曲热评"),
+            ("s / R / t / l", "随机播放（歌手页排序）/ 单曲循环 / 智能过渡 / 歌词模式"),
+            ("i / p / u / ? / q", "沉浸页 / 图片协议 / 检查更新 / 帮助 / 返回或退出")
         ];
 
         var inner = modal.Inset(3, 2);
@@ -893,6 +1339,7 @@ internal static class WorkspaceViews
         TerminalPage.Queue => "播放队列",
         TerminalPage.Settings => "设置",
         TerminalPage.Account => "账号与登录",
+        TerminalPage.History => "听歌历史",
         _ => page.ToString()
     };
 

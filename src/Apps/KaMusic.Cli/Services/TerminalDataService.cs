@@ -1,6 +1,7 @@
 using System.Globalization;
 using KuGou.Net.Abstractions.Models;
 using KuGou.Net.Clients;
+using KugouPlayer.ListeningHistory;
 using KaMusic.Cli.Models;
 using KaMusic.Core.Recommendations;
 
@@ -269,6 +270,347 @@ internal sealed class TerminalDataService(
             Count = 0,
             Kind = TerminalPlaylistKind.Discover
         }).ToList() ?? [];
+    }
+
+    public async Task<IReadOnlyList<TerminalPlaylistItem>> SearchAlbumsAsync(string keyword)
+    {
+        if (string.IsNullOrWhiteSpace(keyword))
+            return [];
+
+        try
+        {
+            var albums = await clients.Search.SearchAlbumAsync(keyword.Trim(), pageSize: 30);
+            return albums?.Where(a => a.AlbumId > 0 && !string.IsNullOrWhiteSpace(a.Name))
+                .Select(a => new TerminalPlaylistItem
+                {
+                    Id = a.AlbumId.ToString(CultureInfo.InvariantCulture),
+                    Name = a.Name,
+                    Subtitle = string.IsNullOrWhiteSpace(a.PublishTime)
+                        ? a.SingerName
+                        : $"{a.SingerName} · {a.PublishTime}",
+                    Cover = a.Cover,
+                    Count = a.SongCount,
+                    Kind = TerminalPlaylistKind.Album
+                }).ToList() ?? [];
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("DataService", "搜索专辑失败", ex);
+            return [];
+        }
+    }
+
+    public async Task<(bool Success, string Message)> CreateOnlinePlaylistAsync(string name)
+    {
+        if (!clients.User.IsLoggedIn())
+            return (false, "请先登录酷狗账号（按 F5 扫码登录 / F6 短信登录）");
+
+        var trimmed = name.Trim();
+        if (string.IsNullOrWhiteSpace(trimmed))
+            return (false, "歌单名称不能为空");
+
+        try
+        {
+            var result = await clients.Playlist.CreatePlaylistAsync(trimmed);
+            if (result == null)
+                return (false, "创建歌单失败，请稍后重试");
+
+            clients.Runtime.CreatedPlaylistCache.Clear();
+            return (true, $"已创建在线歌单「{trimmed}」");
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("DataService", $"创建在线歌单失败 name={trimmed}", ex);
+            return (false, $"创建歌单失败：{ex.Message}");
+        }
+    }
+
+    public async Task<(bool Success, string Message)> DeleteOnlinePlaylistAsync(TerminalPlaylistItem playlist)
+    {
+        if (!clients.User.IsLoggedIn())
+            return (false, "请先登录酷狗账号（按 F5 扫码登录 / F6 短信登录）");
+
+        if (playlist.IsDefault == 2 || string.Equals(playlist.ListId, "2", StringComparison.Ordinal))
+            return (false, "默认「我喜欢」歌单不能删除");
+
+        if (string.IsNullOrWhiteSpace(playlist.ListId) || playlist.ListId == "0")
+            return (false, "该歌单缺少有效 ListId，无法删除");
+
+        try
+        {
+            var result = await clients.Playlist.DeletePlaylistAsync(playlist.ListId);
+            if (result == null)
+                return (false, "删除歌单失败，请稍后重试");
+
+            clients.Runtime.CreatedPlaylistCache.Clear();
+            return playlist.Kind == TerminalPlaylistKind.Album
+                ? (true, $"已取消收藏专辑「{playlist.Name}」")
+                : (true, $"已删除在线歌单「{playlist.Name}」");
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("DataService", $"删除在线歌单失败 listId={playlist.ListId}", ex);
+            return (false, $"删除歌单失败：{ex.Message}");
+        }
+    }
+
+    public async Task<(bool Success, string Message)> RemoveSongFromOnlinePlaylistAsync(
+        TerminalPlaylistItem playlist,
+        TerminalSongItem song)
+    {
+        if (!clients.User.IsLoggedIn())
+            return (false, "请先登录酷狗账号（按 F5 扫码登录 / F6 短信登录）");
+
+        if (playlist.Kind != TerminalPlaylistKind.Online || string.IsNullOrWhiteSpace(playlist.ListId) || playlist.ListId == "0")
+            return (false, "当前歌单不支持移除歌曲");
+
+        if (song.FileId <= 0)
+            return (false, "该歌曲缺少歌单内文件标识（FileId），无法移除");
+
+        try
+        {
+            var result = await clients.Playlist.RemoveSongsAsync(playlist.ListId, [song.FileId]);
+            if (result == null)
+                return (false, "从歌单移除歌曲失败，请稍后重试");
+
+            if (playlist.IsDefault == 2 || string.Equals(playlist.ListId, "2", StringComparison.Ordinal))
+            {
+                await EnsureLikeListLoadedAsync(force: true);
+                song.IsFavorite = IsLiked(song.Hash);
+            }
+
+            return (true, $"已从「{playlist.Name}」移除《{song.Name}》");
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("DataService", $"从在线歌单移除曲目失败 listId={playlist.ListId} fileId={song.FileId}", ex);
+            return (false, $"移除失败：{ex.Message}");
+        }
+    }
+
+    public async Task<TerminalCommentPage> GetSongCommentsAsync(
+        TerminalSongItem song,
+        MusicCommentOrder order = MusicCommentOrder.Hot,
+        int page = 1,
+        int pageSize = 20)
+    {
+        var mixSongId = await ResolveMixSongIdAsync(song);
+        if (string.IsNullOrWhiteSpace(mixSongId))
+        {
+            return new TerminalCommentPage
+            {
+                Success = false,
+                ErrorMessage = "当前歌曲缺少酷狗曲目标识，暂时无法加载评论",
+                Page = page
+            };
+        }
+
+        try
+        {
+            var response = await clients.Comment.GetMusicCommentsAsync(
+                mixSongId,
+                order,
+                song.Hash,
+                page,
+                pageSize);
+
+            var merged = new List<TerminalCommentItem>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            void Append(IEnumerable<MusicCommentItem> items)
+            {
+                foreach (var item in items)
+                {
+                    if (string.IsNullOrWhiteSpace(item.Content))
+                        continue;
+
+                    var id = item.ResolvedId;
+                    if (!string.IsNullOrEmpty(id) && !seen.Add(id))
+                        continue;
+
+                    merged.Add(new TerminalCommentItem
+                    {
+                        Id = id,
+                        UserName = string.IsNullOrWhiteSpace(item.UserName) ? "酷狗乐友" : item.UserName.Trim(),
+                        Content = item.Content.Replace("\r\n", " ").Replace('\n', ' ').Trim(),
+                        TimeText = item.AddTime?.Trim() ?? "",
+                        Location = item.Location?.Trim() ?? "",
+                        LikeCount = item.Like?.Count ?? item.LikeCount,
+                        ReplyCount = item.ReplyNum,
+                        IsHot = item.IsHot,
+                        IsStar = item.IsStar
+                    });
+                }
+            }
+
+            if (page == 1 && order == MusicCommentOrder.All)
+            {
+                Append(response.StarComments);
+                Append(response.HotComments);
+            }
+            else if (page == 1 && order == MusicCommentOrder.Hot)
+            {
+                Append(response.HotComments);
+            }
+
+            Append(response.Comments);
+
+            if (!response.IsSuccess && merged.Count == 0)
+            {
+                return new TerminalCommentPage
+                {
+                    Success = false,
+                    ErrorMessage = string.IsNullOrWhiteSpace(response.Msg) ? "加载评论失败，请稍后重试" : response.Msg,
+                    Page = page
+                };
+            }
+
+            var total = response.Count > 0 ? response.Count : response.CombineCount;
+            var hasMore = (response.MaxPage > 0 && page < response.MaxPage) ||
+                          (response.MaxPage <= 0 && response.Comments.Count >= pageSize);
+            return new TerminalCommentPage
+            {
+                Success = true,
+                TotalCount = total > 0 ? total : merged.Count,
+                Page = page,
+                HasMore = hasMore,
+                Comments = merged
+            };
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("DataService", $"加载歌曲评论失败 mixSongId={mixSongId} order={order} page={page}", ex);
+            return new TerminalCommentPage
+            {
+                Success = false,
+                ErrorMessage = $"加载评论失败：{ex.Message}",
+                Page = page
+            };
+        }
+    }
+
+    public async Task<TerminalHistorySnapshot> GetHistorySnapshotAsync(ListeningRangeKind rangeKind)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var range = ListeningRange.Create(rangeKind, today);
+        var dashboardTask = clients.Runtime.PlaybackHistory.GetDashboardAsync(rangeKind, today.AddDays(-29), topAlbumLimit: 4);
+        var timelineTask = clients.Runtime.PlaybackHistory.GetTimelinePageAsync(range, cursor: null, pageSize: 100);
+        await Task.WhenAll(dashboardTask, timelineTask);
+
+        var dashboard = await dashboardTask;
+        var timeline = await timelineTask;
+
+        return new TerminalHistorySnapshot
+        {
+            RangeKind = rangeKind,
+            Summary = dashboard.Summary,
+            Hourly = dashboard.Hourly,
+            Timeline = timeline.Items.Select(item => new TerminalHistorySongEntry
+            {
+                Song = MapListeningSong(item.Song, "最近播放"),
+                Plays = item.Plays,
+                ListenedMs = item.ListenedMs,
+                TimeLabel = item.Day == today
+                    ? item.LastPlayedAt.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture)
+                    : item.Day.ToString("MM-dd", CultureInfo.InvariantCulture)
+            }).ToList(),
+            TopSongs = dashboard.TopSongs.Select(rank => new TerminalHistorySongEntry
+            {
+                Song = MapListeningSong(rank.Song, "常听排行"),
+                Plays = rank.Plays,
+                ListenedMs = rank.ListenedMs,
+                TimeLabel = FormatDurationCompact(rank.ListenedMs)
+            }).ToList(),
+            TopArtists = dashboard.TopArtists
+        };
+    }
+
+    private async Task<string> ResolveMixSongIdAsync(TerminalSongItem song)
+    {
+        if (!string.IsNullOrWhiteSpace(song.MixSongId) && song.MixSongId != "0")
+            return song.MixSongId.Trim();
+
+        if (song.AudioId > 0)
+            return song.AudioId.ToString(CultureInfo.InvariantCulture);
+
+        if (string.IsNullOrWhiteSpace(song.Hash))
+            return "";
+
+        try
+        {
+            var albumId = string.IsNullOrWhiteSpace(song.AlbumId) ? "0" : song.AlbumId;
+            var privileges = await clients.Song.GetPrivilegeLiteAsync(song.Hash, albumId);
+            if (privileges is { Count: > 0 })
+            {
+                var first = privileges[0];
+                var id = first.AlbumAudioId > 0
+                    ? first.AlbumAudioId
+                    : first.RelateGoods.FirstOrDefault(g => g.AlbumAudioId > 0)?.AlbumAudioId ?? 0;
+                if (id > 0)
+                {
+                    var text = id.ToString(CultureInfo.InvariantCulture);
+                    song.MixSongId = text;
+                    return text;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("DataService", $"反查歌曲评论 ID 失败 hash={song.Hash}", ex);
+        }
+
+        return "";
+    }
+
+    private TerminalSongItem MapListeningSong(ListeningSong song, string sourceLabel)
+    {
+        var isJellyfin = string.Equals(song.LocalSourceType, TerminalLocalMusicService.SourceTypeJellyfin, StringComparison.OrdinalIgnoreCase);
+        var isLocal = !isJellyfin && !string.IsNullOrWhiteSpace(song.LocalPath);
+        var cover = song.Cover;
+        if (string.IsNullOrWhiteSpace(cover) && isLocal && !string.IsNullOrWhiteSpace(song.LocalPath))
+            cover = TerminalLocalMusicService.BuildEmbeddedCoverSource(song.LocalPath);
+
+        var singers = song.Artists
+            .Where(a => !string.IsNullOrWhiteSpace(a.Name))
+            .Select(a => new SingerLite { Id = a.SingerId, Name = a.Name })
+            .ToList();
+
+        return new TerminalSongItem
+        {
+            Name = song.Name,
+            Singer = song.SingerText,
+            AlbumName = song.AlbumName,
+            Hash = song.Hash,
+            AlbumId = song.AlbumId,
+            MixSongId = song.MixSongId > 0 ? song.MixSongId.ToString(CultureInfo.InvariantCulture) : "",
+            AudioId = song.AudioId,
+            FileId = song.FileId,
+            Cover = cover,
+            DurationSeconds = song.DurationMs / 1000.0,
+            Source = sourceLabel,
+            LocalFilePath = isLocal ? song.LocalPath : null,
+            RemoteUrl = song.RemoteUrl,
+            LocalSourceType = song.LocalSourceType,
+            LocalTrackId = song.LocalTrackId,
+            LocalLibraryPath = song.LocalPath,
+            AuthorId = singers.FirstOrDefault(s => s.Id > 0)?.Id ?? 0,
+            Singers = singers,
+            IsFavorite = IsLiked(song.Hash)
+        };
+    }
+
+    internal static string FormatDurationCompact(long ms)
+    {
+        if (ms <= 0)
+            return "0分";
+
+        var totalMinutes = (int)Math.Round(ms / 60_000.0);
+        if (totalMinutes < 60)
+            return $"{Math.Max(1, totalMinutes)}分";
+
+        var hours = totalMinutes / 60;
+        var minutes = totalMinutes % 60;
+        return minutes > 0 ? $"{hours}时{minutes}分" : $"{hours}小时";
     }
 
     public async Task<IReadOnlyList<TerminalSongItem>> GetDailySongsAsync(bool forceRefresh = false)
@@ -551,6 +893,7 @@ internal sealed class TerminalDataService(
             },
             Cover = x.Pic,
             Count = x.Count,
+            IsDefault = x.IsDefault,
             Kind = x.IsCollectedAlbum ? TerminalPlaylistKind.Album : TerminalPlaylistKind.Online
         }).Where(x => !string.IsNullOrWhiteSpace(x.Id)).ToList();
     }

@@ -186,5 +186,79 @@ public sealed class TerminalPlaybackQueueTests
         Assert.Same(selected, test.Playback.CurrentSong);
     }
 
+    [Fact]
+    public async Task MoveQueueItem_ReordersTracksAndPreservesCurrentSongIdentity()
+    {
+        using var test = new TerminalTestContext();
+        TerminalSongItem[] songs = [Song("a", "A"), Song("b", "B"), Song("c", "C"), Song("d", "D")];
+        await test.Playback.PlayAsync(songs[1], songs);
+        var current = test.Playback.CurrentSong;
+
+        Assert.Equal(1, test.Playback.CurrentQueueIndex);
+        Assert.True(test.Playback.MoveQueueItem(1, 3));
+        Assert.Equal(new[] { "A", "C", "D", "B" }, test.Playback.Queue.Select(x => x.Name));
+        Assert.Same(current, test.Playback.CurrentSong);
+        Assert.Equal(3, test.Playback.CurrentQueueIndex);
+    }
+
+    [Fact]
+    public async Task ClearQueue_AndUndoClearQueue_RestoresQueueAndCurrentTrack()
+    {
+        using var test = new TerminalTestContext();
+        TerminalSongItem[] songs = [Song("a", "A"), Song("b", "B"), Song("c", "C")];
+        await test.Playback.PlayAsync(songs[1], songs);
+
+        Assert.True(test.Playback.ClearQueue());
+        Assert.Empty(test.Playback.Queue);
+        Assert.Null(test.Playback.CurrentSong);
+        Assert.True(test.Playback.CanUndoClearQueue);
+
+        Assert.True(await test.Playback.UndoClearQueueAsync());
+        Assert.False(test.Playback.CanUndoClearQueue);
+        Assert.Equal(new[] { "A", "B", "C" }, test.Playback.Queue.Select(x => x.Name));
+        Assert.Equal("B", test.Playback.CurrentSong!.Name);
+        Assert.Equal(1, test.Playback.CurrentQueueIndex);
+    }
+
+    [Fact]
+    public async Task QueueCacheStore_SharesAndRestoresQueueAcrossInstances()
+    {
+        using var test = new TerminalTestContext(useQueueCacheStore: true);
+        TerminalSongItem[] songs = [Song("a", "A"), Song("b", "B"), Song("c", "C")];
+        await test.Playback.PlayAsync(songs[2], songs);
+        Assert.True(test.Playback.MoveQueueItem(2, 0));
+
+        // Force flush on dispose so the shared playback_queue/app KV entry is written synchronously.
+        test.Playback.Dispose();
+
+        using var reopened = test.CreatePlaybackWithSameCache();
+        Assert.True(await reopened.RestoreCachedQueueAsync());
+        Assert.Equal(new[] { "C", "A", "B" }, reopened.Queue.Select(x => x.Name));
+        Assert.Equal("C", reopened.CurrentSong!.Name);
+        Assert.Equal(0, reopened.CurrentQueueIndex);
+    }
+
+    [Fact]
+    public async Task PlayPrevious_RestartsCurrentTrackWhenPastThreshold_AndSwitchesWhenUnderThreshold()
+    {
+        using var test = new TerminalTestContext();
+        TerminalSongItem[] songs = [Song("a", "A"), Song("b", "B")];
+        await test.Playback.PlayAsync(songs[1], songs);
+
+        TimeSpan? seekTarget = null;
+        test.Playback.PlaybackPositionProviderForTest = () => TimeSpan.FromSeconds(12);
+        test.Playback.SeekOverrideForTest = target => seekTarget = target;
+
+        await test.Playback.PlayPreviousAsync();
+        Assert.Equal(TimeSpan.Zero, seekTarget);
+        Assert.Equal("B", test.Playback.CurrentSong!.Name);
+
+        seekTarget = null;
+        test.Playback.PlaybackPositionProviderForTest = () => TimeSpan.FromSeconds(1.2);
+        await test.Playback.PlayPreviousAsync();
+        Assert.Null(seekTarget);
+        Assert.Equal("A", test.Playback.CurrentSong!.Name);
+    }
+
     private static TerminalSongItem Song(string hash, string name) => new() { Hash = hash, Name = name };
 }

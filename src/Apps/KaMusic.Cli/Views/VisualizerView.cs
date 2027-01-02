@@ -22,7 +22,7 @@ internal sealed class VisualizerView
         var footer = bounds.TakeBottom(4);
         var middle = bounds.SkipTop(3).SkipBottom(4);
 
-        RenderHeader(canvas, header, song, accent, theme);
+        RenderHeader(canvas, header, song, snapshot.AudioInfoText, accent, theme);
 
         // 左侧封面 + 右侧逐字歌词，下方频谱。
         var specHeight = Math.Clamp(middle.H / 3, 6, 14);
@@ -200,10 +200,14 @@ internal sealed class VisualizerView
         }
     }
 
-    private static void RenderHeader(Canvas canvas, Rect area, TerminalSongItem? song, Rgb accent, Theme theme)
+    private static void RenderHeader(Canvas canvas, Rect area, TerminalSongItem? song, string audioInfoText, Rgb accent, Theme theme)
     {
         var title = song == null ? "尚未播放歌曲" : song.Name;
-        var subtitle = song == null ? "在列表中选择一首歌曲按 Enter 播放" : $"{song.Singer}  ·  {song.Source}";
+        var subtitle = song == null
+            ? "在列表中选择一首歌曲按 Enter 播放"
+            : string.IsNullOrWhiteSpace(audioInfoText)
+                ? $"{song.Singer}  ·  {song.Source}"
+                : $"{song.Singer}  ·  {song.Source}  ·  {audioInfoText}";
         canvas.TextAligned(area, area.Y + 1, title, new CellStyle(accent, Attr: TextAttr.Bold), 1);
         canvas.TextAligned(area, area.Y + 2, subtitle, theme.MutedStyle, 1);
     }
