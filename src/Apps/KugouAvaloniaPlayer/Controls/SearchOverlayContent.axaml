@@ -92,16 +92,29 @@
                     <TextBlock Grid.Column="4" Text="操作" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource VelaTextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" />
                 </Grid>
             </assist:VelaListAssist.Header>
-            <ListBox.ItemTemplate>
-                <DataTemplate DataType="vm:SongItem">
-                    <kc:SongListItemControl
-                        PlayCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).PlaySongCommand}"
-                        AddToNextCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).AddSongToNextCommand}"
-                        ShowPlaylistDialogCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ShowSongPlaylistDialogCommand}"
-                        ViewSingerCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ViewSongSingerCommand}"
-                        ViewAlbumCommand="{Binding #SearchOverlayRoot.((vm:SearchViewModel)DataContext).ViewSongAlbumCommand}" />
-                </DataTemplate>
-            </ListBox.ItemTemplate>
+            <ListBox.ItemContainerTheme>
+                <ControlTheme TargetType="ListBoxItem">
+                    <Setter Property="Padding" Value="0" />
+                    <Setter Property="Margin" Value="0,1" />
+                    <Setter Property="MinHeight" Value="58" />
+                    <Setter Property="ClipToBounds" Value="False" />
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="BorderThickness" Value="0" />
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                    <Setter Property="Template">
+                        <ControlTemplate>
+                            <kc:SongListItemControl
+                                DataContext="{TemplateBinding Content}"
+                                PlayCommand="{Binding $parent[kc:SearchOverlayContent].((vm:SearchViewModel)DataContext).PlaySongCommand}"
+                                AddToNextCommand="{Binding $parent[kc:SearchOverlayContent].((vm:SearchViewModel)DataContext).AddSongToNextCommand}"
+                                ShowPlaylistDialogCommand="{Binding $parent[kc:SearchOverlayContent].((vm:SearchViewModel)DataContext).ShowSongPlaylistDialogCommand}"
+                                ViewSingerCommand="{Binding $parent[kc:SearchOverlayContent].((vm:SearchViewModel)DataContext).ViewSongSingerCommand}"
+                                ViewAlbumCommand="{Binding $parent[kc:SearchOverlayContent].((vm:SearchViewModel)DataContext).ViewSongAlbumCommand}" />
+                        </ControlTemplate>
+                    </Setter>
+                </ControlTheme>
+            </ListBox.ItemContainerTheme>
         </ListBox>
 
         <!-- Playlists -->

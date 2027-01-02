@@ -406,61 +406,80 @@
                                      ItemsSource="{Binding TimelineItems}"
                                      behaviors:InteractionBehaviors.ScrollNearBottomCommand="{Binding LoadMoreCommand}"
                                      behaviors:InteractionBehaviors.ScrollNearBottomThreshold="400">
-                                <ListBox.DataTemplates>
-                                    <DataTemplate DataType="vm:HistoryDayHeaderItem">
-                                        <Grid ColumnDefinitions="Auto,Auto,*"
-                                              ColumnSpacing="10"
-                                              Margin="6,14,10,4">
-                                            <TextBlock Grid.Column="0"
-                                                       Classes="HistorySectionTitle"
-                                                       Text="{Binding Title}" />
-                                            <TextBlock Grid.Column="1"
-                                                       Classes="HistoryCaption"
-                                                       Text="{Binding Caption}" />
-                                            <Border Grid.Column="2"
-                                                    Height="1"
-                                                    VerticalAlignment="Center"
-                                                    Background="{DynamicResource VelaBorderSubtleBrush}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                    <DataTemplate DataType="vm:HistorySongRowItem">
-                                        <Grid ColumnDefinitions="54,*">
-                                            <StackPanel Grid.Column="0"
-                                                        VerticalAlignment="Center"
-                                                        HorizontalAlignment="Right"
-                                                        Margin="0,0,2,0"
-                                                        Spacing="2">
-                                                <TextBlock Classes="HistoryCaption"
-                                                           FontFeatures="+tnum"
-                                                           HorizontalAlignment="Right"
-                                                           Text="{Binding TimeText}" />
-                                                <TextBlock Classes="HistoryCaption"
-                                                           FontWeight="SemiBold"
-                                                           FontFeatures="+tnum"
-                                                           HorizontalAlignment="Right"
-                                                           Foreground="{DynamicResource VelaAccentBrush}"
-                                                           IsVisible="{Binding PlaysText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                                           Text="{Binding PlaysText}" />
-                                                <vela:VelaBadge Tone="Accent"
-                                                                Size="Small"
-                                                                IsPill="True"
-                                                                HorizontalAlignment="Right"
-                                                                IsVisible="{Binding HasSourceBadge}"
-                                                                Content="{Binding SourceBadgeText}" />
-                                            </StackPanel>
-                                            <localControls:SongListItemControl
-                                                Grid.Column="1"
-                                                DataContext="{Binding Song}"
-                                                PlayCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).PlaySongCommand}"
-                                                AddToNextCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).AddToNextCommand}"
-                                                ShowPlaylistDialogCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ShowPlaylistDialogCommand}"
-                                                ViewSingerCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ViewSingerCommand}"
-                                                ViewAlbumCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).ViewAlbumCommand}"
-                                                MatchLocalLyricsCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).MatchLocalLyricsCommand}"
-                                                RemoveFromHistoryCommand="{Binding #HistoryRoot.((vm:HistoryViewModel)DataContext).RemoveFromHistoryCommand}" />
-                                        </Grid>
-                                    </DataTemplate>
-                                </ListBox.DataTemplates>
+                                <ListBox.ItemContainerTheme>
+                                    <ControlTheme TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0,1" />
+                                        <Setter Property="MinHeight" Value="0" />
+                                        <Setter Property="ClipToBounds" Value="False" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Template">
+                                            <ControlTemplate>
+                                                <Panel>
+                                                    <Grid DataContext="{TemplateBinding Content, Converter={x:Static views:HistoryView.AsDayHeaderConverter}}"
+                                                          x:DataType="vm:HistoryDayHeaderItem"
+                                                          IsVisible="{Binding, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                          ColumnDefinitions="Auto,Auto,*"
+                                                          ColumnSpacing="10"
+                                                          Margin="6,14,10,4">
+                                                        <TextBlock Grid.Column="0"
+                                                                   Classes="HistorySectionTitle"
+                                                                   Text="{Binding Title}" />
+                                                        <TextBlock Grid.Column="1"
+                                                                   Classes="HistoryCaption"
+                                                                   Text="{Binding Caption}" />
+                                                        <Border Grid.Column="2"
+                                                                Height="1"
+                                                                VerticalAlignment="Center"
+                                                                Background="{DynamicResource VelaBorderSubtleBrush}" />
+                                                    </Grid>
+
+                                                    <Grid DataContext="{TemplateBinding Content, Converter={x:Static views:HistoryView.AsSongRowConverter}}"
+                                                          x:DataType="vm:HistorySongRowItem"
+                                                          IsVisible="{Binding, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                                          ColumnDefinitions="54,*">
+                                                        <StackPanel Grid.Column="0"
+                                                                    VerticalAlignment="Center"
+                                                                    HorizontalAlignment="Right"
+                                                                    Margin="0,0,2,0"
+                                                                    Spacing="2">
+                                                            <TextBlock Classes="HistoryCaption"
+                                                                       FontFeatures="+tnum"
+                                                                       HorizontalAlignment="Right"
+                                                                       Text="{Binding TimeText}" />
+                                                            <TextBlock Classes="HistoryCaption"
+                                                                       FontWeight="SemiBold"
+                                                                       FontFeatures="+tnum"
+                                                                       HorizontalAlignment="Right"
+                                                                       Foreground="{DynamicResource VelaAccentBrush}"
+                                                                       IsVisible="{Binding PlaysText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                                                       Text="{Binding PlaysText}" />
+                                                            <vela:VelaBadge Tone="Accent"
+                                                                            Size="Small"
+                                                                            IsPill="True"
+                                                                            HorizontalAlignment="Right"
+                                                                            IsVisible="{Binding HasSourceBadge}"
+                                                                            Content="{Binding SourceBadgeText}" />
+                                                        </StackPanel>
+                                                        <localControls:SongListItemControl
+                                                            Grid.Column="1"
+                                                            DataContext="{Binding Song}"
+                                                            PlayCommand="{Binding $parent[views:HistoryView].((vm:HistoryViewModel)DataContext).PlaySongCommand}"
+                                                            AddToNextCommand="{Binding $parent[views:HistoryView].((vm:HistoryViewModel)DataContext).AddToNextCommand}"
+                                                            ShowPlaylistDialogCommand="{Binding $parent[views:HistoryView].((vm:HistoryViewModel)DataContext).ShowPlaylistDialogCommand}"
+                                                            ViewSingerCommand="{Binding $parent[views:HistoryView].((vm:HistoryViewModel)DataContext).ViewSingerCommand}"
+                                                            ViewAlbumCommand="{Binding $parent[views:HistoryView].((vm:HistoryViewModel)DataContext).ViewAlbumCommand}"
+                                                            MatchLocalLyricsCommand="{Binding $parent[views:HistoryView].((vm:HistoryViewModel)DataContext).MatchLocalLyricsCommand}"
+                                                            RemoveFromHistoryCommand="{Binding $parent[views:HistoryView].((vm:HistoryViewModel)DataContext).RemoveFromHistoryCommand}" />
+                                                    </Grid>
+                                                </Panel>
+                                            </ControlTemplate>
+                                        </Setter>
+                                    </ControlTheme>
+                                </ListBox.ItemContainerTheme>
                             </ListBox>
 
                             <Border Classes="HistoryLoadingMorePill"

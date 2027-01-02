@@ -354,6 +354,17 @@ public partial class MainWindow : KugouWindow
         SaveWindowState();
 
         base.OnClosing(e);
+        if (!e.Cancel)
+        {
+            // Detach visual/logical children while TopLevel is still live so Avalonia/Vela
+            // detach hooks release all Application/TopLevel subscriptions cleanly for GC.
+            AppNav.Content = null;
+            AppNav.ClearInactivePageCache();
+            AppNav.Items.Clear();
+            _pageNavItems.Clear();
+            MainGrid.Children.Clear();
+            Content = null;
+        }
     }
 
     protected override void OnClosed(EventArgs e)
@@ -380,12 +391,14 @@ public partial class MainWindow : KugouWindow
         _newPlaylistMenu?.Close();
         _newPlaylistMenu = null;
 
-        // Release cached KeepAlive page trees and nav item closures on teardown.
+        // Release cached KeepAlive page trees, nav item closures, and logical tree subscriptions on teardown.
         AppNav.Content = null;
         AppNav.ClearInactivePageCache();
         AppNav.Items.Clear();
         _pageNavItems.Clear();
         DataContext = null;
+        MainGrid.Children.Clear();
+        Content = null;
 
         base.OnClosed(e);
     }

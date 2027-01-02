@@ -11,28 +11,7 @@
 
     <UserControl.Styles>
         <Style Selector="ListBox.QueueList ListBoxItem" x:DataType="vm:SongItem">
-            <Setter Property="MinHeight" Value="52" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="0,1" />
-            <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="VerticalContentAlignment" Value="Stretch" />
             <Setter Property="IsSelected" Value="{Binding IsPlaying, Mode=OneWay}" />
-            <Setter Property="Template">
-                <ControlTemplate>
-                    <Border x:Name="PART_Row"
-                            Background="{TemplateBinding Background}"
-                            CornerRadius="{TemplateBinding CornerRadius}"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter x:Name="PART_ContentPresenter"
-                                          Content="{TemplateBinding Content}"
-                                          ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
-                    </Border>
-                </ControlTemplate>
-            </Setter>
         </Style>
         <Style Selector="ListBox.QueueList ListBoxItem:pointerover /template/ Border#PART_Row">
             <Setter Property="Background" Value="{DynamicResource VelaSurfaceMutedBrush}" />
@@ -54,7 +33,7 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="ListBox.QueueList ListBoxItem:pointerover PathIcon.QueueDragHandle">
+        <Style Selector="ListBox.QueueList ListBoxItem:pointerover /template/ PathIcon.QueueDragHandle">
             <Setter Property="Opacity" Value="0.78" />
         </Style>
 
@@ -76,7 +55,7 @@
                 </Transitions>
             </Setter>
         </Style>
-        <Style Selector="ListBox.QueueList:not(.is-dragging) ListBoxItem:pointerover Button.QueueAction">
+        <Style Selector="ListBox.QueueList:not(.is-dragging) ListBoxItem:pointerover /template/ Button.QueueAction">
             <Setter Property="Opacity" Value="1" />
         </Style>
         <Style Selector="Button.QueueAction:pointerover">
@@ -141,95 +120,113 @@
                      assist:VelaListAssist.EmptyContent="播放队列为空"
                      ItemsSource="{Binding Player.DisplayPlaybackQueue}"
                      Padding="10,2,10,16">
-                <ListBox.ItemTemplate>
-                    <DataTemplate DataType="vm:SongItem">
-                        <Border x:Name="QueueItemRoot"
-                                Padding="8,6,10,6"
-                                MinHeight="52"
-                                Background="Transparent"
-                                ContextRequested="QueueItemRoot_OnContextRequested"
-                                behaviors:InteractionBehaviors.DoubleTappedCommand="{Binding #Root.((vm:MainWindowViewModel)DataContext).Player.PlaySongCommand}">
-                            <Grid ColumnDefinitions="Auto, Auto, *, Auto">
-                                <PathIcon Grid.Column="0"
-                                          Classes="QueueDragHandle"
-                                          Data="{x:Static kc:KugouIcons.DragHandle}"
-                                          Width="13"
-                                          Height="13"
-                                          Margin="0,0,5,0"
-                                          VerticalAlignment="Center"
-                                          IsVisible="{Binding #Root.((vm:MainWindowViewModel)DataContext).Player.CanReorderDisplayPlaybackQueue}" />
+                <ListBox.ItemContainerTheme>
+                    <ControlTheme TargetType="ListBoxItem">
+                        <Setter Property="MinHeight" Value="52" />
+                        <Setter Property="Padding" Value="0" />
+                        <Setter Property="Margin" Value="0,1" />
+                        <Setter Property="CornerRadius" Value="{StaticResource KaRadiusCompact}" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="VerticalContentAlignment" Value="Stretch" />
+                        <Setter Property="Template">
+                            <ControlTemplate>
+                                <Border x:Name="PART_Row"
+                                        Background="{TemplateBinding Background}"
+                                        CornerRadius="{TemplateBinding CornerRadius}"
+                                        Padding="{TemplateBinding Padding}">
+                                    <Border x:Name="QueueItemRoot"
+                                            DataContext="{TemplateBinding Content}"
+                                            x:DataType="vm:SongItem"
+                                            Padding="8,6,10,6"
+                                            MinHeight="52"
+                                            Background="Transparent"
+                                            ContextRequested="QueueItemRoot_OnContextRequested"
+                                            behaviors:InteractionBehaviors.DoubleTappedCommand="{Binding $parent[kc:PlaybackQueueControl].((vm:MainWindowViewModel)DataContext).Player.PlaySongCommand}">
+                                        <Grid ColumnDefinitions="Auto, Auto, *, Auto">
+                                            <PathIcon Grid.Column="0"
+                                                      Classes="QueueDragHandle"
+                                                      Data="{x:Static kc:KugouIcons.DragHandle}"
+                                                      Width="13"
+                                                      Height="13"
+                                                      Margin="0,0,5,0"
+                                                      VerticalAlignment="Center"
+                                                      IsVisible="{Binding $parent[kc:PlaybackQueueControl].((vm:MainWindowViewModel)DataContext).Player.CanReorderDisplayPlaybackQueue}" />
 
-                                <Panel Grid.Column="1"
-                                       Width="24"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,10,0">
-                                    <Border Width="22"
-                                            Height="22"
-                                            CornerRadius="{StaticResource VelaRadiusPill}"
-                                            Background="{DynamicResource VelaAccentSubtleBrush}"
-                                            IsVisible="{Binding IsPlaying}">
-                                        <PathIcon Data="{x:Static kc:KugouIcons.NavMusic}"
-                                                  Width="12"
-                                                  Height="12"
-                                                  Foreground="{DynamicResource VelaAccentBrush}"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center" />
+                                            <Panel Grid.Column="1"
+                                                   Width="24"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,10,0">
+                                                <Border Width="22"
+                                                        Height="22"
+                                                        CornerRadius="{StaticResource VelaRadiusPill}"
+                                                        Background="{DynamicResource VelaAccentSubtleBrush}"
+                                                        IsVisible="{Binding IsPlaying}">
+                                                    <PathIcon Data="{x:Static kc:KugouIcons.NavMusic}"
+                                                              Width="12"
+                                                              Height="12"
+                                                              Foreground="{DynamicResource VelaAccentBrush}"
+                                                              HorizontalAlignment="Center"
+                                                              VerticalAlignment="Center" />
+                                                </Border>
+                                                <PathIcon Data="{x:Static kc:KugouIcons.NavMusic}"
+                                                          Width="12"
+                                                          Height="12"
+                                                          Opacity="0.35"
+                                                          Foreground="{DynamicResource VelaTextMutedBrush}"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          IsVisible="{Binding !IsPlaying}" />
+                                            </Panel>
+
+                                            <StackPanel Grid.Column="2"
+                                                        VerticalAlignment="Center"
+                                                        Spacing="2">
+                                                <TextBlock Text="{Binding Name}"
+                                                           Classes="QueueTitle"
+                                                           Classes.NowPlaying="{Binding IsPlaying}"
+                                                           FontSize="{StaticResource KaTextBodySm}"
+                                                           FontWeight="Medium"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Singer}"
+                                                           FontSize="{StaticResource VelaTextXs}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Foreground="{DynamicResource VelaTextSecondaryBrush}" />
+                                            </StackPanel>
+
+                                            <StackPanel Grid.Column="3"
+                                                        Orientation="Horizontal"
+                                                        Spacing="2"
+                                                        VerticalAlignment="Center"
+                                                        Margin="8,0,0,0">
+                                                <Button Classes="QueueAction"
+                                                        ToolTip.Tip="播放"
+                                                        AutomationProperties.Name="播放此曲"
+                                                        Command="{Binding $parent[kc:PlaybackQueueControl].((vm:MainWindowViewModel)DataContext).Player.PlaySongCommand}"
+                                                        CommandParameter="{Binding .}">
+                                                    <PathIcon Data="{x:Static kc:KugouIcons.Play}"
+                                                              Width="12"
+                                                              Height="12"
+                                                              Foreground="{Binding $parent[Button].Foreground}" />
+                                                </Button>
+                                                <Button Classes="QueueAction Danger"
+                                                        ToolTip.Tip="移除"
+                                                        AutomationProperties.Name="从队列移除"
+                                                        Command="{Binding $parent[kc:PlaybackQueueControl].((vm:MainWindowViewModel)DataContext).Player.RemoveFromQueueCommand}"
+                                                        CommandParameter="{Binding .}">
+                                                    <PathIcon Data="{x:Static kc:KugouIcons.WindowClose}"
+                                                              Width="11"
+                                                              Height="11"
+                                                              Foreground="{Binding $parent[Button].Foreground}" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Grid>
                                     </Border>
-                                    <PathIcon Data="{x:Static kc:KugouIcons.NavMusic}"
-                                              Width="12"
-                                              Height="12"
-                                              Opacity="0.35"
-                                              Foreground="{DynamicResource VelaTextMutedBrush}"
-                                              HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              IsVisible="{Binding !IsPlaying}" />
-                                </Panel>
-
-                                <StackPanel Grid.Column="2"
-                                            VerticalAlignment="Center"
-                                            Spacing="2">
-                                    <TextBlock Text="{Binding Name}"
-                                               Classes="QueueTitle"
-                                               Classes.NowPlaying="{Binding IsPlaying}"
-                                               FontSize="{StaticResource KaTextBodySm}"
-                                               FontWeight="Medium"
-                                               TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding Singer}"
-                                               FontSize="{StaticResource VelaTextXs}"
-                                               TextTrimming="CharacterEllipsis"
-                                               Foreground="{DynamicResource VelaTextSecondaryBrush}" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="3"
-                                            Orientation="Horizontal"
-                                            Spacing="2"
-                                            VerticalAlignment="Center"
-                                            Margin="8,0,0,0">
-                                    <Button Classes="QueueAction"
-                                            ToolTip.Tip="播放"
-                                            AutomationProperties.Name="播放此曲"
-                                            Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).Player.PlaySongCommand}"
-                                            CommandParameter="{Binding .}">
-                                        <PathIcon Data="{x:Static kc:KugouIcons.Play}"
-                                                  Width="12"
-                                                  Height="12"
-                                                  Foreground="{Binding $parent[Button].Foreground}" />
-                                    </Button>
-                                    <Button Classes="QueueAction Danger"
-                                            ToolTip.Tip="移除"
-                                            AutomationProperties.Name="从队列移除"
-                                            Command="{Binding #Root.((vm:MainWindowViewModel)DataContext).Player.RemoveFromQueueCommand}"
-                                            CommandParameter="{Binding .}">
-                                        <PathIcon Data="{x:Static kc:KugouIcons.WindowClose}"
-                                                  Width="11"
-                                                  Height="11"
-                                                  Foreground="{Binding $parent[Button].Foreground}" />
-                                    </Button>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
+                                </Border>
+                            </ControlTemplate>
+                        </Setter>
+                    </ControlTheme>
+                </ListBox.ItemContainerTheme>
             </ListBox>
 
             <Canvas x:Name="DragOverlayCanvas"

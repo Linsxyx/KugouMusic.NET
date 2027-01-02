@@ -19,6 +19,12 @@ public partial class HistoryView : UserControl
 {
     public static readonly IValueConverter ChartConverter = new HistoryChartConverter();
 
+    public static readonly IValueConverter AsDayHeaderConverter =
+        new FuncValueConverter<object?, HistoryDayHeaderItem?>(static value => value as HistoryDayHeaderItem);
+
+    public static readonly IValueConverter AsSongRowConverter =
+        new FuncValueConverter<object?, HistorySongRowItem?>(static value => value as HistorySongRowItem);
+
     private sealed class HistoryChartConverter : IValueConverter
     {
         public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture) => value switch

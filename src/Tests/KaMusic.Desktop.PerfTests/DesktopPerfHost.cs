@@ -381,8 +381,9 @@ internal sealed class DesktopPerfHost : IDisposable
         Window.Show();
         Dispatcher.UIThread.RunJobs();
         Window.UpdateLayout();
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-        using (var firstFrame = Window.CaptureRenderedFrame())
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+        Dispatcher.UIThread.RunJobs();
+        using (var firstFrame = Window.GetLastRenderedFrame())
         {
             _ = firstFrame?.PixelSize;
         }
@@ -402,9 +403,11 @@ internal sealed class DesktopPerfHost : IDisposable
         var t0 = Stopwatch.GetTimestamp();
         Dispatcher.UIThread.RunJobs();
         Window.UpdateLayout();
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var t1 = Stopwatch.GetTimestamp();
-        using (var frame = Window.CaptureRenderedFrame())
+        // Advance exactly one compositor/Skia frame (CaptureRenderedFrame in Avalonia 12 runs up to 31 settle ticks).
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+        Dispatcher.UIThread.RunJobs();
+        using (var frame = Window.GetLastRenderedFrame())
         {
             _ = frame?.PixelSize;
         }
@@ -485,9 +488,10 @@ internal sealed class DesktopPerfHost : IDisposable
         navigateAction();
         Dispatcher.UIThread.RunJobs();
         Window.UpdateLayout();
-        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         var t1 = Stopwatch.GetTimestamp();
-        using (var frame = Window.CaptureRenderedFrame())
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+        Dispatcher.UIThread.RunJobs();
+        using (var frame = Window.GetLastRenderedFrame())
         {
             _ = frame?.PixelSize;
         }
@@ -685,6 +689,8 @@ internal sealed class DesktopPerfHost : IDisposable
         {
             Window.CanClose = true;
             Window.Close();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
             Dispatcher.UIThread.RunJobs();
         }
         catch

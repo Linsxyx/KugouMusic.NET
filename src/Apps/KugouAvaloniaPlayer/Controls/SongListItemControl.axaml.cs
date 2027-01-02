@@ -54,6 +54,13 @@ public partial class SongListItemControl : UserControl
     {
         InitializeComponent();
         SizeChanged += OnControlSizeChanged;
+        DataContextChanged += OnDataContextChanged;
+    }
+
+    private void OnDataContextChanged(object? sender, EventArgs e)
+    {
+        // Recycled ListBoxItem containers swap DataContext without detaching; close any stale row menus.
+        CloseRowMenus();
     }
 
     private void OnControlSizeChanged(object? sender, SizeChangedEventArgs e)
@@ -147,13 +154,18 @@ public partial class SongListItemControl : UserControl
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        CloseRowMenus();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void CloseRowMenus()
+    {
         _moreMenu?.Close();
         _moreMenu?.Items.Clear();
         _moreMenu = null;
         _contextMenu?.Close();
         _contextMenu?.Items.Clear();
         _contextMenu = null;
-        base.OnDetachedFromVisualTree(e);
     }
 
     private VelaContextMenu EnsureMoreMenu()

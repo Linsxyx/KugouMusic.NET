@@ -10,22 +10,6 @@
              x:Class="KugouAvaloniaPlayer.Controls.SongListItemControl"
              x:DataType="vm:SongItem">
 
-    <UserControl.Styles>
-        <Style Selector="TextBlock.SongTitle">
-            <Setter Property="Foreground" Value="{DynamicResource VelaForegroundBrush}" />
-        </Style>
-        <Style Selector="TextBlock.SongTitle.playing">
-            <Setter Property="Foreground" Value="{DynamicResource VelaAccentBrush}" />
-        </Style>
-        <Style Selector="TextBlock.SongArtist,
-                         TextBlock.SongAlbum">
-            <Setter Property="Foreground" Value="{DynamicResource VelaTextSecondaryBrush}" />
-        </Style>
-        <Style Selector="TextBlock.SongDuration">
-            <Setter Property="Foreground" Value="{DynamicResource VelaTextMutedBrush}" />
-        </Style>
-    </UserControl.Styles>
-
     <Border Name="ItemShell"
             Classes="SongListItemShell"
             CornerRadius="{StaticResource VelaRadiusItem}"

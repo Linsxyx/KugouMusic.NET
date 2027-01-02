@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
@@ -26,16 +27,18 @@ public sealed class DesktopPerfBenchmarkTests(ITestOutputHelper output)
     {
         // Warm up JIT, Skia shader compilation, and Vela theme statics once so LiquidGlass vs Solid
         // startup/first-frame comparison is apples-to-apples without process-first cold JIT skew.
-        double processColdStartupMs;
-        WeakReference<MainWindow> warmupWindowRef;
-        using (var warmupHost = new DesktopPerfHost(PlaybackBarMaterial.LiquidGlass))
-        {
-            processColdStartupMs = warmupHost.StartupFirstFrameMs;
-            warmupWindowRef = new WeakReference<MainWindow>(warmupHost.Window);
-        }
+        var (processColdStartupMs, warmupWindowRef) = RunWarmupWindow();
 
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        GC.WaitForPendingFinalizers();
+        // Allow brief startup async debounce tasks to finish before verifying MainWindow GC collection.
+        Thread.Sleep(500);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        for (var gcPass = 0; gcPass < 3; gcPass++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         var warmupWindowCollected = !warmupWindowRef.TryGetTarget(out _);
 
@@ -904,7 +907,7 @@ public sealed class DesktopPerfBenchmarkTests(ITestOutputHelper output)
         sb.AppendLine();
         sb.AppendLine(CultureInfo.InvariantCulture, $"- **Generated (UTC)**: `{DateTime.UtcNow:yyyy-MM-dd HH:mm:ss}`");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- **Runtime**: `{System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}` / `{System.Runtime.InteropServices.RuntimeInformation.OSDescription}` ({System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture})");
-        sb.AppendLine("- **Renderer**: Avalonia Headless + **CPU Skia (`UseHeadlessDrawing = false`)**, Window `1160x760`, `ReducedMotion = false`");
+        sb.AppendLine("- **Renderer**: Avalonia Headless + **CPU Skia (`UseHeadlessDrawing = false`, 1-frame `ForceRenderTimerTick(1) + GetLastRenderedFrame`)**, Window `1160x760`, `ReducedMotion = false`");
         sb.AppendLine(CultureInfo.InvariantCulture, $"- **Process-Cold First MainWindow Frame (incl. JIT/Shader compile)**: `{processColdStartupMs:F2} ms` | **Warmup MainWindow Collected After Dispose+GC**: `{warmupWindowCollected}`");
         sb.AppendLine("- **Dataset**: 600 local SQLite tracks / 40 albums / 30 artists / 6 manual playlists + 320 history events (70d) + 60 daily + 60 discover playlists + 300 cloud + 300 online playlist + 300 collection + 300 singer + 200 search + 200 queue + 80 KRC lyric lines + 48 procedural 256×256 PNG covers");
         sb.AppendLine();
@@ -1005,5 +1008,180 @@ public sealed class DesktopPerfBenchmarkTests(ITestOutputHelper output)
         host.NowPlaying.CloseCommand.Execute(null);
         host.PumpFrame();
         Assert.True(appNav.IsVisible);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static (double StartupFirstFrameMs, WeakReference<MainWindow> WindowRef) RunWarmupWindow()
+    {
+        using var warmupHost = new DesktopPerfHost(PlaybackBarMaterial.LiquidGlass);
+        return (warmupHost.StartupFirstFrameMs, new WeakReference<MainWindow>(warmupHost.Window));
+    }
+
+    [AvaloniaFact]
+    public void SongListAndQueue_RecycleRowControlsWithoutReinstantiation_AndMainWindowIsCollected()
+    {
+        var mainWindowRef = RunRowRecyclingChecks();
+
+        // Verify MainWindow is GC-collected after Close() and Dispose() once brief startup async tasks settle.
+        Thread.Sleep(500);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick(1);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        for (var i = 0; i < 3; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+
+        Assert.False(mainWindowRef.TryGetTarget(out _), "MainWindow should be garbage-collected after Close() and Dispose().");
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private WeakReference<MainWindow> RunRowRecyclingChecks()
+    {
+        using var host = new DesktopPerfHost(PlaybackBarMaterial.Solid);
+        var mainWindowRef = new WeakReference<MainWindow>(host.Window);
+
+        // 1. Verify SongCollectionDetailView (MyPlaylists, 300 songs) recycles SongListItemControl instances in-place.
+        host.Navigation.Navigate(host.MyPlaylists);
+        host.SettleAsyncTasks(120);
+        for (var i = 0; i < 4; i++) host.PumpFrame();
+
+        var songList = host.Window.GetVisualDescendants().OfType<ListBox>()
+            .First(lb => lb.IsEffectivelyVisible && lb.ItemCount >= 100);
+        var songSv = host.FindActivePageScrollViewer()!;
+
+        var seenSongRows = new HashSet<SongListItemControl>(ReferenceEqualityComparer.Instance);
+        foreach (var c in songList.GetRealizedContainers())
+            foreach (var row in c.GetVisualDescendants().OfType<SongListItemControl>())
+                seenSongRows.Add(row);
+
+        var preparedSongRows = 0;
+        var newSongRowsDuringScroll = 0;
+        songList.ContainerPrepared += (_, e) =>
+        {
+            preparedSongRows++;
+            var row = e.Container.GetVisualDescendants().OfType<SongListItemControl>().FirstOrDefault();
+            if (row is null || !seenSongRows.Add(row))
+                return;
+            newSongRowsDuringScroll++;
+        };
+
+        for (var w = 1; w <= 3; w++)
+        {
+            songSv.Offset = new Vector(0, w * 140);
+            host.PumpFrame();
+        }
+
+        preparedSongRows = 0;
+        newSongRowsDuringScroll = 0;
+        long totalSongAlloc = 0;
+        for (var i = 0; i < 30; i++)
+        {
+            songSv.Offset = new Vector(0, (i + 4) * 140);
+            totalSongAlloc += host.PumpFrame().AllocatedBytes;
+        }
+
+        var avgSongAllocKb = totalSongAlloc / 30.0 / 1024.0;
+        output.WriteLine($"[RECYCLE-SONG] prepared={preparedSongRows}, newRows={newSongRowsDuringScroll}, poolSize={seenSongRows.Count}, avgAlloc={avgSongAllocKb:F1}KB/f");
+        Assert.True(seenSongRows.Count >= 5, $"Expected realized SongListItemControl pool >= 5, got {seenSongRows.Count}");
+        Assert.True(preparedSongRows >= 40, $"Expected >= 40 recycled prepares, got {preparedSongRows}");
+        Assert.True(newSongRowsDuringScroll <= 2, $"Expected recycled SongListItemControls without rebuilds, got {newSongRowsDuringScroll} new instances");
+        Assert.True(avgSongAllocKb < 950.0, $"Expected song scroll alloc < 950 KB/f after recycling (was ~1330 KB/f), got {avgSongAllocKb:F1} KB/f");
+
+        // 2. Verify HistoryView TimelineList recycles SongListItemControl across day headers & song rows.
+        host.Navigation.NavigateRoot(host.History);
+        host.SettleAsyncTasks(120);
+        for (var i = 0; i < 4; i++) host.PumpFrame();
+
+        var histList = host.Window.GetVisualDescendants().OfType<ListBox>()
+            .First(lb => lb.IsEffectivelyVisible && lb.Name == "TimelineList");
+        var histSv = host.FindActivePageScrollViewer()!;
+        for (var w = 1; w <= 3; w++)
+        {
+            histSv.Offset = new Vector(0, w * 140);
+            host.PumpFrame();
+        }
+
+        var seenHistRows = new HashSet<SongListItemControl>(ReferenceEqualityComparer.Instance);
+        foreach (var c in histList.GetRealizedContainers())
+            foreach (var row in c.GetVisualDescendants().OfType<SongListItemControl>())
+                seenHistRows.Add(row);
+
+        var newHistRows = 0;
+        histList.ContainerPrepared += (_, e) =>
+        {
+            var row = e.Container.GetVisualDescendants().OfType<SongListItemControl>().FirstOrDefault();
+            if (row is not null && seenHistRows.Add(row))
+                newHistRows++;
+        };
+
+        long totalHistAlloc = 0;
+        for (var i = 0; i < 25; i++)
+        {
+            histSv.Offset = new Vector(0, (i + 4) * 140);
+            totalHistAlloc += host.PumpFrame().AllocatedBytes;
+        }
+
+        var avgHistAllocKb = totalHistAlloc / 25.0 / 1024.0;
+        output.WriteLine($"[RECYCLE-HISTORY] newRows={newHistRows}, poolSize={seenHistRows.Count}, avgAlloc={avgHistAllocKb:F1}KB/f");
+        Assert.True(seenHistRows.Count >= 5, $"Expected realized History SongListItemControl pool >= 5, got {seenHistRows.Count}");
+        Assert.True(newHistRows <= 3, $"Expected History Timeline to recycle row templates, got {newHistRows} new instances");
+
+        // 3. Verify PlaybackQueueControl recycles QueueItemRoot Borders without rebuilds.
+        var drawerHost = host.Window.FindControl<VelaDrawerHost>("DrawerHost")!;
+        var queueCtrl = new PlaybackQueueControl { DataContext = host.MainVm };
+        _ = drawerHost.ShowAsync(queueCtrl, new VelaDrawerOptions
+        {
+            Title = "播放列表",
+            Side = VelaDrawerSide.Right,
+            Width = 380,
+            Material = VelaSurfaceMaterial.Solid,
+            ShowHeader = true,
+            WrapInScrollViewer = false,
+            BodyPadding = new Thickness(0),
+            CloseOnBackdropClick = true
+        });
+        host.SettleAsyncTasks(80);
+        for (var i = 0; i < 4; i++) host.PumpFrame();
+
+        var queueList = queueCtrl.FindControl<ListBox>("QueueListBox")!;
+        var queueSv = queueCtrl.GetVisualDescendants().OfType<ScrollViewer>().First(s => s.IsEffectivelyVisible);
+        for (var w = 1; w <= 3; w++)
+        {
+            queueSv.Offset = new Vector(0, w * 140);
+            host.PumpFrame();
+        }
+
+        var seenQueueRows = new HashSet<Border>(ReferenceEqualityComparer.Instance);
+        foreach (var c in queueList.GetRealizedContainers())
+            foreach (var row in c.GetVisualDescendants().OfType<Border>().Where(b => b.Name == "QueueItemRoot"))
+                seenQueueRows.Add(row);
+
+        var newQueueRows = 0;
+        queueList.ContainerPrepared += (_, e) =>
+        {
+            var row = e.Container.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "QueueItemRoot");
+            if (row is not null && seenQueueRows.Add(row))
+                newQueueRows++;
+        };
+
+        long totalQueueAlloc = 0;
+        for (var i = 0; i < 25; i++)
+        {
+            queueSv.Offset = new Vector(0, (i + 4) * 140);
+            totalQueueAlloc += host.PumpFrame().AllocatedBytes;
+        }
+
+        var avgQueueAllocKb = totalQueueAlloc / 25.0 / 1024.0;
+        output.WriteLine($"[RECYCLE-QUEUE] newRows={newQueueRows}, poolSize={seenQueueRows.Count}, avgAlloc={avgQueueAllocKb:F1}KB/f");
+        Assert.True(seenQueueRows.Count >= 5, $"Expected realized QueueItemRoot pool >= 5, got {seenQueueRows.Count}");
+        Assert.True(newQueueRows <= 2, $"Expected PlaybackQueue to recycle QueueItemRoot borders, got {newQueueRows} new instances");
+        Assert.True(avgQueueAllocKb < 900.0, $"Expected queue scroll alloc < 900 KB/f after recycling (was ~1330 KB/f), got {avgQueueAllocKb:F1} KB/f");
+
+        drawerHost.Close();
+        host.PumpFrame();
+        return mainWindowRef;
     }
 }
