@@ -11,7 +11,8 @@
                             TriggerIcon="{DynamicResource VelaIconSparkles}"
                             MenuWidth="196"
                             MenuCornerRadius="18"
-                            BlurRadius="44"
+                            BlurBackground="{Binding $self.IsOpen}"
+                            BlurRadius="16"
                             TintLevel="Standard" />
     </ThemeVariantScope>
 </UserControl>

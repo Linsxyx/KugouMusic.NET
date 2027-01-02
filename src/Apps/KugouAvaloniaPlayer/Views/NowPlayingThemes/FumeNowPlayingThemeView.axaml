@@ -138,7 +138,7 @@
                 <Grid Margin="0,0,0,10">
                     <vela:VelaGlassCard CornerRadius="16"
                                         Padding="18,10"
-                                        BlurRadius="32"
+                                        BlurBackground="False"
                                         TintLevel="Standard"
                                         MaxWidth="680"
                                         HorizontalAlignment="Center"
@@ -153,7 +153,7 @@
 
                     <vela:VelaGlassCard CornerRadius="16"
                                         Padding="18,10"
-                                        BlurRadius="32"
+                                        BlurBackground="False"
                                         TintLevel="Standard"
                                         MaxWidth="680"
                                         HorizontalAlignment="Center"
@@ -188,7 +188,7 @@
                                                 MaxHeight="640"
                                                 CornerRadius="20"
                                                 Padding="18"
-                                                BlurRadius="44"
+                                                BlurRadius="20"
                                                 TintLevel="HighContrast">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                                     <StackPanel Spacing="14">
@@ -411,7 +411,7 @@
                                     Height="44"
                                     CornerRadius="22"
                                     Padding="0"
-                                    BlurRadius="36"
+                                    BlurBackground="False"
                                     TintLevel="Standard">
                     <PathIcon Data="{DynamicResource VelaIconSliders}"
                               Foreground="#F2EBDD"

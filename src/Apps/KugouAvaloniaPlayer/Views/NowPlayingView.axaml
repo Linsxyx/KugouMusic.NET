@@ -243,7 +243,7 @@
                            HorizontalAlignment="Left"
                            VerticalAlignment="Top" />
                     <Image x:Name="CachedBackgroundImage"
-                           RenderOptions.BitmapInterpolationMode="HighQuality"
+                           RenderOptions.BitmapInterpolationMode="LowQuality"
                            Stretch="UniformToFill"
                            Margin="-96"
                            Opacity="{Binding BackgroundImageOpacity}"
@@ -264,13 +264,13 @@
                            Classes="NowPlayingBackgroundLayer" />
                 </Panel>
 
-                <Border Background="#33000000" />
+                <!-- Single composite scrim (exact SrcOver merge of #33000000 + vertical gradient) to avoid double full-screen overdraw -->
                 <Border>
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                            <GradientStop Color="#24000000" Offset="0" />
-                            <GradientStop Color="#64000000" Offset="0.48" />
-                            <GradientStop Color="#90000000" Offset="1" />
+                            <GradientStop Color="#50000000" Offset="0" />
+                            <GradientStop Color="#83000000" Offset="0.48" />
+                            <GradientStop Color="#A6000000" Offset="1" />
                         </LinearGradientBrush>
                     </Border.Background>
                 </Border>
@@ -325,7 +325,7 @@
                                                 Height="38"
                                                 CornerRadius="19"
                                                 Padding="0"
-                                                BlurRadius="36"
+                                                BlurBackground="False"
                                                 TintLevel="Standard"
                                                 chrome:WindowDecorationProperties.ElementRole="User">
                                 <PathIcon Data="{x:Static kc:KugouIcons.ChevronDown}"
@@ -343,7 +343,7 @@
                                             CornerRadius="18"
                                             Height="36"
                                             Padding="0"
-                                            BlurRadius="32"
+                                            BlurBackground="False"
                                             TintLevel="Standard"
                                             HorizontalAlignment="Right"
                                             VerticalAlignment="Top"
@@ -428,7 +428,7 @@
                                     Margin="0,22,0,0"
                                     CornerRadius="18"
                                     Padding="16,8"
-                                    BlurRadius="32"
+                                    BlurBackground="False"
                                     TintLevel="HighContrast"
                                     IsHitTestVisible="False">
                     <StackPanel Orientation="Horizontal"

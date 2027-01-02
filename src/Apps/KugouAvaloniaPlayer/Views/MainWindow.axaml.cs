@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-#if KUGOU_WINDOWS
 using System.Diagnostics.CodeAnalysis;
-#endif
 using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using ZLinq;
 using AsyncImageLoader;
 using Avalonia;
@@ -29,12 +29,10 @@ using Size = Avalonia.Size;
 
 namespace KugouAvaloniaPlayer.Views;
 
-#if KUGOU_WINDOWS
 [SuppressMessage(
     "Design",
     "CA1001:Types that own disposable fields should be disposable",
-    Justification = "Avalonia Window disposes _taskbarToolbar during OnClosed.")]
-#endif
+    Justification = "Avalonia Window cleans up _appNavOccludeCts and Windows _taskbarToolbar during OnClosed.")]
 public partial class MainWindow : KugouWindow
 {
     private static readonly TimeSpan WindowStateSaveDebounceDelay = TimeSpan.FromMilliseconds(450);
@@ -361,6 +359,7 @@ public partial class MainWindow : KugouWindow
     protected override void OnClosed(EventArgs e)
     {
         _isClosed = true;
+        CancelAppNavOcclude();
         DisposeWindowStateSaveTimer();
         ApplyBackgroundSuspensionState(shouldSuspend: false, DataContext as MainWindowViewModel);
 
@@ -422,10 +421,17 @@ public partial class MainWindow : KugouWindow
                 newViewModel.DialogManager.OnDialogDismissed += OnDialogDismissed;
                 newViewModel.PropertyChanged += OnMainViewModelPropertyChanged;
                 newViewModel.Search.PropertyChanged += OnSearchViewModelPropertyChanged;
+                newViewModel.NowPlaying.PropertyChanged += OnNowPlayingPropertyChanged;
                 if (newViewModel.NowPlaying.IsOpen)
+                {
                     AttachNowPlaying(newViewModel.NowPlaying);
+                    SyncAppNavOcclusionForNowPlaying(newViewModel.NowPlaying, immediate: true);
+                }
                 else
+                {
                     newViewModel.NowPlaying.PropertyChanging += OnNowPlayingOpening;
+                    SyncAppNavOcclusionForNowPlaying(newViewModel.NowPlaying, immediate: true);
+                }
                 PopulateNavigationItems(newViewModel);
                 SyncSelectedNavItem(newViewModel.SelectedMenuPage);
             }
@@ -615,13 +621,75 @@ public partial class MainWindow : KugouWindow
         SearchPalette.EnableGlobalShortcut = true;
     }
 
+    private static readonly TimeSpan AppNavOccludeDelay = TimeSpan.FromMilliseconds(350);
+
     private NowPlayingView? _nowPlayingView;
+    private CancellationTokenSource? _appNavOccludeCts;
 
     private void OnNowPlayingOpening(object? sender, PropertyChangingEventArgs e)
     {
         // Attach before IsOpen changes so the first open runs the same transitions as later opens.
         if (e.PropertyName == nameof(NowPlayingViewModel.IsOpen) && sender is NowPlayingViewModel vm)
             AttachNowPlaying(vm);
+    }
+
+    private void OnNowPlayingPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(NowPlayingViewModel.IsOpen) && sender is NowPlayingViewModel vm)
+            SyncAppNavOcclusionForNowPlaying(vm, immediate: false);
+    }
+
+    private void SyncAppNavOcclusionForNowPlaying(NowPlayingViewModel vm, bool immediate)
+    {
+        CancelAppNavOcclude();
+
+        if (!vm.IsOpen)
+        {
+            AppNav.IsVisible = true;
+            return;
+        }
+
+        if (immediate)
+        {
+            AppNav.IsVisible = false;
+            return;
+        }
+
+        var cts = new CancellationTokenSource();
+        _appNavOccludeCts = cts;
+        _ = OccludeAppNavAfterOpenFadeAsync(vm, cts);
+    }
+
+    private async Task OccludeAppNavAfterOpenFadeAsync(NowPlayingViewModel vm, CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(AppNavOccludeDelay, cts.Token);
+            if (cts.IsCancellationRequested || _isClosed)
+                return;
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (!_isClosed && ReferenceEquals(_appNavOccludeCts, cts) && vm.IsOpen)
+                    AppNav.IsVisible = false;
+            });
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_appNavOccludeCts, cts))
+                _appNavOccludeCts = null;
+            cts.Dispose();
+        }
+    }
+
+    private void CancelAppNavOcclude()
+    {
+        var cts = _appNavOccludeCts;
+        _appNavOccludeCts = null;
+        cts?.Cancel();
     }
 
     private void AttachNowPlaying(NowPlayingViewModel vm)
@@ -633,7 +701,10 @@ public partial class MainWindow : KugouWindow
 
     private void UnsubscribeDialogEvents(MainWindowViewModel vm)
     {
+        CancelAppNavOcclude();
+        AppNav.IsVisible = true;
         vm.NowPlaying.PropertyChanging -= OnNowPlayingOpening;
+        vm.NowPlaying.PropertyChanged -= OnNowPlayingPropertyChanged;
         if (_nowPlayingView != null)
         {
             MainGrid.Children.Remove(_nowPlayingView);

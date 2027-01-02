@@ -669,7 +669,9 @@ public sealed class DesktopPerfBenchmarkTests(ITestOutputHelper output)
                         Title = "播放列表",
                         Side = VelaDrawerSide.Right,
                         Width = 380,
-                        Material = VelaSurfaceMaterial.GlassCard,
+                        Material = host.MainVm.BottomPlaybackBarMaterial == VelaSurfaceMaterial.Solid
+                            ? VelaSurfaceMaterial.Solid
+                            : VelaSurfaceMaterial.Frosted,
                         ShowHeader = true,
                         WrapInScrollViewer = false,
                         BodyPadding = new Thickness(0),
@@ -700,7 +702,7 @@ public sealed class DesktopPerfBenchmarkTests(ITestOutputHelper output)
             "Open NowPlayingView (Standard + BlurredCover)",
             () => host.NowPlaying.OpenCommand.Execute(null),
             settleFrames: 4));
-        host.SettleAsyncTasks(200);
+        host.SettleAsyncTasks(400);
 
         report.AddScenario(host.MeasureActionFrames(
             "Animation",
@@ -942,5 +944,66 @@ public sealed class DesktopPerfBenchmarkTests(ITestOutputHelper output)
 
         var repoRoot = dir?.FullName ?? AppContext.BaseDirectory;
         return Path.Combine(repoRoot, "artifacts", "desktop-perf", "headless-perf-report.md");
+    }
+
+    [AvaloniaFact]
+    public void NowPlaying_DisablesIdleBackdropBlur_AndPendoloCachesDialTickGeometries()
+    {
+        var pendolo = new PendoloVisualizerControl();
+        var first = pendolo.GetDialTickGeometries(319.201);
+        var second = pendolo.GetDialTickGeometries(319.204);
+        Assert.Same(first.MajorTicks, second.MajorTicks);
+        Assert.Same(first.MinorTicks, second.MinorTicks);
+        Assert.Same(first.InnerEvenTicks, second.InnerEvenTicks);
+        Assert.Same(first.InnerOddTicks, second.InnerOddTicks);
+        Assert.Equal(1, pendolo.CachedDialGeometryCount);
+
+        var resized = pendolo.GetDialTickGeometries(400.0);
+        Assert.NotSame(first.MajorTicks, resized.MajorTicks);
+        Assert.Equal(2, pendolo.CachedDialGeometryCount);
+
+        for (var i = 0; i < 16; i++)
+            _ = pendolo.GetDialTickGeometries(200.0 + i * 10.0);
+
+        Assert.InRange(pendolo.CachedDialGeometryCount, 1, 8);
+
+        using var host = new DesktopPerfHost(PlaybackBarMaterial.LiquidGlass);
+        host.NowPlaying.SelectedThemePreset = NowPlayingThemePreset.Standard;
+        host.NowPlaying.OpenCommand.Execute(null);
+        host.PumpFrame();
+        host.PumpFrame();
+
+        var nowPlayingView = host.Window.GetVisualDescendants().OfType<NowPlayingView>().Single();
+        var visibleGlassCards = nowPlayingView.GetVisualDescendants().OfType<VelaGlassCard>().ToList();
+        Assert.NotEmpty(visibleGlassCards);
+        Assert.All(visibleGlassCards, card => Assert.False(card.BlurBackground));
+
+        var glassMenus = nowPlayingView.GetVisualDescendants().OfType<VelaGlassMenu>().ToList();
+        Assert.NotEmpty(glassMenus);
+        Assert.All(glassMenus, menu =>
+        {
+            Assert.False(menu.IsOpen);
+            Assert.False(menu.BlurBackground);
+            Assert.Equal(16.0, menu.BlurRadius);
+        });
+
+        // Opening a glass menu enables its 16px backdrop blur on demand.
+        var firstMenu = glassMenus[0];
+        firstMenu.Open();
+        host.PumpFrame();
+        Assert.True(firstMenu.BlurBackground);
+        firstMenu.Close();
+        host.PumpFrame();
+        Assert.False(firstMenu.BlurBackground);
+
+        // Full-screen NowPlayingView occludes AppNav after the 320ms open fade and restores it immediately on close.
+        var appNav = host.Window.FindControl<VelaNavigationView>("AppNav")!;
+        host.SettleAsyncTasks(400);
+        host.PumpFrame();
+        Assert.False(appNav.IsVisible);
+
+        host.NowPlaying.CloseCommand.Execute(null);
+        host.PumpFrame();
+        Assert.True(appNav.IsVisible);
     }
 }

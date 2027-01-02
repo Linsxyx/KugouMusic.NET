@@ -212,7 +212,9 @@ public partial class BottomPlaybackControl : UserControl
             Title = "播放列表",
             Side = VelaDrawerSide.Right,
             Width = 380,
-            Material = VelaSurfaceMaterial.GlassCard,
+            Material = vm.BottomPlaybackBarMaterial == VelaSurfaceMaterial.Solid
+                ? VelaSurfaceMaterial.Solid
+                : VelaSurfaceMaterial.Frosted,
             ShowHeader = true,
             WrapInScrollViewer = false,
             BodyPadding = new Thickness(0),

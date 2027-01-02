@@ -31,6 +31,7 @@ public sealed class PendoloVisualizerControl : Control
     private const int MaxPenCacheEntries = 128;
     private const int MaxGearGeometryCacheEntries = 16;
     private const int MaxHairspringGeometryCacheEntries = 8;
+    private const int MaxDialGeometryCacheEntries = 8;
     private static readonly TimeSpan ManualAnchorTimeout = TimeSpan.FromSeconds(3);
     private static Cursor? _lyricHandCursor;
     private static readonly double[] WatchFaceRingMultipliers = [0.3, 0.6, 0.85, 1.15, 1.4];
@@ -146,10 +147,12 @@ public sealed class PendoloVisualizerControl : Control
     private readonly Dictionary<(uint Color, double Thickness), ImmutablePen> _penCache = [];
     private readonly Dictionary<(double Radius, int Teeth, double Depth), StreamGeometry> _gearGeometryCache = [];
     private readonly Dictionary<(double StartRadius, double EndRadius, double Coils), StreamGeometry> _hairspringGeometryCache = [];
+    private readonly Dictionary<double, DialTickGeometries> _dialGeometryCache = [];
 
     internal int CachedBrushCount => _brushCache.Count;
     internal int CachedPenCount => _penCache.Count;
     internal int CachedGearGeometryCount => _gearGeometryCache.Count;
+    internal int CachedDialGeometryCount => _dialGeometryCache.Count;
 
     static PendoloVisualizerControl()
     {
@@ -312,6 +315,7 @@ public sealed class PendoloVisualizerControl : Control
         _penCache.Clear();
         _gearGeometryCache.Clear();
         _hairspringGeometryCache.Clear();
+        _dialGeometryCache.Clear();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -639,25 +643,18 @@ public sealed class PendoloVisualizerControl : Control
         var gearAccent = WithAlpha(AccentColor, 89);
         var gearAccentStrong = WithAlpha(AccentColor, 110);
 
-        DrawWatchFace(context, center, baseRadius, gearRotation, primary10, primary15, gearAccent);
+        var dialGeometries = GetDialTickGeometries(baseRadius);
+        DrawWatchFace(context, center, baseRadius, gearRotation, primary10, primary15, gearAccent, dialGeometries);
         DrawGear(context, center, baseRadius + 8, 36, 10, gearRotation, gearAccentStrong, 2.2, true);
         DrawSpokedWheel(context, center, baseRadius * 0.2, baseRadius * 0.85, 6, gearRotation, gearPrimary, 1.8);
 
         DrawCircle(context, center, baseRadius * 0.88, primary25, 0.8);
         DrawCircle(context, center, baseRadius * 0.92, primary25, 0.8);
 
-        for (var index = 0; index < 48; index++)
+        using (context.PushTransform(Matrix.CreateRotation(gearRotation) * Matrix.CreateTranslation(center.X, center.Y)))
         {
-            var angle = gearRotation + index * Math.PI * 2 / 48;
-            var innerRadius = baseRadius * (index % 2 == 0 ? 0.62 : 0.683);
-            DrawRadialLine(
-                context,
-                center,
-                innerRadius,
-                baseRadius * 0.83,
-                angle,
-                index % 2 == 0 ? primary10 : WithAlpha(PrimaryColor, 11),
-                0.7);
+            context.DrawGeometry(null, GetPen(primary10, 0.7), dialGeometries.InnerEvenTicks);
+            context.DrawGeometry(null, GetPen(WithAlpha(PrimaryColor, 11), 0.7), dialGeometries.InnerOddTicks);
         }
 
         for (var index = 0; index < 12; index++)
@@ -778,25 +775,18 @@ public sealed class PendoloVisualizerControl : Control
         double rotation,
         Color primary10,
         Color primary15,
-        Color accent)
+        Color accent,
+        DialTickGeometries dialGeometries)
     {
         context.DrawEllipse(WatchFaceGlassBrush, null, center, baseRadius * 1.15, baseRadius * 1.15);
 
         foreach (var multiplier in WatchFaceRingMultipliers)
             DrawCircle(context, center, baseRadius * multiplier, primary15, 1);
 
-        for (var index = 0; index < 60; index++)
+        using (context.PushTransform(Matrix.CreateRotation(rotation * 0.2) * Matrix.CreateTranslation(center.X, center.Y)))
         {
-            var angle = index * Math.PI * 2 / 60 + rotation * 0.2;
-            var major = index % 5 == 0;
-            DrawRadialLine(
-                context,
-                center,
-                baseRadius * 1.15,
-                baseRadius * 1.15 + (major ? 12 : 6),
-                angle,
-                major ? accent : primary10,
-                major ? 1.5 : 1);
+            context.DrawGeometry(null, GetPen(accent, 1.5), dialGeometries.MajorTicks);
+            context.DrawGeometry(null, GetPen(primary10, 1), dialGeometries.MinorTicks);
         }
     }
 
@@ -832,6 +822,7 @@ public sealed class PendoloVisualizerControl : Control
         var neighborTypeface = new Typeface(LyricFontFamily, FontStyle.Normal, FontWeight.Normal);
         var focusUnsungColor = WithAlpha(LyricColor, (byte)(LyricColor.A * 133 / 255));
         var focusUnsungBrush = GetBrush(focusUnsungColor);
+        var neighborBrush = GetBrush(LyricColor);
 
         for (var index = first; index <= last; index++)
         {
@@ -872,8 +863,9 @@ public sealed class PendoloVisualizerControl : Control
                 var scale = Math.Max(0.7, 1 - distance * 0.08);
                 var curveAlpha = Math.Pow(Math.Max(0, Math.Cos(angle * 0.75)), 2.5);
                 var opacity = Math.Clamp(curveAlpha * (1 - distance * 0.18), 0.12, 1);
-                var lineColor = WithAlpha(LyricColor, (byte)Math.Round(opacity * LyricColor.A));
-                var text = _textCache.Get(index * 3, line.Text, neighborTypeface, baseFontSize, stableMaxTextWidth, lineColor, GetBrush(lineColor));
+                // Keep neighbor FormattedText at constant LyricColor and apply fade via PushOpacity
+                // so spring scrolling never triggers SetForegroundBrush HarfBuzz re-shaping per frame.
+                var text = _textCache.Get(index * 3, line.Text, neighborTypeface, baseFontSize, stableMaxTextWidth, LyricColor, neighborBrush);
                 var scaledHeight = text.Height * scale;
                 var scaledWidth = text.WidthIncludingTrailingWhitespace * scale;
                 var origin = new Point(
@@ -892,6 +884,7 @@ public sealed class PendoloVisualizerControl : Control
                                 Matrix.CreateTranslation(origin.X, origin.Y) *
                                 Matrix.CreateRotation(lineRotation, anchor);
                 using (context.PushTransform(transform))
+                using (context.PushOpacity(opacity))
                 {
                     context.DrawText(text, origin);
                 }
@@ -1138,6 +1131,62 @@ public sealed class PendoloVisualizerControl : Control
         return geometry;
     }
 
+    internal DialTickGeometries GetDialTickGeometries(double baseRadius)
+    {
+        var key = Math.Round(baseRadius, 2);
+        if (_dialGeometryCache.TryGetValue(key, out var cached))
+            return cached;
+
+        if (_dialGeometryCache.Count >= MaxDialGeometryCacheEntries)
+            _dialGeometryCache.Clear();
+
+        var outerStart = key * 1.15;
+        var majorTicks = new StreamGeometry();
+        var minorTicks = new StreamGeometry();
+        using (var majorCtx = majorTicks.Open())
+        using (var minorCtx = minorTicks.Open())
+        {
+            for (var index = 0; index < 60; index++)
+            {
+                var angle = index * Math.PI * 2 / 60;
+                var cos = Math.Cos(angle);
+                var sin = Math.Sin(angle);
+                var major = index % 5 == 0;
+                var endRadius = outerStart + (major ? 12 : 6);
+                var ctx = major ? majorCtx : minorCtx;
+                ctx.BeginFigure(new Point(cos * outerStart, sin * outerStart), isFilled: false);
+                ctx.LineTo(new Point(cos * endRadius, sin * endRadius));
+                ctx.EndFigure(isClosed: false);
+            }
+        }
+
+        var innerEnd = key * 0.83;
+        var innerEvenStart = key * 0.62;
+        var innerOddStart = key * 0.683;
+        var innerEvenTicks = new StreamGeometry();
+        var innerOddTicks = new StreamGeometry();
+        using (var evenCtx = innerEvenTicks.Open())
+        using (var oddCtx = innerOddTicks.Open())
+        {
+            for (var index = 0; index < 48; index++)
+            {
+                var angle = index * Math.PI * 2 / 48;
+                var cos = Math.Cos(angle);
+                var sin = Math.Sin(angle);
+                var isEven = index % 2 == 0;
+                var startRadius = isEven ? innerEvenStart : innerOddStart;
+                var ctx = isEven ? evenCtx : oddCtx;
+                ctx.BeginFigure(new Point(cos * startRadius, sin * startRadius), isFilled: false);
+                ctx.LineTo(new Point(cos * innerEnd, sin * innerEnd));
+                ctx.EndFigure(isClosed: false);
+            }
+        }
+
+        var geometries = new DialTickGeometries(majorTicks, minorTicks, innerEvenTicks, innerOddTicks);
+        _dialGeometryCache.Add(key, geometries);
+        return geometries;
+    }
+
     private void DrawGear(
         DrawingContext context,
         Point center,
@@ -1262,21 +1311,6 @@ public sealed class PendoloVisualizerControl : Control
             radius);
     }
 
-    private void DrawRadialLine(
-        DrawingContext context,
-        Point center,
-        double startRadius,
-        double endRadius,
-        double angle,
-        Color color,
-        double width)
-    {
-        context.DrawLine(
-            GetPen(color, width),
-            PolarPoint(center, startRadius, angle),
-            PolarPoint(center, endRadius, angle));
-    }
-
     private static Point PolarPoint(Point center, double radius, double angle)
     {
         return new Point(
@@ -1306,6 +1340,12 @@ public sealed class PendoloVisualizerControl : Control
     {
         return Color.FromArgb(alpha, color.R, color.G, color.B);
     }
+
+    internal readonly record struct DialTickGeometries(
+        StreamGeometry MajorTicks,
+        StreamGeometry MinorTicks,
+        StreamGeometry InnerEvenTicks,
+        StreamGeometry InnerOddTicks);
 
     private readonly record struct LyricHitTarget(
         Rect Bounds,
