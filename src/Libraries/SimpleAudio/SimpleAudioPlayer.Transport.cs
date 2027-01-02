@@ -783,6 +783,15 @@ public partial class SimpleAudioPlayer : IDisposable
         }
     }
 
+    public void SetFadeGain(float gain)
+    {
+        lock (_state.EffectsGate)
+        {
+            _state.FadeGain = Math.Clamp(float.IsFinite(gain) ? gain : 1f, 0f, 1f);
+            UpdateActualVolumeLocked();
+        }
+    }
+
     public void SetPlaybackSpeed(float speed)
     {
         PlaybackSpeed = Math.Clamp(speed, 0.5f, 2.0f);
@@ -880,7 +889,7 @@ public partial class SimpleAudioPlayer : IDisposable
             var toneHeadroom = TransitionToneDepth > 0.001f ? 0.9f : 1.0f;
             var headroom = hasSpatialFx || HasBoostedEqBand(CurrentEq) ? 0.8f : 1.0f;
             var actualVolume = (float)Math.Pow(UserVolume, 2) * VolumeNormalizationGain * headroom * toneHeadroom *
-                               Math.Clamp(TransitionGain, 0f, 1.25f);
+                               Math.Clamp(TransitionGain, 0f, 1.25f) * Math.Clamp(_state.FadeGain, 0f, 1f);
             // The composite gain can exceed 1.0 (normalization x transition x user volume). Digital
             // amplification past full scale clips at the DAC, and the volume attribute applies after
             // the output limiter, so clamp it to 1.0 to keep the limiter effective.
@@ -936,12 +945,26 @@ public partial class SimpleAudioPlayer : IDisposable
             return;
         }
 
+        var shouldPause = _state.PauseOnOutputDeviceDisconnect;
+        if (shouldPause)
+        {
+            playback.PlaybackRequested = false;
+        }
+
         _ = Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(150).ConfigureAwait(false);
-                TryRecoverPlayback(playback, resumePlayback: true, automatic: true);
+                if (shouldPause)
+                {
+                    TryRecoverPlayback(playback, resumePlayback: false, automatic: false);
+                    OutputDeviceDisconnectedPaused?.Invoke();
+                }
+                else
+                {
+                    TryRecoverPlayback(playback, resumePlayback: true, automatic: true);
+                }
             }
             catch
             {

@@ -123,6 +123,14 @@ public partial class SimpleAudioPlayer
         set => _state.TransitionGain = value;
     }
 
+    public float FadeGain => _state.FadeGain;
+
+    public bool PauseOnOutputDeviceDisconnect
+    {
+        get => _state.PauseOnOutputDeviceDisconnect;
+        set => _state.PauseOnOutputDeviceDisconnect = value;
+    }
+
     private float TransitionToneDepth
     {
         get => _state.TransitionToneDepth;
@@ -224,6 +232,7 @@ public partial class SimpleAudioPlayer
     }
 
     public event Action? PlaybackEnded;
+    public event Action? OutputDeviceDisconnectedPaused;
 
     public static void Initialize(int preferredDeviceId = Bass.DefaultDevice)
     {

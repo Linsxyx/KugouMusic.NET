@@ -1,17 +1,24 @@
 using KaMusic.Cli.Graphics;
 using KaMusic.Cli.Models;
 using KaMusic.Cli.Tui;
+using KaMusic.Core.Lyrics;
 
 namespace KaMusic.Cli.Views;
 
-// 频谱与沉浸式播放页渲染：包含专辑封面、动态主题色、KRC 逐字高亮歌词与平滑频谱。
+// 频谱与沉浸式播放页渲染：包含专辑封面、动态主题色、KRC 逐字高亮歌词、手动浏览跳转与平滑频谱。
 
 internal sealed class VisualizerView
 {
     private float[] _bars = [];
     private float[] _peaks = [];
 
-    public void RenderImmersive(Canvas canvas, PlaybackStateSnapshot snapshot, ImageCache images, Theme theme)
+    public void RenderImmersive(
+        Canvas canvas,
+        PlaybackStateSnapshot snapshot,
+        ImageCache images,
+        Theme theme,
+        IReadOnlyList<TerminalLyricLineView>? overrideLyricLines = null,
+        bool isBrowsingLyrics = false)
     {
         var bounds = canvas.Bounds;
         var song = snapshot.CurrentSong;
@@ -22,28 +29,29 @@ internal sealed class VisualizerView
         var footer = bounds.TakeBottom(4);
         var middle = bounds.SkipTop(3).SkipBottom(4);
 
-        RenderHeader(canvas, header, song, snapshot.AudioInfoText, accent, theme);
+        RenderHeader(canvas, header, song, snapshot, accent, theme);
 
         // 左侧封面 + 右侧逐字歌词，下方频谱。
         var specHeight = Math.Clamp(middle.H / 3, 6, 14);
         var upper = middle.SkipBottom(specHeight);
         var lower = middle.TakeBottom(specHeight);
 
+        var lyricLines = overrideLyricLines ?? snapshot.LyricLines;
         if (cover != null && canvas.ImageMode != TerminalImageMode.Off && upper.W >= 54 && upper.H >= 8)
         {
             var artWidth = Math.Clamp(upper.H * 2 + 4, 20, upper.W * 2 / 5);
             var artBox = upper.TakeLeft(artWidth).Inset(2, 1);
             var lyricBox = upper.SkipLeft(artWidth).Inset(2, 1);
             canvas.Image("immersive-cover", artBox, cover);
-            RenderLyrics(canvas, lyricBox, snapshot, accent, theme);
+            RenderLyrics(canvas, lyricBox, lyricLines, accent, theme, isBrowsingLyrics);
         }
         else
         {
-            RenderLyrics(canvas, upper.Inset(3, 1), snapshot, accent, theme);
+            RenderLyrics(canvas, upper.Inset(3, 1), lyricLines, accent, theme, isBrowsingLyrics);
         }
 
         RenderSpectrum(canvas, lower.Inset(2, 0), snapshot, accent, theme);
-        RenderImmersiveFooter(canvas, footer, snapshot, accent, theme);
+        RenderImmersiveFooter(canvas, footer, snapshot, accent, theme, isBrowsingLyrics);
     }
 
     public void RenderSpectrum(Canvas canvas, Rect area, PlaybackStateSnapshot snapshot, Rgb accent, Theme theme)
@@ -125,14 +133,22 @@ internal sealed class VisualizerView
     /// <summary>
     ///     渲染歌词窗口；当前行若带有 KRC 逐字时间轴则按播放进度染色。
     /// </summary>
-    public static void RenderLyrics(Canvas canvas, Rect area, PlaybackStateSnapshot snapshot, Rgb accent, Theme theme)
+    public static void RenderLyrics(Canvas canvas, Rect area, PlaybackStateSnapshot snapshot, Rgb accent, Theme theme) =>
+        RenderLyrics(canvas, area, snapshot.LyricLines, accent, theme, isBrowsingLyrics: false);
+
+    public static void RenderLyrics(
+        Canvas canvas,
+        Rect area,
+        IReadOnlyList<TerminalLyricLineView> lines,
+        Rgb accent,
+        Theme theme,
+        bool isBrowsingLyrics)
     {
         if (area.IsEmpty)
         {
             return;
         }
 
-        var lines = snapshot.LyricLines;
         if (lines.Count == 0)
         {
             canvas.TextAligned(area, area.Y + area.H / 2, "暂无歌词", theme.MutedStyle, 1);
@@ -145,6 +161,21 @@ internal sealed class VisualizerView
             var y = centerY + line.Offset * 2;
             if (y < area.Y || y >= area.Bottom || string.IsNullOrWhiteSpace(line.Primary))
             {
+                continue;
+            }
+
+            if (isBrowsingLyrics && line.IsSelected)
+            {
+                var bg = theme.SelectionBg;
+                canvas.Fill(new Rect(area.X, y, area.W, 1), new CellStyle(theme.Text, bg));
+                var ts = FormatTime(line.StartTimeMs / 1000.0);
+                var label = $"▸ [{ts}] {line.Primary}  ⏎";
+                canvas.TextAligned(area, y, label, new CellStyle(accent, bg, TextAttr.Bold), 1);
+                if (!string.IsNullOrWhiteSpace(line.Secondary) && y + 1 < area.Bottom)
+                {
+                    canvas.TextAligned(area, y + 1, line.Secondary, new CellStyle(theme.Muted), 1);
+                }
+
                 continue;
             }
 
@@ -200,20 +231,45 @@ internal sealed class VisualizerView
         }
     }
 
-    private static void RenderHeader(Canvas canvas, Rect area, TerminalSongItem? song, string audioInfoText, Rgb accent, Theme theme)
+    private static void RenderHeader(
+        Canvas canvas,
+        Rect area,
+        TerminalSongItem? song,
+        PlaybackStateSnapshot snapshot,
+        Rgb accent,
+        Theme theme)
     {
         var title = song == null ? "尚未播放歌曲" : song.Name;
-        var subtitle = song == null
-            ? "在列表中选择一首歌曲按 Enter 播放"
-            : string.IsNullOrWhiteSpace(audioInfoText)
-                ? $"{song.Singer}  ·  {song.Source}"
-                : $"{song.Singer}  ·  {song.Source}  ·  {audioInfoText}";
+        var parts = new List<string>(5);
+        if (song == null)
+        {
+            parts.Add("在列表中选择一首歌曲按 Enter 播放");
+        }
+        else
+        {
+            parts.Add(song.Singer);
+            if (!string.IsNullOrWhiteSpace(song.Source))
+                parts.Add(song.Source);
+            if (!string.IsNullOrWhiteSpace(snapshot.AudioInfoText))
+                parts.Add(snapshot.AudioInfoText);
+        }
+
+        if (!string.IsNullOrWhiteSpace(snapshot.SleepTimerBadge))
+            parts.Add($"🌙 {snapshot.SleepTimerBadge}");
+        if (snapshot.EffectiveLyricOffsetMs != 0)
+            parts.Add($"歌词偏移 {LyricOffsetStore.FormatOffsetSeconds(snapshot.EffectiveLyricOffsetMs)}");
+
         canvas.TextAligned(area, area.Y + 1, title, new CellStyle(accent, Attr: TextAttr.Bold), 1);
-        canvas.TextAligned(area, area.Y + 2, subtitle, theme.MutedStyle, 1);
+        canvas.TextAligned(area, area.Y + 2, string.Join("  ·  ", parts), theme.MutedStyle, 1);
     }
 
-    private static void RenderImmersiveFooter(Canvas canvas, Rect area, PlaybackStateSnapshot snapshot, Rgb accent,
-        Theme theme)
+    private static void RenderImmersiveFooter(
+        Canvas canvas,
+        Rect area,
+        PlaybackStateSnapshot snapshot,
+        Rgb accent,
+        Theme theme,
+        bool isBrowsingLyrics)
     {
         var inner = area.Inset(4, 0);
         if (inner.IsEmpty)
@@ -222,9 +278,10 @@ internal sealed class VisualizerView
         }
 
         DrawProgressLine(canvas, inner.X, inner.Y + 1, inner.W, snapshot.Position, snapshot.Duration, accent, theme);
-        var hints =
-            $"Space {(snapshot.IsPlaying ? "暂停" : "播放")}   ←/→ 快退/快进   n/b 切歌   R 单曲({(snapshot.IsRepeatOne ? "开" : "关")})   l 歌词({snapshot.LyricMode})   p 图片协议   i/Esc 返回";
-        canvas.TextAligned(inner, inner.Y + 2, hints, theme.MutedStyle, 1);
+        var hints = isBrowsingLyrics
+            ? "歌词浏览模式：j/k 上下选择   Enter 跳转该行   Esc 回锁跟随（5秒无操作自动回锁）"
+            : $"Space {(snapshot.IsPlaying ? "暂停" : "播放")}   j/k 浏览歌词(Enter跳)   </> 偏移   n/b 切歌   l 歌词({snapshot.LyricMode})   Ctrl+K 命令   i/Esc 返回";
+        canvas.TextAligned(inner, inner.Y + 2, hints, isBrowsingLyrics ? new CellStyle(accent) : theme.MutedStyle, 1);
     }
 
     public static void DrawProgressLine(Canvas canvas, int x, int y, int width, TimeSpan position, TimeSpan duration,

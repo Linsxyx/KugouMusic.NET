@@ -87,6 +87,7 @@ public sealed class KaMusicRuntime : IDisposable
         LyricParseCache = ReferenceEquals(Storage, CoreStorageContext.Default)
             ? LyricParseCache.Default
             : new LyricParseCache(Storage);
+        LyricOffsets = new LyricOffsetStore(KvStore);
         Lyrics = new LyricRepository(
             KuGou.Lyric,
             LyricParseCache,
@@ -207,6 +208,7 @@ public sealed class KaMusicRuntime : IDisposable
     public KuGouClient KuGou { get; }
     public IHttpClientFactory HttpClientFactory { get; }
     public LyricParseCache LyricParseCache { get; }
+    public LyricOffsetStore LyricOffsets { get; }
     public LyricRepository Lyrics { get; }
     public IVipEntitlementService VipEntitlement { get; }
     public DailyRecommendCacheService DailyRecommendCache { get; }

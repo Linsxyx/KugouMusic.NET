@@ -8,6 +8,7 @@ using KaMusic.Core.Contracts;
 using KaMusic.Core.Favorites;
 using KaMusic.Core.History;
 using KaMusic.Core.Library;
+using KaMusic.Core.Lyrics;
 using KaMusic.Core.Playback;
 using KaMusic.Core.Radio;
 using KaMusic.Core.Recommendations;
@@ -83,6 +84,7 @@ public sealed partial class MobileAppServiceProvider
         .Bind<PlaybackHistoryService>().To((KaMusicRuntime rt) => rt.PlaybackHistory)
         .Bind<IPlaybackCoordinator>().To((KaMusicRuntime rt) => rt.PlaybackCoordinator)
         .Bind<PlaybackEngine>().To((KaMusicRuntime rt) => rt.PlaybackEngine)
+        .Bind<LyricOffsetStore>().To((KaMusicRuntime rt) => rt.LyricOffsets)
         .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
             LyricsService.CreateWithRepository(rt.Lyrics, logger))
 

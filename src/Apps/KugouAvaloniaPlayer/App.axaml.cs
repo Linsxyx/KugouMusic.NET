@@ -85,7 +85,8 @@ public partial class App : Application
                 taskbarLyricsService,
                 startupActivationServer,
                 localMusicLibraryViewModel,
-                localFolderWatcherService) = ownedRoot.Value;
+                localFolderWatcherService,
+                desktopPlaybackIpcController) = ownedRoot.Value;
 
             localMusicLibraryViewModel.AttachFolderWatcher(localFolderWatcherService);
 
@@ -114,6 +115,7 @@ public partial class App : Application
                 mainWindow.Opened += InitializeGlobalShortcuts;
                 if (Program.ShouldStartActivationServer)
                     startupActivationServer.Start();
+                desktopPlaybackIpcController.SetEnabled(SettingsManager.Settings.EnableLocalIpcControl);
                 if (taskbarLyricsService.IsSupported)
                     taskbarLyricsService.SetEnabled(SettingsManager.Settings.EnableTaskbarLyrics);
 

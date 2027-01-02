@@ -5,6 +5,12 @@ namespace KaMusic.Core.Lyrics;
 /// </summary>
 public static class LyricClock
 {
+    public static double ApplyOffset(double playbackMs, int offsetMs) =>
+        Math.Max(0, playbackMs + offsetMs);
+
+    public static double ToPlaybackPositionMs(double lyricLineStartMs, int offsetMs) =>
+        Math.Max(0, lyricLineStartMs - offsetMs);
+
     public static int FindActiveLineIndex(IReadOnlyList<ParsedLyricLine> lines, double currentMs)
     {
         if (lines.Count == 0)

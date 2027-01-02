@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Collections;
@@ -88,6 +90,27 @@ public class LyricsService
     public LyricLineViewModel? GetLineAt(int index)
     {
         return index >= 0 && index < LyricLines.Count ? LyricLines[index] : null;
+    }
+
+    public string? FormatAsLrc()
+    {
+        if (LyricLines.Count == 0)
+            return null;
+
+        var sb = new StringBuilder(LyricLines.Count * 32);
+        foreach (var line in LyricLines)
+        {
+            if (string.IsNullOrWhiteSpace(line.Content))
+                continue;
+
+            var ts = TimeSpan.FromMilliseconds(Math.Max(0, line.StartTime));
+            var tag = string.Create(CultureInfo.InvariantCulture, $"[{(int)ts.TotalMinutes:00}:{ts.Seconds:00}.{ts.Milliseconds / 10:00}]");
+            sb.Append(tag).AppendLine(line.Content.Trim());
+            if (!string.IsNullOrWhiteSpace(line.Translation))
+                sb.Append(tag).AppendLine(line.Translation.Trim());
+        }
+
+        return sb.Length > 0 ? sb.ToString().TrimEnd() : null;
     }
 
     public async Task LoadOnlineLyricsAsync(string hash, string name, CancellationToken cancellationToken = default)

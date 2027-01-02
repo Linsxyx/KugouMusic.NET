@@ -177,6 +177,31 @@ public partial class StandardNowPlayingThemeView : UserControl
         });
         MoreGlassMenu.Items.Add(lyricModeItem);
 
+        // 1.5 单曲歌词时间轴微调（持久化到共享 SQLite KV）
+        var lyricOffsetItem = new VelaMenuItem
+        {
+            Header = $"歌词偏移 · {vm.Player.CurrentTrackLyricOffsetDisplay}",
+            Icon = KugouIcons.Lyrics
+        };
+        lyricOffsetItem.Items.Add(new VelaMenuItem
+        {
+            Header = "提前 0.2 秒 (+0.2s)",
+            Command = vm.Player.AdjustCurrentTrackLyricOffsetCommand,
+            CommandParameter = 200
+        });
+        lyricOffsetItem.Items.Add(new VelaMenuItem
+        {
+            Header = "延后 0.2 秒 (-0.2s)",
+            Command = vm.Player.AdjustCurrentTrackLyricOffsetCommand,
+            CommandParameter = -200
+        });
+        lyricOffsetItem.Items.Add(new VelaMenuItem
+        {
+            Header = "重置当前歌曲偏移 (0.0s)",
+            Command = vm.Player.ResetCurrentTrackLyricOffsetCommand
+        });
+        MoreGlassMenu.Items.Add(lyricOffsetItem);
+
         // 2. 跳转歌手（单歌手直达，多歌手原位子菜单）
         var singers = vm.Player.DisplayedPlayingSong?.Singers;
         if (singers is { Count: 1 })

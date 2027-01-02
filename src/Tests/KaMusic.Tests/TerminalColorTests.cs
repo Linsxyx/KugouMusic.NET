@@ -97,7 +97,7 @@ public sealed class TerminalColorTests
         var selectionDim = Ansi.ToAnsi16(theme.SelectionDimBg);
 
         // 选中行必须和“无背景”（终端默认背景，量化到黑色）以及面板背景区分开。
-        Assert.NotEqual(selection, Ansi.ToAnsi16(theme.PanelBg));
+        Assert.NotEqual(selection, Ansi.ToAnsi16(theme.PanelBg!.Value));
         Assert.NotEqual(selection, Ansi.ToAnsi16(theme.InputBg));
         Assert.NotEqual(selection, Ansi.ToAnsi16(Rgb.FromHex(0x000000)));
         Assert.NotEqual(selection, selectionDim);
@@ -181,7 +181,7 @@ public sealed class TerminalColorTests
         Assert.True(light.Error.Luminance < 0.42f);
 
         Assert.NotEqual(Ansi.To256(light.SelectionBg), Ansi.To256(light.SelectionDimBg));
-        Assert.NotEqual(Ansi.To256(light.SelectionBg), Ansi.To256(light.PanelBg));
+        Assert.NotEqual(Ansi.To256(light.SelectionBg), Ansi.To256(light.PanelBg!.Value));
 
         var sgr = Sgr(new CellStyle(light.Text, light.SelectionBg, TextAttr.Bold), TerminalColorDepth.Ansi16);
         Assert.False(sgr.Contains(";5;", StringComparison.Ordinal));

@@ -162,7 +162,7 @@ internal static class CliDiagnostics
                 throw new InvalidOperationException($"Unexpected true color SGR sequence: {builder}");
             }
 
-            if (Ansi.ToAnsi16(theme.SelectionBg) == Ansi.ToAnsi16(theme.PanelBg))
+            if (theme.PanelBg.HasValue && Ansi.ToAnsi16(theme.SelectionBg) == Ansi.ToAnsi16(theme.PanelBg.Value))
             {
                 throw new InvalidOperationException("Selection and panel backgrounds collapse to one ANSI 16 index.");
             }

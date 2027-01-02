@@ -93,6 +93,7 @@ public partial class SettingViewModel : PageViewModelBase
     private readonly ITaskbarLyricsService _taskbarLyricsService;
     private readonly IAsioOutputService _asioOutputService;
     private readonly IUiPreferencesState _uiPreferencesState;
+    private readonly DesktopPlaybackIpcController? _ipcController;
     private readonly UserClient _userClient;
     private readonly CloudListeningSyncService _cloudListeningSyncService;
     private readonly CustomDailyRecommendClient _customDailyRecommendClient;
@@ -189,6 +190,10 @@ public partial class SettingViewModel : PageViewModelBase
     [ObservableProperty] public partial bool EnableSurround { get; set; }
 
     [ObservableProperty] public partial bool EnableVolumeNormalization { get; set; }
+    [ObservableProperty] public partial bool PauseOnOutputDeviceDisconnect { get; set; } = true;
+    [ObservableProperty] public partial bool EnableLocalIpcControl { get; set; } = true;
+    [ObservableProperty] public partial int GlobalLyricOffsetMs { get; set; }
+    public string GlobalLyricOffsetDisplay => KaMusic.Core.Lyrics.LyricOffsetStore.FormatOffsetSeconds(GlobalLyricOffsetMs);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsOutputDeviceStatusVisible))]
@@ -288,8 +293,10 @@ public partial class SettingViewModel : PageViewModelBase
         CloudListeningSyncService cloudListeningSyncService,
         CustomDailyRecommendClient customDailyRecommendClient,
         LocalDailyRecommendService localDailyRecommendService,
-        IKugouToastManager toastManager)
+        IKugouToastManager toastManager,
+        DesktopPlaybackIpcController? ipcController = null)
     {
+        _ipcController = ipcController;
         _navigation = navigation;
         _userClient = userClient;
         _cloudListeningSyncService = cloudListeningSyncService;
@@ -348,6 +355,9 @@ public partial class SettingViewModel : PageViewModelBase
 
             EnableSurround = SettingsManager.Settings.EnableSurround;
             EnableVolumeNormalization = SettingsManager.Settings.EnableVolumeNormalization;
+            PauseOnOutputDeviceDisconnect = SettingsManager.Settings.PauseOnOutputDeviceDisconnect;
+            EnableLocalIpcControl = SettingsManager.Settings.EnableLocalIpcControl;
+            GlobalLyricOffsetMs = Player.GlobalLyricOffsetMs;
             EnableSeamlessTransition = SettingsManager.Settings.EnableSeamlessTransition;
             PreserveOutro = SettingsManager.Settings.PreserveOutro;
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
@@ -848,6 +858,45 @@ public partial class SettingViewModel : PageViewModelBase
         if (_isApplyingSettingsSnapshot) return;
 
         _playbackSettings.SetVolumeNormalization(value);
+    }
+
+    partial void OnPauseOnOutputDeviceDisconnectChanged(bool value)
+    {
+        if (_isApplyingSettingsSnapshot) return;
+
+        Player.SetPauseOnOutputDeviceDisconnect(value);
+    }
+
+    partial void OnEnableLocalIpcControlChanged(bool value)
+    {
+        if (_isApplyingSettingsSnapshot) return;
+
+        SettingsManager.Settings.EnableLocalIpcControl = value;
+        SettingsManager.Save();
+        _ipcController?.SetEnabled(value);
+    }
+
+    partial void OnGlobalLyricOffsetMsChanged(int value)
+    {
+        OnPropertyChanged(nameof(GlobalLyricOffsetDisplay));
+        if (_isApplyingSettingsSnapshot) return;
+
+        Player.SetGlobalLyricOffsetMs(value);
+    }
+
+    [RelayCommand]
+    private void AdjustGlobalLyricOffset(int deltaMs)
+    {
+        GlobalLyricOffsetMs = Math.Clamp(
+            GlobalLyricOffsetMs + deltaMs,
+            KaMusic.Core.Lyrics.LyricOffsetStore.MinGlobalOffsetMs,
+            KaMusic.Core.Lyrics.LyricOffsetStore.MaxGlobalOffsetMs);
+    }
+
+    [RelayCommand]
+    private void ResetGlobalLyricOffset()
+    {
+        GlobalLyricOffsetMs = 0;
     }
 
     partial void OnEnableSeamlessTransitionChanged(bool value)
@@ -1377,6 +1426,9 @@ public partial class SettingViewModel : PageViewModelBase
                 : "原声";
             EnableSurround = SettingsManager.Settings.EnableSurround;
             EnableVolumeNormalization = SettingsManager.Settings.EnableVolumeNormalization;
+            PauseOnOutputDeviceDisconnect = SettingsManager.Settings.PauseOnOutputDeviceDisconnect;
+            EnableLocalIpcControl = SettingsManager.Settings.EnableLocalIpcControl;
+            GlobalLyricOffsetMs = Player.GlobalLyricOffsetMs;
             EnableSeamlessTransition = SettingsManager.Settings.EnableSeamlessTransition;
             PreserveOutro = SettingsManager.Settings.PreserveOutro;
             EnableNowPlayingVisualizer = SettingsManager.Settings.EnableNowPlayingVisualizer;
@@ -1428,6 +1480,8 @@ public partial class SettingViewModel : PageViewModelBase
         Player.MusicQuality = SettingsManager.Settings.MusicQuality;
         Player.UpdateAudioEffects(SelectedEQPreset, EnableSurround);
         Player.SetVolumeNormalizationEnabled(EnableVolumeNormalization);
+        Player.SetPauseOnOutputDeviceDisconnect(PauseOnOutputDeviceDisconnect);
+        _ipcController?.SetEnabled(EnableLocalIpcControl);
         Player.SetSeamlessTransitionEnabled(EnableSeamlessTransition);
         Player.SetPreserveOutro(PreserveOutro);
         Player.SetNowPlayingVisualizerEnabled(EnableNowPlayingVisualizer);

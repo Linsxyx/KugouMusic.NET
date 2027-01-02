@@ -365,7 +365,7 @@ public sealed class PendoloVisualizerControl : Control
     private void OnPlayerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(PlayerViewModel.IsPlayingAudio) or nameof(PlayerViewModel.CurrentLyricIndex) or
-            nameof(PlayerViewModel.CurrentPositionSeconds)) RequestUpdate();
+            nameof(PlayerViewModel.CurrentPositionSeconds) or nameof(PlayerViewModel.EffectiveLyricOffsetMs)) RequestUpdate();
     }
 
     private void OnLyricLinesChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -854,7 +854,7 @@ public sealed class PendoloVisualizerControl : Control
                 using (context.PushTransform(Matrix.CreateRotation(lineRotation, anchor)))
                 {
                     context.DrawText(text, origin);
-                    DrawActiveSweep(context, text, origin, line, player.CurrentPositionSeconds, focusTypeface, focusFontSize, index);
+                    DrawActiveSweep(context, text, origin, line, player.EffectiveLyricPositionSeconds, focusTypeface, focusFontSize, index);
                     DrawAlternateText(context, line, origin, text.Height, stableMaxTextWidth, index);
                 }
             }

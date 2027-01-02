@@ -188,6 +188,8 @@ public sealed class SilkThemePlaybackCoordinator
         }
 
         if (e.PropertyName is nameof(PlayerViewModel.CurrentPositionSeconds) or
+            nameof(PlayerViewModel.EffectiveLyricPositionSeconds) or
+            nameof(PlayerViewModel.EffectiveLyricOffsetMs) or
             nameof(PlayerViewModel.IsPlayingAudio))
         {
             SynchronizePlaybackClock();
@@ -242,7 +244,7 @@ public sealed class SilkThemePlaybackCoordinator
             return;
 
         var paused = !player.IsPlayingAudio;
-        var position = Math.Max(0, player.CurrentPlaybackPositionSeconds);
+        var position = Math.Max(0, player.EffectiveLyricPositionSeconds);
 
         var drifted = true;
         if (_lastSyncPaused == paused && !double.IsNegativeInfinity(_lastSyncedPositionSeconds))

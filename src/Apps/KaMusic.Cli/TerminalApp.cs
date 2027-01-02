@@ -25,9 +25,9 @@ internal enum LocalInputModalMode
     CreateOnlinePlaylist
 }
 
-internal sealed class TerminalApp : IAsyncDisposable
+internal sealed partial class TerminalApp : IAsyncDisposable
 {
-    private const int SettingsHeaderItemCount = 14;
+    private const int SettingsHeaderItemCount = 18;
     private const int SeekStepSeconds = 10;
     private static int SettingsItemCount => SettingsHeaderItemCount + 10;
 
@@ -193,10 +193,12 @@ internal sealed class TerminalApp : IAsyncDisposable
             _clients.Runtime.PlaybackCoordinator,
             _clients.Runtime.TrackSourceRecovery,
             _clients.Runtime.PlaybackHistory,
-            _clients.Runtime.QueueCacheStore);
+            _clients.Runtime.QueueCacheStore,
+            _clients.Runtime.LyricOffsets);
         if (_clients.User.IsLoggedIn())
             _clients.Runtime.CloudListeningSync.NotifyAuthStateChanged(true);
         _playback.LoginRequired += OnPlaybackLoginRequired;
+        InitializeP1();
         _mediaSession = TerminalMediaSessionFactory.Create(_playback, _dispatcher, _clients.Runtime.HttpClientFactory);
         _images = new ImageCache(RequestRender);
         _login = new LoginController(_clients, _images, RequestRender, OnLoginCompletedAsync);
@@ -232,6 +234,7 @@ internal sealed class TerminalApp : IAsyncDisposable
         _detectedThemeKind = TerminalCapabilities.DetectThemeKind();
         ApplyTheme();
         _mediaSession.Start();
+        StartP1Services();
         _input = new TerminalInput(_dispatcher.Wake);
 
         var loopPhase = "Init";
@@ -539,6 +542,18 @@ internal sealed class TerminalApp : IAsyncDisposable
             return;
         }
 
+        if (_commandPaletteOpen)
+        {
+            await HandleCommandPaletteKeyAsync(key);
+            return;
+        }
+
+        if (_listFilterEditing)
+        {
+            HandleInlineFilterKey(key);
+            return;
+        }
+
         // 在账号页的输入框处于焦点时，优先把字符键交给输入框。
         if (_page == TerminalPage.Account && _focus == FocusZone.Content && _login.IsEditingText)
         {
@@ -570,6 +585,13 @@ internal sealed class TerminalApp : IAsyncDisposable
                 return;
         }
 
+        if ((key.Key == ConsoleKey.K && (key.Modifiers & ConsoleModifiers.Control) != 0) ||
+            key.KeyChar == ';')
+        {
+            OpenCommandPalette();
+            return;
+        }
+
         if (key.KeyChar == '?')
         {
             _helpModalOpen = true;
@@ -580,6 +602,14 @@ internal sealed class TerminalApp : IAsyncDisposable
         {
             _isImmersive = false;
             _searchModalOpen = true;
+            return;
+        }
+
+        if (!_isImmersive &&
+            ((key.Key == ConsoleKey.F && (key.Modifiers & ConsoleModifiers.Control) != 0) ||
+             key.KeyChar == '\\'))
+        {
+            OpenInlineFilter();
             return;
         }
 
@@ -1047,14 +1077,54 @@ internal sealed class TerminalApp : IAsyncDisposable
 
     private async Task HandleImmersiveKeyAsync(ConsoleKeyInfo key)
     {
+        if (key.KeyChar == '<')
+        {
+            _playback.AdjustCurrentTrackLyricOffsetMs(-200);
+            _status = _playback.StatusMessage;
+            return;
+        }
+
+        if (key.KeyChar == '>')
+        {
+            _playback.AdjustCurrentTrackLyricOffsetMs(200);
+            _status = _playback.StatusMessage;
+            return;
+        }
+
+        if (key.KeyChar == '0')
+        {
+            _playback.ResetCurrentTrackLyricOffset();
+            _status = _playback.StatusMessage;
+            return;
+        }
+
         switch (key.Key)
         {
-            case ConsoleKey.I:
             case ConsoleKey.Escape:
-            case ConsoleKey.Q:
-            case ConsoleKey.Backspace:
+                if (IsImmersiveLyricBrowsing())
+                {
+                    CancelImmersiveLyricBrowse();
+                    return;
+                }
+
                 _isImmersive = false;
                 _renderer.Invalidate();
+                break;
+            case ConsoleKey.I:
+            case ConsoleKey.Q:
+            case ConsoleKey.Backspace:
+                CancelImmersiveLyricBrowse();
+                _isImmersive = false;
+                _renderer.Invalidate();
+                break;
+            case ConsoleKey.J:
+                StepImmersiveLyricBrowse(1, _playback.GetSnapshot());
+                break;
+            case ConsoleKey.K:
+                StepImmersiveLyricBrowse(-1, _playback.GetSnapshot());
+                break;
+            case ConsoleKey.Enter:
+                CommitImmersiveLyricBrowse();
                 break;
             case ConsoleKey.Spacebar:
                 _playback.TogglePlayPause();
@@ -2102,6 +2172,7 @@ internal sealed class TerminalApp : IAsyncDisposable
         _singerReturnFromSinger = false;
         _singerPickerOpen = false;
         _playlistPickerOpen = false;
+        ClearListFilterAndSort(resetSort: true);
         await LoadPageAsync(page);
     }
 
@@ -2288,7 +2359,16 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         if (_page == TerminalPage.Settings)
         {
-            AdjustSetting(1);
+            if (_settingsIndex == 13)
+            {
+                _playback.SetGlobalLyricOffsetMs(0);
+                _status = _playback.StatusMessage;
+            }
+            else
+            {
+                AdjustSetting(1);
+            }
+
             return;
         }
 
@@ -2327,20 +2407,23 @@ internal sealed class TerminalApp : IAsyncDisposable
             switch (_searchTab)
             {
                 case TerminalSearchTab.Songs:
-                    if (_selectedIndex >= 0 && _selectedIndex < _songs.Count)
+                    var visibleSearchSongs = GetVisibleSongs(_songs);
+                    if (_selectedIndex >= 0 && _selectedIndex < visibleSearchSongs.Count)
                     {
-                        await _playback.PlayAsync(_songs[_selectedIndex], _songs);
+                        await _playback.PlayAsync(visibleSearchSongs[_selectedIndex], _songs);
                         SyncPlayingFlag();
                     }
 
                     return;
                 case TerminalSearchTab.Playlists:
-                    if (_selectedIndex >= 0 && _selectedIndex < _playlists.Count)
-                        await OpenPlaylistDetailAsync(_playlists[_selectedIndex], _selectedIndex);
+                    var visibleSearchPlaylists = GetVisiblePlaylists(_playlists);
+                    if (_selectedIndex >= 0 && _selectedIndex < visibleSearchPlaylists.Count)
+                        await OpenPlaylistDetailAsync(visibleSearchPlaylists[_selectedIndex], _selectedIndex);
                     return;
                 case TerminalSearchTab.Albums:
-                    if (_selectedIndex >= 0 && _selectedIndex < _searchAlbums.Count)
-                        await OpenPlaylistDetailAsync(_searchAlbums[_selectedIndex], _selectedIndex);
+                    var visibleSearchAlbums = GetVisiblePlaylists(_searchAlbums);
+                    if (_selectedIndex >= 0 && _selectedIndex < visibleSearchAlbums.Count)
+                        await OpenPlaylistDetailAsync(visibleSearchAlbums[_selectedIndex], _selectedIndex);
                     return;
                 case TerminalSearchTab.Singers:
                     if (_selectedIndex >= 0 && _selectedIndex < _searchSingers.Count)
@@ -2386,6 +2469,7 @@ internal sealed class TerminalApp : IAsyncDisposable
 
     private async Task OpenPlaylistDetailAsync(TerminalPlaylistItem playlist, int returnIndex)
     {
+        ClearListFilterAndSort(resetSort: true);
         _playlistReturnIndex = returnIndex;
         _openedPlaylist = playlist;
         _showingSongs = true;
@@ -2476,6 +2560,15 @@ internal sealed class TerminalApp : IAsyncDisposable
 
     private bool ReturnFromDetail()
     {
+        if (HasActiveListFilter)
+        {
+            ClearListFilterAndSort(resetSort: false);
+            _selectedIndex = 0;
+            _status = "已清除页内筛选";
+            RequestRender();
+            return true;
+        }
+
         if (_playlistPickerOpen)
         {
             _playlistPickerOpen = false;
@@ -2983,6 +3076,13 @@ internal sealed class TerminalApp : IAsyncDisposable
     {
         if (!IsQueueViewActive() || _songs.Count < 2)
         {
+            return;
+        }
+
+        if (HasActiveListFilter || HasActiveListSort)
+        {
+            _status = "筛选或排序生效时暂不支持调整队列顺序（按 Esc 清除）";
+            RequestRender();
             return;
         }
 
@@ -3544,15 +3644,15 @@ internal sealed class TerminalApp : IAsyncDisposable
         {
             return _searchTab switch
             {
-                TerminalSearchTab.Songs => _songs.Count,
-                TerminalSearchTab.Playlists => _playlists.Count,
-                TerminalSearchTab.Albums => _searchAlbums.Count,
+                TerminalSearchTab.Songs => GetVisibleSongs(_songs).Count,
+                TerminalSearchTab.Playlists => GetVisiblePlaylists(_playlists).Count,
+                TerminalSearchTab.Albums => GetVisiblePlaylists(_searchAlbums).Count,
                 TerminalSearchTab.Singers => _searchSingers.Count,
                 _ => 0
             };
         }
 
-        return _showingSongs ? CurrentSongContext().Count : _playlists.Count;
+        return _showingSongs ? GetVisibleSongs(CurrentSongContext()).Count : GetVisiblePlaylists(_playlists).Count;
     }
 
     private IReadOnlyList<TerminalSongItem> CurrentSongContext()
@@ -3599,13 +3699,14 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         if (IsSearchViewActive())
         {
-            return _searchTab == TerminalSearchTab.Songs && _selectedIndex >= 0 && _selectedIndex < _songs.Count
-                ? _songs[_selectedIndex]
+            var visibleSearchSongs = GetVisibleSongs(_songs);
+            return _searchTab == TerminalSearchTab.Songs && _selectedIndex >= 0 && _selectedIndex < visibleSearchSongs.Count
+                ? visibleSearchSongs[_selectedIndex]
                 : null;
         }
 
-        var context = CurrentSongContext();
-        return _showingSongs && _selectedIndex >= 0 && _selectedIndex < context.Count ? context[_selectedIndex] : null;
+        var visibleContext = GetVisibleSongs(CurrentSongContext());
+        return _showingSongs && _selectedIndex >= 0 && _selectedIndex < visibleContext.Count ? visibleContext[_selectedIndex] : null;
     }
 
     private TerminalPlaylistItem? SelectedPlaylist()
@@ -3615,15 +3716,18 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         if (IsSearchViewActive())
         {
+            var visiblePlaylists = GetVisiblePlaylists(_playlists);
+            var visibleAlbums = GetVisiblePlaylists(_searchAlbums);
             return _searchTab switch
             {
-                TerminalSearchTab.Playlists when _selectedIndex >= 0 && _selectedIndex < _playlists.Count => _playlists[_selectedIndex],
-                TerminalSearchTab.Albums when _selectedIndex >= 0 && _selectedIndex < _searchAlbums.Count => _searchAlbums[_selectedIndex],
+                TerminalSearchTab.Playlists when _selectedIndex >= 0 && _selectedIndex < visiblePlaylists.Count => visiblePlaylists[_selectedIndex],
+                TerminalSearchTab.Albums when _selectedIndex >= 0 && _selectedIndex < visibleAlbums.Count => visibleAlbums[_selectedIndex],
                 _ => null
             };
         }
 
-        return !_showingSongs && _selectedIndex >= 0 && _selectedIndex < _playlists.Count ? _playlists[_selectedIndex] : null;
+        var visible = GetVisiblePlaylists(_playlists);
+        return !_showingSongs && _selectedIndex >= 0 && _selectedIndex < visible.Count ? visible[_selectedIndex] : null;
     }
 
     private void AdjustSetting(int direction)
@@ -3667,9 +3771,23 @@ internal sealed class TerminalApp : IAsyncDisposable
                 CycleThemeMode(direction);
                 break;
             case 12:
-                TriggerCheckOrApplyUpdate();
+                CycleThemePreset(direction);
                 break;
             case 13:
+                _playback.AdjustGlobalLyricOffsetMs(direction * 200);
+                _status = _playback.StatusMessage;
+                break;
+            case 14:
+                _playback.TogglePauseOnOutputDeviceDisconnect();
+                _status = _playback.StatusMessage;
+                break;
+            case 15:
+                ToggleLocalIpcControl();
+                break;
+            case 16:
+                TriggerCheckOrApplyUpdate();
+                break;
+            case 17:
                 _playback.CycleEqPreset(direction);
                 break;
             default:
@@ -3699,7 +3817,7 @@ internal sealed class TerminalApp : IAsyncDisposable
 
     private void ApplyTheme()
     {
-        _theme = Theme.For(EffectiveThemeKind());
+        _theme = Theme.For(EffectiveThemeKind(), _settings.ThemePreset);
     }
 
     private void CycleImageMode(int direction = 1)
@@ -3789,21 +3907,27 @@ internal sealed class TerminalApp : IAsyncDisposable
         var effectiveMode = EffectiveImageMode();
         _canvas.ImageMode = effectiveMode;
         _canvas.Reset(width, height);
+        if (_theme.CanvasBg.HasValue)
+        {
+            _canvas.Fill(_canvas.Bounds, new CellStyle(_theme.Text, _theme.CanvasBg));
+        }
 
         if (_page == TerminalPage.Queue && !_isLoading)
         {
             _songs.Clear();
             _songs.AddRange(_playback.Queue);
-            _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, _songs.Count - 1));
+            _selectedIndex = Math.Clamp(_selectedIndex, 0, Math.Max(0, CurrentListCount() - 1));
         }
 
         SyncPlayingFlag();
         var snapshot = _playback.GetSnapshot();
         _mediaSession.SyncSnapshot(snapshot, _playback.GetFormattedLrcLyrics());
+        SyncIpcSnapshot(snapshot);
 
         if (_isImmersive)
         {
-            _visualizer.RenderImmersive(_canvas, snapshot, _images, _theme);
+            var browsing = IsImmersiveLyricBrowsing();
+            _visualizer.RenderImmersive(_canvas, snapshot, _images, _theme, GetImmersiveLyricOverride(snapshot), browsing);
         }
         else
         {
@@ -3823,6 +3947,11 @@ internal sealed class TerminalApp : IAsyncDisposable
         if (_searchModalOpen)
         {
             WorkspaceViews.RenderSearchModal(_canvas, _searchInput, _theme);
+        }
+
+        if (_commandPaletteOpen)
+        {
+            WorkspaceViews.RenderCommandPaletteModal(_canvas, _commandPaletteInput, _commandPaletteFiltered, _commandPaletteIndex, _theme);
         }
 
         if (_localModalMode != LocalInputModalMode.None)
@@ -3991,14 +4120,39 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         if (IsSearchViewActive())
         {
+            var visibleSearchSongs = GetVisibleSongs(_songs);
+            var visibleSearchPlaylists = GetVisiblePlaylists(_playlists);
+            var visibleSearchAlbums = GetVisiblePlaylists(_searchAlbums);
+            var searchArea = area;
+            if (IsListFilterApplicable() && (_listFilterEditing || HasActiveListFilter || HasActiveListSort) && area.H >= 5)
+            {
+                var (matchedCount, totalCount) = _searchTab switch
+                {
+                    TerminalSearchTab.Songs => (visibleSearchSongs.Count, _songs.Count),
+                    TerminalSearchTab.Playlists => (visibleSearchPlaylists.Count, _playlists.Count),
+                    TerminalSearchTab.Albums => (visibleSearchAlbums.Count, _searchAlbums.Count),
+                    _ => (_searchSingers.Count, _searchSingers.Count)
+                };
+                WorkspaceViews.RenderInlineFilterBar(
+                    _canvas,
+                    area.TakeTop(1),
+                    _listFilterInput,
+                    _listFilterEditing,
+                    _searchTab == TerminalSearchTab.Songs ? FormatSortLabel() : "",
+                    matchedCount,
+                    totalCount,
+                    _theme);
+                searchArea = area.SkipTop(1);
+            }
+
             WorkspaceViews.RenderSearchPage(
                 _canvas,
-                area,
+                searchArea,
                 _searchKeyword,
                 _searchTab,
-                _songs,
-                _playlists,
-                _searchAlbums,
+                visibleSearchSongs,
+                visibleSearchPlaylists,
+                visibleSearchAlbums,
                 _searchSingers,
                 _selectedIndex,
                 focused,
@@ -4024,12 +4178,28 @@ internal sealed class TerminalApp : IAsyncDisposable
 
         if (_showingSongs)
         {
+            var visibleSongs = GetVisibleSongs(_songs);
+            var songsArea = area;
+            if (IsListFilterApplicable() && (_listFilterEditing || HasActiveListFilter || HasActiveListSort) && area.H >= 5)
+            {
+                WorkspaceViews.RenderInlineFilterBar(
+                    _canvas,
+                    area.TakeTop(1),
+                    _listFilterInput,
+                    _listFilterEditing,
+                    FormatSortLabel(),
+                    visibleSongs.Count,
+                    _songs.Count,
+                    _theme);
+                songsArea = area.SkipTop(1);
+            }
+
             WorkspaceViews.RenderSongs(
                 _canvas,
-                area,
+                songsArea,
                 _title,
                 subtitle,
-                _songs,
+                visibleSongs,
                 _selectedIndex,
                 focused,
                 _isLoading,
@@ -4037,15 +4207,31 @@ internal sealed class TerminalApp : IAsyncDisposable
         }
         else
         {
+            var visiblePlaylists = GetVisiblePlaylists(_playlists);
+            var playlistsArea = area;
+            if (IsListFilterApplicable() && (_listFilterEditing || HasActiveListFilter) && area.H >= 5)
+            {
+                WorkspaceViews.RenderInlineFilterBar(
+                    _canvas,
+                    area.TakeTop(1),
+                    _listFilterInput,
+                    _listFilterEditing,
+                    "",
+                    visiblePlaylists.Count,
+                    _playlists.Count,
+                    _theme);
+                playlistsArea = area.SkipTop(1);
+            }
+
             var emptyMessage = _page == TerminalPage.LocalMusic
                 ? "暂无本地歌单 · 按 o 或 Enter 导入本地音乐文件夹（与桌面客户端共享本地库）· 按 c 新建歌单"
                 : null;
             WorkspaceViews.RenderPlaylists(
                 _canvas,
-                area,
+                playlistsArea,
                 _title,
                 subtitle,
-                _playlists,
+                visiblePlaylists,
                 _selectedIndex,
                 focused,
                 _isLoading,
@@ -4359,6 +4545,7 @@ internal sealed class TerminalApp : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        DisposeP1();
         _mediaSession.Dispose();
         _renderer.Dispose();
         _input?.Dispose();

@@ -30,13 +30,16 @@ internal sealed class TerminalTestContext : IDisposable
         Settings = new TerminalAppSettings { Shuffle = shuffle };
         Data = new TerminalDataService(Clients, new TerminalLocalMusicService(Clients.Runtime.LocalLibrary));
         PersonalFm = new TerminalPersonalFmService(Clients, Data.IsLiked);
+        Lyrics = new TerminalLyricsService(Clients.Runtime.Lyrics);
         Playback = new TerminalPlaybackService(
             Clients.Song,
-            new TerminalLyricsService(Clients.Runtime.Lyrics),
+            Lyrics,
             new TerminalSettingsStore(Path.Combine(_directory, "settings.json")),
             Settings,
             personalFm: PersonalFm,
-            queueCacheStore: useQueueCacheStore ? Clients.Runtime.QueueCacheStore : null);
+            queueCacheStore: useQueueCacheStore ? Clients.Runtime.QueueCacheStore : null,
+            lyricOffsets: Clients.Runtime.LyricOffsets,
+            enablePeerHandoff: false);
     }
 
     public TerminalPlaybackService CreatePlaybackWithSameCache(TerminalAppSettings? settings = null) =>
@@ -46,11 +49,15 @@ internal sealed class TerminalTestContext : IDisposable
             new TerminalSettingsStore(Path.Combine(_directory, "settings.json")),
             settings ?? new TerminalAppSettings(),
             personalFm: new TerminalPersonalFmService(Clients, Data.IsLiked),
-            queueCacheStore: Clients.Runtime.QueueCacheStore);
+            queueCacheStore: Clients.Runtime.QueueCacheStore,
+            lyricOffsets: Clients.Runtime.LyricOffsets,
+            enablePeerHandoff: false);
 
+    public string DirectoryPath => _directory;
     public RecordingTransport Transport { get; }
     public TerminalKugouClients Clients { get; }
     public TerminalAppSettings Settings { get; }
+    public TerminalLyricsService Lyrics { get; }
     public TerminalPlaybackService Playback { get; }
     public TerminalPersonalFmService PersonalFm { get; }
     public TerminalDataService Data { get; }

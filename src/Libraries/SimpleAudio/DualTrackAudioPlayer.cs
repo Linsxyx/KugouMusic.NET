@@ -11,6 +11,8 @@ public sealed class DualTrackAudioPlayer : IDisposable
     private readonly SimpleAudioPlayer _deckB = new();
     private readonly Action _deckAEndedHandler;
     private readonly Action _deckBEndedHandler;
+    private readonly Action _deckADeviceDisconnectedHandler;
+    private readonly Action _deckBDeviceDisconnectedHandler;
     private CancellationTokenSource? _crossfadeCancellation;
 
     private volatile SimpleAudioPlayer _activeDeck;
@@ -41,12 +43,17 @@ public sealed class DualTrackAudioPlayer : IDisposable
 
         _deckAEndedHandler = () => HandleDeckPlaybackEnded(_deckA);
         _deckBEndedHandler = () => HandleDeckPlaybackEnded(_deckB);
+        _deckADeviceDisconnectedHandler = () => HandleDeckDeviceDisconnected(_deckA);
+        _deckBDeviceDisconnectedHandler = () => HandleDeckDeviceDisconnected(_deckB);
 
         _deckA.PlaybackEnded += _deckAEndedHandler;
         _deckB.PlaybackEnded += _deckBEndedHandler;
+        _deckA.OutputDeviceDisconnectedPaused += _deckADeviceDisconnectedHandler;
+        _deckB.OutputDeviceDisconnectedPaused += _deckBDeviceDisconnectedHandler;
     }
 
     public event Action? PlaybackEnded;
+    public event Action? OutputDeviceDisconnectedPaused;
 
     public bool IsPlaying => _activeDeck.IsPlaying;
 
@@ -144,6 +151,15 @@ public sealed class DualTrackAudioPlayer : IDisposable
     public AudioProcessingProfile ProcessingProfile => _profile;
 
     public AudioChannelMode ChannelMode => _profile.ChannelMode;
+
+    public float FadeGain => _activeDeck.FadeGain;
+
+    public bool PauseOnOutputDeviceDisconnect => _activeDeck.PauseOnOutputDeviceDisconnect;
+
+    public void SetFadeGain(float gain) => ForEachDeck(deck => deck.SetFadeGain(gain));
+
+    public void SetPauseOnOutputDeviceDisconnect(bool enabled) =>
+        ForEachDeck(deck => deck.PauseOnOutputDeviceDisconnect = enabled);
 
     public int SourceChannelCount => _activeDeck.SourceChannelCount;
 
@@ -808,8 +824,21 @@ public sealed class DualTrackAudioPlayer : IDisposable
         AbortCrossfade();
         _deckA.PlaybackEnded -= _deckAEndedHandler;
         _deckB.PlaybackEnded -= _deckBEndedHandler;
+        _deckA.OutputDeviceDisconnectedPaused -= _deckADeviceDisconnectedHandler;
+        _deckB.OutputDeviceDisconnectedPaused -= _deckBDeviceDisconnectedHandler;
         _deckA.Dispose();
         _deckB.Dispose();
+    }
+
+    private void HandleDeckDeviceDisconnected(SimpleAudioPlayer deck)
+    {
+        lock (_stateGate)
+        {
+            if (!ReferenceEquals(deck, _activeDeck))
+                return;
+        }
+
+        OutputDeviceDisconnectedPaused?.Invoke();
     }
 
     private void HandleDeckPlaybackEnded(SimpleAudioPlayer deck)

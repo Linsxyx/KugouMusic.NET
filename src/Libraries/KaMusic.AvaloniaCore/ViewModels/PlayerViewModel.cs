@@ -171,7 +171,8 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         FavoritePlaylistService favoriteService,
         PersonalFmService personalFmService,
         PlaybackVisualizerService visualizerService,
-        ISystemMediaSessionService systemMediaSessionService)
+        ISystemMediaSessionService systemMediaSessionService,
+        KaMusic.Core.Lyrics.LyricOffsetStore? lyricOffsets = null)
     {
         _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         _toastManager = toastManager ?? throw new ArgumentNullException(nameof(toastManager));
@@ -182,6 +183,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         _personalFmService = personalFmService ?? throw new ArgumentNullException(nameof(personalFmService));
         _visualizerService = visualizerService ?? throw new ArgumentNullException(nameof(visualizerService));
         _systemMediaSessionService = systemMediaSessionService ?? throw new ArgumentNullException(nameof(systemMediaSessionService));
+        _lyricOffsets = lyricOffsets ?? new KaMusic.Core.Lyrics.LyricOffsetStore();
 
         _queueManager.BindEngine(_engine);
         _engine.SetHostHooks(new PlaybackHostHooks(
@@ -212,8 +214,10 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
         _engine.SetPreserveOutro(PreserveOutro);
         _engine.SetVolume(MusicVolume);
         _engine.SetChannelMode(SettingsManager.Settings.AudioChannelMode);
+        _engine.SetPauseOnOutputDeviceDisconnect(SettingsManager.Settings.PauseOnOutputDeviceDisconnect);
         UpdateAudioEffects(SettingsManager.Settings.EQPreset, SettingsManager.Settings.EnableSurround);
         _engine.AudioEffects.Initialize(SettingsManager.Settings.EnableVolumeNormalization);
+        InitializeP1Features();
 
         _playbackTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _playbackTimer.Tick += OnPlaybackTimerTick;
@@ -278,12 +282,16 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
     public bool HasDisplayPlaybackQueue => DisplayPlaybackQueue.Count > 0;
     public int CurrentWholeSeconds => (int)CurrentPositionSeconds;
     public TimeSpan CurrentPosition => TimeSpan.FromSeconds(CurrentPositionSeconds);
+    public TimeSpan EffectiveLyricPosition =>
+        TimeSpan.FromMilliseconds(KaMusic.Core.Lyrics.LyricClock.ApplyOffset(CurrentPositionSeconds * 1000.0, EffectiveLyricOffsetMs));
+    public double EffectiveLyricPositionSeconds => EffectiveLyricPosition.TotalSeconds;
 
     public bool IsRepeatOneMode => _engine.IsRepeatOneMode;
     public bool IsShuffleMode => _engine.IsShuffleMode;
     public bool IsBackgroundSuspended => _isAppInBackground || !_isScreenInteractive;
     public double CurrentPlaybackPositionSeconds => IsBackgroundSuspended ? _lastKnownPositionSeconds : CurrentPositionSeconds;
-    public TimeSpan FloatingLyricPosition => TimeSpan.FromSeconds(CurrentPlaybackPositionSeconds);
+    public TimeSpan FloatingLyricPosition =>
+        TimeSpan.FromMilliseconds(KaMusic.Core.Lyrics.LyricClock.ApplyOffset(CurrentPlaybackPositionSeconds * 1000.0, EffectiveLyricOffsetMs));
 
     public void FlushListeningHistory() => _engine.FlushListeningHistory();
 
@@ -299,6 +307,7 @@ public partial class PlayerViewModel : ViewModelBase, IPlaybackCommands, IDispos
             return;
 
         _systemMediaSessionService.SetAudioEventHandler(null);
+        DisposeP1Features();
         UnsubscribeEngineEvents();
         _engine.SetHostHooks(null);
         CancelAndDisposeLyricsLoadCancellation();

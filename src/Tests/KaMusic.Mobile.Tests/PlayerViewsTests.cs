@@ -748,8 +748,9 @@ public sealed class PlayerViewsTests
         Assert.True(karaoke.IsActive);
         Assert.True(karaoke.Bounds.Height >= 650);
         var bar = view.Get<StackPanel>("LyricsBar");
-        Assert.Equal(2, bar.Children.Count);
+        Assert.Equal(3, bar.Children.Count);
         Assert.True(bar.IsVisualAncestorOf(view.ButtonFor(host.View.Shell.NowPlaying.ToggleLyricDisplayModeCommand)));
+        Assert.True(bar.IsVisualAncestorOf(view.Get<Button>("LyricOffsetButton")));
         Assert.True(host.Center(bar).Y + bar.Bounds.Height / 2 <= 852 - 34);
         host.AssertClean();
     }

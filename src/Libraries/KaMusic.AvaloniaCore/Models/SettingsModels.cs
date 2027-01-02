@@ -255,6 +255,10 @@ public class AppSettings
 
     public bool EnableVolumeNormalization { get; set; }
 
+    public bool PauseOnOutputDeviceDisconnect { get; set; } = true;
+
+    public bool EnableLocalIpcControl { get; set; } = true;
+
     public bool EnableSeamlessTransition { get; set; } = true;
 
     public bool PreserveOutro { get; set; }

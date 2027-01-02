@@ -1,11 +1,14 @@
 using System.Runtime.CompilerServices;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using KaMusic.Core.Playback;
 using KugouAvaloniaPlayer.ViewModels;
 
 namespace KaMusic.Mobile.Controls.Player;
 
 // The player outlives the Android activity. Never hold the activity or its visual tree in the timer.
+// Delegates actual countdown, track-end interception, and fade-out to KaMusic.Core's SleepTimerService
+// while preserving foreground-only UI countdown refresh and background suspension on mobile platforms.
 public sealed class PlayerSleepTimer : ObservableObject
 {
     private static readonly ConditionalWeakTable<PlayerViewModel, PlayerSleepTimer> Timers = new();
@@ -14,12 +17,19 @@ public sealed class PlayerSleepTimer : ObservableObject
     private static bool _backgroundSuspended;
 
     private readonly WeakReference<PlayerViewModel> _player;
-    private IDisposable? _scheduled;
+    private SleepTimerSnapshot _snapshot = SleepTimerSnapshot.Off;
     private IDisposable? _countdown;
 
     private PlayerSleepTimer(PlayerViewModel player)
     {
         _player = new(player);
+        var core = player.SleepTimer;
+        if (core != null)
+        {
+            _snapshot = core.GetSnapshot();
+            core.StateChanged += OnCoreStateChanged;
+        }
+
         lock (ActiveTimersGate)
             ActiveTimers.Add(new WeakReference<PlayerSleepTimer>(this));
     }
@@ -48,53 +58,117 @@ public sealed class PlayerSleepTimer : ObservableObject
             timer.ApplyBackgroundSuspended(suspended);
     }
 
-    public DateTime Deadline { get; private set; }
-    public string Label
-    {
-        get
-        {
-            if (!IsScheduled) return string.Empty;
-            var seconds = (int)Math.Max(0, Math.Ceiling((Deadline - DateTime.Now).TotalSeconds));
-            return $"{seconds / 60:00}:{seconds % 60:00}";
-        }
-    }
+    public SleepTimerMode Mode => _snapshot.Mode;
+    public bool FadeOutEnabled => _snapshot.FadeOutEnabled;
+    public bool IsScheduled => _snapshot.IsActive;
 
-    public bool IsScheduled => _scheduled != null;
+    public DateTime Deadline => _snapshot.EndsAtUtc?.ToLocalTime().DateTime ?? default;
+
+    public string Label => _snapshot.IsActive ? _snapshot.FormatBadge() : string.Empty;
+
+    public string HeaderText => _snapshot.Mode switch
+    {
+        SleepTimerMode.AfterCurrentTrack => "播完当前曲后暂停",
+        SleepTimerMode.CountdownThenFinishTrack when _snapshot.Remaining <= TimeSpan.Zero => "播完当前曲后暂停",
+        SleepTimerMode.CountdownThenFinishTrack => $"约 {Deadline:HH:mm} 播完当前曲暂停",
+        SleepTimerMode.Countdown when _snapshot.EndsAtUtc.HasValue => $"将在 {Deadline:HH:mm} 暂停",
+        _ => "定时暂停"
+    };
 
     public void Schedule(TimeSpan delay)
     {
-        _scheduled?.Dispose();
-        StopCountdown();
-        Deadline = DateTime.Now + delay;
-        _scheduled = DispatcherTimer.RunOnce(Pause, delay);
-        if (!_backgroundSuspended)
-            StartCountdown();
-        OnPropertyChanged(nameof(IsScheduled));
-        OnPropertyChanged(nameof(Label));
+        if (!_player.TryGetTarget(out var player) || player.SleepTimer is not { } core)
+            return;
+
+        player.SetSleepTimerCountdown(delay, finishCurrentTrack: false);
+        SyncFromCore(core);
+    }
+
+    public void ScheduleAfterCurrentTrack()
+    {
+        if (!_player.TryGetTarget(out var player) || player.SleepTimer is not { } core)
+            return;
+
+        player.SetSleepTimerAfterCurrentTrackCommand.Execute(null);
+        SyncFromCore(core);
+    }
+
+    public void ToggleFadeOut()
+    {
+        if (!_player.TryGetTarget(out var player) || player.SleepTimer is not { } core)
+            return;
+
+        player.ToggleSleepTimerFadeOutCommand.Execute(null);
+        SyncFromCore(core);
     }
 
     public void Cancel()
     {
-        _scheduled?.Dispose();
-        _scheduled = null;
+        if (_player.TryGetTarget(out var player))
+        {
+            player.CancelSleepTimerCommand.Execute(null);
+            _snapshot = player.SleepTimer?.GetSnapshot() ?? SleepTimerSnapshot.Off;
+        }
+        else
+        {
+            _snapshot = SleepTimerSnapshot.Off;
+        }
+
         StopCountdown();
-        OnPropertyChanged(nameof(IsScheduled));
-        OnPropertyChanged(nameof(Label));
+        RaiseStateProperties();
+    }
+
+    private void SyncFromCore(SleepTimerService core)
+    {
+        _snapshot = core.GetSnapshot();
+        if (_snapshot.IsActive && !_backgroundSuspended)
+            StartCountdown();
+        else
+            StopCountdown();
+        RaiseStateProperties();
+    }
+
+    private void OnCoreStateChanged(SleepTimerSnapshot snapshot)
+    {
+        _snapshot = snapshot;
+        if (!_snapshot.IsActive)
+            StopCountdown();
+        else if (!_backgroundSuspended)
+            StartCountdown();
+
+        if (_backgroundSuspended)
+            return;
+
+        RaiseStateProperties();
     }
 
     private void ApplyBackgroundSuspended(bool suspended)
     {
-        if (!IsScheduled)
-            return;
-
         if (suspended)
         {
             StopCountdown();
             return;
         }
 
-        OnPropertyChanged(nameof(Label));
-        StartCountdown();
+        if (_player.TryGetTarget(out var player) && player.SleepTimer is { } core)
+            _snapshot = core.GetSnapshot();
+        else
+            _snapshot = SleepTimerSnapshot.Off;
+
+        void ResumeUi()
+        {
+            if (_snapshot.IsActive && !_backgroundSuspended)
+                StartCountdown();
+            else
+                StopCountdown();
+
+            RaiseStateProperties();
+        }
+
+        if (Dispatcher.UIThread.CheckAccess())
+            ResumeUi();
+        else
+            Dispatcher.UIThread.Post(ResumeUi);
     }
 
     private void StartCountdown()
@@ -110,7 +184,12 @@ public sealed class PlayerSleepTimer : ObservableObject
                 return false;
             }
 
-            OnPropertyChanged(nameof(Label));
+            if (_player.TryGetTarget(out var player) && player.SleepTimer is { } core)
+                _snapshot = core.GetSnapshot();
+            else
+                _snapshot = SleepTimerSnapshot.Off;
+
+            RaiseStateProperties();
             return IsScheduled;
         }, TimeSpan.FromSeconds(1));
     }
@@ -121,10 +200,13 @@ public sealed class PlayerSleepTimer : ObservableObject
         _countdown = null;
     }
 
-    private void Pause()
+    private void RaiseStateProperties()
     {
-        Cancel();
-        if (_player.TryGetTarget(out var player) && player.IsPlayingAudio)
-            player.TogglePlayPauseCommand.Execute(null);
+        OnPropertyChanged(nameof(Mode));
+        OnPropertyChanged(nameof(FadeOutEnabled));
+        OnPropertyChanged(nameof(IsScheduled));
+        OnPropertyChanged(nameof(Deadline));
+        OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(HeaderText));
     }
 }

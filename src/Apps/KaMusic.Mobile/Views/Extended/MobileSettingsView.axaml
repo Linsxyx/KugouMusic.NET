@@ -57,6 +57,27 @@
         </Border>
       </v:VelaSettingsGroup>
       <ext:AudioOutputSettings />
+      <v:VelaSettingsGroup Header="防误播与歌词同步">
+        <v:VelaSettingsRow Title="音频设备断开时自动暂停" Description="拔出耳机或断开蓝牙音频设备时自动暂停播放，防止外放">
+          <ToggleSwitch x:Name="PauseOnOutputDeviceDisconnectSwitch" MinHeight="44"
+                        IsChecked="{Binding PauseOnOutputDeviceDisconnect, Mode=TwoWay}"
+                        AutomationProperties.Name="音频设备断开时自动暂停" />
+        </v:VelaSettingsRow>
+        <v:VelaSettingsRow Title="全局歌词偏移" Description="{Binding GlobalLyricOffsetDisplay, StringFormat='当前偏移 {0}（蓝牙延迟统一补偿）'}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Classes="secondary" Content="-0.2s" MinWidth="54"
+                    AutomationProperties.Name="全局歌词延后 0.2 秒"
+                    Command="{Binding DecreaseGlobalLyricOffsetCommand}" />
+            <Button Classes="secondary" Content="+0.2s" MinWidth="54"
+                    AutomationProperties.Name="全局歌词提前 0.2 秒"
+                    Command="{Binding IncreaseGlobalLyricOffsetCommand}" />
+            <Button Classes="ghost" Content="重置" MinWidth="48"
+                    IsEnabled="{Binding HasGlobalLyricOffset}"
+                    AutomationProperties.Name="重置全局歌词偏移"
+                    Command="{Binding ResetGlobalLyricOffsetCommand}" />
+          </StackPanel>
+        </v:VelaSettingsRow>
+      </v:VelaSettingsGroup>
       <v:VelaSettingsGroup x:Name="FloatingLyricsGroup" Header="悬浮窗歌词" IsVisible="{Binding SupportsFloatingLyrics}">
         <v:VelaSettingsRow Title="显示悬浮窗歌词" Description="在其他应用上层显示逐字歌词，也可在通知栏或灵动岛点击「词」切换">
           <ToggleSwitch x:Name="FloatingLyricsSwitch" MinHeight="44" IsChecked="{Binding FloatingLyricsEnabled, Mode=TwoWay}"

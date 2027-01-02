@@ -507,9 +507,65 @@ public partial class MobileNowPlayingView : UserControl
         {
             Title = $"{duration} 分钟后", OnClick = () => timer.Schedule(TimeSpan.FromMinutes(duration))
         }).ToList();
+        options.Add(new VelaActionSheetItem
+        {
+            Title = "播完当前曲停止",
+            Icon = timer.Mode == SleepTimerMode.AfterCurrentTrack ? PlayerIcons.Check : null,
+            OnClick = timer.ScheduleAfterCurrentTrack
+        });
+        options.Add(new VelaActionSheetItem
+        {
+            Title = timer.FadeOutEnabled ? "尾声音量渐弱淡出（已开启）" : "尾声音量渐弱淡出（已关闭）",
+            Subtitle = "最后 15 秒平滑淡出，暂停后自动恢复原音量",
+            Icon = timer.FadeOutEnabled ? PlayerIcons.Check : null,
+            OnClick = timer.ToggleFadeOut
+        });
         if (timer.IsScheduled)
             options.Add(new VelaActionSheetItem { Title = "关闭定时", OnClick = timer.Cancel });
-        Sheets?.ShowActionSheet(options, Header(timer.IsScheduled ? $"将在 {timer.Deadline:HH:mm} 暂停" : "定时暂停"));
+        Sheets?.ShowActionSheet(options, Header(timer.HeaderText));
+    }
+
+    private void OnLyricOffsetClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not NowPlayingViewModel { Player: var player })
+            return;
+
+        var options = new List<VelaActionSheetItem>
+        {
+            new()
+            {
+                Title = "歌词提前 0.2 秒 (+0.2s)",
+                OnClick = () => player.AdjustCurrentTrackLyricOffsetCommand.Execute(200)
+            },
+            new()
+            {
+                Title = "歌词延后 0.2 秒 (-0.2s)",
+                OnClick = () => player.AdjustCurrentTrackLyricOffsetCommand.Execute(-200)
+            },
+            new()
+            {
+                Title = "歌词提前 1.0 秒 (+1.0s)",
+                OnClick = () => player.AdjustCurrentTrackLyricOffsetCommand.Execute(1000)
+            },
+            new()
+            {
+                Title = "歌词延后 1.0 秒 (-1.0s)",
+                OnClick = () => player.AdjustCurrentTrackLyricOffsetCommand.Execute(-1000)
+            }
+        };
+
+        if (player.CurrentTrackLyricOffsetMs != 0)
+        {
+            options.Add(new VelaActionSheetItem
+            {
+                Title = "重置本曲偏移 (0.0s)",
+                OnClick = () => player.ResetCurrentTrackLyricOffsetCommand.Execute(null)
+            });
+        }
+
+        Sheets?.ShowActionSheet(
+            options,
+            Header($"歌词偏移 · 单曲 {player.CurrentTrackLyricOffsetDisplay}（全局 {player.GlobalLyricOffsetDisplay}）"));
     }
 
     private static TextBlock Header(string title) => new() { Text = title, FontSize = 18 };

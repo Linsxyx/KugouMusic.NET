@@ -16,7 +16,8 @@ public enum PlaybackPauseReason
     AudioFocusLoss,
     AudioFocusTransient,
     RouteDisconnect,
-    SystemStop
+    SystemStop,
+    SleepTimer
 }
 
 /// <summary>

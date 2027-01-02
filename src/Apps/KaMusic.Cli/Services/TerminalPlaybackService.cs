@@ -3,6 +3,8 @@ using ATL;
 using KaMusic.Cli.Models;
 using KaMusic.Core.Contracts;
 using KaMusic.Core.History;
+using KaMusic.Core.Ipc;
+using KaMusic.Core.Lyrics;
 using KaMusic.Core.Playback;
 using KuGou.Net.Abstractions;
 using KuGou.Net.Clients;
@@ -36,9 +38,14 @@ internal sealed class TerminalPlaybackService : IDisposable
     private readonly TerminalPersonalFmService? _personalFm;
     private readonly ListeningRecorder? _listeningRecorder;
     private readonly PlaybackQueueCacheStore? _queueCacheStore;
+    private readonly LyricOffsetStore? _lyricOffsets;
+    private readonly bool _enablePeerHandoff;
+    private readonly string? _ipcBaseDir;
+    private readonly SleepTimerService _sleepTimer;
     private readonly IPlaybackCoordinator _coordinator;
     private readonly bool _ownsCoordinator;
     private readonly PlaybackEngine _engine;
+    private Func<string?>? _selfIpcEndpointProvider;
 
     // 维护 TerminalSongItem.QueueIdentity 与 PlaybackQueueEntry.Id 的稳定双向映射，确保重复曲目和对象引用语义不变。
     private readonly ConditionalWeakTable<object, StrongBox<Guid>> _identityToEntryId = new();
@@ -66,13 +73,19 @@ internal sealed class TerminalPlaybackService : IDisposable
         IPlaybackCoordinator? coordinator = null,
         ITrackSourceRecoveryService? sourceRecovery = null,
         PlaybackHistoryService? historyService = null,
-        PlaybackQueueCacheStore? queueCacheStore = null)
+        PlaybackQueueCacheStore? queueCacheStore = null,
+        LyricOffsetStore? lyricOffsets = null,
+        bool enablePeerHandoff = true,
+        string? ipcBaseDir = null)
     {
         _lyricsService = lyricsService;
         _settingsStore = settingsStore;
         _settings = settings;
         _personalFm = personalFm;
         _queueCacheStore = queueCacheStore;
+        _lyricOffsets = lyricOffsets;
+        _enablePeerHandoff = enablePeerHandoff;
+        _ipcBaseDir = ipcBaseDir;
         // 接入统一 PlaybackHistoryService 后由 PlaybackEngine 驱动本地落库与云端同步，不再重复维护独立记录器。
         _listeningRecorder = historyService is null ? listeningRecorder : null;
 
@@ -119,10 +132,14 @@ internal sealed class TerminalPlaybackService : IDisposable
 
         _engine.SetQualityPreference(_settings.MusicQuality);
         _engine.SetSeamlessTransitionEnabled(_settings.EnableSeamlessTransition);
+        _engine.SetPauseOnOutputDeviceDisconnect(_settings.PauseOnOutputDeviceDisconnect);
         if (_settings.RepeatOne)
             _engine.SetRepeatOneMode(true);
         else if (_settings.Shuffle)
             _engine.SetShuffleMode(true);
+
+        _sleepTimer = new SleepTimerService(_engine);
+        _sleepTimer.Triggered += OnSleepTimerTriggered;
 
         _engine.QueueChanged += SyncProjectionFromEngine;
         _engine.EntryChanged += OnEngineEntryChanged;
@@ -133,11 +150,31 @@ internal sealed class TerminalPlaybackService : IDisposable
         _engine.PlaybackError += OnEnginePlaybackError;
         _engine.PreparedNextChanged += OnEnginePreparedNextChanged;
         _engine.AutoCrossfadeCompleted += OnEngineAutoCrossfadeCompleted;
+        _engine.OutputDeviceDisconnectedPaused += OnEngineOutputDeviceDisconnectedPaused;
 
         ApplySettings();
     }
 
     public event Action<TerminalSongItem>? LoginRequired;
+    public event Action<string>? StateNotice;
+
+    internal void SetSelfIpcEndpointProvider(Func<string?>? provider) => _selfIpcEndpointProvider = provider;
+
+    public SleepTimerService SleepTimer => _sleepTimer;
+    public SleepTimerSnapshot SleepTimerSnapshot => _sleepTimer.GetSnapshot();
+    public bool PauseOnOutputDeviceDisconnect => _settings.PauseOnOutputDeviceDisconnect;
+    public int GlobalLyricOffsetMs => _lyricOffsets?.GetGlobalOffsetMs() ?? 0;
+    public int CurrentTrackLyricOffsetMs
+    {
+        get
+        {
+            var key = ResolveCurrentLyricOffsetTrackKey();
+            return _lyricOffsets != null && !string.IsNullOrWhiteSpace(key)
+                ? _lyricOffsets.GetTrackOffsetMs(key)
+                : 0;
+        }
+    }
+    public int EffectiveLyricOffsetMs => GlobalLyricOffsetMs + CurrentTrackLyricOffsetMs;
 
     internal Func<TimeSpan>? PlaybackPositionProviderForTest { get; set; }
     internal Action<TimeSpan>? SeekOverrideForTest { get; set; }
@@ -426,6 +463,7 @@ internal sealed class TerminalPlaybackService : IDisposable
             if (_engine.IsPlaying || _engine.Player.IsPlaying)
             {
                 StatusMessage = "播放中";
+                NotifyPeersToPauseInBackground();
                 return;
             }
         }
@@ -433,6 +471,7 @@ internal sealed class TerminalPlaybackService : IDisposable
         {
             _engine.Resume(PlaybackTriggerSource.User);
             StatusMessage = "播放中";
+            NotifyPeersToPauseInBackground();
             return;
         }
 
@@ -477,6 +516,138 @@ internal sealed class TerminalPlaybackService : IDisposable
             _engine.Pause(PlaybackPauseReason.User);
             StatusMessage = "已暂停";
         }
+    }
+
+    public void PauseForPeerHandoff()
+    {
+        if (_engine.Player.IsPlaying || _engine.IsPlaying)
+        {
+            _engine.Pause(PlaybackPauseReason.User);
+            StatusMessage = "检测到另一端开始播放，CLI 已自动暂停";
+            StateNotice?.Invoke(StatusMessage);
+        }
+    }
+
+    public void SetPauseOnOutputDeviceDisconnect(bool enabled)
+    {
+        _settings.PauseOnOutputDeviceDisconnect = enabled;
+        _engine.SetPauseOnOutputDeviceDisconnect(enabled);
+        StatusMessage = enabled ? "设备断开自动暂停已开启" : "设备断开自动暂停已关闭";
+        _settingsStore.Save(_settings);
+    }
+
+    public void TogglePauseOnOutputDeviceDisconnect() =>
+        SetPauseOnOutputDeviceDisconnect(!_settings.PauseOnOutputDeviceDisconnect);
+
+    public void SetSleepTimerMinutes(int minutes, bool finishCurrentTrack = false)
+    {
+        if (minutes <= 0)
+        {
+            CancelSleepTimer();
+            return;
+        }
+
+        _sleepTimer.StartCountdown(
+            TimeSpan.FromMinutes(minutes),
+            finishCurrentTrack,
+            fadeOut: _sleepTimer.GetSnapshot().FadeOutEnabled);
+        StatusMessage = finishCurrentTrack
+            ? $"睡眠定时：{minutes} 分钟后播完当前曲停止"
+            : $"睡眠定时：{minutes} 分钟后暂停";
+    }
+
+    public void SetSleepTimerAfterCurrentTrack()
+    {
+        _sleepTimer.StartAfterCurrentTrack(fadeOut: _sleepTimer.GetSnapshot().FadeOutEnabled);
+        StatusMessage = "睡眠定时：播完当前曲后停止";
+    }
+
+    public void ToggleSleepTimerFadeOut()
+    {
+        var next = !_sleepTimer.GetSnapshot().FadeOutEnabled;
+        _sleepTimer.SetFadeOutEnabled(next);
+        StatusMessage = next ? "睡眠定时尾声淡出已开启" : "睡眠定时尾声淡出已关闭";
+    }
+
+    public void CancelSleepTimer()
+    {
+        _sleepTimer.Cancel();
+        StatusMessage = "已取消睡眠定时";
+    }
+
+    public int SetGlobalLyricOffsetMs(int offsetMs)
+    {
+        if (_lyricOffsets == null)
+            return 0;
+
+        var saved = _lyricOffsets.SetGlobalOffsetMs(offsetMs);
+        StatusMessage = $"全局歌词偏移：{LyricOffsetStore.FormatOffsetSeconds(saved)}";
+        return saved;
+    }
+
+    public int AdjustGlobalLyricOffsetMs(int deltaMs) =>
+        SetGlobalLyricOffsetMs(GlobalLyricOffsetMs + deltaMs);
+
+    public int AdjustCurrentTrackLyricOffsetMs(int deltaMs)
+    {
+        if (_lyricOffsets == null)
+            return 0;
+
+        var key = ResolveCurrentLyricOffsetTrackKey();
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            StatusMessage = "当前无播放曲目，无法设置单曲歌词偏移";
+            return 0;
+        }
+
+        var saved = _lyricOffsets.AdjustTrackOffsetMs(key, deltaMs);
+        StatusMessage = $"本曲歌词偏移：{LyricOffsetStore.FormatOffsetSeconds(saved)}（全局 {LyricOffsetStore.FormatOffsetSeconds(GlobalLyricOffsetMs)}）";
+        return saved;
+    }
+
+    public int SetCurrentTrackLyricOffsetMs(int offsetMs)
+    {
+        if (_lyricOffsets == null)
+            return 0;
+
+        var key = ResolveCurrentLyricOffsetTrackKey();
+        if (string.IsNullOrWhiteSpace(key))
+            return 0;
+
+        var saved = _lyricOffsets.SetTrackOffsetMs(key, offsetMs);
+        StatusMessage = $"本曲歌词偏移：{LyricOffsetStore.FormatOffsetSeconds(saved)}";
+        return saved;
+    }
+
+    public int ResetCurrentTrackLyricOffset()
+    {
+        if (_lyricOffsets == null)
+            return 0;
+
+        var key = ResolveCurrentLyricOffsetTrackKey();
+        if (string.IsNullOrWhiteSpace(key))
+            return 0;
+
+        _lyricOffsets.ResetTrackOffset(key);
+        StatusMessage = "已重置本曲歌词偏移（0.0s）";
+        return 0;
+    }
+
+    public void SeekToLyricLine(double lyricStartMs)
+    {
+        var targetMs = LyricClock.ToPlaybackPositionMs(lyricStartMs, EffectiveLyricOffsetMs);
+        var target = TimeSpan.FromMilliseconds(targetMs);
+        SeekTo(target);
+        StatusMessage = $"已跳转到歌词位置 {target:mm\\:ss}";
+    }
+
+    public string ResolveCurrentLyricOffsetTrackKey()
+    {
+        var song = CurrentSong;
+        if (song == null)
+            return string.Empty;
+
+        return LyricOffsetStore.BuildTrackKey(TerminalSongTrackMapper.ToTrack(song));
     }
 
     public void SetVolume(float volume)
@@ -790,6 +961,10 @@ internal sealed class TerminalPlaybackService : IDisposable
         var analysis = player.GetActiveAnalysisSnapshot();
         var position = player.GetPosition();
         var isPlaying = player.IsPlaying;
+        var sleepSnapshot = _sleepTimer.GetSnapshot();
+        var globalOffsetMs = GlobalLyricOffsetMs;
+        var trackOffsetMs = CurrentTrackLyricOffsetMs;
+        var effectiveOffsetMs = globalOffsetMs + trackOffsetMs;
         TickListening(position, isPlaying);
 
         _engine.Tick(analysis, runWatchdog: false);
@@ -814,10 +989,15 @@ internal sealed class TerminalPlaybackService : IDisposable
             Position = position,
             Duration = duration,
             LyricMode = _settings.LyricMode,
-            LyricWindow = _lyricsService.GetWindow(position, _settings.LyricMode),
-            LyricLines = _lyricsService.GetRichWindow(position, _settings.LyricMode, 5),
+            LyricWindow = _lyricsService.GetWindow(position, _settings.LyricMode, effectiveOffsetMs),
+            LyricLines = _lyricsService.GetRichWindow(position, _settings.LyricMode, 5, effectiveOffsetMs),
             SpectrumBands = analysis.SpectrumBands ?? [],
-            Rms = analysis.Rms
+            Rms = analysis.Rms,
+            SleepTimerMode = sleepSnapshot.Mode,
+            SleepTimerBadge = sleepSnapshot.FormatBadge(),
+            SleepTimerFadeOutEnabled = sleepSnapshot.FadeOutEnabled,
+            CurrentTrackLyricOffsetMs = trackOffsetMs,
+            GlobalLyricOffsetMs = globalOffsetMs
         };
     }
 
@@ -835,6 +1015,9 @@ internal sealed class TerminalPlaybackService : IDisposable
         _engine.PlaybackError -= OnEnginePlaybackError;
         _engine.PreparedNextChanged -= OnEnginePreparedNextChanged;
         _engine.AutoCrossfadeCompleted -= OnEngineAutoCrossfadeCompleted;
+        _engine.OutputDeviceDisconnectedPaused -= OnEngineOutputDeviceDisconnectedPaused;
+        _sleepTimer.Triggered -= OnSleepTimerTriggered;
+        _sleepTimer.Dispose();
 
         CancelPendingQueueCacheSave();
         if (_queueCacheStore != null && _hasQueueMutation && _personalFm is not { IsActive: true })
@@ -1040,7 +1223,45 @@ internal sealed class TerminalPlaybackService : IDisposable
         ApplySettings();
         RecordTrackStarted(song);
         StatusMessage = song.IsLocalFile ? $"播放中（本地）：{song.Name}" : $"播放中：{song.Name}";
+        NotifyPeersToPauseInBackground();
         _ = _lyricsService.LoadSongLyricsAsync(song);
+    }
+
+    private void OnEngineOutputDeviceDisconnectedPaused()
+    {
+        StatusMessage = "输出设备已断开，已自动暂停播放";
+        StateNotice?.Invoke(StatusMessage);
+    }
+
+    private void OnSleepTimerTriggered(SleepTimerMode mode)
+    {
+        StatusMessage = mode == SleepTimerMode.AfterCurrentTrack
+            ? "睡眠定时：当前歌曲播完，已自动暂停"
+            : "睡眠定时时间已到，已自动暂停";
+        StateNotice?.Invoke(StatusMessage);
+    }
+
+    private void NotifyPeersToPauseInBackground()
+    {
+        if (!_enablePeerHandoff || !_settings.EnableLocalIpcControl || Volatile.Read(ref _disposeState) != 0)
+            return;
+
+        var selfEndpoint = _selfIpcEndpointProvider?.Invoke();
+        _ = NotifyPeersCoreAsync(selfEndpoint);
+    }
+
+    private async Task NotifyPeersCoreAsync(string? selfEndpoint)
+    {
+        try
+        {
+            await LocalPlaybackIpcClient
+                .NotifyPeersToPauseAsync(Environment.ProcessId, selfEndpoint, _ipcBaseDir)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            CliLog.Warn("IPC", "通知同机其他播放端自动暂停失败", ex);
+        }
     }
 
     private void OnEngineTrackCompleted() => _listeningRecorder?.TrackCompleted();

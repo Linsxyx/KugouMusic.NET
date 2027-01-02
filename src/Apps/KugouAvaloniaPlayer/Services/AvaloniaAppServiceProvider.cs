@@ -7,6 +7,7 @@ using KaMusic.Core.Contracts;
 using KaMusic.Core.Favorites;
 using KaMusic.Core.History;
 using KaMusic.Core.Library;
+using KaMusic.Core.Lyrics;
 using KaMusic.Core.Playback;
 using KaMusic.Core.Radio;
 using KaMusic.Core.Recommendations;
@@ -86,6 +87,7 @@ public sealed partial class AvaloniaAppServiceProvider
             rt.CloudListeningSync.AttachAuthStateMessenger(messenger))
         .Bind<PlaybackHistoryService>().To((KaMusicRuntime rt) => rt.PlaybackHistory)
         .Bind<PlaybackEngine>().To((KaMusicRuntime rt) => rt.PlaybackEngine)
+        .Bind<LyricOffsetStore>().To((KaMusicRuntime rt) => rt.LyricOffsets)
         .Bind<LyricsService>().As(Singleton).To((KaMusicRuntime rt, ILogger<LyricsService> logger) =>
             LyricsService.CreateWithRepository(rt.Lyrics, logger))
 
@@ -132,6 +134,7 @@ public sealed partial class AvaloniaAppServiceProvider
         .Bind<PersonalFmService>().As(Singleton).To<PersonalFmService>()
         .Bind<PlaybackVisualizerService>().As(Singleton).To<PlaybackVisualizerService>()
         .Bind<PlayerViewModel>().As(Singleton).To<PlayerViewModel>()
+        .Bind<DesktopPlaybackIpcController>().As(Singleton).To<DesktopPlaybackIpcController>()
         .Bind<IPlaybackCommands>().To((PlayerViewModel playerViewModel) => playerViewModel)
 
         .Bind<LoginViewModel>().As(Singleton).To<LoginViewModel>()
@@ -187,4 +190,5 @@ internal readonly record struct DesktopAppRoot(
     ITaskbarLyricsService TaskbarLyricsService,
     IStartupActivationServer StartupActivationServer,
     LocalMusicLibraryViewModel LocalMusicLibraryViewModel,
-    LocalFolderWatcherService LocalFolderWatcherService);
+    LocalFolderWatcherService LocalFolderWatcherService,
+    DesktopPlaybackIpcController DesktopPlaybackIpcController);

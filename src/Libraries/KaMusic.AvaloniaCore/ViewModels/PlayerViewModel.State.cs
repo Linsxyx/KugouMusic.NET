@@ -283,6 +283,9 @@ public partial class PlayerViewModel
         if ((int)oldValue != (int)newValue)
             OnPropertyChanged(nameof(CurrentWholeSeconds));
 
+        OnPropertyChanged(nameof(EffectiveLyricPosition));
+        OnPropertyChanged(nameof(EffectiveLyricPositionSeconds));
+
         if (!IsBackgroundSuspended && HasBackgroundPositionConsumer)
             OnPropertyChanged(nameof(FloatingLyricPosition));
 
@@ -297,13 +300,21 @@ public partial class PlayerViewModel
         RequestSeek(ClampSeekSeconds(newValue));
     }
 
-    [RelayCommand]
-    private void SeekToLyricLine(TimeSpan position)
+    public void SeekToPlaybackPosition(double seconds)
     {
-        var targetSeconds = ClampSeekSeconds(position.TotalSeconds);
+        var targetSeconds = ClampSeekSeconds(seconds);
         IsDraggingProgress = false;
         SetCurrentPositionSilently(targetSeconds);
         RequestSeek(targetSeconds);
+    }
+
+    [RelayCommand]
+    private void SeekToLyricLine(TimeSpan position)
+    {
+        var adjustedMs = KaMusic.Core.Lyrics.LyricClock.ToPlaybackPositionMs(
+            position.TotalMilliseconds,
+            EffectiveLyricOffsetMs);
+        SeekToPlaybackPosition(adjustedMs / 1000.0);
     }
 
     partial void OnMusicVolumeChanged(float value)
@@ -334,6 +345,7 @@ public partial class PlayerViewModel
     partial void OnDisplayedPlayingSongChanged(SongItem? value)
     {
         BeginNowPlayingSongTransition();
+        RefreshCurrentTrackLyricOffset();
         _ = _systemMediaSessionService.UpdateSongAsync(value);
         _systemMediaSessionService.UpdateTimeline(CurrentPlaybackPositionSeconds, TotalDurationSeconds);
     }
@@ -530,7 +542,8 @@ public partial class PlayerViewModel
 
     private void SyncCurrentLyricFromPosition(double currentMs, bool preserveExistingText = false)
     {
-        var activeLine = _lyricsService.SyncLyrics(currentMs);
+        var effectiveMs = KaMusic.Core.Lyrics.LyricClock.ApplyOffset(currentMs, EffectiveLyricOffsetMs);
+        var activeLine = _lyricsService.SyncLyrics(effectiveMs);
         var activeIndex = activeLine == null ? -1 : _lyricsService.CurrentLyricIndex;
         var nextLine = _lyricsService.GetLineAt(activeIndex + 1);
 

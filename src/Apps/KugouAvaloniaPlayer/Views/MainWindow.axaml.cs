@@ -193,7 +193,7 @@ public partial class MainWindow : KugouWindow
 
                 var delta = key == Key.Right ? ShortcutSeekStepSeconds : -ShortcutSeekStepSeconds;
                 var target = Math.Clamp(vm.Player.CurrentPositionSeconds + delta, 0, vm.Player.TotalDurationSeconds);
-                vm.Player.SeekToLyricLineCommand.Execute(TimeSpan.FromSeconds(target));
+                vm.Player.SeekToPlaybackPosition(target);
                 return true;
 
             case Key.Up:

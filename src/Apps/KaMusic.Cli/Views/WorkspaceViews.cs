@@ -2,6 +2,7 @@ using KaMusic.Cli.Graphics;
 using KaMusic.Cli.Models;
 using KaMusic.Cli.Services;
 using KaMusic.Cli.Tui;
+using KaMusic.Core.Lyrics;
 using KuGou.Net.Abstractions.Models;
 using SimpleAudio;
 
@@ -78,10 +79,10 @@ internal static class WorkspaceViews
         if (footerY > y)
         {
             canvas.HLine(inner.X + 1, footerY++, inner.W - 2, theme.FaintStyle);
-            canvas.Text(inner.X + 1, footerY++, "/ 搜索   i 沉浸页", theme.FaintStyle, inner.W - 2);
+            canvas.Text(inner.X + 1, footerY++, "/ 搜索  \\ 页内筛选", theme.FaintStyle, inner.W - 2);
+            canvas.Text(inner.X + 1, footerY++, "Ctrl+K/; 命令面板", theme.FaintStyle, inner.W - 2);
             canvas.Text(inner.X + 1, footerY++, "Space 暂停  n/b 切歌", theme.FaintStyle, inner.W - 2);
-            canvas.Text(inner.X + 1, footerY++, "f 加歌单 a 下一首", theme.FaintStyle, inner.W - 2);
-            canvas.Text(inner.X + 1, footerY++, "g 歌手   w 热评", theme.FaintStyle, inner.W - 2);
+            canvas.Text(inner.X + 1, footerY++, "i 沉浸页  f 加歌单", theme.FaintStyle, inner.W - 2);
             canvas.Text(inner.X + 1, footerY++, "p 图片协议 ? 帮助", theme.FaintStyle, inner.W - 2);
             canvas.Text(inner.X + 1, footerY, "q / Esc 返回或退出", theme.FaintStyle, inner.W - 2);
         }
@@ -556,6 +557,18 @@ internal static class WorkspaceViews
                     ? $"自动（当前：{TerminalCapabilities.DisplayName(effectiveThemeKind)}）"
                     : TerminalCapabilities.DisplayName(settings.ThemeMode),
                 "自动探测终端背景 / 深色 / 浅色"),
+            ("主题预设",
+                Theme.DisplayName(settings.ThemePreset),
+                "Default / Transparent（透底）/ Nord / Dracula / Gruvbox"),
+            ("全局歌词偏移",
+                LyricOffsetStore.FormatOffsetSeconds(playback.GlobalLyricOffsetMs),
+                "蓝牙耳机延迟统一补偿（←/→ ±0.2s，Enter 归零）"),
+            ("设备断开自动暂停",
+                settings.PauseOnOutputDeviceDisconnect ? "开启" : "关闭",
+                "拔出耳机或断开音频设备时自动暂停防外放"),
+            ("本机 IPC 联动控制",
+                settings.EnableLocalIpcControl ? "开启" : "关闭",
+                "允许 kamusic 子命令控制并与桌面端自动互斥接棒"),
             ("版本与更新", updater.DisplayValue, updater.HintText),
             ("均衡器预设", settings.EqPreset, "原声 / 流行 / 摇滚 / 爵士 / 古典 / 嘻哈 / 布鲁斯 / 电子 / 金属")
         };
@@ -730,7 +743,14 @@ internal static class WorkspaceViews
         if (inner.H >= 2)
         {
             var status = $"{playbackStatus} · {pageStatus}";
-            var rightTag = $"图片: {TerminalCapabilities.DisplayName(effectiveImageMode)} (p)  ? 帮助";
+            var rightParts = new List<string>(4);
+            if (!string.IsNullOrWhiteSpace(snapshot.SleepTimerBadge))
+                rightParts.Add($"🌙 {snapshot.SleepTimerBadge}");
+            if (snapshot.EffectiveLyricOffsetMs != 0)
+                rightParts.Add($"词{LyricOffsetStore.FormatOffsetSeconds(snapshot.EffectiveLyricOffsetMs)}");
+            rightParts.Add($"图片:{TerminalCapabilities.DisplayName(effectiveImageMode)}");
+            rightParts.Add("Ctrl+K 命令  ? 帮助");
+            var rightTag = string.Join("  ", rightParts);
             var rightW = TextWidth.Of(rightTag);
             canvas.Text(inner.X, inner.Y + 1, status, theme.MutedStyle, Math.Max(10, inner.W - rightW - 2));
             canvas.Text(inner.Right - rightW, inner.Y + 1, rightTag, theme.FaintStyle, rightW);
@@ -1286,6 +1306,9 @@ internal static class WorkspaceViews
             ("- / +", "调整音量（设置页调整输出设备、倍速、EQ 预设与增益）"),
             ("a / f / g / w", "插入下一首 / 添加到歌单 / 跳转歌手主页 / 查看歌曲热评"),
             ("s / R / t / l", "随机播放（歌手页排序）/ 单曲循环 / 智能过渡 / 歌词模式"),
+            ("Ctrl+K 或 ;", "打开统一动作/命令面板（睡眠定时、歌词偏移、排序、主题预设）"),
+            ("\\ 或 Ctrl+F", "当前列表页内模糊与拼音首字母实时筛选（不覆盖 / 全局搜索）"),
+            ("沉浸页 j/k + Enter / <>", "手动上下浏览歌词按 Enter 跳进度 / < > 微调单曲偏移 / 0 归零"),
             ("i / p / u / ? / q", "沉浸页 / 图片协议 / 检查更新 / 帮助 / 返回或退出")
         ];
 
@@ -1297,6 +1320,120 @@ internal static class WorkspaceViews
             canvas.Text(inner.X + 27, inner.Y + i, rows[i].Desc,
                 new CellStyle(theme.Text, theme.PanelBg), inner.W - 27);
         }
+    }
+
+    public static void RenderInlineFilterBar(
+        Canvas canvas,
+        Rect barArea,
+        TextField filterInput,
+        bool editing,
+        string sortLabel,
+        int matchedCount,
+        int totalCount,
+        Theme theme)
+    {
+        if (barArea.IsEmpty || barArea.W < 20)
+            return;
+
+        var barBg = editing ? theme.InputFocusBg : theme.InputBg;
+        canvas.Fill(barArea, new CellStyle(theme.Text, barBg));
+
+        var prefix = editing ? " 筛选(Enter确认 Esc清除): " : " 筛选(\\ 编辑 Esc 清除): ";
+        var prefixW = TextWidth.Of(prefix);
+        canvas.Text(barArea.X, barArea.Y, prefix, new CellStyle(theme.Accent, barBg, TextAttr.Bold), prefixW);
+
+        var rightText = string.IsNullOrWhiteSpace(sortLabel)
+            ? $" {matchedCount}/{totalCount} "
+            : $" 排序:{sortLabel} · {matchedCount}/{totalCount} ";
+        var rightW = TextWidth.Of(rightText);
+        var inputX = barArea.X + prefixW;
+        var inputW = Math.Max(8, barArea.W - prefixW - rightW - 1);
+
+        if (editing)
+        {
+            filterInput.Render(canvas, inputX, barArea.Y, inputW, true, theme);
+        }
+        else
+        {
+            var display = string.IsNullOrWhiteSpace(filterInput.Text) ? "(未筛选)" : filterInput.Text;
+            var style = string.IsNullOrWhiteSpace(filterInput.Text)
+                ? new CellStyle(theme.Muted, barBg)
+                : new CellStyle(theme.Text, barBg, TextAttr.Bold);
+            canvas.Text(inputX, barArea.Y, display, style, inputW);
+        }
+
+        canvas.Text(barArea.Right - rightW, barArea.Y, rightText, new CellStyle(theme.Muted, barBg), rightW);
+    }
+
+    public static void RenderCommandPaletteModal(
+        Canvas canvas,
+        TextField queryInput,
+        IReadOnlyList<CommandPaletteEntry> items,
+        int selectedIndex,
+        Theme theme)
+    {
+        var modalW = Math.Min(78, canvas.Width - 4);
+        var modalH = Math.Min(22, Math.Max(10, canvas.Height - 4));
+        var modal = canvas.Bounds.Center(modalW, modalH);
+        if (modal.IsEmpty)
+            return;
+
+        canvas.ClearImages(modal);
+        canvas.Fill(modal, new CellStyle(theme.Text, theme.PanelBg));
+        canvas.Box(modal, new CellStyle(theme.Accent, theme.PanelBg), "命令面板 · 输入关键词或拼音首字母筛选",
+            new CellStyle(theme.Accent, theme.PanelBg, TextAttr.Bold));
+
+        var inner = modal.Inset(2, 1);
+        if (inner.H < 4 || inner.W < 20)
+            return;
+
+        queryInput.Render(canvas, inner.X, inner.Y, inner.W, true, theme);
+        canvas.HLine(inner.X, inner.Y + 1, inner.W, new CellStyle(theme.Faint, theme.PanelBg));
+
+        var listY = inner.Y + 2;
+        var visible = Math.Max(1, inner.H - 3);
+        if (items.Count == 0)
+        {
+            canvas.TextAligned(new Rect(inner.X, listY, inner.W, visible), listY + visible / 2,
+                "未匹配到命令", new CellStyle(theme.Muted, theme.PanelBg), 1);
+        }
+        else
+        {
+            var start = ComputeScrollStart(selectedIndex, items.Count, visible);
+            for (var row = 0; row < visible && start + row < items.Count; row++)
+            {
+                var idx = start + row;
+                var entry = items[idx];
+                var y = listY + row;
+                var selected = idx == selectedIndex;
+                var bg = selected ? theme.SelectionBg : theme.PanelBg;
+                canvas.Fill(new Rect(inner.X, y, inner.W, 1), new CellStyle(theme.Text, bg));
+
+                var markerStyle = selected
+                    ? new CellStyle(theme.Accent, bg, TextAttr.Bold)
+                    : new CellStyle(theme.Faint, bg);
+                canvas.Text(inner.X, y, selected ? "▸ " : "  ", markerStyle, 2);
+
+                var catTag = $"[{entry.Category}] ";
+                var catW = TextWidth.Of(catTag);
+                canvas.Text(inner.X + 2, y, catTag, new CellStyle(theme.Accent, bg), catW);
+
+                var hintW = string.IsNullOrWhiteSpace(entry.Hint) ? 0 : Math.Min(26, TextWidth.Of(entry.Hint) + 2);
+                var titleX = inner.X + 2 + catW;
+                var titleW = Math.Max(8, inner.Right - titleX - hintW);
+                canvas.Text(titleX, y, entry.Title,
+                    new CellStyle(theme.Text, bg, selected ? TextAttr.Bold : TextAttr.None), titleW);
+
+                if (hintW > 0)
+                {
+                    canvas.Text(inner.Right - hintW + 1, y, entry.Hint,
+                        new CellStyle(theme.Muted, bg), hintW - 1);
+                }
+            }
+        }
+
+        canvas.Text(inner.X, inner.Bottom - 1, "↑/↓ 选择   Enter 执行   Esc 关闭",
+            new CellStyle(theme.Faint, theme.PanelBg), inner.W);
     }
 
     public static void RenderExitConfirmModal(Canvas canvas, bool confirmSelected, Theme theme)

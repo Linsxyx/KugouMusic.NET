@@ -26,6 +26,42 @@ internal sealed class TerminalLyricsService
     {
     }
 
+    public int LineCount => _current.Lines.Count;
+
+    public ParsedLyricLine? GetLineAt(int index)
+    {
+        var lines = _current.Lines;
+        return index >= 0 && index < lines.Count ? lines[index] : null;
+    }
+
+    public int FindActiveLineIndex(TimeSpan position, int offsetMs = 0)
+    {
+        var lines = _current.Lines;
+        if (lines.Count == 0)
+            return -1;
+
+        var effectiveMs = LyricClock.ApplyOffset(position.TotalMilliseconds, offsetMs);
+        return LyricClock.FindActiveLineIndex(lines, effectiveMs);
+    }
+
+    public (int Index, string Primary, string? Secondary, double StartMs) GetCurrentLineInfo(
+        TimeSpan position,
+        TerminalLyricMode mode,
+        int offsetMs = 0)
+    {
+        var lines = _current.Lines;
+        if (lines.Count == 0)
+            return (-1, string.Empty, null, 0);
+
+        var effectiveMs = LyricClock.ApplyOffset(position.TotalMilliseconds, offsetMs);
+        var idx = LyricClock.FindActiveLineIndex(lines, effectiveMs);
+        if (idx < 0 || idx >= lines.Count)
+            return (-1, string.Empty, null, 0);
+
+        var line = lines[idx];
+        return (idx, line.Content, ResolveSecondary(line, mode), line.StartTime);
+    }
+
     public void Clear()
     {
         _current = ParsedLyricDocument.Empty;
@@ -41,7 +77,7 @@ internal sealed class TerminalLyricsService
     }
 
     /// <summary>
-    ///     将当前已解析歌词格式化为标准 LRC 文本（供 Linux MPRIS xesam:asText 暴露给状态栏/歌词组件）。
+    ///     将当前已解析歌词格式化为标准 LRC 文本（供 Linux MPRIS xesam:asText 与 IPC 暴露给状态栏/歌词组件）。
     /// </summary>
     public string? FormatAsLrc()
     {
@@ -115,14 +151,14 @@ internal sealed class TerminalLyricsService
         }
     }
 
-    public IReadOnlyList<string> GetWindow(TimeSpan position, TerminalLyricMode mode)
+    public IReadOnlyList<string> GetWindow(TimeSpan position, TerminalLyricMode mode, int offsetMs = 0)
     {
         var lines = _current.Lines;
         if (lines.Count == 0)
             return ["无歌词数据"];
 
-        var currentMs = position.TotalMilliseconds;
-        var currentIndex = LyricClock.FindActiveLineIndex(lines, currentMs);
+        var effectiveMs = LyricClock.ApplyOffset(position.TotalMilliseconds, offsetMs);
+        var currentIndex = LyricClock.FindActiveLineIndex(lines, effectiveMs);
         var window = new List<string>(7);
 
         for (var offset = -3; offset <= 3; offset++)
@@ -144,19 +180,54 @@ internal sealed class TerminalLyricsService
     /// <summary>
     ///     获取带主副行与逐字进度的歌词窗口，用于侧栏和沉浸页。
     /// </summary>
-    public IReadOnlyList<TerminalLyricLineView> GetRichWindow(TimeSpan position, TerminalLyricMode mode, int radius = 4)
+    public IReadOnlyList<TerminalLyricLineView> GetRichWindow(
+        TimeSpan position,
+        TerminalLyricMode mode,
+        int radius = 4,
+        int offsetMs = 0)
     {
         var lines = _current.Lines;
         if (lines.Count == 0)
             return [];
 
-        var currentMs = position.TotalMilliseconds;
-        var currentIndex = LyricClock.FindActiveLineIndex(lines, currentMs);
-        var result = new List<TerminalLyricLineView>(radius * 2 + 1);
+        var effectiveMs = LyricClock.ApplyOffset(position.TotalMilliseconds, offsetMs);
+        var currentIndex = LyricClock.FindActiveLineIndex(lines, effectiveMs);
+        return BuildRichWindow(lines, currentIndex, currentIndex, selectedIndex: -1, effectiveMs, mode, radius);
+    }
 
+    /// <summary>
+    ///     获取以手动浏览行为中心的歌词窗口（支持沉浸页上下滚动歌词并按 Enter 跳转）。
+    /// </summary>
+    public IReadOnlyList<TerminalLyricLineView> GetRichWindowCenteredAt(
+        int centerIndex,
+        TimeSpan position,
+        TerminalLyricMode mode,
+        int radius = 5,
+        int offsetMs = 0)
+    {
+        var lines = _current.Lines;
+        if (lines.Count == 0)
+            return [];
+
+        var clampedCenter = Math.Clamp(centerIndex, 0, lines.Count - 1);
+        var effectiveMs = LyricClock.ApplyOffset(position.TotalMilliseconds, offsetMs);
+        var activeIndex = LyricClock.FindActiveLineIndex(lines, effectiveMs);
+        return BuildRichWindow(lines, clampedCenter, activeIndex, clampedCenter, effectiveMs, mode, radius);
+    }
+
+    private static IReadOnlyList<TerminalLyricLineView> BuildRichWindow(
+        IReadOnlyList<ParsedLyricLine> lines,
+        int centerIndex,
+        int activeIndex,
+        int selectedIndex,
+        double effectiveMs,
+        TerminalLyricMode mode,
+        int radius)
+    {
+        var result = new List<TerminalLyricLineView>(radius * 2 + 1);
         for (var offset = -radius; offset <= radius; offset++)
         {
-            var index = currentIndex + offset;
+            var index = centerIndex + offset;
             if (index < 0 || index >= lines.Count)
             {
                 result.Add(new TerminalLyricLineView { Offset = offset, Primary = "" });
@@ -164,27 +235,34 @@ internal sealed class TerminalLyricsService
             }
 
             var line = lines[index];
-            var secondary = mode switch
-            {
-                TerminalLyricMode.Translation => EmptyToNull(line.Translation),
-                TerminalLyricMode.Romanization => EmptyToNull(line.Romanization),
-                TerminalLyricMode.Combined => EmptyToNull(string.Join(" · ",
-                    new[] { line.Translation, line.Romanization }.Where(x => !string.IsNullOrWhiteSpace(x)))),
-                _ => null
-            };
+            var isCurrent = index == activeIndex;
+            var isSelected = index == selectedIndex;
 
             result.Add(new TerminalLyricLineView
             {
+                LineIndex = index,
+                StartTimeMs = line.StartTime,
                 Offset = offset,
-                IsCurrent = offset == 0,
+                IsCurrent = isCurrent,
+                IsSelected = isSelected,
                 Primary = line.Content,
-                Secondary = secondary,
-                Words = offset == 0 ? BuildWordProgress(line, currentMs) : []
+                Secondary = ResolveSecondary(line, mode),
+                Words = isCurrent ? BuildWordProgress(line, effectiveMs) : []
             });
         }
 
         return result;
     }
+
+    private static string? ResolveSecondary(ParsedLyricLine line, TerminalLyricMode mode) =>
+        mode switch
+        {
+            TerminalLyricMode.Translation => EmptyToNull(line.Translation),
+            TerminalLyricMode.Romanization => EmptyToNull(line.Romanization),
+            TerminalLyricMode.Combined => EmptyToNull(string.Join(" · ",
+                new[] { line.Translation, line.Romanization }.Where(x => !string.IsNullOrWhiteSpace(x)))),
+            _ => null
+        };
 
     private static IReadOnlyList<(string Text, float Progress)> BuildWordProgress(ParsedLyricLine line, double currentMs)
     {

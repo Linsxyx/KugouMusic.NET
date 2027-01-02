@@ -19,6 +19,7 @@ public partial class BottomPlaybackControl : UserControl
     private static readonly TimeSpan MiniPlayerHideDelay = TimeSpan.FromMilliseconds(220);
 
     private VelaContextMenu? _speedMenu;
+    private VelaContextMenu? _sleepMenu;
     private MainWindowViewModel? _mainWindowVm;
     private NowPlayingViewModel? _nowPlayingVm;
     private VelaSurfaceMaterial? _appliedMaterial;
@@ -237,6 +238,8 @@ public partial class BottomPlaybackControl : UserControl
         }
         _speedMenu?.Close();
         _speedMenu = null;
+        _sleepMenu?.Close();
+        _sleepMenu = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -267,6 +270,58 @@ public partial class BottomPlaybackControl : UserControl
         }
 
         speedMenu.ShowAt(button, showAtPointer: false);
+    }
+
+    private void SleepTimerButton_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control button || DataContext is not MainWindowViewModel vm)
+            return;
+
+        _sleepMenu?.Close();
+        var menu = new VelaContextMenu
+        {
+            Placement = PlacementMode.Top,
+            VerticalOffset = -8,
+            MenuMinWidth = 168
+        };
+        _sleepMenu = menu;
+
+        int[] presets = [15, 30, 45, 60];
+        foreach (var minutes in presets)
+        {
+            menu.Items.Add(new VelaMenuItem
+            {
+                Header = $"{minutes} 分钟后暂停",
+                Command = vm.Player.SetSleepTimerMinutesCommand,
+                CommandParameter = minutes
+            });
+        }
+
+        menu.Items.Add(new VelaMenuItem
+        {
+            Header = "播完当前曲停止",
+            IsChecked = vm.Player.CurrentSleepTimerMode == KaMusic.Core.Playback.SleepTimerMode.AfterCurrentTrack,
+            Command = vm.Player.SetSleepTimerAfterCurrentTrackCommand
+        });
+
+        menu.Items.Add(new VelaMenuItem { IsSeparator = true });
+        menu.Items.Add(new VelaMenuItem
+        {
+            Header = "尾声音量渐弱淡出",
+            IsChecked = vm.Player.SleepTimerFadeOutEnabled,
+            Command = vm.Player.ToggleSleepTimerFadeOutCommand
+        });
+
+        if (vm.Player.IsSleepTimerActive)
+        {
+            menu.Items.Add(new VelaMenuItem
+            {
+                Header = $"取消定时（{vm.Player.SleepTimerBadgeText}）",
+                Command = vm.Player.CancelSleepTimerCommand
+            });
+        }
+
+        menu.ShowAt(button, showAtPointer: false);
     }
 
     private void VolumeButton_OnMuteToggled(object? sender, EventArgs e)

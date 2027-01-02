@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KaMusic.Core.Library;
 using ZLinq;
 
 namespace KugouAvaloniaPlayer.ViewModels;
@@ -233,7 +234,7 @@ public partial class MultiPlaylistSelectionDialogViewModel : ObservableObject
             for (var i = 0; i < _allPlaylists.Count; i++)
             {
                 var playlist = _allPlaylists[i];
-                if (playlist.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                if (TrackListQuery.Matches(keyword, playlist.Name))
                     matches.Add(playlist);
             }
         }

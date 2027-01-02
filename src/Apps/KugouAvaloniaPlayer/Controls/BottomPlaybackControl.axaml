@@ -304,6 +304,28 @@
                                        VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
+
+                    <Button Cursor="Hand"
+                            Classes="Basic"
+                            VerticalAlignment="Center"
+                            Padding="8,0"
+                            MinWidth="34"
+                            Height="32"
+                            ToolTip.Tip="{Binding Player.SleepTimerSummaryText, StringFormat='睡眠定时：{0}'}"
+                            AutomationProperties.Name="睡眠定时"
+                            Click="SleepTimerButton_OnClick">
+                        <StackPanel Orientation="Horizontal"
+                                    Spacing="4"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="⏱"
+                                       FontSize="13"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Player.SleepTimerBadgeText}"
+                                       IsVisible="{Binding Player.IsSleepTimerActive}"
+                                       FontSize="12"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                     
                     <ComboBox Classes="sm QualityCombo"
                        ItemsSource="{Binding Player.QualityOptions}"

@@ -22,6 +22,25 @@ internal static class Program
             return await CliDiagnostics.RunAsync(args);
         }
 
+        if (CliCommandRunner.IsSubcommand(args))
+        {
+            using var subCts = new CancellationTokenSource();
+            ConsoleCancelEventHandler cancelHandler = (_, e) =>
+            {
+                e.Cancel = true;
+                subCts.Cancel();
+            };
+            Console.CancelKeyPress += cancelHandler;
+            try
+            {
+                return await CliCommandRunner.RunAsync(args, ct: subCts.Token);
+            }
+            finally
+            {
+                Console.CancelKeyPress -= cancelHandler;
+            }
+        }
+
         CliLog.Initialize();
         CliLog.RegisterGlobalExceptionHandlers();
         var version = Environment.GetEnvironmentVariable("KAMUSIC_VERSION");

@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Avalonia.Collections;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KaMusic.Core.Library;
 using ZLinq;
 
 namespace KugouAvaloniaPlayer.ViewModels;
@@ -266,9 +267,7 @@ public partial class SongBatchActionDialogViewModel : ObservableObject
             for (var i = 0; i < _allSongs.Count; i++)
             {
                 var song = _allSongs[i];
-                if (song.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-                    song.Singer.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-                    song.AlbumName.Contains(keyword, StringComparison.OrdinalIgnoreCase))
+                if (TrackListQuery.Matches(keyword, song.Name, song.Singer, song.AlbumName))
                 {
                     matches.Add(song);
                 }

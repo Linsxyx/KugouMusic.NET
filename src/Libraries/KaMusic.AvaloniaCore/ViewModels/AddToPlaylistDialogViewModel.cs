@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using ZLinq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KaMusic.Core.Library;
 using KuGou.Net.Abstractions.Models;
 using KugouAvaloniaPlayer.Models;
 
@@ -118,7 +119,7 @@ public partial class AddToPlaylistDialogViewModel : ObservableObject
         if (!string.IsNullOrWhiteSpace(keyword))
         {
             source = source.AsValueEnumerable().Where(x =>
-                x.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase)).ToArray();
+                TrackListQuery.Matches(keyword, x.Name)).ToArray();
         }
 
         FilteredPlaylists.Clear();

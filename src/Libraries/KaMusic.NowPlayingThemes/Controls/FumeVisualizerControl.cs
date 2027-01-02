@@ -329,7 +329,7 @@ public sealed class FumeVisualizerControl : SilkEffectControl
         }
 
         var player = Player;
-        var seconds = player.CurrentPositionSeconds;
+        var seconds = player.EffectiveLyricPositionSeconds;
         _lastPublishedEnergy = ResolveEnergy(player);
         var overview = ShouldShowOverview(article, seconds);
         if (!_hasFrameTimestamp)
@@ -414,6 +414,8 @@ public sealed class FumeVisualizerControl : SilkEffectControl
         }
 
         if (e.PropertyName is nameof(PlayerViewModel.CurrentPositionSeconds) or
+            nameof(PlayerViewModel.EffectiveLyricPositionSeconds) or
+            nameof(PlayerViewModel.EffectiveLyricOffsetMs) or
             nameof(PlayerViewModel.CurrentLyricIndex) or
             nameof(PlayerViewModel.IsPlayingAudio))
         {
@@ -490,11 +492,12 @@ public sealed class FumeVisualizerControl : SilkEffectControl
         EnsureArticle();
         if (_article != null)
         {
-            var overview = ShouldShowOverview(_article, Player.CurrentPositionSeconds);
+            var lyricSeconds = Player.EffectiveLyricPositionSeconds;
+            var overview = ShouldShowOverview(_article, lyricSeconds);
             var target = ResolveCameraTarget(
                 _article,
                 Player.CurrentLyricIndex,
-                Player.CurrentPositionSeconds,
+                lyricSeconds,
                 overview);
             UpdateCamera(target, deltaSeconds);
         }

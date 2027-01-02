@@ -224,6 +224,7 @@ public sealed class PlaybackEngine : IDisposable
         _queue.Changed += OnQueueCoreChanged;
         _transitionController.PreparedNextChanged += OnPreparedNextEntryChanged;
         _player.PlaybackEnded += OnPlaybackEnded;
+        _player.OutputDeviceDisconnectedPaused += OnOutputDeviceDisconnectedPaused;
         if (_personalFm != null)
             _personalFm.StateChanged += OnPersonalFmStateChanged;
     }
@@ -236,6 +237,10 @@ public sealed class PlaybackEngine : IDisposable
     public event Action<bool>? PlaybackStateChanged;
     public event Action<bool>? PlaybackStopped;
     public event Action<PlaybackPauseReason>? PauseReasonChanged;
+    public event Action? OutputDeviceDisconnectedPaused;
+    public event Action<float>? VolumeChanged;
+    public Func<bool>? ShouldPauseInsteadOfAutoAdvance { get; set; }
+    public Func<bool>? ShouldSuppressAutoCrossfade { get; set; }
     public event Action<bool>? BufferingChanged;
     public event Action<string>? QualityChanged;
     public event Action<bool>? QualitySwitchingChanged;
@@ -912,8 +917,19 @@ public sealed class PlaybackEngine : IDisposable
     public void SetVolume(float volume)
     {
         _volume = Math.Clamp(volume, 0f, 1f);
+        _player.SetFadeGain(1.0f);
         _player.SetVolume(_volume);
+        VolumeChanged?.Invoke(_volume);
     }
+
+    public void SetFadeGain(float gain) => _player.SetFadeGain(gain);
+
+    public float FadeGain => _player.FadeGain;
+
+    public bool PauseOnOutputDeviceDisconnect => _player.PauseOnOutputDeviceDisconnect;
+
+    public void SetPauseOnOutputDeviceDisconnect(bool enabled) =>
+        _player.SetPauseOnOutputDeviceDisconnect(enabled);
 
     public void SetPlaybackSpeed(float speed)
     {
@@ -1797,6 +1813,7 @@ public sealed class PlaybackEngine : IDisposable
         _queue.Changed -= OnQueueCoreChanged;
         _transitionController.PreparedNextChanged -= OnPreparedNextEntryChanged;
         _player.PlaybackEnded -= OnPlaybackEnded;
+        _player.OutputDeviceDisconnectedPaused -= OnOutputDeviceDisconnectedPaused;
         if (_personalFm != null)
             _personalFm.StateChanged -= OnPersonalFmStateChanged;
         CancelAndDisposeLoadCancellation();
@@ -1807,9 +1824,27 @@ public sealed class PlaybackEngine : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    private void OnOutputDeviceDisconnectedPaused()
+    {
+        if (Volatile.Read(ref _disposeState) != 0)
+            return;
+
+        DispatchToHost(() =>
+        {
+            if (Volatile.Read(ref _disposeState) != 0)
+                return;
+
+            Pause(PlaybackPauseReason.RouteDisconnect);
+            OutputDeviceDisconnectedPaused?.Invoke();
+        });
+    }
+
     private bool IsTransitionAllowed()
     {
         if (!_isSeamlessTransitionEnabled)
+            return false;
+
+        if (ShouldSuppressAutoCrossfade?.Invoke() == true)
             return false;
 
         if (_options.AllowSeamlessTransitionInRepeatOne)
@@ -2582,6 +2617,13 @@ public sealed class PlaybackEngine : IDisposable
             NotifyTrackCompleted();
             if (Volatile.Read(ref _pendingTrackChanges) != 0)
                 return;
+
+            if (ShouldPauseInsteadOfAutoAdvance?.Invoke() == true)
+            {
+                _playbackEnd = PlaybackEndState.None;
+                Pause(PlaybackPauseReason.SleepTimer);
+                return;
+            }
 
             using var scope = new TrackChangeScope(this);
             if (!IsPersonalFmActive && _queue.IsRepeatOneMode)

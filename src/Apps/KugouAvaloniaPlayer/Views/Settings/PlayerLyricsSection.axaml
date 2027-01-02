@@ -17,6 +17,18 @@
                 </StackPanel>
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding UseLightweightNowPlayingLyricScroll, Mode=TwoWay}" />
             </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="全局歌词偏移" />
+                    <TextBlock Classes="RowHint" Text="适配蓝牙耳机音频延迟（正值提前、负值延后），与单曲微调叠加。" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="Basic" Content="-0.2s" Command="{Binding AdjustGlobalLyricOffsetCommand}" CommandParameter="-200" />
+                    <TextBlock Classes="RowValue" MinWidth="48" TextAlignment="Center" VerticalAlignment="Center" Text="{Binding GlobalLyricOffsetDisplay}" />
+                    <Button Classes="Basic" Content="+0.2s" Command="{Binding AdjustGlobalLyricOffsetCommand}" CommandParameter="200" />
+                    <Button Classes="Basic" Content="重置" Command="{Binding ResetGlobalLyricOffsetCommand}" />
+                </StackPanel>
+            </localControls:SettingsRow>
         </localControls:SettingsCard>
 
         <TextBlock Classes="GroupHeader" Text="文字" />

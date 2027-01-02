@@ -117,6 +117,22 @@
                 <ToggleSwitch Grid.Column="1" IsChecked="{Binding AutoPlayOnStartup, Mode=TwoWay}"
                               AutomationProperties.Name="启动后自动播放" />
             </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="音频设备断开时自动暂停" />
+                    <TextBlock Classes="RowHint" Text="蓝牙耳机断开或输出设备拔出时保持暂停，避免自动切回扬声器外放。" TextWrapping="Wrap" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding PauseOnOutputDeviceDisconnect, Mode=TwoWay}"
+                              AutomationProperties.Name="音频设备断开时自动暂停" />
+            </localControls:SettingsRow>
+            <localControls:SettingsRow ColumnDefinitions="*,Auto">
+                <StackPanel>
+                    <TextBlock Classes="RowTitle" Text="允许本机 CLI 联动控制 (IPC)" />
+                    <TextBlock Classes="RowHint" Text="支持 kamusic status/play/lyrics 等命令行控制，并在双端切播时自动暂停另一端。" TextWrapping="Wrap" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" IsChecked="{Binding EnableLocalIpcControl, Mode=TwoWay}"
+                              AutomationProperties.Name="允许本机 CLI 联动控制" />
+            </localControls:SettingsRow>
         </localControls:SettingsCard>
 
         <TextBlock Classes="GroupHeader" Text="音效" />

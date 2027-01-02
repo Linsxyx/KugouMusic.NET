@@ -2,6 +2,8 @@ using KuGou.Net.Abstractions;
 using KuGou.Net.Abstractions.Models;
 using KugouPlayer.ListeningHistory;
 using KaMusic.Cli.Graphics;
+using KaMusic.Cli.Tui;
+using KaMusic.Core.Playback;
 using SimpleAudio;
 
 namespace KaMusic.Cli.Models;
@@ -167,8 +169,11 @@ internal sealed class TerminalPlaylistTagItem
 
 internal sealed class TerminalLyricLineView
 {
+    public int LineIndex { get; init; } = -1;
+    public double StartTimeMs { get; init; }
     public int Offset { get; init; }
     public bool IsCurrent { get; init; }
+    public bool IsSelected { get; init; }
     public string Primary { get; init; } = "";
     public string? Secondary { get; init; }
     public IReadOnlyList<(string Text, float Progress)> Words { get; init; } = [];
@@ -207,6 +212,12 @@ internal sealed class PlaybackStateSnapshot
     public IReadOnlyList<TerminalLyricLineView> LyricLines { get; init; } = [];
     public IReadOnlyList<float> SpectrumBands { get; init; } = [];
     public double Rms { get; init; }
+    public SleepTimerMode SleepTimerMode { get; init; } = SleepTimerMode.Off;
+    public string SleepTimerBadge { get; init; } = "";
+    public bool SleepTimerFadeOutEnabled { get; init; } = true;
+    public int CurrentTrackLyricOffsetMs { get; init; }
+    public int GlobalLyricOffsetMs { get; init; }
+    public int EffectiveLyricOffsetMs => CurrentTrackLyricOffsetMs + GlobalLyricOffsetMs;
 }
 
 internal sealed class TerminalAppSettings
@@ -224,6 +235,9 @@ internal sealed class TerminalAppSettings
     public TerminalLyricMode LyricMode { get; set; } = TerminalLyricMode.Translation;
     public TerminalImageMode ImageMode { get; set; } = TerminalImageMode.Auto;
     public TerminalThemeMode ThemeMode { get; set; } = TerminalThemeMode.Auto;
+    public TerminalThemePreset ThemePreset { get; set; } = TerminalThemePreset.Default;
+    public bool PauseOnOutputDeviceDisconnect { get; set; } = true;
+    public bool EnableLocalIpcControl { get; set; } = true;
     public string EqPreset { get; set; } = TerminalEqualizerPresets.FlatName;
     public float[] CustomEqGains { get; set; } = new float[10];
     public bool CustomDailyRecommendEnabled { get; set; }

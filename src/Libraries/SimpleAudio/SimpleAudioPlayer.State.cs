@@ -66,6 +66,8 @@ public partial class SimpleAudioPlayer
         public string? ReloadableSourcePath { get; set; }
         public bool SurroundEnabled { get; set; }
         public float VolumeNormalizationGain { get; set; } = 1.0f;
+        public float FadeGain { get; set; } = 1.0f;
         public float UserVolume { get; set; } = 1.0f;
+        public volatile bool PauseOnOutputDeviceDisconnect;
     }
 }

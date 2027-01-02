@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KaMusic.Cli.Models;
+using KaMusic.Cli.Tui;
 using KuGou.Net.Clients;
 using SimpleAudio;
 using KaMusic.Core.Recommendations;
@@ -56,6 +57,11 @@ internal sealed class TerminalSettingsStore
                 settings.AudioChannelMode = AudioChannelMode.Auto;
             }
 
+            if (!Enum.IsDefined(settings.ThemePreset))
+            {
+                settings.ThemePreset = TerminalThemePreset.Default;
+            }
+
             if (settings.RepeatOne && settings.Shuffle)
             {
                 settings.Shuffle = false;
@@ -94,6 +100,7 @@ internal sealed class TerminalSettingsStore
 }
 
 [JsonSerializable(typeof(AudioChannelMode))]
+[JsonSerializable(typeof(TerminalThemePreset))]
 [JsonSerializable(typeof(TerminalAppSettings))]
 internal partial class TerminalSettingsJsonContext : JsonSerializerContext
 {

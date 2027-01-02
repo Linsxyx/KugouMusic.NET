@@ -646,7 +646,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         // 1. v2 自建歌单集合（不受本地/Jellyfin 源筛选隐藏，支持混编跨源歌曲）
         IEnumerable<PlaylistItem> manualQuery = LocalLibraryPlaylists.Where(item => item.IsManualSource);
         if (!string.IsNullOrEmpty(keyword))
-            manualQuery = manualQuery.Where(item => item.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+            manualQuery = manualQuery.Where(item => TrackListQuery.Matches(keyword, item.Name));
         manualQuery = SelectedLibrarySort switch
         {
             LibrarySortTracksText => manualQuery.OrderByDescending(item => item.Count).ThenByDescending(item => item.UpdatedAt),
@@ -670,8 +670,7 @@ public partial class LocalMusicLibraryViewModel : PageViewModelBase
         if (!string.IsNullOrEmpty(keyword))
         {
             query = query.Where(item =>
-                item.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) ||
-                item.SourceBadgeText.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+                TrackListQuery.Matches(keyword, item.Name, item.SourceBadgeText));
         }
 
         query = SelectedLibrarySort switch

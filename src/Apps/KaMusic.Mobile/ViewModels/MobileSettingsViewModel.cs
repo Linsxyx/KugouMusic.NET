@@ -63,6 +63,14 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
         _customDaily.SettingsSaved += RefreshCustomDailyEntry;
         _multiPlatformDaily.SettingsSaved += RefreshCustomDailyEntry;
         Player = player;
+        Player.PropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName is nameof(PlayerViewModel.GlobalLyricOffsetMs) or nameof(PlayerViewModel.GlobalLyricOffsetDisplay))
+            {
+                OnPropertyChanged(nameof(GlobalLyricOffsetDisplay));
+                OnPropertyChanged(nameof(HasGlobalLyricOffset));
+            }
+        };
         _updates.PropertyChanged += (_, change) => OnPropertyChanged(change);
         _platform.FloatingLyricsStateChanged += OnPlatformFloatingLyricsStateChanged;
         _effectsSave.Tick += (_, _) => FlushEffects();
@@ -217,11 +225,25 @@ public sealed partial class MobileSettingsViewModel : PageViewModelBase
     }
 
     [ObservableProperty] public partial bool NormalizeVolume { get; set; } = SettingsManager.Settings.EnableVolumeNormalization;
+    [ObservableProperty] public partial bool PauseOnOutputDeviceDisconnect { get; set; } = SettingsManager.Settings.PauseOnOutputDeviceDisconnect;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(AudioEffectsSummary), nameof(AudioEffectsBadge))]
     public partial bool Surround { get; set; } = SettingsManager.Settings.EnableSurround;
 
     partial void OnNormalizeVolumeChanged(bool value) => _playback.SetVolumeNormalization(value);
+    partial void OnPauseOnOutputDeviceDisconnectChanged(bool value) => Player.SetPauseOnOutputDeviceDisconnect(value);
+
+    public string GlobalLyricOffsetDisplay => Player.GlobalLyricOffsetDisplay;
+    public bool HasGlobalLyricOffset => Player.GlobalLyricOffsetMs != 0;
+
+    [RelayCommand]
+    private void DecreaseGlobalLyricOffset() => Player.SetGlobalLyricOffsetMs(Player.GlobalLyricOffsetMs - 200);
+
+    [RelayCommand]
+    private void IncreaseGlobalLyricOffset() => Player.SetGlobalLyricOffsetMs(Player.GlobalLyricOffsetMs + 200);
+
+    [RelayCommand]
+    private void ResetGlobalLyricOffset() => Player.SetGlobalLyricOffsetMs(0);
 
     private bool? _pendingFloatingLyricsToggle;
 

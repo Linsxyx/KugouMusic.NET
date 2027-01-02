@@ -115,7 +115,7 @@
             </Grid>
           </Grid>
           <Grid Grid.Column="1" Grid.Row="1" IsVisible="{Binding #Classic.IsVisible}" ClipToBounds="True" Margin="0,0,0,8">
-            <lyrics:LyricView x:Name="Karaoke" Lines="{Binding Player.RenderLyricLines}" Position="{Binding Player.CurrentPosition}"
+            <lyrics:LyricView x:Name="Karaoke" Lines="{Binding Player.RenderLyricLines}" Position="{Binding Player.EffectiveLyricPosition}"
                               IsActive="{Binding #Classic.IsVisible}" IsPositionClockRunning="{Binding Player.IsPlayingAudio}"
                               SeekCommand="{Binding Player.SeekToLyricLineCommand}" Preset="AppleMusicClassic" UseLightweightScrollAnimation="True"
                               ShowTranslation="{Binding IsTranslationVisible}" ShowRomanization="{Binding IsRomanizationVisible}"

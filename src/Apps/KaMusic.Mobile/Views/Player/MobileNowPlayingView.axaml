@@ -206,7 +206,7 @@
             <Grid x:Name="LyricsStage" IsVisible="False">
               <v:VelaSafeArea Edges="Top">
                 <Grid RowDefinitions="*,Auto" Margin="0,52,0,8">
-                  <lyrics:LyricView x:Name="Karaoke" Lines="{Binding Player.RenderLyricLines}" Position="{Binding Player.CurrentPosition}"
+                  <lyrics:LyricView x:Name="Karaoke" Lines="{Binding Player.RenderLyricLines}" Position="{Binding Player.EffectiveLyricPosition}"
                                     IsPositionClockRunning="{Binding Player.IsPlayingAudio}" SeekCommand="{Binding Player.SeekToLyricLineCommand}"
                                     Tapped="OnLyricTapped" Preset="AppleMusicClassic" ItemMargin="18,15" UseLightweightScrollAnimation="True"
                                     ShowTranslation="{Binding IsTranslationVisible}" ShowRomanization="{Binding IsRomanizationVisible}"
@@ -233,6 +233,11 @@
                     </Border>
                     <Button Classes="ghost" Content="{Binding CurrentLyricDisplayModeText}" Command="{Binding ToggleLyricDisplayModeCommand}"
                             FontSize="13" Height="44" CornerRadius="22" Padding="16,0" Foreground="White" Background="#19FFFFFF" />
+                    <Button x:Name="LyricOffsetButton" Classes="ghost" Click="OnLyricOffsetClick"
+                            AutomationProperties.Name="歌词时间轴偏移"
+                            FontSize="13" Height="44" CornerRadius="22" Padding="14,0" Foreground="White" Background="#19FFFFFF">
+                      <TextBlock Text="{Binding Player.CurrentTrackLyricOffsetDisplay, StringFormat='偏移 {0}'}" FontFeatures="+tnum" />
+                    </Button>
                   </StackPanel>
                 </Grid>
               </v:VelaSafeArea>

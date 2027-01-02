@@ -518,7 +518,7 @@
                                   Grid.Column="{Binding LyricsGridColumn}"
                                   Grid.ColumnSpan="{Binding LyricsGridColumnSpan}"
                                   Lines="{Binding Player.RenderLyricLines}"
-                                  Position="{Binding Player.CurrentPosition}"
+                                  Position="{Binding Player.EffectiveLyricPosition}"
                                   IsPositionClockRunning="{Binding Player.IsPlayingAudio}"
                                   SeekCommand="{Binding Player.SeekToLyricLineCommand}"
                                   IsActive="{Binding IsOpen}"
