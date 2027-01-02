@@ -969,8 +969,9 @@ public sealed class PlayerViewsTests
             };
         }
 
-        var shortLine = TimedLine("短句", TimeSpan.Zero);
-        var longLine = TimedLine("一二三四五六七八九十甲乙丙丁", TimeSpan.FromSeconds(5));
+        var shortLine = TimedLine("Hi", TimeSpan.Zero);
+        // Use ASCII wide glyphs so unwrapped width reliably exceeds 393px even on Linux CI runners without CJK fonts.
+        var longLine = TimedLine(new string('W', 24), TimeSpan.FromSeconds(5));
         player.RenderLyricLines.Add(shortLine);
         player.RenderLyricLines.Add(longLine);
         player.CurrentPositionSeconds = 8;
@@ -984,12 +985,13 @@ public sealed class PlayerViewsTests
             Assert.Equal(karaoke.Bounds.Width, container.Bounds.Width, precision: 2);
         }
 
-        // The 14-character active KRC line must wrap onto multiple rows with every word inside the viewport.
+        // The long active KRC line must wrap onto multiple rows with every word inside the viewport.
         var activeControl = Assert.Single(
             karaoke.GetVisualDescendants().OfType<LyricLineControl>(),
             item => ReferenceEquals(item.Line, longLine));
         var wordBlocks = activeControl.GetVisualDescendants().OfType<KaraokeTextBlock>().ToList();
-        Assert.Equal(14, wordBlocks.Count);
+        Assert.Equal(24, wordBlocks.Count);
+        Assert.True(wordBlocks.Sum(static w => w.Bounds.Width) > activeControl.Bounds.Width);
         Assert.True(wordBlocks[^1].Bounds.Bottom > wordBlocks[0].Bounds.Bottom);
 
         foreach (var word in wordBlocks)
