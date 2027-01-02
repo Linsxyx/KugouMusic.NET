@@ -10,6 +10,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="KaMusic.Tests" />
     <InternalsVisibleTo Include="KaMusic.Mobile.Tests" />
+    <InternalsVisibleTo Include="KaMusic.Desktop.PerfTests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -16,6 +16,10 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="KaMusic.Desktop.PerfTests" />
+    </ItemGroup>
+
     <!-- Avoid shipping reference XML doc files (e.g. KuGou.Net.xml) in Release publish outputs -->
     <PropertyGroup Condition="'$(Configuration)' == 'Release'">
         <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
