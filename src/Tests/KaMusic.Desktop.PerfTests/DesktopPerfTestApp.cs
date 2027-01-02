@@ -21,6 +21,7 @@ public sealed class DesktopPerfTestApp : App
     {
         return AppBuilder.Configure<DesktopPerfTestApp>()
             .UseSkia()
+            .WithInterFont()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions
             {
                 UseHeadlessDrawing = false

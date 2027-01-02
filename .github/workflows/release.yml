@@ -67,6 +67,9 @@ jobs:
       - name: Test mobile UI & services
         run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
 
+      - name: Test desktop headless regressions
+        run: dotnet test src/Tests/KaMusic.Desktop.PerfTests/KaMusic.Desktop.PerfTests.csproj -c Release --filter "Category=Regression"
+
       - name: Run CLI self-test
         run: dotnet run --project src/Apps/KaMusic.Cli/KaMusic.Cli.csproj -c Release --no-build -- --self-test
 

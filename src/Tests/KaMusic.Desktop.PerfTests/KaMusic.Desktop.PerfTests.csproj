@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">net10.0-windows10.0.19041.0</TargetFramework>
+    <EnableWindowsTargeting Condition="$([System.String]::Copy('$(TargetFramework)').Contains('-windows')) And !$([MSBuild]::IsOSPlatform('Windows'))">true</EnableWindowsTargeting>
     <OutputType>Exe</OutputType>
     <IsTestProject>true</IsTestProject>
     <IsPackable>false</IsPackable>
