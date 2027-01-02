@@ -13,6 +13,8 @@ public sealed class NavigationService : INavigationService
 
     public bool CanGoBack => _stack.Count > 1;
 
+    public bool IsCurrentPageTransient => _stack.Count > 0 && _stack.Peek().DisposeOnRemoval;
+
     public event Action<PageViewModelBase?>? CurrentPageChanged;
 
     public void NavigateRoot(PageViewModelBase page)

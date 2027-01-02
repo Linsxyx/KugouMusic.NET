@@ -345,7 +345,7 @@
                                          IsBottomBarVisible="False"
                                          PageCacheMode="KeepAlive"
                                          PageTransitionMode="CompositorFade"
-                                         Content="{Binding ActivePage}">
+                                         Content="{Binding NavigationHostPage}">
                     <vela:VelaNavigationView.PageTemplate>
                         <local:ViewLocator />
                     </vela:VelaNavigationView.PageTemplate>

@@ -381,6 +381,13 @@ public partial class MainWindow : KugouWindow
         _newPlaylistMenu?.Close();
         _newPlaylistMenu = null;
 
+        // Release cached KeepAlive page trees and nav item closures on teardown.
+        AppNav.Content = null;
+        AppNav.ClearInactivePageCache();
+        AppNav.Items.Clear();
+        _pageNavItems.Clear();
+        DataContext = null;
+
         base.OnClosed(e);
     }
 

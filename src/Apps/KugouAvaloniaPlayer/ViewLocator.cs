@@ -27,7 +27,8 @@ public class ViewLocator : IDataTemplate
             [typeof(LocalMusicLibraryViewModel)] = static () => new LocalMusicLibraryView(),
             [typeof(MyPlaylistsViewModel)] = static () => new MyPlaylistsView(),
             [typeof(DiscoverViewModel)] = static () => new DiscoverView(),
-            [typeof(DiscoverTagViewModel)] = static () => new DiscoverTagView()
+            [typeof(DiscoverTagViewModel)] = static () => new DiscoverTagView(),
+            [typeof(TransientPageHostViewModel)] = static () => new TransientPageHostView()
         };
 
     public Control? Build(object? param)

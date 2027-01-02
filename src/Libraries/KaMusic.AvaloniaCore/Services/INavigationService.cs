@@ -7,6 +7,7 @@ public interface INavigationService
 {
     PageViewModelBase? CurrentPage { get; }
     bool CanGoBack { get; }
+    bool IsCurrentPageTransient => false;
 
     event Action<PageViewModelBase?>? CurrentPageChanged;
 

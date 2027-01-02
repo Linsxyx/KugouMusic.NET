@@ -130,7 +130,10 @@ internal sealed class SyntheticCoverHttpHandler(SyntheticCoverStore covers) : Ht
             return Task.FromResult(response);
         }
 
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+        // Match DesktopNetworkAccess.OnlineHandler offline short-circuit so KgHttpTransport
+        // does not enter HTTP 5xx retry/backoff delays during headless runs.
+        return Task.FromException<HttpResponseMessage>(
+            new OperationCanceledException("Offline headless perf mode."));
     }
 }
 

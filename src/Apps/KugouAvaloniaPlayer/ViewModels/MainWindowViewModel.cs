@@ -82,6 +82,11 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
     public partial PageViewModelBase ActivePage { get; set; }
 
     [ObservableProperty]
+    public partial PageViewModelBase NavigationHostPage { get; set; }
+
+    private readonly TransientPageHostViewModel _transientPageHost = new();
+
+    [ObservableProperty]
     public partial PageViewModelBase? SelectedMenuPage { get; set; }
 
     [ObservableProperty]
@@ -257,6 +262,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _navigationService.CurrentPageChanged += OnNavigationCurrentPageChanged;
         _navigationService.NavigateRoot(_dailyRecommendViewModel);
         ActivePage = _dailyRecommendViewModel;
+        NavigationHostPage = _dailyRecommendViewModel;
         SelectedMenuPage = _dailyRecommendViewModel;
         IsDesktopLyricEnabled = _desktopLyricWindowService.IsOpen;
         IsTaskbarLyricsEnabled = _taskbarLyricsService.IsEnabled;
@@ -819,6 +825,19 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         ActivePage = page;
         _isUpdatingActivePageFromNavigation = false;
 
+        var isTransient = _navigationService.IsCurrentPageTransient
+            || page is OnlineCollectionDetailViewModel or SingerViewModel or DiscoverTagViewModel;
+        if (isTransient)
+        {
+            _transientPageHost.CurrentPage = page;
+            NavigationHostPage = _transientPageHost;
+        }
+        else
+        {
+            NavigationHostPage = page;
+            _transientPageHost.CurrentPage = null;
+        }
+
         // Start each feed once. Returning from a detail page must preserve the list and scroll position.
         if (ConnectivityState == AppConnectivityState.Online && page is DiscoverViewModel or RankViewModel)
             _ = RefreshActiveOnlinePageAsync();
@@ -1234,6 +1253,7 @@ public partial class MainWindowViewModel : ObservableObject, IDisposable
         _navigationService.CurrentPageChanged -= OnNavigationCurrentPageChanged;
         PlaylistsViewModel.Items.CollectionChanged -= OnPlaylistItemsChanged;
         PlaylistsViewModel.PropertyChanged -= OnPlaylistViewModelPropertyChanged;
+        _transientPageHost.CurrentPage = null;
         GC.SuppressFinalize(this);
     }
 

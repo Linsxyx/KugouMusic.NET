@@ -61,6 +61,144 @@ public sealed class DesktopPerfBenchmarkTests(ITestOutputHelper output)
         Assert.True(File.Exists(reportPath));
     }
 
+    [AvaloniaFact]
+    public void TransientDetailPages_AreCollectedAndDoNotGrowPageDeckCache()
+    {
+        using var host = new DesktopPerfHost(PlaybackBarMaterial.LiquidGlass);
+        host.Navigation.NavigateRoot(host.Discover);
+        host.PumpFrame();
+
+        // Warm up the single reusable transient slot once so baseline count includes it.
+        var (warmVmRef, warmViewRef) = PushAndPopTransientDetail(host, "warm_1", "热身歌手");
+        ForceFullGc();
+        var baselineDeckCount = host.GetPageDeckChildCount();
+
+        Assert.False(warmVmRef.TryGetTarget(out _), "Warmup transient SingerViewModel should be collected after GoBack.");
+        Assert.False(warmViewRef.TryGetTarget(out _), "Warmup transient SingerView should be collected after GoBack.");
+
+        var vmRefs = new List<WeakReference<PageViewModelBase>>();
+        var viewRefs = new List<WeakReference<Control>>();
+
+        for (var i = 0; i < 4; i++)
+        {
+            var (singerVmRef, singerViewRef) = PushAndPopTransientDetail(host, $"s_{i}", $"测试歌手 {i}");
+            vmRefs.Add(singerVmRef);
+            viewRefs.Add(singerViewRef);
+
+            var (colVmRef, colViewRef) = PushAndPopTransientCollection(host, 8000 + i);
+            vmRefs.Add(colVmRef);
+            viewRefs.Add(colViewRef);
+        }
+
+        host.SettleAsyncTasks(200);
+        host.PumpFrame();
+        ForceFullGc();
+
+        var afterDeckCount = host.GetPageDeckChildCount();
+        Assert.Equal(baselineDeckCount, afterDeckCount);
+
+        var aliveTypes = vmRefs
+            .Select((r, idx) => r.TryGetTarget(out var target) ? $"#{idx}:{target.GetType().Name}" : null)
+            .Where(s => s is not null)
+            .ToList();
+        var aliveViews = viewRefs.Count(r => r.TryGetTarget(out _));
+        output.WriteLine($"PageDeck children: baseline={baselineDeckCount}, after={afterDeckCount}; aliveVms={aliveTypes.Count} [{string.Join(", ", aliveTypes)}], aliveViews={aliveViews}");
+
+        // Also verify nested transient stack: Discover -> Singer -> OnlineCollection -> Back -> Singer -> Back -> Discover
+        VerifyNestedTransientNavigation(host);
+
+        Assert.Empty(aliveTypes);
+        Assert.Equal(0, aliveViews);
+    }
+
+    private static void VerifyNestedTransientNavigation(DesktopPerfHost host)
+    {
+        var singer = host.SingerFactory.Create("nested_1", "嵌套歌手");
+        DesktopPerfSeeder.SeedSinger(singer, host.Covers);
+        host.Navigation.NavigateTransient(singer);
+        host.PumpFrame();
+        Assert.Same(singer, host.MainVm.ActivePage);
+        Assert.NotNull(host.Window.GetVisualDescendants().OfType<SingerView>().FirstOrDefault());
+
+        var collection = host.CollectionDetailFactory.CreatePlaylist(new SearchPlaylistItem
+        {
+            ListId = 99901,
+            GlobalId = "nested_col_1",
+            Name = "嵌套合集",
+            Cover = host.Covers.GetRemoteCoverUrl(2)
+        });
+        DesktopPerfSeeder.SeedOnlineCollectionDetail(collection, host.Covers);
+        host.Navigation.NavigateTransient(collection);
+        host.PumpFrame();
+        Assert.Same(collection, host.MainVm.ActivePage);
+        Assert.NotNull(host.Window.GetVisualDescendants().OfType<OnlineCollectionDetailView>().FirstOrDefault());
+
+        Assert.True(host.Navigation.GoBack());
+        host.PumpFrame();
+        Assert.Same(singer, host.MainVm.ActivePage);
+        Assert.NotNull(host.Window.GetVisualDescendants().OfType<SingerView>().FirstOrDefault());
+
+        Assert.True(host.Navigation.GoBack());
+        host.PumpFrame();
+        Assert.Same(host.Discover, host.MainVm.ActivePage);
+    }
+
+    private static (WeakReference<PageViewModelBase>, WeakReference<Control>) PushAndPopTransientDetail(
+        DesktopPerfHost host,
+        string authorId,
+        string name)
+    {
+        var vm = host.SingerFactory.Create(authorId, name);
+        DesktopPerfSeeder.SeedSinger(vm, host.Covers);
+        host.Navigation.NavigateTransient(vm);
+        host.PumpFrame();
+
+        var view = host.Window.GetVisualDescendants().OfType<SingerView>().FirstOrDefault();
+        Assert.NotNull(view);
+
+        var vmRef = new WeakReference<PageViewModelBase>(vm);
+        var viewRef = new WeakReference<Control>(view);
+
+        host.Navigation.GoBack();
+        host.PumpFrame();
+        return (vmRef, viewRef);
+    }
+
+    private static (WeakReference<PageViewModelBase>, WeakReference<Control>) PushAndPopTransientCollection(
+        DesktopPerfHost host,
+        long listId)
+    {
+        var vm = host.CollectionDetailFactory.CreatePlaylist(new SearchPlaylistItem
+        {
+            ListId = listId,
+            GlobalId = $"leak_check_{listId}",
+            Name = $"测试合集 {listId}",
+            Cover = host.Covers.GetRemoteCoverUrl((int)(listId % 48))
+        });
+        DesktopPerfSeeder.SeedOnlineCollectionDetail(vm, host.Covers);
+        host.Navigation.NavigateTransient(vm);
+        host.PumpFrame();
+
+        var view = host.Window.GetVisualDescendants().OfType<OnlineCollectionDetailView>().FirstOrDefault();
+        Assert.NotNull(view);
+
+        var vmRef = new WeakReference<PageViewModelBase>(vm);
+        var viewRef = new WeakReference<Control>(view);
+
+        host.Navigation.GoBack();
+        host.PumpFrame();
+        return (vmRef, viewRef);
+    }
+
+    private static void ForceFullGc()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+    }
+
     private static PerfReportBuilder RunFullJourney(PlaybackBarMaterial material, string suiteTitle)
     {
         var report = new PerfReportBuilder(suiteTitle, material.ToString());

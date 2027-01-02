@@ -514,7 +514,11 @@ public partial class OnlineCollectionDetailViewModel : PageViewModelBase, ILoadE
 
     public void Dispose()
     {
+        if (_isDisposed)
+            return;
+
         _isDisposed = true;
+        Songs.Clear();
         GC.SuppressFinalize(this);
     }
 }
