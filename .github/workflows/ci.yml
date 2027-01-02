@@ -50,7 +50,7 @@ jobs:
     steps:
       - name: Checkout
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -180,44 +180,47 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-test-nuget-
 
+      - name: Build solution
+        run: dotnet build KugouMusic.NET.slnx -c Release
+
       - name: Test CLI services
-        run: dotnet test src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj -c Release
+        run: dotnet test src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj -c Release --no-build
 
       - name: Test core player & effects logic
-        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release
+        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release --no-build
 
       - name: Test audio engine
-        run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release
+        run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release --no-build
 
       - name: Test listening history
-        run: dotnet test src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj -c Release
+        run: dotnet test src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj -c Release --no-build
 
       - name: Test WebAPI security & contracts
-        run: dotnet test src/Tests/KgWebApi.Tests/KgWebApi.Tests.csproj -c Release
-
-      - name: Test mobile UI & services
-        run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
+        run: dotnet test src/Tests/KgWebApi.Tests/KgWebApi.Tests.csproj -c Release --no-build
 
       - name: Test desktop headless regressions
-        run: dotnet test src/Tests/KaMusic.Desktop.PerfTests/KaMusic.Desktop.PerfTests.csproj -c Release --filter "Category=Regression"
+        run: dotnet test src/Tests/KaMusic.Desktop.PerfTests/KaMusic.Desktop.PerfTests.csproj -c Release --no-build --filter "Category=Regression"
 
       - name: Run CLI self-test
         run: dotnet run --project src/Apps/KaMusic.Cli/KaMusic.Cli.csproj -c Release --no-build -- --self-test
+
+      - name: Test mobile UI & services
+        run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
 
       - name: Static AOT/Trim check (Desktop linux-x64)
         run: >-
@@ -243,15 +246,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
@@ -296,15 +299,15 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
@@ -327,7 +330,7 @@ jobs:
 
       - name: Upload perf report artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-headless-perf-report
           path: artifacts/desktop-perf/headless-perf-report.md
@@ -342,21 +345,21 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-android-arm64-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
@@ -381,7 +384,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -390,7 +393,7 @@ jobs:
           components: clippy, rustfmt
 
       - name: Cache Cargo registry and taskbar native build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -427,7 +430,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install GTK4 & Wayland build dependencies
         shell: bash
@@ -447,7 +450,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache gtk4-layer-shell and Wayland Cargo build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index

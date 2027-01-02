@@ -34,44 +34,47 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-test-nuget-${{ hashFiles('**/Directory.Packages.props', '**/Directory.Build.props', '**/*.csproj') }}
           restore-keys: |
             ${{ runner.os }}-test-nuget-
 
+      - name: Build solution
+        run: dotnet build KugouMusic.NET.slnx -c Release
+
       - name: Test CLI services
-        run: dotnet test src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj -c Release
+        run: dotnet test src/Tests/KaMusic.Cli.Tests/KaMusic.Cli.Tests.csproj -c Release --no-build
 
       - name: Test core player & effects logic
-        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release
+        run: dotnet test src/Tests/KaMusic.Tests/KaMusic.Tests.csproj -c Release --no-build
 
       - name: Test audio engine
-        run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release
+        run: dotnet test src/Tests/SimpleAudio.Tests/SimpleAudio.Tests.csproj -c Release --no-build
 
       - name: Test listening history
-        run: dotnet test src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj -c Release
+        run: dotnet test src/Tests/ListeningHistory.Tests/ListeningHistory.Tests.csproj -c Release --no-build
 
       - name: Test WebAPI security & contracts
-        run: dotnet test src/Tests/KgWebApi.Tests/KgWebApi.Tests.csproj -c Release
-
-      - name: Test mobile UI & services
-        run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
+        run: dotnet test src/Tests/KgWebApi.Tests/KgWebApi.Tests.csproj -c Release --no-build
 
       - name: Test desktop headless regressions
-        run: dotnet test src/Tests/KaMusic.Desktop.PerfTests/KaMusic.Desktop.PerfTests.csproj -c Release --filter "Category=Regression"
+        run: dotnet test src/Tests/KaMusic.Desktop.PerfTests/KaMusic.Desktop.PerfTests.csproj -c Release --no-build --filter "Category=Regression"
 
       - name: Run CLI self-test
         run: dotnet run --project src/Apps/KaMusic.Cli/KaMusic.Cli.csproj -c Release --no-build -- --self-test
+
+      - name: Test mobile UI & services
+        run: dotnet test src/Tests/KaMusic.Mobile.Tests/KaMusic.Mobile.Tests.csproj -c Release
 
   resolve-version:
     runs-on: ubuntu-latest
@@ -105,7 +108,7 @@ jobs:
       # between e.g. beta.20, beta.21 and rc.1 without imposing stage-name limits.
       - name: Fetch prerelease tags
         if: contains(steps.meta.outputs.version, '-') && !startsWith(steps.meta.outputs.version, '0.0.0-manual.')
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           sparse-checkout: .github
@@ -176,15 +179,15 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-${{ matrix.rid }}-nuget-${{ matrix.android_rid }}-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
@@ -198,7 +201,7 @@ jobs:
           targets: ${{ matrix.rust_target }}
 
       - name: Cache Cargo registry and taskbar native build
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -294,13 +297,13 @@ jobs:
           }
 
       - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: releases-${{ matrix.rid }}
           path: ./releases/*
 
       - name: Setup Java 17 for Android
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -402,7 +405,7 @@ jobs:
           Write-Host "Staged $($staged.Name): $($staged.Length) bytes, sha256=$hash"
 
       - name: Upload Android APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: releases-android-${{ matrix.abi }}
           path: ./releases/KaMusic-android-${{ matrix.abi }}.apk
@@ -454,15 +457,15 @@ jobs:
             zstd
 
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: linux-${{ matrix.rid }}-nuget-${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
@@ -480,7 +483,7 @@ jobs:
 
       - name: Cache gtk4-layer-shell and Wayland Cargo build
         id: wayland-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry/index
@@ -559,7 +562,7 @@ jobs:
             --delta None
 
       - name: Upload Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: releases-${{ matrix.name }}
           path: ./releases/*
@@ -593,15 +596,15 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-${{ matrix.rid }}-nuget-${{ matrix.rid == 'osx-arm64' && 'ios-' || '' }}${{ hashFiles('**/Directory.Packages.props', '**/*.csproj') }}
@@ -760,7 +763,7 @@ jobs:
             --delta None
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: releases-${{ matrix.rid }}
           path: ./releases/*
@@ -769,7 +772,7 @@ jobs:
       # and the repository's latestFeature SDK selection.
       - name: Setup .NET SDK for iOS
         if: matrix.rid == 'osx-arm64'
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet-ios
         with:
@@ -797,7 +800,7 @@ jobs:
 
       - name: Upload iOS IPA
         if: matrix.rid == 'osx-arm64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: releases-ios-arm64
           path: ./releases/KaMusic-ios-arm64-unsigned.ipa
@@ -820,12 +823,12 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Download All Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: ./all_artifacts
 
@@ -904,7 +907,7 @@ jobs:
           ls -lah ./gitee_release_files
 
       - name: Upload Gitee update package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gitee-update-files
           path: ./gitee_release_files/*
